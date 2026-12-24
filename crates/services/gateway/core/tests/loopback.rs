@@ -19,14 +19,14 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
-use windagent_agent_api::WebSearchSettings;
 use windagent_gateway::search::{SearchClient, SearchClientConfig, UNTRUSTED_HEADER};
 use windagent_gateway::{
     Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, LoopbackRun, MemoryBudgetLedger,
     MemoryCredentials, UsageRecord, UsageSink, UsageSource,
 };
+use windagent_gateway_api::SearchBackend;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_gateway_api::{AutoModelSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers};
-use windagent_session_api::SearchBackend;
 use windagent_testkit::TempDir;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, TurnId};

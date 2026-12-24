@@ -133,7 +133,7 @@ impl HostState {
 
         let scheduler = crate::scheduler::Scheduler::open(
             Arc::clone(&base.work),
-            Arc::new(crate::base::clock::SystemClock::new()),
+            Arc::new(windagent_clock::SystemClock::new()),
             base.events.clone(),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;

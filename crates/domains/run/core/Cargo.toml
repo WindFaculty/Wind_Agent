@@ -7,9 +7,14 @@ publish.workspace = true
 description = "Background runs: their ledger, their worktrees and the slots they share with workers."
 
 [dependencies]
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+windagent-clock.workspace = true
 windagent-db.workspace = true
+windagent-events.workspace = true
 windagent-orchestration-api = { path = "../../orchestration/api" }
 windagent-run-api = { path = "../api" }
 windagent-scm-api = { path = "../../scm/api" }

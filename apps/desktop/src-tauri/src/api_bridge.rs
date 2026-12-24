@@ -1,30 +1,43 @@
 //! API v4 bridge: one host process per WebView connection. Frames are relayed
-//! both ways without being parsed; each connection's host runs in its own Job
-//! Object and is stopped within a deadline when the connection closes.
+//! both ways as they are; each connection's host runs in its own Job Object
+//! and is stopped within a deadline when the connection closes.
+//!
+//! Only one host may work on a profile, so the desktop shell (tray, Windows
+//! notifications) shares the connection of the WebView: its requests carry ids
+//! from [`SHELL_IDS`] up and their answers stay here, and the topics it reads
+//! are not dropped when the WebView stops listening to them.
 //!
 //! The WebView side is a sink callback, so tests drive the bridge without
 //! Tauri or a window.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::ErrorKind,
     path::PathBuf,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::{Value, json};
 use tokio::{
     process::{ChildStdin, ChildStdout},
-    sync::Mutex as AsyncMutex,
+    sync::{Mutex as AsyncMutex, oneshot},
     task::JoinHandle,
-    time::Instant,
+    time::{Instant, timeout},
 };
-use windagent_protocol::v3::{read_frame, write_frame};
+use windagent_api_v4::{
+    frame::{EventFrame, EventNotification, JsonRpc, Outcome, Request, Response},
+    method::{Method, MethodKind},
+    ns::{
+        event::{EventSubscribe, EventSubscribeParams, EventUnsubscribe, TopicRequest},
+        system::{SystemHandshake, SystemShutdown},
+    },
+};
+use windagent_rpc::frame;
 
 use crate::sidecar::{ProcessControl, SidecarProcess, spawn_sidecar};
 
@@ -35,6 +48,11 @@ pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 /// How long the host may take to stop after `system.shutdown` before its Job
 /// Object is closed.
 pub const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(3);
+/// First id of the shell's own requests. The WebView numbers its requests from
+/// 1 and never gets here.
+pub const SHELL_IDS: u64 = 1 << 52;
+/// How long the shell waits for an answer of the host.
+const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a host that died on its own gets to be reaped before it is killed.
 const REAP_WAIT: Duration = Duration::from_millis(200);
 
@@ -49,6 +67,42 @@ pub enum BridgeOutput {
 /// Delivers one output to the WebView; `false` when the channel is gone.
 pub type BridgeOutputSink = Arc<dyn Fn(BridgeOutput) -> bool + Send + Sync>;
 
+/// What the shell hears about the connections it shares.
+#[derive(Debug, Clone)]
+pub enum ShellEvent {
+    /// The handshake of this connection is done: requests are answered now.
+    Ready(u64),
+    /// An event of a topic the shell subscribed to on this connection.
+    Topic(u64, EventFrame),
+    /// The connection is gone.
+    Ended(u64),
+}
+
+pub type ShellSink = Arc<dyn Fn(ShellEvent) + Send + Sync>;
+
+/// The shell's part of a connection.
+#[derive(Default)]
+struct ShellSide {
+    /// Id of the WebView's handshake, until it is answered.
+    handshake: Option<u64>,
+    waiting: HashMap<u64, oneshot::Sender<Outcome>>,
+    /// Topics the shell reads, with the last event it was given.
+    topics: BTreeMap<String, u64>,
+}
+
+/// The part of a host frame that says whom it is for.
+#[derive(Deserialize)]
+struct Head {
+    id: Option<u64>,
+    error: Option<IgnoredAny>,
+    params: Option<HeadParams>,
+}
+
+#[derive(Deserialize)]
+struct HeadParams {
+    topic: Option<String>,
+}
+
 /// Answer of `api_open`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ApiOpenResult {
@@ -59,12 +113,16 @@ struct Connection {
     id: u64,
     label: String,
     sink: BridgeOutputSink,
+    shell_sink: Option<ShellSink>,
+    shell: Mutex<ShellSide>,
     tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     process: AsyncMutex<Option<ProcessControl>>,
     /// Close was requested, so the end of the host is not reported as lost.
     closing: AtomicBool,
     /// Nothing more is delivered to the WebView.
     finished: AtomicBool,
+    /// The shell was told that the connection is over.
+    left: AtomicBool,
     tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -82,6 +140,7 @@ impl Connection {
         }
         drop(slot);
         self.abort_tasks();
+        self.leave_shell();
     }
 
     /// The host or the WebView side went away: report it once unless a close
@@ -96,7 +155,96 @@ impl Connection {
             process.wait_or_terminate(REAP_WAIT).await;
         }
         drop(slot);
+        self.leave_shell();
+        // Last: this may run inside one of the tasks.
         self.abort_tasks();
+    }
+
+    fn shell(&self) -> MutexGuard<'_, ShellSide> {
+        self.shell.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tell_shell(&self, event: ShellEvent) {
+        if let Some(sink) = &self.shell_sink {
+            sink(event);
+        }
+    }
+
+    /// Fails the shell's open requests and tells it once that this is over.
+    fn leave_shell(&self) {
+        self.shell().waiting.clear();
+        if !self.left.swap(true, Ordering::AcqRel) {
+            self.tell_shell(ShellEvent::Ended(self.id));
+        }
+    }
+
+    /// Hands a host frame to the shell when it is about the shell; `false` when
+    /// the WebView must not see it.
+    fn relay_to_shell(&self, text: &str) -> bool {
+        if self.shell_sink.is_none() {
+            return true;
+        }
+        let Ok(head) = serde_json::from_str::<Head>(text) else {
+            return true;
+        };
+        if let Some(id) = head.id {
+            if id >= SHELL_IDS {
+                let waiting = self.shell().waiting.remove(&id);
+                if let (Some(waiting), Ok(response)) =
+                    (waiting, serde_json::from_str::<Response>(text))
+                {
+                    let _ = waiting.send(response.outcome);
+                }
+                return false;
+            }
+            if head.error.is_none() && self.shell().handshake.take_if(|own| *own == id).is_some() {
+                self.tell_shell(ShellEvent::Ready(self.id));
+            }
+            return true;
+        }
+        let reads = head
+            .params
+            .and_then(|params| params.topic)
+            .is_some_and(|topic| self.shell().topics.contains_key(&topic));
+        if reads && let Ok(event) = serde_json::from_str::<EventNotification>(text) {
+            let frame = event.params;
+            let seq = frame.seq.get();
+            // The WebView may have asked for older events again.
+            let new = self
+                .shell()
+                .topics
+                .get_mut(&frame.topic)
+                .is_some_and(|last| seq > std::mem::replace(last, (*last).max(seq)));
+            if new {
+                self.tell_shell(ShellEvent::Topic(self.id, frame));
+            }
+        }
+        true
+    }
+
+    /// Notes what a message of the WebView means for the shell, and keeps the
+    /// shell's topics out of an unsubscribe.
+    fn observe(&self, message: &mut Value) -> Result<(), String> {
+        let id = message.get("id").and_then(Value::as_u64);
+        if id.is_some_and(|id| id >= SHELL_IDS) {
+            return Err("Số thứ tự của thông điệp không hợp lệ.".to_string());
+        }
+        let method = message.get("method").and_then(Value::as_str);
+        if method == Some(SystemHandshake::SPEC.name) {
+            self.shell().handshake = id;
+        } else if method == Some(EventUnsubscribe::SPEC.name)
+            && let Some(topics) = message
+                .pointer_mut("/params/topics")
+                .and_then(Value::as_array_mut)
+        {
+            let shell = self.shell();
+            topics.retain(|topic| {
+                topic
+                    .as_str()
+                    .is_none_or(|topic| !shell.topics.contains_key(topic))
+            });
+        }
+        Ok(())
     }
 
     fn abort_tasks(&self) {
@@ -117,7 +265,7 @@ fn shutdown_frame(connection_id: u64) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "jsonrpc": "2.0",
         "id": 0,
-        "method": "system.shutdown",
+        "method": SystemShutdown::SPEC.name,
         "params": {},
         "request_id": format!("desktop-shutdown-{connection_id}"),
     }))
@@ -126,7 +274,7 @@ fn shutdown_frame(connection_id: u64) -> Vec<u8> {
 
 async fn run_reader(connection: Arc<Connection>, mut output: ChildStdout) {
     let reason = loop {
-        match read_frame(&mut output, MAX_FRAME_BYTES).await {
+        match frame::read(&mut output, MAX_FRAME_BYTES).await {
             Ok(Some(body)) => {
                 if connection.closing.load(Ordering::Acquire) {
                     continue;
@@ -134,6 +282,9 @@ async fn run_reader(connection: Arc<Connection>, mut output: ChildStdout) {
                 let Ok(text) = String::from_utf8(body) else {
                     break "Host gửi một khung không đọc được.";
                 };
+                if !connection.relay_to_shell(&text) {
+                    continue;
+                }
                 if !(connection.sink)(BridgeOutput::Frame(text)) {
                     connection.closing.store(true, Ordering::Release);
                     break "Cửa sổ đã đóng kết nối.";
@@ -160,11 +311,8 @@ async fn run_writer(
     mut input: ChildStdin,
     mut receiver: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
 ) {
-    while let Some(frame) = receiver.recv().await {
-        if write_frame(&mut input, &frame, MAX_FRAME_BYTES)
-            .await
-            .is_err()
-        {
+    while let Some(body) = receiver.recv().await {
+        if frame::write(&mut input, &body).await.is_err() {
             let connection = Arc::clone(&connection);
             tokio::spawn(async move { connection.lose("Mất kết nối tới host.").await });
             break;
@@ -178,6 +326,8 @@ pub struct ApiBridge {
     launch_args: Vec<String>,
     shutdown_deadline: Duration,
     next_id: AtomicU64,
+    next_shell_id: AtomicU64,
+    shell_sink: Option<ShellSink>,
     connections: Mutex<HashMap<u64, Arc<Connection>>>,
 }
 
@@ -196,14 +346,24 @@ impl ApiBridge {
             launch_args,
             shutdown_deadline,
             next_id: AtomicU64::new(0),
+            next_shell_id: AtomicU64::new(SHELL_IDS),
+            shell_sink: None,
             connections: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Lets the shell share the connections: `sink` hears when one can be used
+    /// and the events of the topics the shell subscribed to.
+    #[must_use]
+    pub fn with_shell(mut self, sink: ShellSink) -> Self {
+        self.shell_sink = Some(sink);
+        self
     }
 
     /// Spawns a fresh host process for one WebView connection.
     pub async fn open(&self, label: &str, sink: BridgeOutputSink) -> Result<u64, String> {
         let spawned = spawn_sidecar(&self.executable, &self.launch_args)
-            .map_err(|code| format!("Không khởi động được host: {code:?}"))?;
+            .map_err(|error| format!("Không khởi động được host: {error}"))?;
         let SidecarProcess {
             process,
             input,
@@ -215,10 +375,13 @@ impl ApiBridge {
             id,
             label: label.to_string(),
             sink,
+            shell_sink: self.shell_sink.clone(),
+            shell: Mutex::default(),
             tx,
             process: AsyncMutex::new(Some(process)),
             closing: AtomicBool::new(false),
             finished: AtomicBool::new(false),
+            left: AtomicBool::new(false),
             tasks: Mutex::new(Vec::new()),
         });
         let reader = tokio::spawn(run_reader(Arc::clone(&connection), output));
@@ -237,20 +400,84 @@ impl ApiBridge {
     }
 
     /// Writes one message to the host as a length-prefixed JSON frame.
-    pub fn send(&self, connection_id: u64, message: Value) -> Result<(), String> {
-        let connection = {
-            let connections = self
-                .connections
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            connections.get(&connection_id).cloned()
+    pub fn send(&self, connection_id: u64, mut message: Value) -> Result<(), String> {
+        let connection = self.connection(connection_id)?;
+        connection.observe(&mut message)?;
+        Self::write(&connection, &message)
+    }
+
+    /// Sends a request of the shell and waits for its answer.
+    pub async fn request<M: Method>(
+        &self,
+        connection_id: u64,
+        params: &M::Params,
+    ) -> Result<M::Result, String> {
+        let connection = self.connection(connection_id)?;
+        let id = self.next_shell_id.fetch_add(1, Ordering::Relaxed);
+        let request = Request {
+            jsonrpc: JsonRpc,
+            id,
+            method: M::SPEC.name.to_owned(),
+            params: serde_json::to_value(params).map_err(|error| error.to_string())?,
+            request_id: (M::SPEC.kind != MethodKind::Query)
+                .then(|| format!("desktop-{connection_id}-{id}").into()),
+        };
+        let (answer, answered) = oneshot::channel();
+        connection.shell().waiting.insert(id, answer);
+        let sent = Self::write(&connection, &request);
+        let outcome = match sent {
+            Ok(()) => timeout(SHELL_TIMEOUT, answered).await,
+            Err(error) => {
+                connection.shell().waiting.remove(&id);
+                return Err(error);
+            }
+        };
+        match outcome {
+            Ok(Ok(Outcome::Result(value))) => {
+                serde_json::from_value(value).map_err(|error| error.to_string())
+            }
+            Ok(Ok(Outcome::Error(error))) => Err(error.message),
+            Ok(Err(_)) => Err("Kết nối đã đóng.".to_string()),
+            Err(_) => {
+                connection.shell().waiting.remove(&id);
+                Err("Host không trả lời.".to_string())
+            }
         }
-        .ok_or_else(|| "Kết nối không tồn tại.".to_string())?;
+    }
+
+    /// Gives the shell the events of these topics from now on.
+    pub async fn subscribe(&self, connection_id: u64, topics: &[&str]) -> Result<(), String> {
+        let connection = self.connection(connection_id)?;
+        for topic in topics {
+            connection.shell().topics.insert((*topic).to_owned(), 0);
+        }
+        let topics = topics
+            .iter()
+            .map(|topic| TopicRequest {
+                topic: (*topic).to_owned(),
+                since: None,
+            })
+            .collect();
+        self.request::<EventSubscribe>(connection_id, &EventSubscribeParams { topics })
+            .await
+            .map(|_| ())
+    }
+
+    fn connection(&self, connection_id: u64) -> Result<Arc<Connection>, String> {
+        self.connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&connection_id)
+            .cloned()
+            .ok_or_else(|| "Kết nối không tồn tại.".to_string())
+    }
+
+    fn write(connection: &Connection, message: &impl Serialize) -> Result<(), String> {
         if connection.closing.load(Ordering::Acquire) || connection.finished.load(Ordering::Acquire)
         {
             return Err("Kết nối đã đóng.".to_string());
         }
-        let body = serde_json::to_vec(&message)
+        let body = serde_json::to_vec(message)
             .map_err(|error| format!("Không mã hoá được thông điệp: {error}"))?;
         if body.is_empty() || body.len() > MAX_FRAME_BYTES {
             return Err("Thông điệp vượt quá giới hạn khung.".to_string());

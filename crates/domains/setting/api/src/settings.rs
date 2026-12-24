@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_agent_api::{ContextSettings, WebSearchSettings};
+use windagent_agent_api::ContextSettings;
 use windagent_assistant_api::VoiceSettings;
 use windagent_code_api::{CodeGraphSettings, LspSettings};
 use windagent_company_api::CompanySettings;
@@ -10,9 +10,11 @@ use windagent_desktop_api::BrowserSettings;
 use windagent_extension_api::{
     AcpAgentConfig, ExternalAgentSetting, HooksSettings, McpServerConfig, SkillsSettings,
 };
+use windagent_gateway_api::SafetyJudgeSettings;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_gateway_api::{AutoModelSettings, Budget, ModelRateLimitConfig, RoutingSettings};
 use windagent_memory_api::{LookAroundSettings, MemorySettings, MemoryUpkeepSettings};
-use windagent_policy_api::{SafetyJudgeSettings, SandboxSettings};
+use windagent_policy_api::SandboxSettings;
 use windagent_schedule_api::TriggerSettings;
 use windagent_scm_api::GitAiSettings;
 use windagent_session_api::CheckpointSettings;

@@ -18,7 +18,7 @@ use chromiumoxide::cdp::js_protocol::runtime::{CallArgument, CallFunctionOnParam
 use chromiumoxide::page::Page;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_policy::BrowserTargetFacts;
+use windagent_desktop_api::BrowserTargetFacts;
 
 use crate::activity::{self, Activity, ReadyInfo, SettleReport};
 use crate::error::BrowserError;
@@ -146,11 +146,12 @@ const CLASSIFY_ACTIVE_JS: &str = r#"
 
 fn parse_target_facts(value: &Value) -> BrowserTargetFacts {
     BrowserTargetFacts {
-        payment_url: value["urls"].as_array().is_some_and(|urls| {
-            urls.iter()
-                .filter_map(Value::as_str)
-                .any(windagent_policy::payment_keyword)
-        }),
+        urls: value["urls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|url| url.as_str().map(str::to_owned))
+            .collect(),
         origin: value
             .get("origin")
             .and_then(Value::as_str)

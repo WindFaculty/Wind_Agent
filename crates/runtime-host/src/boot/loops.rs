@@ -89,7 +89,7 @@ pub(super) async fn tick(state: Arc<HostState>) {
 /// machine: 7 days after their change set was settled, or sooner when less than
 /// 20% of the disk is free. Never starts the machine (Q-G7-18).
 pub(super) async fn clean_agent_machine(state: Arc<HostState>) {
-    let clock = crate::base::clock::SystemClock::new();
+    let clock = windagent_clock::SystemClock::new();
     let mut interval =
         tokio::time::interval(windagent_vm_service::shared::AGENT_VM_CLEANUP_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -100,7 +100,7 @@ pub(super) async fn clean_agent_machine(state: Arc<HostState>) {
             () = state.shutdown.cancelled() => break,
             _ = interval.tick() => {
                 if let Err(error) =
-                    crate::vm::cleanup::run_host_cleanup_pass(&state, crate::base::clock::Clock::wall_ms(&clock)).await
+                    crate::vm::cleanup::run_host_cleanup_pass(&state, windagent_clock::Clock::wall_ms(&clock)).await
                 {
                     state.log.log(
                         "agent_vm_cleanup_failed",

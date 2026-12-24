@@ -4,11 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+pub use windagent_gateway_api::SearchCitation;
+pub use windagent_gateway_api::VerdictKind;
 pub use windagent_gateway_api::{ModelEffective, ModelTier, RoutingCause, RoutingSource};
-pub use windagent_policy_api::{PermissionExpiry, PermissionResolvedBy, VerdictKind};
-pub use windagent_session_api::{
-    SearchCitation, SessionUpdate, SessionUpdateNotification, TodoItem, TokenUsage,
-};
+pub use windagent_policy_api::{PermissionExpiry, PermissionResolvedBy};
+pub use windagent_session_api::{SessionUpdate, SessionUpdateNotification, TodoItem, TokenUsage};
 pub use windagent_workspace_api::{WorkspaceUpdate, WorkspaceUpdateNotification};
 
 pub const SESSION_UPDATE: &str = "session/update";

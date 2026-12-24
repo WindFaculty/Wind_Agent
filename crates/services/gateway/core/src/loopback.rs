@@ -49,9 +49,9 @@ use futures_util::{Stream, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use windagent_agent_api::WebSearchSettings;
+use windagent_gateway_api::SearchCitation;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_redaction::register_secret;
-use windagent_session_api::SearchCitation;
 use windagent_types::{CallId, ModelRef, SessionId, TurnId};
 use zeroize::Zeroizing;
 

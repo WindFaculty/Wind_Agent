@@ -1186,7 +1186,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(crate::base::clock::SystemClock::new()),
+            Arc::new(windagent_clock::SystemClock::new()),
             windagent_events::Events::default(),
         )
         .unwrap();
@@ -1259,7 +1259,7 @@ mod tests {
         }
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&store_path).unwrap()),
-            Arc::new(crate::base::clock::SystemClock::new()),
+            Arc::new(windagent_clock::SystemClock::new()),
             windagent_events::Events::default(),
         )
         .unwrap();

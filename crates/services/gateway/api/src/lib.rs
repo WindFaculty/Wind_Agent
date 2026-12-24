@@ -9,6 +9,8 @@ mod event;
 mod failure;
 mod models;
 mod notification;
+mod safety;
+mod search;
 mod settings;
 mod usage;
 
@@ -19,5 +21,7 @@ pub use event::*;
 pub use failure::*;
 pub use models::*;
 pub use notification::*;
+pub use safety::*;
+pub use search::*;
 pub use settings::*;
 pub use usage::*;

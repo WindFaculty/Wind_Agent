@@ -343,10 +343,10 @@ mod tests {
         settings.browser.as_mut().expect("browser").max_steps = SafeU64::new(200);
         assert!(validate_settings(&settings).is_ok());
 
-        settings.web_search = Some(windagent_agent_api::WebSearchSettings {
+        settings.web_search = Some(windagent_gateway_api::WebSearchSettings {
             backends: vec![
-                windagent_session_api::SearchBackend::GeminiGrounding,
-                windagent_session_api::SearchBackend::Exa,
+                windagent_gateway_api::SearchBackend::GeminiGrounding,
+                windagent_gateway_api::SearchBackend::Exa,
             ],
             max_results: SafeU64::new(21),
         });

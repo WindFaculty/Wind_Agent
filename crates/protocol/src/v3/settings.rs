@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use windagent_agent_api::{ContextProfile, ContextSettings, WebSearchSettings};
+pub use windagent_agent_api::{ContextProfile, ContextSettings};
 pub use windagent_assistant_api::VoiceSettings;
 pub use windagent_code_api::{CodeGraphSettings, LspInstalledEntry, LspSettings};
 pub use windagent_company_api::CompanySettings;
@@ -12,17 +12,18 @@ pub use windagent_extension_api::{
     AcpAgentConfig, AcpAgentSource, AcpDeclarationPin, AcpEnvVar, AcpInstallMethod, ApprovedHook,
     ExternalAgentSetting, HooksSettings, SkillStateEntry, SkillsSettings,
 };
+pub use windagent_gateway_api::SearchBackend;
+pub use windagent_gateway_api::WebSearchSettings;
 pub use windagent_gateway_api::{
     AutoModelSettings, BreakerSettings, Budget, DecisionBackend, DecisionBackendRef,
     GatewayPolicySettings, ModelRateLimitConfig, ModelTiers, RoutingSettings,
 };
+pub use windagent_gateway_api::{SafetyBackend, SafetyJudgeMode, SafetyJudgeSettings};
 pub use windagent_memory_api::{LookAroundSettings, MemorySettings, MemoryUpkeepSettings};
-pub use windagent_policy_api::{
-    SafetyBackend, SafetyJudgeMode, SafetyJudgeSettings, SandboxMode, SandboxSettings,
-};
+pub use windagent_policy_api::{SandboxMode, SandboxSettings};
 pub use windagent_schedule_api::TriggerSettings;
 pub use windagent_scm_api::GitAiSettings;
-pub use windagent_session_api::{CheckpointSettings, SearchBackend};
+pub use windagent_session_api::CheckpointSettings;
 pub use windagent_setting_api::{
     BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS, BackgroundSettings, HostPermissionMode,
     HostSettings, OrchestrationSettings, TraySettings,

@@ -6,13 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-windagent-redaction = { path = "../foundation/redaction" }
-windagent-types = { path = "../foundation/types" }
-windagent-session-api = { path = "../domains/session/api" }
-windagent-policy-api = { path = "../domains/policy/api" }
-windagent-gateway-api = { path = "../services/gateway/api" }
-windagent-desktop-api = { path = "../services/desktop/api" }
-windagent-agent-api = { path = "../domains/agent/api" }
+windagent-redaction.workspace = true
+windagent-types.workspace = true
+windagent-gateway-api = { path = "../api" }
 async-tungstenite.workspace = true
 axum.workspace = true
 futures-util.workspace = true

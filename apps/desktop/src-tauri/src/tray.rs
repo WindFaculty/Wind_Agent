@@ -1,14 +1,19 @@
+//! The tray icon, Windows notifications and what closing the window means.
+//!
+//! What it shows comes from the host of the window: the shell shares that
+//! connection through [`ApiBridge`] and has no host of its own.
+
 use std::{
-    collections::HashSet,
     ffi::OsStr,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use tauri::{
     AppHandle, Emitter, Manager, Window, WindowEvent,
     async_runtime::{self, JoinHandle},
@@ -18,28 +23,38 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use windagent_protocol::v3::{
-    APPROVALS_CHANGED, BACKGROUND_SET_ENABLED, BackgroundSetEnabledParams,
-    BackgroundSetEnabledResult, HostSettings, MANAGER_SUMMARY, ManagerSummaryResult, ORCH_UPDATE,
-    OrchChange, OrchGateState, OrchMessageKind, OrchUpdateNotification, RUNS_CHANGED, RunState,
-    RunsChangedNotification, SCHEDULE_LIST, SETTINGS_GET, ScheduleListResult, SettingsGetResult,
-    TraySettings,
+use windagent_api_v4::{
+    frame::EventFrame,
+    method::TopicFamily,
+    ns::{
+        notification::{Notification, NotificationEvent, NotificationTopic},
+        overview::{Overview, OverviewEvent, OverviewGet, OverviewGetParams, OverviewTopic},
+        run::{
+            RunList, RunListParams, RunState, ScheduleBackgroundSet, ScheduleBackgroundSetParams,
+        },
+        setting::{Setting, SettingEvent, SettingGet, SettingTopic},
+    },
+    value::Empty,
 };
 
-use crate::{profile::ProfilePaths, rpc_v3::RpcV3Host};
+use crate::{
+    api_bridge::{ApiBridge, ShellEvent},
+    profile::ProfilePaths,
+};
 
 const AUTOSTART_ARG: &str = "--autostart";
 const OPEN: &str = "tray-open";
 const PAUSE: &str = "tray-pause";
 const QUIT: &str = "tray-quit";
-const DESTINATION: &str = "destination";
-const OPEN_MANAGER_EVENT: &str = "windagent://open-manager";
+const NOTIFICATION: &str = "notification";
+/// Tells the WebView which notification was clicked; the payload is the whole
+/// `Notification` of API v4.
+const OPEN_NOTIFICATION_EVENT: &str = "windagent://open-notification";
+/// A login start shows the window when the settings could not be read by then.
+const HIDDEN_START_LIMIT: Duration = Duration::from_secs(30);
 
 pub enum Event {
-    SettingsChanged,
-    RunChanged(RunsChangedNotification),
-    ApprovalsChanged,
-    OrchUpdate(Box<OrchUpdateNotification>),
+    Host(ShellEvent),
     SetBackground(bool),
     Quit,
 }
@@ -57,21 +72,6 @@ pub struct Shell {
 
 #[derive(Default)]
 pub struct SecondLaunch(AtomicBool);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ManagerDestination {
-    Manager,
-    Approvals,
-    Attention,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Notification {
-    title: String,
-    body: String,
-    destination: ManagerDestination,
-}
 
 #[derive(Debug, PartialEq, Eq)]
 enum WindowClose {
@@ -139,13 +139,6 @@ fn sync_autostart(identifier: &str, enabled: bool) -> std::io::Result<()> {
     }
 }
 
-fn background_request(enabled: bool) -> (&'static str, Value) {
-    (
-        BACKGROUND_SET_ENABLED,
-        json!(BackgroundSetEnabledParams { enabled }),
-    )
-}
-
 fn background_label(enabled: bool) -> &'static str {
     if enabled {
         "Tạm dừng lịch"
@@ -154,109 +147,60 @@ fn background_label(enabled: bool) -> &'static str {
     }
 }
 
-fn count(summary: &ManagerSummaryResult, state: RunState) -> u64 {
-    summary.counts_by_state.get(&state).map_or(0, |n| n.get())
+/// Conversations and workers at work right now.
+fn working(overview: &Overview) -> u64 {
+    let workers: u64 = overview
+        .orchestrations
+        .iter()
+        .map(|run| u64::from(run.workers_running))
+        .sum();
+    workers + overview.running_sessions.len() as u64
 }
 
-fn tooltip(running: u64, approvals: u64) -> String {
-    format!("WindAgent · {running} đang chạy · {approvals} cần duyệt")
+fn tooltip(overview: &Overview) -> String {
+    format!(
+        "WindAgent · {} đang chạy · {} cần duyệt",
+        working(overview),
+        overview.pending_approvals
+    )
 }
 
 fn quit_confirmation(running: Option<u64>) -> Option<String> {
     match running {
         Some(0) => None,
         Some(n) => Some(format!(
-            "Thoát hẳn sẽ dừng {n} lượt đang chạy. Bạn muốn thoát?"
+            "Thoát hẳn sẽ dừng {n} việc đang chạy. Bạn muốn thoát?"
         )),
-        None => Some("Chưa xác định được số lượt đang chạy. Bạn muốn thoát hẳn?".into()),
+        None => Some("Chưa xác định được số việc đang chạy. Bạn muốn thoát hẳn?".into()),
     }
 }
 
-fn notification_status(state: RunState, settings: &TraySettings) -> Option<&'static str> {
-    match state {
-        RunState::NeedsApproval if settings.notify_needs_approval => Some("Cần duyệt"),
-        RunState::Failed if settings.notify_failed => Some("Lỗi"),
-        RunState::Done if settings.notify_done => Some("Đã xong"),
-        _ => None,
-    }
-}
-
-fn notification_payload(
-    run: &RunsChangedNotification,
-    schedules: &ScheduleListResult,
-    settings: &TraySettings,
-    pending: Option<u64>,
-) -> Option<Notification> {
-    let status = notification_status(run.state, settings)?;
-    let title = schedules
-        .schedules
-        .iter()
-        .find(|schedule| schedule.id.as_ref() == Some(&run.schedule_id))
-        .map_or_else(|| "WindAgent".to_owned(), |schedule| schedule.name.clone());
-    let (body, destination) = if run.state == RunState::NeedsApproval {
-        let body = match pending.filter(|n| *n > 0) {
-            Some(n) => format!("{status} · {n} mục chờ duyệt"),
-            None => status.to_owned(),
-        };
-        (body, ManagerDestination::Approvals)
-    } else {
-        (status.to_owned(), ManagerDestination::Manager)
-    };
-    Some(Notification {
-        title,
-        body,
-        destination,
-    })
-}
-
-fn notification_destination(action: &str, extra: Option<&Value>) -> Option<ManagerDestination> {
+/// The clicked notification, from the data attached to the Windows one.
+fn clicked_notification(action: &str, extra: Option<&Value>) -> Option<Notification> {
     if action != "tap" {
         return None;
     }
     serde_json::from_value(extra?.clone()).ok()
 }
 
-/// Maps an `orch/update` notification to a desktop alert for new "Cần bạn"
-/// items. The payload is fixed and safe: it never includes message bodies,
-/// approval details, gate questions or run objectives. Gate alerts are
-/// de-duplicated by gate id until the gate leaves `pending`.
-fn attention_notification(
-    update: &OrchUpdateNotification,
-    settings: &TraySettings,
-    seen_gates: &mut HashSet<String>,
-) -> Option<Notification> {
-    if !settings.notify_needs_approval {
+/// The host adds a notification only when the settings ask for it, so every new
+/// one is shown, unless the user is looking at the window already.
+fn to_show(event: NotificationEvent, window_focused: bool) -> Option<Notification> {
+    match event {
+        NotificationEvent::Added(new) if !(window_focused || new.read || new.resolved) => Some(new),
+        _ => None,
+    }
+}
+
+/// The event in `frame` when it belongs to topic `T`.
+fn event_of<T: TopicFamily>(frame: &EventFrame) -> Option<T::Event>
+where
+    T::Event: DeserializeOwned,
+{
+    if frame.topic != T::SPEC.name {
         return None;
     }
-    let body = match &update.change {
-        OrchChange::MessageAdded { message } => match message.kind {
-            OrchMessageKind::Question if message.r#from.starts_with("agent:") => {
-                "Câu hỏi mới từ worker"
-            }
-            OrchMessageKind::Approval if message.r#from == "system" => {
-                "Yêu cầu duyệt quyền của worker"
-            }
-            OrchMessageKind::Stuck if message.r#from == "system" => "Run đang kẹt",
-            _ => return None,
-        },
-        OrchChange::GateUpserted { gate } => {
-            if gate.state == OrchGateState::Pending {
-                if !seen_gates.insert(gate.id.as_str().to_string()) {
-                    return None;
-                }
-                "Quyết định đang chờ bạn"
-            } else {
-                seen_gates.remove(gate.id.as_str());
-                return None;
-            }
-        }
-        _ => return None,
-    };
-    Some(Notification {
-        title: "Cần bạn".to_owned(),
-        body: body.to_owned(),
-        destination: ManagerDestination::Attention,
-    })
+    serde_json::from_value(frame.payload.clone()).ok()
 }
 
 pub fn on_second_launch(app: &AppHandle) {
@@ -270,7 +214,7 @@ fn restore_window(show: impl FnOnce(), unminimize: impl FnOnce(), focus: impl Fn
     focus();
 }
 
-fn open_window(app: &AppHandle, destination: Option<ManagerDestination>) {
+fn open_window(app: &AppHandle, clicked: Option<Notification>) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
@@ -291,8 +235,8 @@ fn open_window(app: &AppHandle, destination: Option<ManagerDestination>) {
                     let _ = window.set_focus();
                 },
             );
-            if let Some(destination) = destination {
-                let _ = window.emit_to("main", OPEN_MANAGER_EVENT, destination);
+            if let Some(clicked) = clicked {
+                let _ = window.emit_to("main", OPEN_NOTIFICATION_EVENT, clicked);
             }
         }
     });
@@ -339,7 +283,7 @@ pub fn setup(app: &AppHandle) -> Result<UnboundedReceiver<Event>, Box<dyn std::e
         .on_menu_event(|app, event| {
             let shell = app.state::<Shell>();
             match event.id().as_ref() {
-                OPEN => open_window(app, Some(ManagerDestination::Manager)),
+                OPEN => open_window(app, None),
                 PAUSE => shell.send(Event::SetBackground(
                     !shell.background_enabled.load(Ordering::Relaxed),
                 )),
@@ -354,9 +298,9 @@ pub fn setup(app: &AppHandle) -> Result<UnboundedReceiver<Event>, Box<dyn std::e
     app.notification().on_action(move |action| {
         let extra = action
             .notification()
-            .and_then(|item| item.extra().get(DESTINATION));
-        if let Some(destination) = notification_destination(action.action_id(), extra) {
-            open_window(&handle, Some(destination));
+            .and_then(|item| item.extra().get(NOTIFICATION));
+        if let Some(clicked) = clicked_notification(action.action_id(), extra) {
+            open_window(&handle, Some(clicked));
         }
     })?;
     let (events, receiver) = mpsc::unbounded_channel();
@@ -374,14 +318,8 @@ pub fn setup(app: &AppHandle) -> Result<UnboundedReceiver<Event>, Box<dyn std::e
 }
 
 impl Shell {
-    pub fn settings_changed(&self) {
-        self.send(Event::SettingsChanged);
-    }
-
-    pub fn on_notification(&self, message: &Value) {
-        if let Some(event) = host_event(message) {
-            self.send(event);
-        }
+    pub fn on_host(&self, event: ShellEvent) {
+        self.send(Event::Host(event));
     }
 
     fn send(&self, event: Event) {
@@ -401,19 +339,6 @@ impl Shell {
     }
 }
 
-fn host_event(message: &Value) -> Option<Event> {
-    match message.get("method")?.as_str()? {
-        RUNS_CHANGED => RunsChangedNotification::deserialize(message.get("params")?)
-            .ok()
-            .map(Event::RunChanged),
-        APPROVALS_CHANGED => Some(Event::ApprovalsChanged),
-        ORCH_UPDATE => OrchUpdateNotification::deserialize(message.get("params")?)
-            .ok()
-            .map(|update| Event::OrchUpdate(Box::new(update))),
-        _ => None,
-    }
-}
-
 fn set_background_label(app: &AppHandle, enabled: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -424,46 +349,52 @@ fn set_background_label(app: &AppHandle, enabled: bool) {
     });
 }
 
-async fn read_rpc<T: DeserializeOwned>(host: &RpcV3Host, method: &str, params: Value) -> Option<T> {
-    host.rpc_call(method, params, 0)
-        .await
-        .ok()
-        .and_then(|result| serde_json::from_value(result).ok())
-}
-
-async fn refresh_settings(app: &AppHandle, host: &RpcV3Host) -> Option<TraySettings> {
-    let HostSettings {
-        tray, background, ..
-    } = read_rpc::<SettingsGetResult>(host, SETTINGS_GET, json!({}))
-        .await?
-        .settings;
-    let tray = tray.unwrap_or_default();
+/// Applies the settings the shell itself follows.
+fn apply_settings(app: &AppHandle, setting: &Setting) {
     app.state::<Shell>()
         .close_to_tray
-        .store(tray.close_to_tray, Ordering::Relaxed);
-    set_background_label(app, background.unwrap_or_default().enabled);
+        .store(setting.tray.close_to_tray, Ordering::Relaxed);
+    set_background_label(app, setting.background.enabled);
 
     // A temporary profile is selected by an environment override the login session cannot inherit.
     #[cfg(windows)]
     if app.state::<ProfilePaths>().profile_root.is_none()
-        && sync_autostart(&app.config().identifier, tray.autostart).is_err()
+        && sync_autostart(&app.config().identifier, setting.tray.autostart).is_err()
     {
         tracing::warn!(event = "tray_autostart_sync_failed");
     }
-    Some(tray)
 }
 
-async fn refresh_counts(app: &AppHandle, host: &RpcV3Host) -> Option<ManagerSummaryResult> {
-    let summary = read_rpc::<ManagerSummaryResult>(host, MANAGER_SUMMARY, json!({})).await?;
-    let text = tooltip(
-        count(&summary, RunState::Running),
-        count(&summary, RunState::NeedsApproval),
-    );
+fn show_overview(app: &AppHandle, overview: &Overview) {
+    let text = tooltip(overview);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let _ = handle.state::<Shell>().icon.set_tooltip(Some(text));
     });
-    Some(summary)
+}
+
+/// Everything that quitting would stop; `None` when the host cannot tell.
+async fn count_work(bridge: &ApiBridge, connection: Option<u64>) -> Option<u64> {
+    let connection = connection?;
+    let overview = bridge
+        .request::<OverviewGet>(connection, &OverviewGetParams {})
+        .await
+        .ok()?
+        .overview;
+    let runs = bridge
+        .request::<RunList>(
+            connection,
+            &RunListParams {
+                workspace_id: None,
+                schedule_id: None,
+                state: Some(RunState::Running),
+                cursor: None,
+                limit: None,
+            },
+        )
+        .await
+        .ok()?;
+    Some(working(&overview) + runs.items.len() as u64)
 }
 
 fn request_quit(app: &AppHandle, running: Option<u64>) {
@@ -501,99 +432,142 @@ fn request_quit(app: &AppHandle, running: Option<u64>) {
     });
 }
 
-async fn notify_run(
-    app: &AppHandle,
-    host: &RpcV3Host,
-    run: &RunsChangedNotification,
-    settings: &TraySettings,
-    pending: Option<u64>,
-) {
-    if notification_status(run.state, settings).is_none() {
-        return;
-    }
-    let schedules = read_rpc(host, SCHEDULE_LIST, json!({}))
-        .await
-        .unwrap_or(ScheduleListResult {
-            schedules: Vec::new(),
-        });
-    if let Some(payload) = notification_payload(run, &schedules, settings, pending) {
-        show_notification(app, &payload);
-    }
-}
-
-fn show_notification(app: &AppHandle, payload: &Notification) {
-    if app
+fn show_notification(app: &AppHandle, new: &Notification) {
+    let mut toast = app
         .notification()
         .builder()
-        .title(payload.title.clone())
-        .body(payload.body.clone())
-        .extra(DESTINATION, payload.destination)
-        .show()
-        .is_err()
-    {
+        .title(&new.title)
+        .extra(NOTIFICATION, new);
+    if let Some(body) = &new.body {
+        toast = toast.body(body);
+    }
+    if toast.show().is_err() {
         tracing::warn!(event = "tray_notification_failed");
     }
 }
 
-pub fn start(app: &AppHandle, host: Arc<RpcV3Host>, mut receiver: UnboundedReceiver<Event>) {
-    let autostart_launch = autostart_requested(std::env::args_os().skip(1));
-    if !autostart_launch {
+fn window_focused(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+/// What the shell knows of the host of the window.
+#[derive(Default)]
+struct Worker {
+    connection: Option<u64>,
+    /// A login start whose window is still hidden, waiting for the settings.
+    hidden_start: bool,
+}
+
+impl Worker {
+    /// The host answers now: listen, then read what the events build on.
+    async fn attach(&mut self, app: &AppHandle, bridge: &ApiBridge, connection: u64) {
+        self.connection = Some(connection);
+        let topics = [
+            OverviewTopic::SPEC.name,
+            NotificationTopic::SPEC.name,
+            SettingTopic::SPEC.name,
+        ];
+        let attached: Result<(), String> = async {
+            bridge.subscribe(connection, &topics).await?;
+            let settings = bridge
+                .request::<SettingGet>(connection, &Empty {})
+                .await?
+                .setting;
+            self.settings(app, &settings);
+            let overview = bridge
+                .request::<OverviewGet>(connection, &OverviewGetParams {})
+                .await?
+                .overview;
+            show_overview(app, &overview);
+            Ok(())
+        }
+        .await;
+        if attached.is_err() {
+            tracing::warn!(event = "tray_attach_failed");
+        }
+    }
+
+    fn settings(&mut self, app: &AppHandle, setting: &Setting) {
+        apply_settings(app, setting);
+        let second_launch = app.state::<SecondLaunch>().0.load(Ordering::Relaxed);
+        if std::mem::take(&mut self.hidden_start)
+            && show_on_start(true, setting.tray.autostart, second_launch)
+        {
+            open_window(app, None);
+        }
+    }
+
+    async fn on_host(&mut self, app: &AppHandle, bridge: &ApiBridge, event: ShellEvent) {
+        match event {
+            ShellEvent::Ready(connection) => self.attach(app, bridge, connection).await,
+            ShellEvent::Topic(connection, frame) if self.connection == Some(connection) => {
+                if let Some(OverviewEvent::Updated(overview)) = event_of::<OverviewTopic>(&frame) {
+                    show_overview(app, &overview);
+                } else if let Some(event) = event_of::<NotificationTopic>(&frame) {
+                    if let Some(new) = to_show(event, window_focused(app)) {
+                        show_notification(app, &new);
+                    }
+                } else if let Some(SettingEvent::Updated(setting)) =
+                    event_of::<SettingTopic>(&frame)
+                {
+                    self.settings(app, &setting);
+                }
+            }
+            ShellEvent::Ended(connection) if self.connection == Some(connection) => {
+                self.connection = None;
+            }
+            ShellEvent::Topic(..) | ShellEvent::Ended(_) => {}
+        }
+    }
+}
+
+pub fn start(app: &AppHandle, bridge: Arc<ApiBridge>, mut receiver: UnboundedReceiver<Event>) {
+    let hidden_start = autostart_requested(std::env::args_os().skip(1));
+    if !hidden_start {
         open_window(app, None);
     }
     let handle = app.clone();
     let worker = async_runtime::spawn(async move {
         let app = &handle;
-        let host = &host;
-        let mut settings = refresh_settings(app, host).await.unwrap_or_default();
-        let mut seen_gates: HashSet<String> = HashSet::new();
-        let second_launch = app.state::<SecondLaunch>().0.load(Ordering::Relaxed);
-        if autostart_launch && show_on_start(autostart_launch, settings.autostart, second_launch) {
-            open_window(app, None);
-        }
-        refresh_counts(app, host).await;
-
-        while let Some(event) = receiver.recv().await {
-            match event {
-                Event::SettingsChanged => {
-                    if let Some(next) = refresh_settings(app, host).await {
-                        settings = next;
-                    }
+        let mut worker = Worker {
+            connection: None,
+            hidden_start,
+        };
+        let give_up = tokio::time::sleep(HIDDEN_START_LIMIT);
+        tokio::pin!(give_up);
+        loop {
+            let event = tokio::select! {
+                event = receiver.recv() => event,
+                () = &mut give_up, if worker.hidden_start => {
+                    worker.hidden_start = false;
+                    open_window(app, None);
+                    continue;
                 }
-                Event::SetBackground(enabled) => {
-                    let (method, params) = background_request(enabled);
-                    if let Some(result) =
-                        read_rpc::<BackgroundSetEnabledResult>(host, method, params).await
-                    {
-                        set_background_label(app, result.enabled);
+            };
+            match event {
+                None => break,
+                Some(Event::Host(event)) => worker.on_host(app, &bridge, event).await,
+                Some(Event::SetBackground(enabled)) => {
+                    // The switch follows the settings event that comes back.
+                    let set = match worker.connection {
+                        Some(connection) => bridge
+                            .request::<ScheduleBackgroundSet>(
+                                connection,
+                                &ScheduleBackgroundSetParams { enabled },
+                            )
+                            .await
+                            .is_ok(),
+                        None => false,
+                    };
+                    if set {
+                        set_background_label(app, enabled);
                     } else {
                         tracing::warn!(event = "tray_background_switch_failed");
                     }
                 }
-                Event::RunChanged(run) => {
-                    let summary = refresh_counts(app, host).await;
-                    let pending = summary
-                        .as_ref()
-                        .map(|value| count(value, RunState::NeedsApproval));
-                    notify_run(app, host, &run, &settings, pending).await;
-                }
-                Event::ApprovalsChanged => {
-                    refresh_counts(app, host).await;
-                }
-                Event::OrchUpdate(update) => {
-                    if let Some(payload) =
-                        attention_notification(&update, &settings, &mut seen_gates)
-                    {
-                        show_notification(app, &payload);
-                    }
-                }
-                Event::Quit => {
-                    let summary = refresh_counts(app, host).await;
-                    request_quit(
-                        app,
-                        summary
-                            .as_ref()
-                            .map(|value| count(value, RunState::Running)),
-                    );
+                Some(Event::Quit) => {
+                    request_quit(app, count_work(&bridge, worker.connection).await);
                 }
             }
         }
@@ -604,6 +578,8 @@ pub fn start(app: &AppHandle, host: Arc<RpcV3Host>, mut receiver: UnboundedRecei
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+
+    use serde_json::json;
 
     use super::*;
 
@@ -636,7 +612,7 @@ mod tests {
     #[test]
     fn quit_confirms_running_count_and_handles_an_unavailable_summary() {
         assert_eq!(quit_confirmation(Some(0)), None);
-        assert!(quit_confirmation(Some(3)).unwrap().contains("3 lượt"));
+        assert!(quit_confirmation(Some(3)).unwrap().contains("3 việc"));
         assert!(quit_confirmation(None).unwrap().contains("Chưa xác định"));
     }
 
@@ -654,7 +630,6 @@ mod tests {
 
     #[test]
     fn autostart_is_opt_in_and_only_exact_login_arg_starts_hidden() {
-        assert!(!TraySettings::default().autostart);
         for (args, requested) in [
             (vec![], false),
             (vec!["--autostart"], true),
@@ -684,258 +659,65 @@ mod tests {
     }
 
     #[test]
-    fn pause_and_resume_use_only_the_narrow_background_rpc() {
-        for (enabled, label) in [(false, "Tiếp tục lịch"), (true, "Tạm dừng lịch")] {
-            assert_eq!(
-                background_request(enabled),
-                ("background/set_enabled", json!({ "enabled": enabled }))
-            );
-            assert_eq!(background_label(enabled), label);
-        }
+    fn the_schedule_switch_names_what_a_click_does() {
+        assert_eq!(background_label(false), "Tiếp tục lịch");
+        assert_eq!(background_label(true), "Tạm dừng lịch");
     }
 
     #[test]
-    fn tray_tooltip_uses_only_running_and_pending_counts() {
-        let summary: ManagerSummaryResult = serde_json::from_value(json!({
-            "counts_by_state": { "running": 2, "needs_approval": 3, "queued": 4 }
+    fn tray_tooltip_counts_conversations_and_workers() {
+        let overview: Overview = serde_json::from_value(json!({
+            "running_sessions": ["s1"],
+            "pending_approvals": 3,
+            "unread_notifications": 9,
+            "orchestrations": [{
+                "orchestration_run_id": "o1", "session_id": "s2", "workspace_id": "w",
+                "title": "t", "workers_running": 2, "workers_waiting": 1, "workers_queued": 4
+            }],
+            "machines": [],
+            "providers_enabled": 1,
+            "providers_healthy": 1,
+            "tokens_today": 0,
+            "cost_today_usd": "0"
         }))
         .unwrap();
-        assert_eq!(
-            tooltip(
-                count(&summary, RunState::Running),
-                count(&summary, RunState::NeedsApproval)
-            ),
-            "WindAgent · 2 đang chạy · 3 cần duyệt"
-        );
+        assert_eq!(tooltip(&overview), "WindAgent · 3 đang chạy · 3 cần duyệt");
     }
 
-    #[test]
-    fn run_and_approval_notifications_use_the_h0_envelope() {
-        let mut message = json!({
-            "method": "runs/changed",
-            "params": { "run_id": "run-1", "schedule_id": "sched-1", "state": "failed" }
-        });
-        let Some(Event::RunChanged(run)) = host_event(&message) else {
-            panic!("run notification did not reach the tray");
-        };
-        assert_eq!(run.state, RunState::Failed);
-        message["params"]["error"] = json!("C:\\secret.txt");
-        assert!(host_event(&message).is_none());
-        assert!(matches!(
-            host_event(&json!({ "method": "approvals/changed", "params": { "pending_count": 1 } })),
-            Some(Event::ApprovalsChanged)
-        ));
-    }
-
-    #[test]
-    fn notifications_use_only_schedule_name_safe_status_and_approval_count() {
-        let mut run = RunsChangedNotification {
-            run_id: "private-run-id".into(),
-            schedule_id: "sched-1".into(),
-            state: RunState::Failed,
-        };
-        let schedules: ScheduleListResult = serde_json::from_value(json!({ "schedules": [{
-            "id": "sched-1",
-            "name": "Kiểm tra đêm",
-            "enabled": true,
-            "paused": false,
-            "workspace_id": "private-workspace",
-            "trigger": { "type": "every", "every_seconds": 60 },
-            "prompt": "Read C:\\private\\repo\\file.txt with token synthetic-secret",
-            "warnings": ["private-output"]
-        }] }))
-        .unwrap();
-        let settings = TraySettings::default();
-        for (state, body, destination) in [
-            (RunState::Failed, "Lỗi", ManagerDestination::Manager),
-            (RunState::Done, "Đã xong", ManagerDestination::Manager),
-            (
-                RunState::NeedsApproval,
-                "Cần duyệt · 2 mục chờ duyệt",
-                ManagerDestination::Approvals,
-            ),
-        ] {
-            run.state = state;
-            assert_eq!(
-                notification_payload(&run, &schedules, &settings, Some(2)),
-                Some(Notification {
-                    title: "Kiểm tra đêm".into(),
-                    body: body.into(),
-                    destination
-                })
-            );
-            assert_eq!(
-                notification_destination("tap", Some(&json!(destination))),
-                Some(destination)
-            );
-        }
-        assert_eq!(
-            notification_destination("dismiss", Some(&json!("manager"))),
-            None
-        );
-        assert_eq!(
-            notification_destination("tap", Some(&json!("unknown"))),
-            None
-        );
-    }
-
-    #[test]
-    fn each_notification_setting_and_all_other_run_states_stay_quiet() {
-        let settings = TraySettings {
-            notify_needs_approval: false,
-            notify_done: false,
-            notify_failed: false,
-            ..Default::default()
-        };
-        for state in [RunState::Failed, RunState::Done, RunState::NeedsApproval] {
-            assert_eq!(notification_status(state, &settings), None);
-        }
-        for state in [
-            RunState::Queued,
-            RunState::Running,
-            RunState::Cancelled,
-            RunState::Interrupted,
-        ] {
-            assert_eq!(notification_status(state, &TraySettings::default()), None);
-        }
-    }
-
-    fn orch_update(change: Value) -> OrchUpdateNotification {
-        serde_json::from_value(json!({ "run_id": "run-1", "change": change }))
-            .expect("valid orch update")
-    }
-
-    fn message_update(kind: &str, from: &str, body: &str) -> OrchUpdateNotification {
-        orch_update(json!({
-            "type": "message_added",
-            "message": {
-                "id": "msg-1", "run_id": "run-1", "kind": kind, "from": from,
-                "to": "run:run-1", "subject": "secret subject", "body": body,
-                "created_ms": 1
+    fn frame(topic: &str, kind: &str) -> EventFrame {
+        serde_json::from_value(json!({
+            "topic": topic, "epoch": "e", "seq": 1, "type": kind,
+            "data": {
+                "notification_id": "n1", "level": "action_needed", "title": "Cần duyệt",
+                "target": { "type": "approval", "approval_id": "a1" },
+                "created_ms": 5, "read": false, "resolved": false
             }
         }))
-    }
-
-    fn gate_update(id: &str, state: &str) -> OrchUpdateNotification {
-        orch_update(json!({
-            "type": "gate_upserted",
-            "gate": {
-                "id": id, "run_id": "run-1", "task_id": "task-1",
-                "question": "secret question", "options": ["a"], "state": state,
-                "created_ms": 1
-            }
-        }))
+        .unwrap()
     }
 
     #[test]
-    fn orch_update_alerts_only_new_attention_items_with_fixed_safe_text() {
-        let settings = TraySettings::default();
-        let mut seen = HashSet::new();
-        let question = message_update("question", "agent:codex", "token synthetic-secret in body");
-        assert_eq!(
-            attention_notification(&question, &settings, &mut seen),
-            Some(Notification {
-                title: "Cần bạn".into(),
-                body: "Câu hỏi mới từ worker".into(),
-                destination: ManagerDestination::Attention,
-            })
-        );
-        assert_eq!(
-            attention_notification(
-                &message_update("approval", "system", "details synthetic-secret"),
-                &settings,
-                &mut seen
-            )
-            .map(|payload| payload.body),
-            Some("Yêu cầu duyệt quyền của worker".to_string())
-        );
-        assert_eq!(
-            attention_notification(
-                &message_update("stuck", "system", "stuck body"),
-                &settings,
-                &mut seen
-            )
-            .map(|payload| payload.body),
-            Some("Run đang kẹt".to_string())
-        );
-        // Other senders/kinds and non-attention changes stay quiet.
-        for update in [
-            message_update("question", "coordinator", "x"),
-            message_update("approval", "agent:x", "x"),
-            message_update("answer", "human", "x"),
-            message_update("worker_done", "agent:x", "x"),
-            orch_update(json!({
-                "type": "run_upserted",
-                "run": {
-                    "id": "run-1", "objective": "secret objective",
-                    "coordinator_session_id": "s", "created_ms": 1, "updated_ms": 1
-                }
-            })),
-            orch_update(json!({ "type": "task_upserted", "task": {
-                "id": "task-1", "run_id": "run-1", "title": "t", "spec": "s", "deps": [],
-                "state": "ready", "attempt": 0, "created_ms": 1, "updated_ms": 1
-            }})),
-        ] {
-            assert!(attention_notification(&update, &settings, &mut seen).is_none());
-        }
-
-        // A pending gate alerts once until it leaves pending, then re-arms.
-        let pending = gate_update("gate-1", "pending");
-        assert_eq!(
-            attention_notification(&pending, &settings, &mut seen).map(|payload| payload.body),
-            Some("Quyết định đang chờ bạn".to_string())
-        );
-        assert!(attention_notification(&pending, &settings, &mut seen).is_none());
-        assert!(
-            attention_notification(&gate_update("gate-1", "resolved"), &settings, &mut seen)
-                .is_none()
-        );
-        assert!(attention_notification(&pending, &settings, &mut seen).is_some());
-
-        // The notification text never includes message bodies, questions or objectives.
-        let payload = attention_notification(&question, &settings, &mut HashSet::new()).unwrap();
-        assert!(!payload.body.contains("synthetic-secret"));
-        assert!(!payload.body.contains("secret"));
-        assert!(!payload.title.contains("secret"));
-
-        // The existing "needs approval" notification toggle also silences alerts.
-        let quiet = TraySettings {
-            notify_needs_approval: false,
-            ..Default::default()
-        };
-        assert!(attention_notification(&question, &quiet, &mut HashSet::new()).is_none());
-        assert!(attention_notification(&pending, &quiet, &mut HashSet::new()).is_none());
+    fn new_notifications_are_shown_unless_the_window_has_the_focus() {
+        let event = |topic, kind| event_of::<NotificationTopic>(&frame(topic, kind));
+        let added = || event("notification", "notification.added").unwrap();
+        assert_eq!(to_show(added(), false).unwrap().title, "Cần duyệt");
+        assert!(to_show(added(), true).is_none());
+        let updated = event("notification", "notification.updated").unwrap();
+        assert!(to_show(updated, false).is_none());
+        assert!(event("overview", "notification.added").is_none());
     }
 
     #[test]
-    fn host_event_routes_orch_update_and_attention_destination() {
-        let message = json!({
-            "method": "orch/update",
-            "params": {
-                "run_id": "run-1",
-                "change": {
-                    "type": "gate_upserted",
-                    "gate": {
-                        "id": "gate-1", "run_id": "run-1", "task_id": "task-1",
-                        "question": "q", "options": [], "state": "pending", "created_ms": 1
-                    }
-                }
-            }
-        });
-        let Some(Event::OrchUpdate(update)) = host_event(&message) else {
-            panic!("orch update did not reach the tray");
+    fn a_click_hands_the_whole_notification_to_the_window() {
+        let Some(NotificationEvent::Added(new)) =
+            event_of::<NotificationTopic>(&frame("notification", "notification.added"))
+        else {
+            panic!("not a new notification");
         };
-        assert_eq!(update.run_id.as_str(), "run-1");
-        assert!(
-            host_event(&json!({
-                "method": "orch/update",
-                "params": { "run_id": "run-1", "change": { "type": "bogus" } }
-            }))
-            .is_none()
-        );
-        assert_eq!(
-            notification_destination("tap", Some(&json!("attention"))),
-            Some(ManagerDestination::Attention)
-        );
+        let extra = json!(new);
+        assert_eq!(clicked_notification("tap", Some(&extra)), Some(new));
+        assert_eq!(clicked_notification("dismiss", Some(&extra)), None);
+        assert_eq!(clicked_notification("tap", Some(&json!("x"))), None);
+        assert_eq!(clicked_notification("tap", None), None);
     }
 }

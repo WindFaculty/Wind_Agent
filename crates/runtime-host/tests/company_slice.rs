@@ -10,6 +10,7 @@ use std::sync::{
 };
 
 use windagent_agent::SubmittedReview;
+use windagent_clock::Clock;
 use windagent_company_api::{
     CompanySettings, CompanyStartParams, CompanyTask, Goal, GoalState, Project, ProjectState,
     ReviewVerdict, TaskCheckout, TaskKind, TaskReview, TaskState,
@@ -17,7 +18,6 @@ use windagent_company_api::{
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::PendingApproval;
-use windagent_runtime_host::base::clock::Clock;
 use windagent_runtime_host::scheduler::company::{
     ReviewBinding, ReviewOutcome, apply_review, author_model_for_task, claimable_task_for_employee,
     demo_employees, finalize_ceo_plan, finalize_review, parse_employee_marker,
@@ -160,7 +160,7 @@ fn company_start_refuses_without_background_budget() {
     );
     assert_eq!(tasks[0].project_id, Some(projects[0].id.clone()));
 
-    let schedules = scheduler.store().list_schedules(None).unwrap();
+    let schedules = scheduler.store().schedules().list(None).unwrap();
     assert_eq!(schedules.len(), 4);
     for schedule in &schedules {
         // Phase 4: the employee_id column carries the link, no marker.
@@ -316,7 +316,8 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
     scheduler.store().insert_task(&work).unwrap();
     let eng_schedule = scheduler
         .store()
-        .list_schedules(None)
+        .schedules()
+        .list(None)
         .unwrap()
         .into_iter()
         .find(|schedule| {
@@ -326,7 +327,7 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
                 .is_some_and(|id| id.as_str() == "eng-1")
         })
         .expect("eng-1 schedule");
-    let queued_run = scheduler.run_now(&eng_schedule.id).unwrap();
+    let queued_run = scheduler.schedules.run_now(&eng_schedule.id).unwrap();
     assert_eq!(
         scheduler.run_row(&queued_run).unwrap().state,
         RunState::Queued
@@ -339,7 +340,7 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
         .company_set_employee_enabled(&eng_id, false)
         .unwrap();
     assert!(!disabled.enabled);
-    let schedules = scheduler.store().list_schedules(None).unwrap();
+    let schedules = scheduler.store().schedules().list(None).unwrap();
     for schedule in &schedules {
         let owner = schedule.employee_id.as_ref().map(|id| id.as_str());
         assert_eq!(schedule.paused, owner == Some("eng-1"), "{owner:?}");
@@ -373,7 +374,8 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
     assert!(enabled.enabled);
     let schedule = scheduler
         .store()
-        .get_schedule(&eng_schedule.id)
+        .schedules()
+        .get(&eng_schedule.id)
         .unwrap()
         .unwrap();
     assert!(schedule.paused, "schedules stay paused after re-enable");
@@ -1153,7 +1155,7 @@ fn resolve_review_falls_back_to_json_only_when_tool_unused() {
 #[test]
 fn company_pause_cancels_active_company_runs_and_blocks_claims() {
     let (scheduler, _dir, _goal_id) = started_scheduler();
-    let schedules = scheduler.store().list_schedules(None).unwrap();
+    let schedules = scheduler.store().schedules().list(None).unwrap();
     assert_eq!(schedules.len(), 4);
     let eng_schedule = schedules
         .iter()
@@ -1166,7 +1168,12 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
         .expect("eng-1 company schedule")
         .clone();
 
-    let queued = eng_schedule.queued_run(RunId::from("run-company-queued"), 1_000, false, 1);
+    let queued = windagent_run::RunRow::from(&eng_schedule.new_run(
+        RunId::from("run-company-queued"),
+        1_000,
+        false,
+        1,
+    ));
     let mut running = queued.clone();
     running.id = RunId::from("run-company-running");
     running.state = RunState::Running;
@@ -1192,7 +1199,8 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
     // A non-company schedule with a plain queued run and a legacy
     // prompt-marker company run.
     let other_schedule = scheduler
-        .upsert_schedule(Schedule {
+        .schedules
+        .upsert(Schedule {
             id: None,
             name: "other".to_string(),
             enabled: true,
@@ -1226,11 +1234,22 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
         .unwrap();
     let other_row = scheduler
         .store()
-        .get_schedule(&other_schedule.id.expect("schedule id"))
+        .schedules()
+        .get(&other_schedule.id.expect("schedule id"))
         .unwrap()
         .expect("other schedule row");
-    let plain_run = other_row.queued_run(RunId::from("run-plain-queued"), 1_000, false, 2);
-    let mut marker_run = other_row.queued_run(RunId::from("run-marker-queued"), 1_000, false, 3);
+    let plain_run = windagent_run::RunRow::from(&other_row.new_run(
+        RunId::from("run-plain-queued"),
+        1_000,
+        false,
+        2,
+    ));
+    let mut marker_run = windagent_run::RunRow::from(&other_row.new_run(
+        RunId::from("run-marker-queued"),
+        1_000,
+        false,
+        3,
+    ));
     marker_run.prompt = "COMPANY_EMPLOYEE:eng-1
 legacy marker work"
         .to_string();
@@ -1243,7 +1262,7 @@ legacy marker work"
         "queued, running, needs_approval and marker runs"
     );
 
-    for schedule in scheduler.store().list_schedules(None).unwrap() {
+    for schedule in scheduler.store().schedules().list(None).unwrap() {
         let is_company = schedule.employee_id.is_some();
         assert_eq!(
             schedule.paused, is_company,
@@ -1280,11 +1299,16 @@ legacy marker work"
 
     // While paused, a fresh queued company run is not claimable; the plain
     // run on the unpaused schedule is.
-    let fresh = eng_schedule.queued_run(RunId::from("run-company-fresh"), 2_000, false, 4);
+    let fresh = windagent_run::RunRow::from(&eng_schedule.new_run(
+        RunId::from("run-company-fresh"),
+        2_000,
+        false,
+        4,
+    ));
     scheduler.store().insert_run(&fresh).unwrap();
     let eligible: Vec<String> = scheduler
         .store()
-        .eligible_queued()
+        .eligible_queued(windagent_schedule::is_open)
         .unwrap()
         .into_iter()
         .map(|run| run.id.as_str().to_string())

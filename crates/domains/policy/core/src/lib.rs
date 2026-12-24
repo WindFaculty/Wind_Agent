@@ -24,6 +24,7 @@ pub mod action;
 pub mod ask;
 pub mod auto_deny;
 pub use auto_deny::{AutoDeny, auto_mode_block, is_browser_submit, payment_keyword};
+pub use windagent_desktop_api::BrowserTargetFacts;
 pub mod command;
 pub mod company;
 pub mod decision;
@@ -32,8 +33,8 @@ pub mod secret;
 pub mod token;
 
 pub use action::{
-    Action, AgentKind, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Shell,
-    action_hash, is_protected_path,
+    Action, AgentKind, BrowserActionKind, CanonicalPath, PathFacts, Shell, action_hash,
+    is_protected_path,
 };
 pub use command::{
     Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,

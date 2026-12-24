@@ -148,6 +148,22 @@ impl From<serde_json::Error> for DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
+/// Adds the columns that a table from an older version lacks; each entry is a
+/// name and its definition.
+pub fn ensure_columns(conn: &Connection, table: &str, columns: &[(&str, &str)]) -> DbResult<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for (name, ddl) in columns {
+        if !existing.iter().any(|column| column == name) {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {ddl}"), [])?;
+        }
+    }
+    Ok(())
+}
+
 const VERSION_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS schema_version (
     domain TEXT PRIMARY KEY NOT NULL CHECK (length(domain) > 0),

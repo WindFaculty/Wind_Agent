@@ -62,10 +62,6 @@ windagent-agent = [
   "windagent-store",
   "windagent-workspace",
 ]
-windagent-browser = ["windagent-platform", "windagent-policy"]
-windagent-desktop = ["windagent-platform", "windagent-protocol"]
-windagent-desktop-control = ["windagent-platform"]
-windagent-gateway = ["windagent-platform", "windagent-model-routing"]
 windagent-guest-runtime = [
   "windagent-agent",
   "windagent-gateway",
@@ -96,6 +92,7 @@ windagent-runtime-host = [
   "windagent-protocol",
   "windagent-rpc",
   "windagent-run",
+  "windagent-schedule",
   "windagent-scm",
   "windagent-skill",
   "windagent-store",

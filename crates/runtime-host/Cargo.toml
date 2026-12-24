@@ -18,6 +18,7 @@ windagent-extension.workspace = true
 windagent-net.workspace = true
 windagent-skill.workspace = true
 windagent-run.workspace = true
+windagent-schedule.workspace = true
 windagent-text.workspace = true
 axum = { workspace = true, features = ["ws"] }
 async-tungstenite.workspace = true

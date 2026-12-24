@@ -2,8 +2,6 @@
 members = [
     "apps/desktop/src-tauri",
     "crates/agent",
-    "crates/browser",
-    "crates/desktop-control",
     "crates/domains/agent/api",
     "crates/domains/assistant/api",
     "crates/domains/company/api",
@@ -21,6 +19,7 @@ members = [
     "crates/domains/run/api",
     "crates/domains/run/core",
     "crates/domains/schedule/api",
+    "crates/domains/schedule/core",
     "crates/domains/scm/api",
     "crates/domains/scm/core",
     "crates/domains/session/api",
@@ -43,7 +42,6 @@ members = [
     "crates/foundation/testkit",
     "crates/foundation/text",
     "crates/foundation/types",
-    "crates/gateway",
     "crates/guest-runtime",
     "crates/guestd",
     "crates/services/vm/guestd-proto",
@@ -55,7 +53,10 @@ members = [
     "crates/services/code/codegraph",
     "crates/services/code/core",
     "crates/services/desktop/api",
+    "crates/services/desktop/browser",
+    "crates/services/desktop/control",
     "crates/services/gateway/api",
+    "crates/services/gateway/core",
     "crates/services/gateway/routing",
     "crates/services/vm/activity",
     "crates/services/vm/api",
@@ -120,7 +121,7 @@ windagent-agent = { path = "crates/agent" }
 windagent-audit = { path = "crates/foundation/audit" }
 windagent-log = { path = "crates/foundation/log" }
 windagent-checkpoint = { path = "crates/domains/workspace/checkpoint" }
-windagent-browser = { path = "crates/browser" }
+windagent-browser = { path = "crates/services/desktop/browser" }
 windagent-clock = { path = "crates/foundation/clock" }
 windagent-code = { path = "crates/services/code/core" }
 windagent-code-api = { path = "crates/services/code/api" }
@@ -128,16 +129,17 @@ windagent-codegraph = { path = "crates/services/code/codegraph" }
 windagent-db = { path = "crates/foundation/db" }
 windagent-extension = { path = "crates/domains/extension/core" }
 windagent-disk = { path = "crates/foundation/disk" }
-windagent-desktop-control = { path = "crates/desktop-control" }
+windagent-desktop-control = { path = "crates/services/desktop/control" }
 windagent-events = { path = "crates/foundation/events" }
 windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-memory = { path = "crates/domains/memory/core" }
 windagent-run = { path = "crates/domains/run/core" }
+windagent-schedule = { path = "crates/domains/schedule/core" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
 windagent-platform = { path = "crates/foundation/platform" }
-windagent-gateway = { path = "crates/gateway" }
+windagent-gateway = { path = "crates/services/gateway/core" }
 windagent-net = { path = "crates/foundation/net" }
 windagent-policy = { path = "crates/domains/policy/core" }
 windagent-preview = { path = "crates/edge/preview" }

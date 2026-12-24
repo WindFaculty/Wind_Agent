@@ -208,7 +208,10 @@ async fn resolve_decision_client(ctx: &ToolContext) -> Result<Arc<dyn DecisionCl
         return Err("Trình duyệt điều khiển đang tắt trong cài đặt.".to_string());
     }
     if let Some(gateway) = ctx.session.gateway() {
-        return gateway.resolve_browser_decision(settings.as_ref()).await;
+        let driver = settings
+            .as_ref()
+            .and_then(|browser| browser.driver_decision.as_ref());
+        return gateway.resolve_browser_decision(driver).await;
     }
     Err(
         "Chưa cấu hình decision model cho trình duyệt. Hãy sử dụng các tool trình duyệt từng bước (browser_open, browser_snapshot, browser_click, browser_type, ...)."

@@ -11,7 +11,8 @@
       {
         "label": "main",
         "visible": false,
-        "title": "WindAgent",
+        "title": "Wind Agent",
+        "dragDropEnabled": false,
         "width": 920,
         "height": 680,
         "minWidth": 640,

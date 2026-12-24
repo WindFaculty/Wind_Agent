@@ -2520,7 +2520,8 @@ mod tests {
             ]
         );
         let old_schedule = store
-            .get_schedule(&windagent_types::ScheduleId::new("sched-old"))
+            .schedules()
+            .get(&windagent_types::ScheduleId::new("sched-old"))
             .unwrap()
             .expect("pre-PH03 schedule survives");
         assert_eq!(old_schedule.name, "old");
@@ -2542,7 +2543,8 @@ mod tests {
         assert_eq!(schema_snapshot(&reopened), before);
         assert!(
             reopened
-                .get_schedule(&windagent_types::ScheduleId::new("sched-old"))
+                .schedules()
+                .get(&windagent_types::ScheduleId::new("sched-old"))
                 .unwrap()
                 .is_some()
         );

@@ -32,8 +32,8 @@ use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
 use crate::scheduler::SchedulerError;
 
-fn scheduler_error(error: SchedulerError) -> ErrorCode {
-    match error {
+fn scheduler_error(error: impl Into<SchedulerError>) -> ErrorCode {
+    match error.into() {
         SchedulerError::NotFound => ErrorCode::NotFound,
         SchedulerError::InvalidParams(_) => ErrorCode::InvalidParams,
         SchedulerError::Conflict { run_id, state } => ErrorCode::RunStateConflict { run_id, state },

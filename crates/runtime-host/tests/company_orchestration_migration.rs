@@ -116,7 +116,8 @@ fn seed_org(store: &WorkStore) {
         })
         .unwrap();
     store
-        .insert_schedule(&windagent_runtime_host::work::schedules::ScheduleRow {
+        .schedules()
+        .insert(&windagent_schedule::ScheduleRow {
             id: windagent_types::ScheduleId::from("sched-company"),
             name: "Company: eng-1".to_string(),
             enabled: true,

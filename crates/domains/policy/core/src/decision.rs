@@ -8,12 +8,13 @@ use regex::Regex;
 use windagent_memory_api::MemoryScope;
 use windagent_policy_api::PermissionCategory;
 
-use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, Shell};
+use crate::action::{Action, BrowserActionKind, CanonicalPath, Shell};
 use crate::command::{
     CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
     plain_read_statements,
 };
 use crate::git_guard::GitGuard;
+use windagent_desktop_api::BrowserTargetFacts;
 use windagent_extension_api::McpApprovalKey;
 use windagent_net::{IpClass, classify_ip};
 

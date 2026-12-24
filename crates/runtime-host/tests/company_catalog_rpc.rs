@@ -323,20 +323,24 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
         enable_core(&mut host);
     }
     let schedule = store
-        .list_schedules(None)
+        .schedules()
+        .list(None)
         .unwrap()
         .into_iter()
         .find(|schedule| schedule.employee_id.is_some())
         .expect("company schedule");
-    let mut company_run = schedule.queued_run(RunId::from("run-company"), 1_000, false, 1);
+    let mut company_run =
+        windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-company"), 1_000, false, 1));
     company_run.state = RunState::Done;
     store.insert_run(&company_run).unwrap();
-    let mut marker_run = schedule.queued_run(RunId::from("run-marker"), 1_000, false, 2);
+    let mut marker_run =
+        windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-marker"), 1_000, false, 2));
     marker_run.schedule_id = ScheduleId::from("other-schedule");
     marker_run.prompt = "COMPANY_EMPLOYEE:emp-2\nlegacy".to_string();
     marker_run.state = RunState::Queued;
     store.insert_run(&marker_run).unwrap();
-    let mut plain_run = schedule.queued_run(RunId::from("run-plain"), 1_000, false, 3);
+    let mut plain_run =
+        windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-plain"), 1_000, false, 3));
     plain_run.schedule_id = ScheduleId::from("other-schedule");
     plain_run.prompt = "plain".to_string();
     plain_run.state = RunState::Failed;

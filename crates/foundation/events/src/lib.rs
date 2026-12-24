@@ -61,6 +61,17 @@ impl Events {
         }
     }
 
+    /// Emits from code that cannot wait. Without a runtime or a listener the
+    /// event is dropped.
+    pub fn send(&self, event: impl Event) {
+        if self.has_listener()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let events = self.clone();
+            runtime.spawn(async move { events.emit(event).await });
+        }
+    }
+
     fn listener(&self) -> Option<Arc<dyn Listener>> {
         self.0
             .read()

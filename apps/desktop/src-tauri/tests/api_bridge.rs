@@ -9,7 +9,9 @@ mod api_bridge;
 #[path = "../src/sidecar.rs"]
 mod sidecar;
 
-use api_bridge::{ApiBridge, BridgeOutput, BridgeOutputSink, MAX_FRAME_BYTES};
+use api_bridge::{
+    ApiBridge, BridgeOutput, BridgeOutputSink, MAX_FRAME_BYTES, SHELL_IDS, ShellEvent,
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -19,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
+use windagent_api_v4::ns::event::{EventSubscribe, EventSubscribeParams};
 
 fn main() {
     let executable = std::env::current_exe().expect("current exe");
@@ -46,6 +49,8 @@ fn main() {
         println!("PASS close_label_and_shutdown_all_stop_only_their_hosts");
         shutdown_all_waits_a_bounded_time_then_kills_a_deaf_host().await;
         println!("PASS shutdown_all_waits_a_bounded_time_then_kills_a_deaf_host");
+        the_shell_shares_the_connection_unseen().await;
+        println!("PASS the_shell_shares_the_connection_unseen");
     });
 }
 
@@ -64,6 +69,8 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 /// - `die`: exits right after reading its first frame.
 /// - `die-once`: dies on the first start (remembered in `--state-file`), then
 ///   behaves like `echo`, so reopening gets a working host.
+/// - `shared`: like `echo`, with real answers to subscriptions and the topic
+///   `overview`; the answer to anything else repeats its parameters.
 /// - `deaf`: never exits on `system.shutdown`; keeps reading frames.
 fn run_fixture(mode: &str) {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -126,7 +133,7 @@ fn run_fixture(mode: &str) {
                 "jsonrpc": "2.0",
                 "method": "event",
                 "params": {
-                    "topic": "system",
+                    "topic": if mode == "shared" { "overview" } else { "system" },
                     "epoch": "e1",
                     "seq": seq,
                     "type": "test",
@@ -137,6 +144,13 @@ fn run_fixture(mode: &str) {
         let mut result = json!({ "seq": seq, "bytes": body.len() });
         if mode == "big" {
             result["blob"] = json!("x".repeat(1_048_576));
+        }
+        if mode == "shared" {
+            result = if method == "event.subscribe" {
+                json!({ "topics": [] })
+            } else {
+                message["params"].clone()
+            };
         }
         write_blocking_frame(
             &mut output,
@@ -528,4 +542,79 @@ async fn shutdown_all_waits_a_bounded_time_then_kills_a_deaf_host() {
     );
     wait_dead(pid).await;
     assert!(closed_reasons(&wait_for(&seen, |_| true).await).is_empty());
+}
+
+async fn the_shell_shares_the_connection_unseen() {
+    let dir = TempDir::new("windagent-api-shared");
+    let exe = fixture_exe(&dir, "shared");
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let ear = Arc::clone(&heard);
+    let bridge = ApiBridge::new(exe, fixture_args(&dir, &[])).with_shell(Arc::new(move |event| {
+        ear.lock().expect("heard").push(match event {
+            ShellEvent::Ready(id) => format!("ready {id}"),
+            ShellEvent::Topic(id, frame) => {
+                format!("{} {id} {}", frame.topic, frame.seq.get())
+            }
+            ShellEvent::Ended(id) => format!("ended {id}"),
+        });
+    }));
+    let (seen, sink) = recorder();
+    let id = bridge.open("main", sink).await.expect("open");
+    let send = |number: u64, method: &str, params: Value| {
+        bridge.send(
+            id,
+            json!({ "jsonrpc": "2.0", "id": number, "method": method, "params": params }),
+        )
+    };
+
+    // Event 1: nobody in the shell listens yet.
+    send(1, "system.handshake", json!({})).expect("handshake");
+    wait_for(&seen, |outputs| outputs.len() >= 2).await;
+    assert_eq!(*heard.lock().expect("heard"), [format!("ready {id}")]);
+
+    // Events 2 and 3 come with the two requests of the shell.
+    bridge
+        .subscribe(id, &["overview"])
+        .await
+        .expect("subscribe");
+    let answer = bridge
+        .request::<EventSubscribe>(id, &EventSubscribeParams { topics: Vec::new() })
+        .await
+        .expect("a second request");
+    assert!(answer.topics.is_empty());
+
+    // The WebView stops listening; the shell does not. Event 4.
+    send(
+        2,
+        "event.unsubscribe",
+        json!({ "topics": ["overview", "system"] }),
+    )
+    .expect("unsubscribe");
+    let outputs = wait_for(&seen, |outputs| outputs.len() >= 6).await;
+    let received = frames(&outputs);
+    assert_eq!(
+        received.last().expect("answer")["result"]["topics"],
+        json!(["system"])
+    );
+    assert!(
+        received
+            .iter()
+            .filter_map(|frame| frame["id"].as_u64())
+            .eq([1, 2]),
+        "the WebView only gets its own answers: {received:?}"
+    );
+    assert!(send(SHELL_IDS, "system.health", json!({})).is_err());
+
+    bridge.close(id).await;
+    assert_eq!(
+        *heard.lock().expect("heard"),
+        [
+            format!("ready {id}"),
+            format!("overview {id} 2"),
+            format!("overview {id} 3"),
+            format!("overview {id} 4"),
+            format!("ended {id}"),
+        ]
+    );
+    assert!(bridge.subscribe(id, &["overview"]).await.is_err());
 }

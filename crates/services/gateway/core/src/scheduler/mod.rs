@@ -20,7 +20,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use futures_util::Stream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
-use windagent_desktop_api::BrowserSettings;
 use windagent_gateway_api::{
     AuthKind, AutoModelSettings, Budget, BudgetStatus, DecisionBackend, DecisionBackendRef,
     HealthState, ModelHealth, ModelPrice, ModelRateLimitConfig, ModelTier, Protocol,
@@ -874,20 +873,19 @@ impl Gateway {
     }
 
     /// Resolves the decision backend for `browser_task` (DES-G4-055, NFR-M2-005):
-    /// `settings.driver_decision`, or Ollama `nimble:9b-q4_K_M` when `/api/tags`
+    /// `configured`, or Ollama `nimble:9b-q4_K_M` when `/api/tags`
     /// lists it, else an actionable Vietnamese error telling the main agent to
     /// use the step-by-step browser tools. Unloads any other resident Ollama
     /// decision model (such as the auto-model classifier) before returning an
     /// Ollama client.
     pub async fn resolve_browser_decision(
         &self,
-        settings: Option<&BrowserSettings>,
+        configured: Option<&DecisionBackendRef>,
     ) -> Result<Arc<dyn DecisionClient>, String> {
         if let Some(override_backend) = &self.inner.decision_backend_override {
             return Ok(Arc::clone(override_backend));
         }
 
-        let configured = settings.and_then(|browser| browser.driver_decision.as_ref());
         let driver = match configured {
             Some(driver) => driver.clone(),
             None => {

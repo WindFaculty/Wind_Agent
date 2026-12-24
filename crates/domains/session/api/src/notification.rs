@@ -1,14 +1,17 @@
 use crate::{
-    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SearchBackend,
-    SessionMode, SpecTask, ToolKind, ToolStatus, TurnState,
+    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SessionMode, SpecTask,
+    ToolKind, ToolStatus, TurnState,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use windagent_extension_api::{HookOutcome, SkillSource};
-use windagent_gateway_api::{ModelEffective, ModelTier, Protocol, RoutingCause, RoutingSource};
+use windagent_gateway_api::VerdictKind;
+use windagent_gateway_api::{
+    ModelEffective, ModelTier, Protocol, RoutingCause, RoutingSource, SearchCitation,
+};
 use windagent_memory_api::{MemoryAction, MemoryScope};
 use windagent_policy_api::{
-    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, VerdictKind,
+    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
 };
 use windagent_types::{
     CallId, ChangeSetId, ContentRef, Event, ItemId, ModelId, ModelRef, ProviderId, RequestId,
@@ -30,21 +33,6 @@ pub struct TokenUsage {
 pub struct TodoItem {
     pub text: String,
     pub done: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SearchCitation {
-    pub n: SafeU64,
-    pub title: String,
-    pub url: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub date: Option<String>,
-    pub backend: SearchBackend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -212,7 +200,7 @@ pub enum SessionUpdate {
         verdict: VerdictKind,
         category: String,
         reason: String,
-        backend: windagent_policy_api::SafetyBackend,
+        backend: windagent_gateway_api::SafetyBackend,
         model: String,
         latency_ms: SafeU64,
         cached: bool,

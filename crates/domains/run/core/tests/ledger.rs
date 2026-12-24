@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use windagent_db::{Db, DbOptions};
-use windagent_run::{InsertRunOutcome, RunLedger, RunRow, SettleFields};
+use windagent_run::{RunLedger, RunRow, SettleFields};
 use windagent_run_api::{MergeState, RunIsolation};
 use windagent_session_api::SessionMode;
 use windagent_types::{RunId, RunState, ScheduleId, WorkspaceId};
@@ -112,31 +112,6 @@ fn only_the_current_attempt_settles_a_run() {
     assert!(ledger.settle_run(&id, "t", &done, 20).expect("settle"));
     let row = ledger.get_run(&id).expect("get").expect("row");
     assert_eq!((row.state, row.claim_token), (RunState::Done, None));
-}
-
-#[test]
-fn run_now_asks_the_schedule_owner_and_refuses_a_second_active_run() {
-    let (ledger, _dir) = ledger();
-    let first = run("a1", "a", 1, RunIsolation::Shared);
-    assert_eq!(
-        ledger
-            .insert_run_now(&first, |_, _| Ok(false))
-            .expect("gone"),
-        InsertRunOutcome::ScheduleMissing
-    );
-    assert_eq!(
-        ledger
-            .insert_run_now(&first, |_, _| Ok(true))
-            .expect("first"),
-        InsertRunOutcome::Inserted
-    );
-    let second = run("a2", "a", 2, RunIsolation::Shared);
-    assert_eq!(
-        ledger
-            .insert_run_now(&second, |_, _| Ok(true))
-            .expect("second"),
-        InsertRunOutcome::Active(Box::new(first))
-    );
 }
 
 #[test]

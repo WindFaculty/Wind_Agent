@@ -32,6 +32,7 @@ use windagent_policy::{
 };
 use windagent_policy_api::PermissionCategory;
 use windagent_redaction::redact_secrets;
+use windagent_run::{ClaimedRun, RunError, RunExecutor, RunRow, SettleFields, WorktreeRow};
 use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};
@@ -49,7 +50,7 @@ use crate::{
         worktrees::{discard_worktree_by_id, is_reparse_point},
     },
     scheduler::Schedules,
-    scheduler::{ClaimedRun, RunExecutor, RunRow, SettleFields, WorktreeRow, company},
+    scheduler::company,
     sessions::SessionActor,
     subagents::{Worktree, create_worktree_from_head, merge_worktree_changes},
 };
@@ -873,7 +874,7 @@ impl BackgroundExecutor {
         // schedule `employee_id` column, then the legacy prompt
         // marker, then none. No claimable task settles the heartbeat
         // run Done/no_work without a model call.
-        let schedule_row = state.scheduler.schedule_row(&run.schedule_id).ok();
+        let schedule_row = state.scheduler.schedules.row(&run.schedule_id).ok();
         let resolved = company::resolve_run_employee(
             schedule_row
                 .as_ref()
@@ -1087,7 +1088,7 @@ impl BackgroundExecutor {
                 let wt_id = uuid::Uuid::new_v4().to_string();
                 let wt_path = state.profile_root.root().join("worktrees").join(&wt_id);
                 let now = now_ms();
-                if let Err(error) = state.scheduler.insert_worktree(&WorktreeRow {
+                if let Err(error) = state.scheduler.store().insert_worktree(&WorktreeRow {
                     worktree_id: wt_id.clone(),
                     run_id: Some(run.id.clone()),
                     workspace_id: Some(main_workspace_id.clone()),
@@ -1104,15 +1105,16 @@ impl BackgroundExecutor {
                     .scheduler
                     .record_attempt_session(&run.id, &token, None, Some(&wt_id))
                 {
-                    let _ = state.scheduler.delete_worktree(&wt_id);
+                    let _ = state.scheduler.store().delete_worktree(&wt_id);
                     return None;
                 }
                 match create_worktree_from_head(&state, &main_workspace, &wt_id, &cancel).await {
                     Ok(created) => {
                         let _ = state
                             .scheduler
+                            .store()
                             .set_worktree_base_sha(&wt_id, &created.base_head_sha);
-                        let _ = state.scheduler.update_worktree_state(
+                        let _ = state.scheduler.store().update_worktree_state(
                             &wt_id,
                             WorktreeState::Ready,
                             None,
@@ -1136,7 +1138,7 @@ impl BackgroundExecutor {
                     }
                     Err(error) => {
                         if matches!(wt_path.try_exists(), Ok(false)) {
-                            let _ = state.scheduler.delete_worktree(&wt_id);
+                            let _ = state.scheduler.store().delete_worktree(&wt_id);
                         } else {
                             let _ = discard_worktree_by_id(&state, &wt_id).await;
                         }
@@ -1508,7 +1510,7 @@ impl BackgroundExecutor {
                 .request_approval(&run.id, &token, &pending, &fields)
             {
                 Ok(_) => emit_approvals_changed(&state).await,
-                Err(crate::scheduler::SchedulerError::ClaimLost { .. }) => {
+                Err(RunError::ClaimLost { .. }) => {
                     if let Some(id) = &worktree_id {
                         let _ = discard_worktree_by_id(&state, id).await;
                     }
@@ -1703,7 +1705,7 @@ impl BackgroundExecutor {
                             None,
                         );
                         if let Some(id) = &worktree_id {
-                            let _ = state.scheduler.update_worktree_state(
+                            let _ = state.scheduler.store().update_worktree_state(
                                 id,
                                 WorktreeState::Leftover,
                                 None,
@@ -1737,7 +1739,7 @@ impl BackgroundExecutor {
                                 stop_reason = Some(error.clone());
                                 error_text = Some(error);
                                 if let Some(id) = &worktree_id {
-                                    let _ = state.scheduler.update_worktree_state(
+                                    let _ = state.scheduler.store().update_worktree_state(
                                         id,
                                         WorktreeState::Leftover,
                                         None,
@@ -1768,7 +1770,7 @@ impl BackgroundExecutor {
                             None,
                         );
                         if let Some(id) = &worktree_id {
-                            let _ = state.scheduler.update_worktree_state(
+                            let _ = state.scheduler.store().update_worktree_state(
                                 id,
                                 WorktreeState::Leftover,
                                 None,
@@ -1937,14 +1939,14 @@ impl BackgroundExecutor {
             if state_marker == RunState::Cancelled {
                 let _ = discard_worktree_by_id(&state, &wt_id).await;
             } else if state_marker != RunState::Done {
-                let _ = state.scheduler.update_worktree_state(
+                let _ = state.scheduler.store().update_worktree_state(
                     &wt_id,
                     WorktreeState::Leftover,
                     None,
                     Some(now_ms()),
                 );
             } else {
-                let _ = state.scheduler.update_worktree_state(
+                let _ = state.scheduler.store().update_worktree_state(
                     &wt_id,
                     WorktreeState::Merging,
                     None,
@@ -1973,7 +1975,7 @@ impl BackgroundExecutor {
                                 }
                             );
                         }
-                        let _ = state.scheduler.update_worktree_state(
+                        let _ = state.scheduler.store().update_worktree_state(
                             &wt_id,
                             WorktreeState::Merging,
                             fields.changeset_id.as_ref(),
@@ -1996,7 +1998,7 @@ impl BackgroundExecutor {
                         state_marker = RunState::Failed;
                         stop_reason = Some("merge_conflict".to_string());
                         error_text = Some(merge_note.clone());
-                        let _ = state.scheduler.update_worktree_state(
+                        let _ = state.scheduler.store().update_worktree_state(
                             &wt_id,
                             WorktreeState::Ready,
                             None,
@@ -2040,10 +2042,8 @@ impl BackgroundExecutor {
         drop(execution_guard);
         let result = state.scheduler.settle(&run.id, &token, fields);
         drop(mutation);
-        if matches!(
-            result,
-            Err(crate::scheduler::SchedulerError::ClaimLost { .. })
-        ) && let Some(id) = &worktree_id
+        if matches!(result, Err(RunError::ClaimLost { .. }))
+            && let Some(id) = &worktree_id
         {
             let _ = discard_worktree_by_id(&state, id).await;
         }
@@ -2098,7 +2098,7 @@ fn company_context_pack(
         };
         let mut body = dependency.brief.clone();
         if let Some(worktree_id) = &dependency.worktree_id
-            && let Ok(Some(row)) = state.scheduler.get_worktree(worktree_id)
+            && let Ok(Some(row)) = state.scheduler.store().get_worktree(worktree_id)
         {
             let report = Path::new(&row.path)
                 .join(".windagent/out")
@@ -2149,7 +2149,7 @@ fn open_existing_worktree(
     worktree_id: &str,
     before_task_id: &CompanyTaskId,
 ) -> Option<Worktree> {
-    let row = state.scheduler.get_worktree(worktree_id).ok()??;
+    let row = state.scheduler.store().get_worktree(worktree_id).ok()??;
     if row.state == WorktreeState::Discarded {
         return None;
     }
@@ -2357,6 +2357,7 @@ pub(crate) async fn merge_company_worktree(
 ) -> Result<Option<windagent_types::ChangeSetId>, String> {
     let row = state
         .scheduler
+        .store()
         .get_worktree(worktree_id)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "company_worktree_missing".to_string())?;
@@ -2500,7 +2501,7 @@ async fn git_worktree_inventory(
 /// no longer live become `leftover`. Dangling `creating` rows without a directory are dropped,
 /// and unregistered directories are listed as leftovers.
 pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
-    let rows = state.scheduler.list_worktrees().unwrap_or_default();
+    let rows = state.scheduler.store().list_worktrees().unwrap_or_default();
     let inventory = git_worktree_inventory(state, &rows).await;
     let mut known_paths = HashSet::new();
     for row in &rows {
@@ -2517,9 +2518,9 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
                 continue;
             }
             if row.state == WorktreeState::Creating {
-                let _ = state.scheduler.delete_worktree(&row.worktree_id);
+                let _ = state.scheduler.store().delete_worktree(&row.worktree_id);
             } else {
-                let _ = state.scheduler.update_worktree_state(
+                let _ = state.scheduler.store().update_worktree_state(
                     &row.worktree_id,
                     WorktreeState::Discarded,
                     None,
@@ -2539,7 +2540,7 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
             Some(RunState::Running) => {}
             Some(RunState::NeedsApproval) if row.state == WorktreeState::Ready && registered => {}
             _ => {
-                let _ = state.scheduler.update_worktree_state(
+                let _ = state.scheduler.store().update_worktree_state(
                     &row.worktree_id,
                     WorktreeState::Leftover,
                     None,
@@ -2562,10 +2563,18 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if id.is_empty() || state.scheduler.get_worktree(&id).ok().flatten().is_some() {
+            if id.is_empty()
+                || state
+                    .scheduler
+                    .store()
+                    .get_worktree(&id)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            {
                 continue;
             }
-            let _ = state.scheduler.insert_worktree(&WorktreeRow {
+            let _ = state.scheduler.store().insert_worktree(&WorktreeRow {
                 worktree_id: id,
                 run_id: None,
                 workspace_id: None,

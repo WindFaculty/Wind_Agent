@@ -7,9 +7,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{ContextSettings, WebSearchSettings};
+use crate::settings::ContextSettings;
 use windagent_extension_api::SkillsSettings;
 use windagent_gateway_api::Protocol;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdateNotification, TurnState};
 use windagent_types::{ModelRef, SafeU64, SessionId, TurnId};
 use windagent_workspace_api::WorkspaceUpdateNotification;

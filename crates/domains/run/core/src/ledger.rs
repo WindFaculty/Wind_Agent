@@ -5,7 +5,7 @@
 
 use windagent_db::rusqlite::{self, Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_db::{DbResult, enum_text, json_or_default, opt_u64, to_i64, to_safe, to_u64};
-use windagent_run_api::{MergeState, PendingApproval, RunDetail, RunIsolation, RunSummary};
+use windagent_run_api::{MergeState, NewRun, PendingApproval, RunDetail, RunIsolation, RunSummary};
 use windagent_session_api::SessionMode;
 use windagent_types::{
     ChangeSetId, ItemId, ModelRef, RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
@@ -57,6 +57,48 @@ pub struct RunRow {
     pub error: Option<String>,
     pub started_at_ms: Option<i64>,
     pub finished_at_ms: Option<i64>,
+}
+
+impl From<&NewRun> for RunRow {
+    fn from(run: &NewRun) -> Self {
+        Self {
+            id: run.id.clone(),
+            schedule_id: run.schedule_id.clone(),
+            workspace_id: run.workspace_id.clone(),
+            state: RunState::Queued,
+            due_at_ms: run.due_at_ms,
+            catch_up: run.catch_up,
+            session_id: None,
+            attempt: 1,
+            claim_token: None,
+            pending_approval: None,
+            preapproved_keys: Vec::new(),
+            queue_order_at_ms: run.queue_order_at_ms,
+            prompt: run.prompt.clone(),
+            model_ref: run.model_ref.clone(),
+            mode: run.mode,
+            isolation: run.isolation,
+            delegate_agents: run.delegate_agents.clone(),
+            mcp_servers: run.mcp_servers.clone(),
+            per_run_max_turns: run.per_run_max_turns,
+            per_run_max_tokens: run.per_run_max_tokens,
+            per_run_timeout_secs: run.per_run_timeout_secs,
+            lease_expires_at_ms: None,
+            heartbeat_at_ms: None,
+            checkpoint_id: None,
+            summary_item_id: None,
+            worktree_id: None,
+            changeset_id: None,
+            merge_state: MergeState::None,
+            turns_used: 0,
+            tokens_used: 0,
+            spent_usd: "0".to_string(),
+            stop_reason: None,
+            error: None,
+            started_at_ms: None,
+            finished_at_ms: None,
+        }
+    }
 }
 
 impl RunRow {
@@ -161,14 +203,6 @@ impl Default for SettleFields {
             spent_usd: None,
         }
     }
-}
-
-/// Result of an atomic run-now insert.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InsertRunOutcome {
-    Inserted,
-    ScheduleMissing,
-    Active(Box<RunRow>),
 }
 
 /// The run of a schedule that is queued, running or waiting for approval.
@@ -290,27 +324,6 @@ pub fn insert_run(conn: &Connection, run: &RunRow) -> DbResult<()> {
 }
 
 impl RunLedger {
-    /// Inserts a run-now row only if the schedule still exists and has
-    /// no active run, checked inside the same IMMEDIATE transaction.
-    /// `schedule_exists` answers for the domain that owns schedules.
-    pub fn insert_run_now(
-        &self,
-        run: &RunRow,
-        schedule_exists: impl FnOnce(&Connection, &ScheduleId) -> DbResult<bool>,
-    ) -> DbResult<InsertRunOutcome> {
-        let mut conn = self.lock()?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !schedule_exists(&tx, &run.schedule_id)? {
-            return Ok(InsertRunOutcome::ScheduleMissing);
-        }
-        if let Some(active) = active_run(&tx, &run.schedule_id)? {
-            return Ok(InsertRunOutcome::Active(Box::new(active)));
-        }
-        insert_run(&tx, run)?;
-        tx.commit()?;
-        Ok(InsertRunOutcome::Inserted)
-    }
-
     pub fn insert_run(&self, run: &RunRow) -> DbResult<()> {
         let conn = self.lock()?;
         insert_run(&conn, run)

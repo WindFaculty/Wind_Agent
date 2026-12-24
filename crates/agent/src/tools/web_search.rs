@@ -15,9 +15,10 @@ use windagent_gateway::search::{
     BrowserSearchBackend, BrowserSearchError, MAX_RESULT_BYTES, MAX_RESULTS_LIMIT, SearchClient,
     SearchClientConfig, SearchEntry, SearchError, SearchRequest, backend_name,
 };
+use windagent_gateway_api::SearchBackend;
 use windagent_policy::Action;
 use windagent_redaction::redact_secrets;
-use windagent_session_api::{SearchBackend, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_types::SessionId;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

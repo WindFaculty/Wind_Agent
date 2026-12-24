@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
-use windagent_agent_api::{ContextSettings, WebSearchSettings};
+use windagent_agent_api::ContextSettings;
 use windagent_desktop_api::BrowserSettings;
 use windagent_extension_api::SkillsSettings;
 use windagent_gateway::{
@@ -17,6 +17,7 @@ use windagent_gateway::{
     Part, ReasoningEffort, ToolSpec,
 };
 use windagent_gateway_api::Protocol;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
 use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,

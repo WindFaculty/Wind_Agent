@@ -12,7 +12,6 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use common::TempDir;
 use serde_json::{Value, json};
-use windagent_desktop_api::BrowserSettings;
 use windagent_gateway::{
     DecisionAnswer, DecisionQuestion, DecisionRequest, Gateway, GatewayConfig, MemoryCredentials,
     NoopUsageSink,
@@ -235,16 +234,12 @@ async fn browser_decision_cloud_backend_only_when_configured_and_key_present() {
         .with_gpu_probe(false);
     let gateway = Gateway::new(config, creds.clone(), Arc::new(NoopUsageSink)).expect("gateway");
 
-    let settings = BrowserSettings {
-        enabled: true,
-        driver_decision: Some(DecisionBackendRef {
-            backend: DecisionBackend::Gemini,
-            model: "gemini-decision-1".to_string(),
-        }),
-        max_steps: SafeU64::new(40),
+    let driver = DecisionBackendRef {
+        backend: DecisionBackend::Gemini,
+        model: "gemini-decision-1".to_string(),
     };
 
-    let missing_key_err = match gateway.resolve_browser_decision(Some(&settings)).await {
+    let missing_key_err = match gateway.resolve_browser_decision(Some(&driver)).await {
         Ok(_) => panic!("cloud backend without key must error"),
         Err(err) => err,
     };
@@ -252,7 +247,7 @@ async fn browser_decision_cloud_backend_only_when_configured_and_key_present() {
 
     creds.insert(&ProviderId::from("gemini"), "AIza-fake-test-key");
     let client = gateway
-        .resolve_browser_decision(Some(&settings))
+        .resolve_browser_decision(Some(&driver))
         .await
         .expect("configured Gemini backend with key should resolve");
     assert_eq!(client.backend(), DecisionBackend::Gemini);

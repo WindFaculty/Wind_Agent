@@ -12,10 +12,10 @@ use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_agent_api::WebSearchSettings;
+use windagent_gateway_api::WebSearchSettings;
+use windagent_gateway_api::{SearchBackend, SearchCitation};
 use windagent_platform::time::local_today;
 use windagent_redaction::{redact_secrets, register_secret};
-use windagent_session_api::{SearchBackend, SearchCitation};
 use windagent_types::{ProviderId, SafeU64};
 use zeroize::Zeroizing;
 
