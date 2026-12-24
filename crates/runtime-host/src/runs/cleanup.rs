@@ -29,7 +29,7 @@ use windagent_types::{ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, RunState
 use crate::git::repo::run_git;
 use crate::runs::Runs;
 use crate::work::WorkStore;
-use crate::work::worktrees::WorktreeRow;
+use windagent_run::WorktreeRow;
 
 /// Preview tokens expire after ten minutes and are single-use.
 pub const PREVIEW_TTL_MS: u64 = 10 * 60 * 1000;

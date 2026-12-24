@@ -93,6 +93,7 @@ windagent-runtime-host = [
   "windagent-preview",
   "windagent-protocol",
   "windagent-rpc",
+  "windagent-run",
   "windagent-store",
   "windagent-vm",
   "windagent-vm-activity",

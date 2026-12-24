@@ -14,7 +14,7 @@ use crate::orchestration::Orchestrator;
 use crate::runs::worktrees::discard_worktree_by_id;
 use crate::subagents::{Worktree, create_worktree_from_head};
 use crate::work::WorkStore;
-use crate::work::worktrees::WorktreeRow;
+use windagent_run::WorktreeRow;
 
 use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{WorkerCleanup, WorkerExecutor, WorkerWorktree};

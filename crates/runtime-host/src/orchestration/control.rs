@@ -32,7 +32,7 @@ use super::tokens::{self, WorkerToken};
 use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
 use crate::orchestration::Orchestrator;
-use crate::runs::slots::{ParallelSlots, SlotKey};
+use windagent_run::{ParallelSlots, SlotKey};
 use crate::work::WorkStore;
 use crate::work::orchestration::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,

@@ -8,7 +8,7 @@ use windagent_scm_api::WorktreeState;
 use windagent_store::now_ms;
 use windagent_types::WorkspaceId;
 
-use crate::work::runs::RunRow;
+use windagent_run::RunRow;
 
 pub(crate) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]

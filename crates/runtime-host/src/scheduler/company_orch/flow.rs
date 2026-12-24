@@ -53,8 +53,8 @@ use crate::work::orchestration::{
     finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
     new_orch_run_id, new_orch_task_id, release_company_review_claim,
 };
-use crate::work::runs::RunRow;
 use crate::work::{StoreError, WorkStore};
+use windagent_run::RunRow;
 
 fn now_i64() -> i64 {
     now_ms().max(0)
@@ -1871,9 +1871,9 @@ pub(crate) async fn decide_company_approval_core(
                                 now_safe,
                             )?;
                             if !finalized {
-                                return Err(StoreError::Io(std::io::Error::other(
-                                    "company approval claim was lost before finalize",
-                                )));
+                                return Err(StoreError::Rejected(
+                                    "company approval claim was lost before finalize".to_owned(),
+                                ));
                             }
                             tx.commit()?;
                             Ok(())
@@ -1901,9 +1901,9 @@ pub(crate) async fn decide_company_approval_core(
                     now_safe,
                 )?;
                 if !finalized {
-                    return Err(StoreError::Io(std::io::Error::other(
-                        "company approval claim was lost before finalize",
-                    )));
+                    return Err(StoreError::Rejected(
+                        "company approval claim was lost before finalize".to_owned(),
+                    ));
                 }
                 tx.commit()?;
                 Ok(())
@@ -1938,9 +1938,9 @@ pub(crate) async fn decide_company_approval_core(
                     now_safe,
                 )?;
                 if !finalized {
-                    return Err(StoreError::Io(std::io::Error::other(
-                        "company approval claim was lost before finalize",
-                    )));
+                    return Err(StoreError::Rejected(
+                        "company approval claim was lost before finalize".to_owned(),
+                    ));
                 }
                 tx.commit()?;
                 Ok(())

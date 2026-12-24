@@ -575,7 +575,7 @@ fn seventh_run_queues_and_kill_recovers_without_orphan_worktrees() {
     let worktrees = profile.root().join("worktrees");
     fs::create_dir(worktrees.join("unregistered")).unwrap();
     registry
-        .insert_worktree(&windagent_runtime_host::work::worktrees::WorktreeRow {
+        .insert_worktree(&windagent_run::WorktreeRow {
             worktree_id: "missing".to_string(),
             run_id: None,
             workspace_id: None,

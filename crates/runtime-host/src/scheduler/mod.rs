@@ -37,11 +37,11 @@ use windagent_setting_api::{BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECON
 use windagent_types::{RunId, RunState, ScheduleId, SessionId, WorkspaceId};
 
 use crate::base::clock::Clock;
-use crate::runs::slots::{ParallelSlots, SlotGuard};
 use crate::work::WorkStore;
-use crate::work::runs::{DecideOutcome, InsertRunOutcome, RunRow, SettleFields};
 use crate::work::schedules::{MaterializeOutcome, ScheduleRow};
-use crate::work::worktrees::WorktreeRow;
+use windagent_run::WorktreeRow;
+use windagent_run::{DecideOutcome, InsertRunOutcome, RunRow, SettleFields};
+use windagent_run::{ParallelSlots, SlotGuard};
 
 /// One claimed attempt handed to the executor.
 #[derive(Debug, Clone)]
@@ -507,7 +507,7 @@ impl Scheduler {
     pub fn run_now(&self, id: &ScheduleId) -> Result<RunId, SchedulerError> {
         let schedule = self.schedule_row(id)?;
         let now = self.clock.wall_ms();
-        let run = RunRow::from_schedule(&schedule, RunId::new(new_id("run")), now, false, now);
+        let run = schedule.queued_run(RunId::new(new_id("run")), now, false, now);
         let run_id = run.id.clone();
         // Existence + active-run check and the insert share one
         // transaction, so a concurrent delete/materialize cannot race.

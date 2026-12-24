@@ -15,6 +15,7 @@ members = [
     "crates/domains/orchestration/api",
     "crates/domains/policy/api",
     "crates/domains/run/api",
+    "crates/domains/run/core",
     "crates/domains/schedule/api",
     "crates/domains/scm/api",
     "crates/domains/session/api",
@@ -120,6 +121,7 @@ windagent-events = { path = "crates/foundation/events" }
 windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-memory = { path = "crates/domains/memory/core" }
+windagent-run = { path = "crates/domains/run/core" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
 windagent-platform = { path = "crates/foundation/platform" }

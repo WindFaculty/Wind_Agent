@@ -90,7 +90,7 @@ mod run_state;
 mod run_turn;
 mod run_wait;
 use crate::orchestration::Orchestrator;
-use crate::runs::slots::SlotGuard;
+use windagent_run::SlotGuard;
 use crate::runs::worktrees::discard_worktree_by_id;
 use crate::subagents::{Worktree, merge_worktree_changes};
 use crate::work::WorkStore;

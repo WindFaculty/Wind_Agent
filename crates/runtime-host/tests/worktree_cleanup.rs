@@ -11,8 +11,8 @@ use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskState, OrchWorker,
     OrchWorkerState,
 };
+use windagent_run::WorktreeRow;
 use windagent_runtime_host::work::WorkStore;
-use windagent_runtime_host::work::worktrees::WorktreeRow;
 use windagent_scm_api::WorktreeState;
 use windagent_store::ProfileRoot;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, RunId, SafeU64, SessionId};

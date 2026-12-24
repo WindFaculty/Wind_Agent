@@ -6157,7 +6157,10 @@ name = "windagent-db"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6280,6 +6283,7 @@ dependencies = [
  "windagent-agent-api",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-orchestration-api",
  "windagent-policy",
  "windagent-redaction",
  "windagent-session-api",
@@ -6481,6 +6485,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-run"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windagent-db",
+ "windagent-orchestration-api",
+ "windagent-run-api",
+ "windagent-scm-api",
+ "windagent-session-api",
+ "windagent-setting-api",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-run-api"
 version = "0.1.0"
 dependencies = [
@@ -6530,6 +6550,7 @@ dependencies = [
  "windagent-code-api",
  "windagent-codegraph",
  "windagent-company-api",
+ "windagent-db",
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-disk",
@@ -6551,6 +6572,7 @@ dependencies = [
  "windagent-protocol",
  "windagent-redaction",
  "windagent-rpc",
+ "windagent-run",
  "windagent-run-api",
  "windagent-runtime-host",
  "windagent-schedule-api",

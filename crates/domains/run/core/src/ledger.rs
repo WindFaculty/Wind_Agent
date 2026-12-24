@@ -3,65 +3,17 @@
 //! Every change is a short guarded update; claim and settle match on
 //! `claim_token`, so a stale attempt can never overwrite a newer one.
 
-use super::schedules::{ScheduleRow, schedule_by_id};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_run_api::{ApprovalEntry, MergeState, PendingApproval, RunDetail, RunIsolation};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, TransactionBehavior, params};
+use windagent_db::{DbResult, enum_text, json_or_default, opt_u64, to_i64, to_safe, to_u64};
+use windagent_run_api::{MergeState, PendingApproval, RunDetail, RunIsolation, RunSummary};
 use windagent_session_api::SessionMode;
 use windagent_types::{
-    CompanyTaskId, EmployeeId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId,
+    ChangeSetId, ItemId, ModelRef, RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
 };
 
-use super::*;
+use crate::store::RunLedger;
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS runs (
-    id TEXT PRIMARY KEY,
-    schedule_id TEXT NOT NULL,
-    state TEXT NOT NULL,
-    due_at_ms INTEGER NOT NULL,
-    catch_up INTEGER NOT NULL,
-    session_id TEXT,
-    attempt INTEGER NOT NULL,
-    claim_token TEXT,
-    pending_approval TEXT,
-    preapproved_keys TEXT NOT NULL,
-    queue_order_at_ms INTEGER NOT NULL,
-    prompt TEXT NOT NULL,
-    model_ref TEXT,
-    workspace_id TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    isolation TEXT NOT NULL,
-    delegate_agents TEXT NOT NULL,
-    mcp_servers TEXT NOT NULL,
-    per_run_max_turns INTEGER,
-    per_run_max_tokens INTEGER,
-    per_run_timeout_secs INTEGER,
-    lease_expires_at_ms INTEGER,
-    heartbeat_at_ms INTEGER,
-    checkpoint_id TEXT,
-    summary_item_id TEXT,
-    worktree_id TEXT,
-    changeset_id TEXT,
-    merge_state TEXT NOT NULL,
-    turns_used INTEGER NOT NULL,
-    tokens_used INTEGER NOT NULL,
-    spent_usd TEXT NOT NULL,
-    stop_reason TEXT,
-    error TEXT,
-    started_at_ms INTEGER,
-    finished_at_ms INTEGER
-);
-CREATE INDEX IF NOT EXISTS runs_state_queue ON runs(state, queue_order_at_ms, id);
-CREATE INDEX IF NOT EXISTS runs_schedule_state ON runs(schedule_id, state);
-CREATE INDEX IF NOT EXISTS runs_workspace_state ON runs(workspace_id, state);
-";
-
-pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    Ok(())
-}
-
-pub(super) const RUN_COLUMNS: &str = "id, schedule_id, state, due_at_ms, catch_up, session_id, attempt, \
+const RUN_COLUMNS: &str = "id, schedule_id, state, due_at_ms, catch_up, session_id, attempt, \
     claim_token, pending_approval, preapproved_keys, queue_order_at_ms, prompt, model_ref, \
     workspace_id, mode, isolation, delegate_agents, mcp_servers, per_run_max_turns, \
     per_run_max_tokens, per_run_timeout_secs, lease_expires_at_ms, heartbeat_at_ms, \
@@ -94,9 +46,9 @@ pub struct RunRow {
     pub lease_expires_at_ms: Option<i64>,
     pub heartbeat_at_ms: Option<i64>,
     pub checkpoint_id: Option<String>,
-    pub summary_item_id: Option<windagent_types::ItemId>,
+    pub summary_item_id: Option<ItemId>,
     pub worktree_id: Option<String>,
-    pub changeset_id: Option<windagent_types::ChangeSetId>,
+    pub changeset_id: Option<ChangeSetId>,
     pub merge_state: MergeState,
     pub turns_used: u64,
     pub tokens_used: u64,
@@ -108,24 +60,24 @@ pub struct RunRow {
 }
 
 impl RunRow {
-    pub fn to_summary(&self) -> windagent_run_api::RunSummary {
-        windagent_run_api::RunSummary {
+    pub fn to_summary(&self) -> RunSummary {
+        RunSummary {
             id: self.id.clone(),
             schedule_id: self.schedule_id.clone(),
             workspace_id: self.workspace_id.clone(),
             state: self.state,
-            due_at_ms: num_i64(self.due_at_ms),
+            due_at_ms: to_safe(self.due_at_ms),
             catch_up: self.catch_up,
             session_id: self.session_id.clone(),
-            attempt: num(self.attempt),
-            turns_used: num(self.turns_used),
-            tokens_used: num(self.tokens_used),
+            attempt: SafeU64::saturating(self.attempt),
+            turns_used: SafeU64::saturating(self.turns_used),
+            tokens_used: SafeU64::saturating(self.tokens_used),
             spent_usd: self.spent_usd.clone(),
             merge_state: self.merge_state,
             stop_reason: self.stop_reason.clone(),
             error: self.error.clone(),
-            started_at_ms: self.started_at_ms.map(num_i64),
-            finished_at_ms: self.finished_at_ms.map(num_i64),
+            started_at_ms: self.started_at_ms.map(to_safe),
+            finished_at_ms: self.finished_at_ms.map(to_safe),
         }
     }
 
@@ -135,18 +87,18 @@ impl RunRow {
             schedule_id: self.schedule_id.clone(),
             workspace_id: self.workspace_id.clone(),
             state: self.state,
-            due_at_ms: num_i64(self.due_at_ms),
+            due_at_ms: to_safe(self.due_at_ms),
             catch_up: self.catch_up,
             session_id: self.session_id.clone(),
-            attempt: num(self.attempt),
-            turns_used: num(self.turns_used),
-            tokens_used: num(self.tokens_used),
+            attempt: SafeU64::saturating(self.attempt),
+            turns_used: SafeU64::saturating(self.turns_used),
+            tokens_used: SafeU64::saturating(self.tokens_used),
             spent_usd: self.spent_usd.clone(),
             merge_state: self.merge_state,
             stop_reason: self.stop_reason.clone(),
             error: self.error.clone(),
-            started_at_ms: self.started_at_ms.map(num_i64),
-            finished_at_ms: self.finished_at_ms.map(num_i64),
+            started_at_ms: self.started_at_ms.map(to_safe),
+            finished_at_ms: self.finished_at_ms.map(to_safe),
             prompt: self.prompt.clone(),
             model_ref: self.model_ref.clone(),
             mode: self.mode,
@@ -160,53 +112,6 @@ impl RunRow {
             changeset_id: self.changeset_id.clone(),
             activity: None,
             leftover_worktrees: Vec::new(),
-        }
-    }
-
-    /// Snapshot of the schedule configuration at materialize time.
-    pub fn from_schedule(
-        schedule: &ScheduleRow,
-        run_id: RunId,
-        due_at_ms: i64,
-        catch_up: bool,
-        queue_order_at_ms: i64,
-    ) -> Self {
-        Self {
-            id: run_id,
-            schedule_id: schedule.id.clone(),
-            workspace_id: schedule.workspace_id.clone(),
-            state: RunState::Queued,
-            due_at_ms,
-            catch_up,
-            session_id: None,
-            attempt: 1,
-            claim_token: None,
-            pending_approval: None,
-            preapproved_keys: Vec::new(),
-            queue_order_at_ms,
-            prompt: schedule.prompt.clone(),
-            model_ref: schedule.model_ref.clone(),
-            mode: schedule.mode,
-            isolation: schedule.isolation,
-            delegate_agents: schedule.delegate_agents.clone(),
-            mcp_servers: schedule.mcp_servers.clone(),
-            per_run_max_turns: schedule.per_run_max_turns,
-            per_run_max_tokens: schedule.per_run_max_tokens,
-            per_run_timeout_secs: schedule.per_run_timeout_secs,
-            lease_expires_at_ms: None,
-            heartbeat_at_ms: None,
-            checkpoint_id: None,
-            summary_item_id: None,
-            worktree_id: None,
-            changeset_id: None,
-            merge_state: MergeState::None,
-            turns_used: 0,
-            tokens_used: 0,
-            spent_usd: "0".to_string(),
-            stop_reason: None,
-            error: None,
-            started_at_ms: None,
-            finished_at_ms: None,
         }
     }
 }
@@ -230,9 +135,9 @@ pub struct SettleFields {
     pub error: Option<String>,
     pub session_id: Option<SessionId>,
     pub checkpoint_id: Option<String>,
-    pub summary_item_id: Option<windagent_types::ItemId>,
+    pub summary_item_id: Option<ItemId>,
     pub worktree_id: Option<String>,
-    pub changeset_id: Option<windagent_types::ChangeSetId>,
+    pub changeset_id: Option<ChangeSetId>,
     pub merge_state: Option<MergeState>,
     pub turns_used: Option<u64>,
     pub tokens_used: Option<u64>,
@@ -266,10 +171,8 @@ pub enum InsertRunOutcome {
     Active(Box<RunRow>),
 }
 
-pub(super) fn active_run_in(
-    conn: &Connection,
-    schedule_id: &ScheduleId,
-) -> StoreResult<Option<RunRow>> {
+/// The run of a schedule that is queued, running or waiting for approval.
+pub fn active_run(conn: &Connection, schedule_id: &ScheduleId) -> DbResult<Option<RunRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {RUN_COLUMNS} FROM runs \
          WHERE schedule_id=?1 AND state IN ('queued','running','needs_approval') \
@@ -280,7 +183,7 @@ pub(super) fn active_run_in(
         .map_err(Into::into)
 }
 
-pub(super) fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
     let state_text: String = row.get("state")?;
     let mode_text: String = row.get("mode")?;
     let isolation_text: String = row.get("isolation")?;
@@ -303,7 +206,7 @@ pub(super) fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> 
         pending_approval: pending_text
             .as_deref()
             .and_then(|text| serde_json::from_str(text).ok()),
-        preapproved_keys: json_or(&row.get::<_, String>("preapproved_keys")?),
+        preapproved_keys: json_or_default(&row.get::<_, String>("preapproved_keys")?),
         queue_order_at_ms: row.get("queue_order_at_ms")?,
         prompt: row.get("prompt")?,
         model_ref: model_text
@@ -311,17 +214,17 @@ pub(super) fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> 
             .and_then(|text| serde_json::from_str(text).ok()),
         mode: serde_json::from_str(&format!("\"{mode_text}\"")).unwrap_or_default(),
         isolation: serde_json::from_str(&format!("\"{isolation_text}\"")).unwrap_or_default(),
-        delegate_agents: json_or(&row.get::<_, String>("delegate_agents")?),
-        mcp_servers: json_or(&row.get::<_, String>("mcp_servers")?),
+        delegate_agents: json_or_default(&row.get::<_, String>("delegate_agents")?),
+        mcp_servers: json_or_default(&row.get::<_, String>("mcp_servers")?),
         per_run_max_turns: opt_u64(row.get("per_run_max_turns")?),
         per_run_max_tokens: opt_u64(row.get("per_run_max_tokens")?),
         per_run_timeout_secs: opt_u64(row.get("per_run_timeout_secs")?),
         lease_expires_at_ms: row.get("lease_expires_at_ms")?,
         heartbeat_at_ms: row.get("heartbeat_at_ms")?,
         checkpoint_id: row.get("checkpoint_id")?,
-        summary_item_id: summary_text.map(windagent_types::ItemId::new),
+        summary_item_id: summary_text.map(ItemId::new),
         worktree_id: row.get("worktree_id")?,
-        changeset_id: changeset_text.map(windagent_types::ChangeSetId::new),
+        changeset_id: changeset_text.map(ChangeSetId::new),
         merge_state: serde_json::from_str(&format!("\"{merge_text}\"")).unwrap_or_default(),
         turns_used: to_u64(row.get::<_, i64>("turns_used")?),
         tokens_used: to_u64(row.get::<_, i64>("tokens_used")?),
@@ -333,13 +236,18 @@ pub(super) fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> 
     })
 }
 
-pub(super) fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()> {
+fn wire<T: serde::Serialize>(value: &T) -> String {
+    enum_text(value).unwrap_or_default()
+}
+
+/// Adds a run inside the caller's transaction.
+pub fn insert_run(conn: &Connection, run: &RunRow) -> DbResult<()> {
     conn.execute(
         &format!("INSERT INTO runs ({RUN_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35)"),
         params![
             run.id.as_str(),
             run.schedule_id.as_str(),
-            bare(&run.state),
+            wire(&run.state),
             run.due_at_ms,
             i64::from(run.catch_up),
             run.session_id.as_ref().map(|id| id.as_str().to_string()),
@@ -355,8 +263,8 @@ pub(super) fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()>
                 .as_ref()
                 .map(|model| serde_json::to_string(model).unwrap_or_default()),
             run.workspace_id.as_str(),
-            bare(&run.mode),
-            bare(&run.isolation),
+            wire(&run.mode),
+            wire(&run.isolation),
             serde_json::to_string(&run.delegate_agents).unwrap_or_default(),
             serde_json::to_string(&run.mcp_servers).unwrap_or_default(),
             run.per_run_max_turns.map(to_i64),
@@ -368,7 +276,7 @@ pub(super) fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()>
             run.summary_item_id.as_ref().map(|id| id.as_str().to_string()),
             run.worktree_id.clone(),
             run.changeset_id.as_ref().map(|id| id.as_str().to_string()),
-            bare(&run.merge_state),
+            wire(&run.merge_state),
             to_i64(run.turns_used),
             to_i64(run.tokens_used),
             run.spent_usd.as_str(),
@@ -381,29 +289,34 @@ pub(super) fn insert_run_sql(conn: &Connection, run: &RunRow) -> StoreResult<()>
     Ok(())
 }
 
-impl WorkStore {
+impl RunLedger {
     /// Inserts a run-now row only if the schedule still exists and has
     /// no active run, checked inside the same IMMEDIATE transaction.
-    pub fn insert_run_now(&self, run: &RunRow) -> StoreResult<InsertRunOutcome> {
+    /// `schedule_exists` answers for the domain that owns schedules.
+    pub fn insert_run_now(
+        &self,
+        run: &RunRow,
+        schedule_exists: impl FnOnce(&Connection, &ScheduleId) -> DbResult<bool>,
+    ) -> DbResult<InsertRunOutcome> {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if schedule_by_id(&tx, &run.schedule_id)?.is_none() {
+        if !schedule_exists(&tx, &run.schedule_id)? {
             return Ok(InsertRunOutcome::ScheduleMissing);
         }
-        if let Some(active) = active_run_in(&tx, &run.schedule_id)? {
+        if let Some(active) = active_run(&tx, &run.schedule_id)? {
             return Ok(InsertRunOutcome::Active(Box::new(active)));
         }
-        insert_run_sql(&tx, run)?;
+        insert_run(&tx, run)?;
         tx.commit()?;
         Ok(InsertRunOutcome::Inserted)
     }
 
-    pub fn insert_run(&self, run: &RunRow) -> StoreResult<()> {
+    pub fn insert_run(&self, run: &RunRow) -> DbResult<()> {
         let conn = self.lock()?;
-        insert_run_sql(&conn, run)
+        insert_run(&conn, run)
     }
 
-    pub fn get_run(&self, id: &RunId) -> StoreResult<Option<RunRow>> {
+    pub fn get_run(&self, id: &RunId) -> DbResult<Option<RunRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!("SELECT {RUN_COLUMNS} FROM runs WHERE id=?1"))?;
         stmt.query_row(params![id.as_str()], run_from_row)
@@ -417,7 +330,7 @@ impl WorkStore {
         workspace_id: Option<&WorkspaceId>,
         state: Option<RunState>,
         limit: usize,
-    ) -> StoreResult<Vec<RunRow>> {
+    ) -> DbResult<Vec<RunRow>> {
         let conn = self.lock()?;
         let state_text = state.map(|value| enum_text(&value)).transpose()?;
         let mut stmt = conn.prepare(&format!(
@@ -439,7 +352,7 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn runs_in_state(&self, state: RunState) -> StoreResult<Vec<RunRow>> {
+    pub fn runs_in_state(&self, state: RunState) -> DbResult<Vec<RunRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {RUN_COLUMNS} FROM runs WHERE state=?1 ORDER BY queue_order_at_ms, id"
@@ -448,12 +361,12 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn active_run_for_schedule(&self, schedule_id: &ScheduleId) -> StoreResult<Option<RunRow>> {
+    pub fn active_run_for_schedule(&self, schedule_id: &ScheduleId) -> DbResult<Option<RunRow>> {
         let conn = self.lock()?;
-        active_run_in(&conn, schedule_id)
+        active_run(&conn, schedule_id)
     }
 
-    pub fn count_runs_in_state(&self, state: RunState) -> StoreResult<u64> {
+    pub fn count_runs_in_state(&self, state: RunState) -> DbResult<u64> {
         let conn = self.lock()?;
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM runs WHERE state=?1",
@@ -468,12 +381,17 @@ impl WorkStore {
     /// other active run for the schedule, no earlier queued run for the
     /// schedule, and no shared-workspace lock held by another running
     /// shared run. A blocked candidate never blocks later candidates.
-    pub fn eligible_queued(&self) -> StoreResult<Vec<RunRow>> {
+    ///
+    /// `schedule_open` answers for the domain that owns schedules: the
+    /// schedule exists and is switched on.
+    pub fn eligible_queued(
+        &self,
+        schedule_open: impl Fn(&Connection, &ScheduleId) -> DbResult<bool>,
+    ) -> DbResult<Vec<RunRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT r.* FROM runs r \
-             JOIN schedules s ON s.id=r.schedule_id \
-             WHERE r.state='queued' AND s.enabled=1 AND s.paused=0 \
+             WHERE r.state='queued' \
                AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.id<>r.id \
                      AND o.schedule_id=r.schedule_id \
                      AND o.state IN ('running','needs_approval')) \
@@ -487,7 +405,14 @@ impl WorkStore {
              ORDER BY r.queue_order_at_ms, r.id",
         )?;
         let rows = stmt.query_map([], run_from_row)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+        let mut open = Vec::new();
+        for row in rows {
+            let row = row?;
+            if schedule_open(&conn, &row.schedule_id)? {
+                open.push(row);
+            }
+        }
+        Ok(open)
     }
 
     /// Atomic claim: exactly one caller moves the row queued -> running.
@@ -497,7 +422,7 @@ impl WorkStore {
         claim_token: &str,
         wall_now_ms: i64,
         lease_expires_wall_ms: i64,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET state='running', claim_token=?2, lease_expires_at_ms=?3, \
@@ -518,7 +443,7 @@ impl WorkStore {
         claim_token: &str,
         wall_now_ms: i64,
         lease_expires_wall_ms: i64,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET heartbeat_at_ms=?3, lease_expires_at_ms=?4 \
@@ -539,7 +464,7 @@ impl WorkStore {
         claim_token: &str,
         session_id: Option<&SessionId>,
         worktree_id: Option<&str>,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET session_id=COALESCE(?3, session_id), \
@@ -561,7 +486,7 @@ impl WorkStore {
         claim_token: &str,
         fields: &SettleFields,
         finished_at_ms: i64,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET state=?3, stop_reason=COALESCE(?4, stop_reason), \
@@ -588,7 +513,7 @@ impl WorkStore {
                 fields
                     .changeset_id
                     .as_ref()
-                    .map(windagent_types::ChangeSetId::as_str),
+                    .map(ChangeSetId::as_str),
                 fields
                     .merge_state
                     .map(|state| enum_text(&state))
@@ -607,7 +532,7 @@ impl WorkStore {
         claim_token: &str,
         pending: &PendingApproval,
         fields: &SettleFields,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET state='needs_approval', pending_approval=?3, claim_token=NULL, \
@@ -639,7 +564,7 @@ impl WorkStore {
         new_attempt: u64,
         queue_order_at_ms: i64,
         clear_pending: bool,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET state='queued', attempt=?3, queue_order_at_ms=?4, \
@@ -660,7 +585,7 @@ impl WorkStore {
         )? == 1)
     }
 
-    pub fn cancel_run(&self, run_id: &RunId, finished_at_ms: i64) -> StoreResult<bool> {
+    pub fn cancel_run(&self, run_id: &RunId, finished_at_ms: i64) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET state='cancelled', pending_approval=NULL, claim_token=NULL, \
@@ -678,7 +603,7 @@ impl WorkStore {
         session_id: Option<&SessionId>,
         worktree_id: Option<&str>,
         checkpoint_id: Option<&str>,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE runs SET session_id=COALESCE(?3, session_id), \
@@ -703,7 +628,7 @@ impl WorkStore {
         action_key: &str,
         new_attempt: u64,
         wall: i64,
-    ) -> StoreResult<DecideOutcome> {
+    ) -> DbResult<DecideOutcome> {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let row: Option<(String, Option<String>, String)> = tx
@@ -766,7 +691,7 @@ impl WorkStore {
         run_id: &RunId,
         claim_token: &str,
         keys: &[String],
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         if keys.is_empty() {
             return Ok(false);
         }
@@ -801,7 +726,7 @@ impl WorkStore {
         Ok(changed == 1)
     }
 
-    pub fn count_runs_by_state(&self) -> StoreResult<std::collections::BTreeMap<RunState, u64>> {
+    pub fn count_runs_by_state(&self) -> DbResult<std::collections::BTreeMap<RunState, u64>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare("SELECT state, COUNT(*) FROM runs GROUP BY state")?;
         let rows = stmt.query_map([], |row| {
@@ -818,7 +743,7 @@ impl WorkStore {
     }
 
     /// Crash recovery: every still-running row becomes interrupted.
-    pub fn interrupt_running(&self, finished_at_ms: i64) -> StoreResult<u64> {
+    pub fn interrupt_running(&self, finished_at_ms: i64) -> DbResult<u64> {
         let conn = self.lock()?;
         let changed = conn.execute(
             "UPDATE runs SET state='interrupted', pending_approval=NULL, claim_token=NULL, \
@@ -827,33 +752,5 @@ impl WorkStore {
             params![finished_at_ms],
         )?;
         Ok(to_u64(changed as i64))
-    }
-
-    pub(super) fn approval_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalEntry> {
-        let category_text: String = row.get("category")?;
-        Ok(ApprovalEntry {
-            action_key: row.get("action_key")?,
-            run_id: RunId::new(row.get::<_, String>("run_id")?),
-            session_id: row
-                .get::<_, Option<String>>("session_id")?
-                .map(SessionId::new),
-            schedule_id: row
-                .get::<_, Option<String>>("schedule_id")?
-                .map(ScheduleId::new),
-            category: parse_company_enum(&category_text)?,
-            reason: row.get("reason")?,
-            details: row.get("details")?,
-            dispatch_id: None,
-            task_id: row
-                .get::<_, Option<String>>("task_id")?
-                .map(CompanyTaskId::new),
-            review_of: row
-                .get::<_, Option<String>>("review_of")?
-                .map(CompanyTaskId::new),
-            requested_by: row
-                .get::<_, Option<String>>("requested_by")?
-                .map(EmployeeId::new),
-            since_at_ms: num(to_u64(row.get::<_, i64>("since_at_ms")?)),
-        })
     }
 }

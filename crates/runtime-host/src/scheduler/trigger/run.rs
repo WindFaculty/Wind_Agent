@@ -306,6 +306,7 @@ pub(crate) async fn create_run_with_spec(
                             kind: None,
                             isolation,
                             worktree_id: None,
+                            vm_name: None,
                         },
                         1,
                         None,
