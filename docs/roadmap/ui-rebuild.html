@@ -437,7 +437,8 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Việc cần xác nhận không chạy trước khi người dùng đồng ý.</li>
 </ul>
 <p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giọng đọc, quyền mặc định, worker, thông báo; còn nguyên sau khi tải lại trang. Trợ lý ảo mở được và báo thiếu khóa Gemini. Trên host tại <code>af263a0c</code>: xem, bật tắt skill và báo lỗi khi địa chỉ cài không tải được; thêm, bật, mở thử, tắt, xóa server MCP chạy lệnh. Trên host tại <code>963383ec</code> với Gemini thật: gọi trợ lý, trợ lý trả lời bằng tiếng; gọi trợ lý khi đang nói với agent chính thì cuộc gọi kia tạm dừng rồi chạy tiếp. Trên host tại <code>39aae932</code> với Gemini thật: lời nói hai phía vào lịch sử; nói chen thì trợ lý ngừng sau khoảng 0,4 giây rồi trả lời câu mới. Nói tiếng Việt bằng giọng máy: trợ lý hiểu, đọc tệp của dự án và trả lời bằng tiếng Việt; ngắt đường tiếng 6 giây rồi nối lại vẫn là cuộc gọi cũ. Chưa thử: người thật nói, chia sẻ màn hình, điều khiển máy, cài skill thật, server MCP qua mạng có đăng nhập. Gọi thoại với hội thoại xem UI1.</p>
-<p><strong>Hook, bộ nhớ, lịch chạy</strong> đã thử trên host thật tại <code>87bfa6c0</code>, model giả: xem script của hook rồi cho phép, bật tắt; thêm, sửa, xóa ghi nhớ và dọn bộ nhớ; tạo, sửa, chạy ngay, tạm dừng, xóa lịch và mở hội thoại của lần chạy. Trên host này, sửa lịch sau khi lịch vừa chạy bị từ chối, vì host chưa báo dữ liệu mới của lịch.</p>
+<p><strong>Hook, bộ nhớ, lịch chạy</strong> đã thử trên host thật tại <code>87bfa6c0</code>, model giả: xem script của hook rồi cho phép, bật tắt; thêm, sửa, xóa ghi nhớ và dọn bộ nhớ; tạo, sửa, chạy ngay, tạm dừng, xóa lịch và mở hội thoại của lần chạy. Với host tại <code>667c2143</code>: sửa được lịch ngay sau khi lịch vừa chạy.</p>
+<p><strong>Đăng nhập Codex</strong> ở tab Provider của Gateway đã thử trên host thật tại <code>667c2143</code> với một Codex giả: đăng nhập, xem hạn mức, đăng xuất. Chưa thử với tài khoản ChatGPT thật.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-007" class="entity" data-type="task" data-status="draft">
@@ -515,7 +516,6 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
     <tbody>
       <tr><th scope="row">Trigger và company đặt ở đâu? Skill, MCP, hook, bộ nhớ và lịch đã chốt: trong Cài đặt.</th><td>Giữ backend, làm lối vào sau UI7</td><td>Sau UI7</td></tr>
       <tr><th scope="row">Ba mức quyền có đúng nghĩa: theo luật và chỉ hỏi việc rủi ro; model an toàn tự quyết và không hỏi; chỉ đọc?</th><td>Hiểu như câu hỏi</td><td>UI1</td></tr>
-            <tr><th scope="row">Đăng nhập ChatGPT để dùng hạn mức Codex đặt ở đâu? Giao diện cũ có, API v4 chưa có.</th><td>Thêm vào tab Provider của Gateway khi backend có method</td><td>Sau UI7</td></tr>
       <tr><th scope="row">Tệp HTML có nền trắng có nên tự làm tối khi xem?</th><td>Giữ màu gốc của tệp</td><td>UI2</td></tr>
     </tbody>
   </table>

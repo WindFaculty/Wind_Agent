@@ -41,6 +41,20 @@ test("turning a model off, and removing its key, reach the list", async () => {
   expect(chatModels(data(live)).some((model) => model.tier === "voice")).toBe(false);
 });
 
+test("signing in to an account brings its models, signing out takes them away", async () => {
+  const { client, live, run, settle } = await open();
+  const codex = () => data(live).providers.find((provider) => provider.auth === "account")!;
+  const models = () => data(live).models.filter((model) => model.provider_id === codex().provider_id).length;
+  expect(trouble(codex())).toBe("Chưa đăng nhập");
+  await settle(client.credential.prompt({ provider_id: codex().provider_id }));
+  await run(300);
+  expect(trouble(codex())).toBeUndefined();
+  expect(models()).toBe(1);
+  await settle(client.credential.delete({ provider_id: codex().provider_id }));
+  await run(300);
+  expect([codex().credential_saved, models()]).toEqual([false, 0]);
+});
+
 test("two quick changes to the auto model are both kept", async () => {
   const { client, live, settle } = await open();
   await settle(

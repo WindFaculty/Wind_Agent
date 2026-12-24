@@ -5,7 +5,7 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Field, SelectField } from "@/shared/ui/Field";
 import { providerId } from "./provider-id";
-import { useKey } from "./useKey";
+import { useCredential } from "./useCredential";
 
 const PROTOCOLS: Record<Protocol, string> = {
   openai_chat: "OpenAI Chat Completions",
@@ -17,7 +17,9 @@ const PROTOCOLS: Record<Protocol, string> = {
   ollama: "Ollama",
 };
 const OFFERED = ["openai_chat", "openai_responses", "anthropic_messages", "gemini_generate_content", "ollama"] as const;
-const AUTHS: Record<AuthKind, string> = {
+/** An account belongs to a provider that comes with the app, so it is not offered here. */
+type KeyAuth = Exclude<AuthKind, "account">;
+const AUTHS: Record<KeyAuth, string> = {
   bearer: "Authorization: Bearer",
   x_api_key: "x-api-key",
   x_goog_api_key: "x-goog-api-key",
@@ -26,19 +28,19 @@ const AUTHS: Record<AuthKind, string> = {
 const entries = <K extends string>(names: Record<K, string>, keys = Object.keys(names) as K[]) =>
   keys.map((key) => [key, names[key]] as const);
 
-function Key({ provider }: { provider: Provider }) {
-  const { busy, problem, ask, forget } = useKey(provider);
+function Credential({ provider }: { provider: Provider }) {
+  const { busy, problem, words, ask, forget } = useCredential(provider);
   if (provider.auth === "none") return <p>Provider này không cần khóa.</p>;
   return (
     <>
       <p>
-        {provider.credential_saved ? "Đã lưu khóa trên máy này. " : "Chưa có khóa. "}
+        {provider.credential_saved ? words.saved : words.missing}{" "}
         <button type="button" data-link disabled={busy} onClick={ask}>
-          {provider.credential_saved ? "Đổi khóa" : "Nhập khóa"}
+          {busy ? words.waiting : provider.credential_saved ? words.again : words.ask}
         </button>{" "}
         {provider.credential_saved && (
           <button type="button" data-link disabled={busy} onClick={forget}>
-            Xóa khóa
+            {words.forget}
           </button>
         )}
       </p>
@@ -56,7 +58,7 @@ export function ProviderDialog({ provider, onClose }: { provider: Provider | und
     name: provider?.name ?? "",
     base_url: provider?.base_url ?? "",
     protocol: provider?.protocol ?? ("openai_chat" as Protocol),
-    auth: provider?.auth ?? ("bearer" as AuthKind),
+    auth: (provider?.auth ?? "bearer") as KeyAuth,
   });
   const set = (part: Partial<typeof fields>) => setFields((old) => ({ ...old, ...part }));
 
@@ -65,7 +67,7 @@ export function ProviderDialog({ provider, onClose }: { provider: Provider | und
       <Dialog title={provider.name} onClose={onClose}>
         <form method="dialog" onSubmit={onClose}>
           <p>Có sẵn trong ứng dụng, gọi tới {provider.base_url}.</p>
-          <Key provider={provider} />
+          <Credential provider={provider} />
           <div>
             <Button type="submit">Đóng</Button>
           </div>
@@ -122,9 +124,9 @@ export function ProviderDialog({ provider, onClose }: { provider: Provider | und
           label="Gửi khóa bằng"
           value={fields.auth}
           options={entries(AUTHS)}
-          onChange={(auth) => set({ auth: auth as AuthKind })}
+          onChange={(auth) => set({ auth: auth as KeyAuth })}
         />
-        {provider ? <Key provider={provider} /> : <p>Nhập khóa sau khi thêm, ngay trong danh sách provider.</p>}
+        {provider ? <Credential provider={provider} /> : <p>Nhập khóa sau khi thêm, ngay trong danh sách provider.</p>}
         {problem && <p role="alert">{problem}</p>}
         {removing ? (
           <>

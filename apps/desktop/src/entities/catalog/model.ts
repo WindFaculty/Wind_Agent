@@ -49,7 +49,7 @@ export function unusable({ providers, models }: Catalog, ref: ModelRef): string 
   if (!provider || !model) return "không còn trong danh sách";
   if (!provider.enabled) return `${provider.name} đang tắt`;
   if (!model.enabled) return "đang tắt";
-  if (!provider.credential_saved) return `${provider.name} chưa có khóa`;
+  if (!provider.credential_saved) return `${provider.name} ${provider.auth === "account" ? "chưa đăng nhập" : "chưa có khóa"}`;
   if (provider.health.state === "open") return `${provider.name} đang nghỉ vì lỗi`;
   if (model.health?.state === "open") return "đang nghỉ vì lỗi";
   if (model.rate_limit?.daily_exhausted) return "đã hết hạn mức ngày";
@@ -63,8 +63,8 @@ export const chatModels = ({ providers, models }: Catalog): Model[] => {
 };
 
 /** What stands in the way of using a provider; undefined when nothing does. */
-export function trouble({ health, credential_saved }: Provider): string | undefined {
-  if (!credential_saved) return "Chưa có khóa API";
+export function trouble({ health, credential_saved, auth }: Provider): string | undefined {
+  if (!credential_saved) return auth === "account" ? "Chưa đăng nhập" : "Chưa có khóa API";
   if (health.state === "healthy" || health.state === "unknown") return undefined;
   return health.reason ?? (health.state === "open" ? "Đang tạm nghỉ vì lỗi" : "Hoạt động không ổn định");
 }

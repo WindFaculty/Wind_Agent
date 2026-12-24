@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { QuotaMeter, trouble, type Catalog } from "@/entities/catalog";
-import { useClient, type Provider } from "@/shared/api";
+import { useClient, type CodexLimitWindow, type Provider } from "@/shared/api";
 import { formatCount, formatTime } from "@/shared/lib/format";
 import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/Button";
@@ -9,8 +9,9 @@ import { PageHead } from "@/shared/ui/Page";
 import { State } from "@/shared/ui/State";
 import { Switch } from "@/shared/ui/Switch";
 import { Table } from "@/shared/ui/Table";
+import { AccountLimits } from "./AccountLimits";
 import { ProviderDialog } from "./ProviderDialog";
-import { useKey } from "./useKey";
+import { useCredential } from "./useCredential";
 
 function Condition({ provider }: { provider: Provider }) {
   const { enabled, health } = provider;
@@ -37,12 +38,14 @@ interface RowProps {
 function Row({ provider, on, total, onEdit, onModels }: RowProps) {
   const client = useClient();
   const { busy, problem, act } = useAction();
-  const key = useKey(provider);
+  const credential = useCredential(provider);
+  const [limits, setLimits] = useState<CodexLimitWindow[]>([]);
   const { provider_id, name, enabled, latency_ms, auth, credential_saved, revision } = provider;
-  const issue = problem ?? key.problem;
+  const issue = problem ?? credential.problem;
   const test = async () => {
-    const { ok, error } = await client.provider.test({ provider_id });
+    const { ok, error, codex_limits } = await client.provider.test({ provider_id });
     if (!ok) throw new Error(error ?? "Provider không trả lời.");
+    setLimits(codex_limits);
   };
   return (
     <>
@@ -60,15 +63,15 @@ function Row({ provider, on, total, onEdit, onModels }: RowProps) {
           {auth === "none" ? (
             "Không cần"
           ) : credential_saved ? (
-            "Đã lưu"
+            credential.words.short
           ) : (
-            <button type="button" data-link disabled={key.busy} onClick={key.ask}>
-              Nhập khóa
+            <button type="button" data-link disabled={credential.busy} onClick={credential.ask}>
+              {credential.busy ? credential.words.waiting : credential.words.ask}
             </button>
           )}
         </td>
         <td>
-          <QuotaMeter provider={provider} />
+          {credential_saved && limits.length > 0 ? <AccountLimits limits={limits} /> : <QuotaMeter provider={provider} />}
         </td>
         <td>
           <button type="button" data-link onClick={onModels}>
@@ -121,7 +124,7 @@ export function ProviderTable({ catalog, onModels }: { catalog: Catalog; onModel
             <th>Provider</th>
             <th>Tình trạng</th>
             <th data-number>Độ trễ</th>
-            <th>Khóa API</th>
+            <th>Khóa hoặc tài khoản</th>
             <th>Hạn mức đã dùng</th>
             <th>Model</th>
             <th aria-label="Kiểm tra" />

@@ -15,6 +15,18 @@ describe("Trang Gateway", () => {
         expect(tabButtons.map((tab) => tab.name)).toEqual(["Dashboard", "Provider", "Model", "Auto model", "Log"]);
       });
 
+      await page.step("Đăng nhập rồi đăng xuất tài khoản Codex trong tab Provider", async () => {
+        await page.click({ role: "button", name: "Provider", within: TABS });
+        await page.click({ role: "button", name: "Đăng nhập", within: GATEWAY });
+        await page.waitText("Đã đăng nhập", GATEWAY);
+        await page.click({ role: "button", name: "OpenAI Codex", within: GATEWAY });
+        const dialog: Query = { role: "dialog", name: "OpenAI Codex" };
+        await page.click({ role: "button", name: "Đăng xuất", within: dialog });
+        await page.waitText("Chưa đăng nhập.", dialog);
+        await page.click({ role: "button", name: "Đóng", within: dialog });
+        await page.waitElement({ role: "button", name: "Đăng nhập", within: GATEWAY });
+      });
+
       await page.step("Tắt rồi bật lại một model trong tab Model", async () => {
         await page.click({ role: "button", name: "Model", within: TABS });
         const disableSwitch: Query = { role: "switch", name: "Tắt Claude Opus 5.6", within: GATEWAY };
