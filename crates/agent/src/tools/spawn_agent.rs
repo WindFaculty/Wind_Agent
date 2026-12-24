@@ -12,7 +12,7 @@ use serde_json::Value;
 use windagent_policy::{Action, AgentKind};
 use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionMode, ToolKind};
 
-use crate::subagent::{AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest};
+use crate::tool_api::subagent::{AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest};
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -212,7 +212,7 @@ impl Tool for SpawnAgent {
                     isolation,
                     limits: limits_for(params.mode, params.max_steps, params.timeout_s),
                     review: None,
-                    parent: ctx.session.clone(),
+                    parent: ctx.session.id().clone(),
                     parent_turn_id: ctx.turn_id.clone(),
                     tool_call_id: ctx.tool_call_id.clone(),
                     cancel: ctx.cancel.clone(),

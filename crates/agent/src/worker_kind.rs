@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::tools::ToolRegistry;
+use crate::tool_api::ToolRegistry;
 use crate::tools::skill_script::{SKILL_SCRIPT_TOOL_NAME, SkillScript};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,7 +172,7 @@ mod tests {
             for name in &names {
                 assert!(
                     name == SKILL_SCRIPT_TOOL_NAME
-                        || crate::tools::OPT_IN_TOOL_NAMES.contains(&name.as_str())
+                        || crate::tool_api::OPT_IN_TOOL_NAMES.contains(&name.as_str())
                         || full.names().contains(name),
                     "{kind:?}: {name}"
                 );

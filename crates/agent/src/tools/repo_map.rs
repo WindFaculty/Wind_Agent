@@ -15,7 +15,6 @@ use windagent_policy::Action;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 use windagent_workspace::{RepoMapOptions, build_repo_map};
 
-use crate::session::Session;
 use crate::tools::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary,
     file_action, params_schema,
@@ -147,7 +146,7 @@ impl Tool for RepoMapTool {
                 })
                 .clamp(1, MAX_MAX_TOKENS);
 
-            let (already_read, edited) = Session::repo_map_marker_paths(&items);
+            let (already_read, edited) = crate::item::repo_map_marker_paths(&items);
             let map = match build_repo_map(
                 ctx.workspace.as_ref(),
                 &RepoMapOptions {

@@ -215,7 +215,7 @@ fn acp_path_protected(workspace: &Workspace, path: &str) -> bool {
 
 fn bounded_redacted(value: &str) -> String {
     let (redacted, _) = windagent_protocol::redaction::redact_secrets(value);
-    let (cut, _) = crate::tools::truncate_bytes(&redacted, 1024);
+    let (cut, _) = crate::tool_api::truncate_bytes(&redacted, 1024);
     cut
 }
 
@@ -287,7 +287,7 @@ pub fn map_acp_permission(
     }
     match kind.as_str() {
         "delete" if locations.len() == 1 => {
-            match crate::tools::file_action(workspace, &locations[0], FileActionKind::Delete) {
+            match crate::tool_api::file_action(workspace, &locations[0], FileActionKind::Delete) {
                 Ok(action) => AcpPermissionAsk {
                     action,
                     category: PermissionCategory::Delete,
@@ -316,7 +316,7 @@ pub fn map_acp_permission(
             };
             let mut actions = Vec::new();
             for path in &locations {
-                match crate::tools::file_action(workspace, path, file_kind) {
+                match crate::tool_api::file_action(workspace, path, file_kind) {
                     Ok(action) => actions.push(action),
                     Err(error) => {
                         if error.to_ascii_lowercase().contains("protected") {
@@ -449,7 +449,7 @@ impl AcpSession {
                     tail.push('\n');
                     if tail.len() > super::STDERR_TAIL_BYTES {
                         let (cut, _) =
-                            crate::tools::truncate_bytes(&tail, super::STDERR_TAIL_BYTES);
+                            crate::tool_api::truncate_bytes(&tail, super::STDERR_TAIL_BYTES);
                         *tail = cut;
                     }
                 }
@@ -676,7 +676,7 @@ impl AcpSession {
             return error;
         }
         let (redacted, _) = windagent_protocol::redaction::redact_secrets(trimmed);
-        let (cut, _) = crate::tools::truncate_bytes(&redacted, 2048);
+        let (cut, _) = crate::tool_api::truncate_bytes(&redacted, 2048);
         format!("{error}\n[stderr]\n{cut}")
     }
 
@@ -985,8 +985,8 @@ pub fn probe_agent(config: &AcpAgentConfig, cwd: &std::path::Path) -> AcpProbeOu
     let _ = job.terminate(1);
     outcome
 }
-use crate::session::ApproveOutcome;
-use crate::tools::FileActionKind;
+use crate::tool_api::ApproveOutcome;
+use crate::tool_api::FileActionKind;
 
 struct Client {
     job: Job,
@@ -1334,9 +1334,9 @@ impl Client {
             .await
             .map_err(|error| ExternalError(error.to_string()))?;
         Ok(match outcome {
-            crate::permission::WaitOutcome::Allow => Some(true),
-            crate::permission::WaitOutcome::Deny => Some(false),
-            crate::permission::WaitOutcome::Cancelled => None,
+            crate::session::permission::WaitOutcome::Allow => Some(true),
+            crate::session::permission::WaitOutcome::Deny => Some(false),
+            crate::session::permission::WaitOutcome::Cancelled => None,
         })
     }
 
@@ -1398,9 +1398,9 @@ impl Client {
             .await
             .map_err(|error| ExternalError(error.to_string()))?;
         Ok(match outcome {
-            crate::permission::WaitOutcome::Allow => Some(true),
-            crate::permission::WaitOutcome::Deny => Some(false),
-            crate::permission::WaitOutcome::Cancelled => None,
+            crate::session::permission::WaitOutcome::Allow => Some(true),
+            crate::session::permission::WaitOutcome::Deny => Some(false),
+            crate::session::permission::WaitOutcome::Cancelled => None,
         })
     }
 
@@ -1409,7 +1409,7 @@ impl Client {
             .get("path")
             .and_then(Value::as_str)
             .ok_or_else(|| "ACP fs/read_text_file thiếu path.".to_string())?;
-        let action = crate::tools::file_action(&ctx.workspace, path, FileActionKind::Read)?;
+        let action = crate::tool_api::file_action(&ctx.workspace, path, FileActionKind::Read)?;
         if !self.approve(&action, params, ctx).await? {
             return Err("Người dùng từ chối đọc tệp.".to_string());
         }
@@ -1468,7 +1468,7 @@ impl Client {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let action = crate::tools::file_action(&ctx.workspace, path, FileActionKind::Write)?;
+        let action = crate::tool_api::file_action(&ctx.workspace, path, FileActionKind::Write)?;
         if !self.approve(&action, params, ctx).await? {
             return Err("Người dùng từ chối ghi tệp.".to_string());
         }
@@ -1650,7 +1650,7 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
                 tail.push_str(&line);
                 tail.push('\n');
                 if tail.len() > super::STDERR_TAIL_BYTES {
-                    let (cut, _) = crate::tools::truncate_bytes(&tail, super::STDERR_TAIL_BYTES);
+                    let (cut, _) = crate::tool_api::truncate_bytes(&tail, super::STDERR_TAIL_BYTES);
                     *tail = cut;
                 }
             }

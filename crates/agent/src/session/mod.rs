@@ -1,17 +1,12 @@
 //! Session, turn and item persistence with one monotonic sequence per session
 //! (DES-G3-030, DES-G3-043).
 
-pub mod item;
-
-pub use item::{Item, PersistedToolCall, ReasoningData};
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::wire::WireCode as _;
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{
@@ -43,24 +38,33 @@ use windagent_store::eventlog::{
     TodoUpdated as StoredTodoUpdated, ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated,
     TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
-use windagent_store::{BatchWriter, ContextBreakdown, StoreError, read_log};
+use windagent_store::{BatchWriter, ContextBreakdown, read_log};
+use windagent_workspace::ChangeSet;
 use windagent_workspace::registry::Workspace;
-use windagent_workspace::{ChangeSet, WorkspaceError};
 
 use crate::checkpoint::CheckpointService;
 use crate::context::{
-    CallBudget, CompactionRecord, ContextPolicy, ProjectionLevel, ProjectionState, TokenState,
-    apply_rewound,
+    CallBudget, CompactionRecord, ProjectionLevel, ProjectionState, TokenState, apply_rewound,
 };
+use crate::context_policy::ContextPolicy;
 use crate::hooks::{NoopToolHookRunner, ToolHookRunner};
-use crate::permission::PermissionBroker;
+mod draft_reminder;
+pub mod permission;
+mod tool_host;
+
+use crate::error::SessionError;
+use crate::item::{
+    Item, ReasoningData, new_call_id, new_item_id, new_request_id, new_session_id, new_turn_id,
+};
 use crate::plan::{ProposedPlanRecord, SpecRecord};
+use crate::tool_api::session::ApproveOutcome;
+use permission::PermissionBroker;
 
 /// Persists a remembered MCP approval on the host (SEC-G5-004).
 pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
-use crate::tools::{Tool, ToolProfile, ToolRegistry};
+use crate::tool_api::{Tool, ToolProfile, ToolRegistry};
 use crate::turn::{ActiveTurn, TurnOutcome, TurnRecord};
 use tokio_util::sync::CancellationToken;
 
@@ -119,7 +123,7 @@ fn resume_ended_label(
         lowered.contains("step limit")
             || lowered.contains("step_limit")
             || lowered.contains("số bước tối đa")
-            || lowered.contains(crate::loop_::BACKGROUND_TURN_CAP_MARKER)
+            || lowered.contains(crate::summary::BACKGROUND_TURN_CAP_MARKER)
     }
     let stop_reason = record.and_then(|turn| turn.stop_reason.as_deref());
     if stop_reason.is_some_and(is_step_limit)
@@ -159,84 +163,6 @@ fn continuation_note_text(
         resume_ended_label(parent, record, items),
         pinned
     )
-}
-
-/// Result of a per-action policy evaluation (web_fetch hops, ACP fs calls).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ApproveOutcome {
-    Allow,
-    Deny(String),
-    Cancelled,
-}
-
-/// Errors raised by session operations.
-#[derive(Debug)]
-pub enum SessionError {
-    Code(ErrorCode),
-    Busy(TurnId),
-    Store(StoreError),
-    Workspace(WorkspaceError),
-    Io(std::io::Error),
-    Json(serde_json::Error),
-    NoTurn,
-    TurnNotFound(TurnId),
-    Closed,
-    Internal(String),
-}
-
-impl SessionError {
-    pub fn code(&self) -> ErrorCode {
-        match self {
-            Self::Code(code) => code.clone(),
-            Self::Busy(turn_id) => ErrorCode::WorkspaceBusy {
-                turn_id: turn_id.clone(),
-            },
-            Self::Store(_) | Self::Io(_) | Self::Json(_) | Self::Closed | Self::Internal(_) => {
-                ErrorCode::Internal
-            }
-            Self::Workspace(error) => error.error_code(),
-            Self::NoTurn | Self::TurnNotFound(_) => ErrorCode::NotFound,
-        }
-    }
-}
-
-impl std::fmt::Display for SessionError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Code(code) => write!(formatter, "{}", code.as_str()),
-            Self::Busy(turn_id) => write!(formatter, "session busy with turn {turn_id}"),
-            Self::Store(error) => write!(formatter, "store error: {error}"),
-            Self::Workspace(error) => write!(formatter, "workspace error: {error}"),
-            Self::Io(error) => write!(formatter, "i/o error: {error}"),
-            Self::Json(error) => write!(formatter, "json error: {error}"),
-            Self::NoTurn => write!(formatter, "no active turn"),
-            Self::TurnNotFound(turn_id) => write!(formatter, "unknown turn {turn_id}"),
-            Self::Closed => write!(formatter, "session is closed"),
-            Self::Internal(reason) => write!(formatter, "session error: {reason}"),
-        }
-    }
-}
-
-impl std::error::Error for SessionError {}
-impl From<StoreError> for SessionError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
-    }
-}
-impl From<WorkspaceError> for SessionError {
-    fn from(error: WorkspaceError) -> Self {
-        Self::Workspace(error)
-    }
-}
-impl From<std::io::Error> for SessionError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-impl From<serde_json::Error> for SessionError {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Json(error)
-    }
 }
 
 /// Parameters for [`Session::create`].
@@ -439,7 +365,7 @@ pub struct Session {
     turn_plan: Mutex<Option<TurnPlanTracker>>,
     mcp_approval_sink: Mutex<Option<McpApprovalSink>>,
     active_spec_task: Mutex<Option<(TurnId, String, String)>>,
-    subagent_service: Mutex<Option<Arc<dyn crate::subagent::SubagentService>>>,
+    subagent_service: Mutex<Option<Arc<dyn crate::tool_api::subagent::SubagentService>>>,
     company_review_service: Mutex<Option<Arc<dyn crate::company_review::CompanyReviewService>>>,
     orchestration_service: Mutex<Option<Arc<dyn crate::orchestration::OrchestrationService>>>,
     worker_context: Mutex<Option<crate::orchestration::OrchestrationWorkerContext>>,
@@ -452,7 +378,7 @@ pub struct Session {
     credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
     skills_settings: Mutex<Option<SkillsSettings>>,
-    skills_cache: Mutex<Option<crate::skills::SkillDiscovery>>,
+    skills_cache: Mutex<Option<crate::skill_types::SkillDiscovery>>,
     browser_settings: Mutex<Option<BrowserSettings>>,
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     gateway: Mutex<Option<Arc<Gateway>>>,
@@ -508,15 +434,15 @@ pub struct Session {
     /// Mẫu nhiệt cho model call (P5.4); `None` = mặc định của provider
     /// (hành vi hiện tại). Host đặt từ `WINDAGENT_TEMPERATURE`.
     temperature: Mutex<Option<f32>>,
-    safety: Mutex<Option<Arc<dyn crate::permission::SafetyGuard>>>,
+    safety: Mutex<Option<Arc<dyn crate::session::permission::SafetyGuard>>>,
     pub(crate) safety_blocks: AtomicU64,
     /// Background-run options (DES-G5-306); `None` for interactive sessions.
-    background: Mutex<Option<crate::permission::BackgroundOptions>>,
+    background: Mutex<Option<crate::session::permission::BackgroundOptions>>,
     /// Extra environment variables forwarded to commands started by this
     /// session (e.g. `CARGO_TARGET_DIR` for orchestration workers, PH10).
     command_env: Mutex<Vec<(String, String)>>,
     /// FW9: lời nhắc ghi bản nháp; `None` thì tắt.
-    pub(crate) draft_watch: Mutex<Option<crate::draft_reminder::DraftWatch>>,
+    pub(crate) draft_watch: Mutex<Option<draft_reminder::DraftWatch>>,
     /// First background `NeedsApproval` verdict of the current turn.
     background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
     /// Host-forced tool profile (PH21 maintenance sessions); overrides the
@@ -798,7 +724,7 @@ impl Session {
                 StoredEvent::ItemCompleted(payload) => {
                     if let Some(item) = payload.item.as_ref().and_then(Item::from_value) {
                         inner.items.push((record.seq, item));
-                    } else if payload.kind == item::KIND_AGENT_MESSAGE
+                    } else if payload.kind == crate::item::KIND_AGENT_MESSAGE
                         && let Some(preview) = &payload.text_preview
                     {
                         inner.items.push((
@@ -1174,7 +1100,7 @@ impl Session {
         self.memory_enabled.load(Ordering::SeqCst)
     }
 
-    pub fn set_safety_guard(&self, guard: Arc<dyn crate::permission::SafetyGuard>) {
+    pub fn set_safety_guard(&self, guard: Arc<dyn crate::session::permission::SafetyGuard>) {
         *self
             .safety
             .lock()
@@ -1182,7 +1108,7 @@ impl Session {
     }
 
     #[must_use]
-    pub fn safety_guard(&self) -> Option<Arc<dyn crate::permission::SafetyGuard>> {
+    pub fn safety_guard(&self) -> Option<Arc<dyn crate::session::permission::SafetyGuard>> {
         if self.vm_exec().is_some() {
             return None;
         }
@@ -1208,7 +1134,7 @@ impl Session {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn guard_action(
         &self,
-        safety: Option<&dyn crate::permission::SafetyGuard>,
+        safety: Option<&dyn crate::session::permission::SafetyGuard>,
         action: &windagent_policy::Action,
         decision: &Decision,
         args: &serde_json::Value,
@@ -1216,7 +1142,7 @@ impl Session {
         call: &ToolCallId,
         turn: &TurnId,
     ) -> ApproveOutcome {
-        use crate::permission::{AutoRoute, BackgroundVerdict, SafetyOutcome, auto_route};
+        use crate::session::permission::{AutoRoute, BackgroundVerdict, SafetyOutcome, auto_route};
         if let Decision::Deny { reason } = decision {
             if let Some(guard) = safety
                 && let windagent_policy::Action::WriteFile { facts, .. } = action
@@ -1278,7 +1204,7 @@ impl Session {
 
     /// Installs the host's background-run options (DES-G5-306): permission
     /// guard plus per-run step/token caps. Never set for interactive sessions.
-    pub fn set_background_options(&self, options: crate::permission::BackgroundOptions) {
+    pub fn set_background_options(&self, options: crate::session::permission::BackgroundOptions) {
         if let Ok(mut slot) = self.background.lock() {
             *slot = Some(options);
         }
@@ -1288,7 +1214,7 @@ impl Session {
     }
 
     #[must_use]
-    pub fn background_options(&self) -> Option<crate::permission::BackgroundOptions> {
+    pub fn background_options(&self) -> Option<crate::session::permission::BackgroundOptions> {
         self.background.lock().ok().and_then(|slot| slot.clone())
     }
 
@@ -1311,7 +1237,7 @@ impl Session {
     #[must_use]
     pub fn background_guard(
         &self,
-    ) -> Option<std::sync::Arc<dyn crate::permission::BackgroundGuard>> {
+    ) -> Option<std::sync::Arc<dyn crate::session::permission::BackgroundGuard>> {
         self.background_options().map(|options| options.guard)
     }
 
@@ -1949,65 +1875,6 @@ impl Session {
         ))
     }
 
-    /// Đường dẫn đã đọc/đã sửa suy từ các tool call đã lưu, làm marker
-    /// `[R]`/`[E]` cho repo map (M4 P1.3). Chuẩn hoá `/` và bỏ `./`; thứ tự
-    /// theo lần xuất hiện đầu, không trùng.
-    pub(crate) fn repo_map_marker_paths(items: &[(u64, Item)]) -> (Vec<String>, Vec<String>) {
-        fn push_path(target: &mut Vec<String>, raw: &str) {
-            let path = raw.trim().trim_start_matches("./").replace('\\', "/");
-            if !path.is_empty() && path != "." && !target.iter().any(|seen| seen == &path) {
-                target.push(path);
-            }
-        }
-        let mut read = Vec::new();
-        let mut edited = Vec::new();
-        for (_, item) in items {
-            let Item::AssistantMessage { tool_calls, .. } = item else {
-                continue;
-            };
-            for call in tool_calls {
-                let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
-                    continue;
-                };
-                match call.tool.as_str() {
-                    "read_file" => {
-                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
-                            push_path(&mut read, path);
-                        }
-                    }
-                    "read_many" => {
-                        if let Some(paths) = args.get("paths").and_then(serde_json::Value::as_array)
-                        {
-                            for path in paths.iter().filter_map(serde_json::Value::as_str) {
-                                push_path(&mut read, path);
-                            }
-                        }
-                    }
-                    "edit" | "write_file" => {
-                        if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
-                            push_path(&mut edited, path);
-                        }
-                    }
-                    "apply_patch" => {
-                        if let Some(patch) = args.get("patch").and_then(serde_json::Value::as_str) {
-                            for line in patch.lines() {
-                                for header in
-                                    ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
-                                {
-                                    if let Some(rest) = line.strip_prefix(header) {
-                                        push_path(&mut edited, rest.trim());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        (read, edited)
-    }
-
     /// Đã có tool call `repo_map` của assistant trong history chưa (CT3a
     /// `repo_map_on_demand`): có rồi thì không tiêm lại system repo map.
     pub(crate) fn repo_map_called(items: &[(u64, Item)]) -> bool {
@@ -2054,7 +1921,7 @@ impl Session {
             let query = crate::context::pinned_task(items)
                 .map(|(_, task)| task)
                 .unwrap_or_default();
-            let (already_read, edited) = Self::repo_map_marker_paths(items);
+            let (already_read, edited) = crate::item::repo_map_marker_paths(items);
             windagent_workspace::build_repo_map(
                 self.workspace(),
                 &windagent_workspace::RepoMapOptions {
@@ -2304,7 +2171,7 @@ impl Session {
     #[must_use]
     pub fn submit_required(&self) -> bool {
         self.mode()
-            .map(crate::tools::submit::submit_required)
+            .map(crate::submit_gate::submit_required)
             .unwrap_or(false)
     }
 
@@ -2482,7 +2349,7 @@ impl Session {
 
     pub fn set_subagent_service(
         &self,
-        service: Arc<dyn crate::subagent::SubagentService>,
+        service: Arc<dyn crate::tool_api::subagent::SubagentService>,
     ) -> Result<(), SessionError> {
         *self.lock(&self.subagent_service)? = Some(service);
         Ok(())
@@ -2490,7 +2357,7 @@ impl Session {
 
     pub fn subagent_service(
         &self,
-    ) -> Result<Option<Arc<dyn crate::subagent::SubagentService>>, SessionError> {
+    ) -> Result<Option<Arc<dyn crate::tool_api::subagent::SubagentService>>, SessionError> {
         Ok(self.lock(&self.subagent_service)?.clone())
     }
 
@@ -2660,7 +2527,7 @@ impl Session {
 
     /// Rescans workspace and profile skill sources with current settings and
     /// caches the result for the active turn (DES-G5-103).
-    pub fn refresh_skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+    pub fn refresh_skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError> {
         let settings = self.skills_settings();
         let discovery = crate::skills::discover_skills(
             Some(self.workspace.display_root()),
@@ -2675,7 +2542,7 @@ impl Session {
     /// Returns the cached skill discovery snapshot, scanning lazily if empty.
     /// Skills declaring `requires-tools` are dropped unless this session can
     /// use every one of those tools.
-    pub fn skills(&self) -> Result<crate::skills::SkillDiscovery, SessionError> {
+    pub fn skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError> {
         let cached = self.lock(&self.skills_cache)?.clone();
         let mut discovery = match cached {
             Some(cached) => cached,
@@ -2739,9 +2606,7 @@ impl Session {
             *slot = Some(service);
         }
         if let Ok(mut tools) = self.tools.lock() {
-            tools.register(Arc::new(crate::tools::code_graph::CodeGraph::new(
-                mode == CodeGraphToolMode::Decide,
-            )));
+            tools.register_code_graph_tool(mode == CodeGraphToolMode::Decide);
         }
     }
 
@@ -3325,7 +3190,7 @@ impl Session {
         reason: &str,
         details: Vec<String>,
         cancel: &CancellationToken,
-    ) -> Result<crate::permission::WaitOutcome, SessionError> {
+    ) -> Result<crate::session::permission::WaitOutcome, SessionError> {
         let safety = self.safety_guard();
         if safety.is_some() || self.is_background() {
             let decision = Decision::Ask {
@@ -3346,9 +3211,9 @@ impl Session {
                     )
                     .await
                 {
-                    ApproveOutcome::Allow => crate::permission::WaitOutcome::Allow,
-                    ApproveOutcome::Deny(_) => crate::permission::WaitOutcome::Deny,
-                    ApproveOutcome::Cancelled => crate::permission::WaitOutcome::Cancelled,
+                    ApproveOutcome::Allow => crate::session::permission::WaitOutcome::Allow,
+                    ApproveOutcome::Deny(_) => crate::session::permission::WaitOutcome::Deny,
+                    ApproveOutcome::Cancelled => crate::session::permission::WaitOutcome::Cancelled,
                 },
             );
         }
@@ -3371,13 +3236,13 @@ impl Session {
         .await?;
         let outcome = self.permissions().wait(&request_id, cancel).await;
         let (decision, by) = match outcome {
-            crate::permission::WaitOutcome::Allow => {
+            crate::session::permission::WaitOutcome::Allow => {
                 (PermissionDecision::AllowOnce, PermissionResolvedBy::User)
             }
-            crate::permission::WaitOutcome::Deny => {
+            crate::session::permission::WaitOutcome::Deny => {
                 (PermissionDecision::Deny, PermissionResolvedBy::User)
             }
-            crate::permission::WaitOutcome::Cancelled => {
+            crate::session::permission::WaitOutcome::Cancelled => {
                 (PermissionDecision::Deny, PermissionResolvedBy::Cancel)
             }
         };
@@ -3434,9 +3299,9 @@ impl Session {
                 )
                 .await?
             {
-                crate::permission::WaitOutcome::Allow => Ok(ApproveOutcome::Allow),
-                crate::permission::WaitOutcome::Deny => Ok(ApproveOutcome::Deny(reason)),
-                crate::permission::WaitOutcome::Cancelled => Ok(ApproveOutcome::Cancelled),
+                crate::session::permission::WaitOutcome::Allow => Ok(ApproveOutcome::Allow),
+                crate::session::permission::WaitOutcome::Deny => Ok(ApproveOutcome::Deny(reason)),
+                crate::session::permission::WaitOutcome::Cancelled => Ok(ApproveOutcome::Cancelled),
             },
         }
     }
@@ -3480,7 +3345,7 @@ impl Session {
         // CT3b: thu hẹp quảng bá specs (không phải enforcement; `Session::tool`
         // vẫn trả tool cũ). Chỉ áp cho hồ sơ Autonomous trước lần gọi sửa đầu.
         if policy.narrow_tools_by_phase
-            && profile == crate::tools::ToolProfile::Autonomous
+            && profile == crate::tool_api::ToolProfile::Autonomous
             && !self.has_edit_call()?
         {
             specs.retain(|spec| {
@@ -5317,12 +5182,12 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
+        match crate::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => return Ok(summary),
             Err(error)
                 if attempt + 1 < MAX_ATTEMPTS
                     && !source.is_empty()
-                    && crate::loop_::summary::is_context_overflow(&error) =>
+                    && crate::summary::is_context_overflow(&error) =>
             {
                 let drop_count = (source.len() / 4).max(1).min(source.len());
                 source.drain(..drop_count);
@@ -5379,7 +5244,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
+        match crate::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5412,7 +5277,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::summary::is_context_overflow(&error)
+                if crate::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !current_messages.is_empty() =>
             {
@@ -5474,7 +5339,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
+        match crate::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5507,7 +5372,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::summary::is_context_overflow(&error)
+                if crate::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !source.is_empty() =>
             {
@@ -5518,26 +5383,6 @@ where
             Err(error) => return Err(error),
         }
     }
-}
-
-fn new_session_id() -> SessionId {
-    SessionId::new(uuid::Uuid::new_v4().to_string())
-}
-
-pub(crate) fn new_item_id() -> ItemId {
-    ItemId::new(uuid::Uuid::new_v4().to_string())
-}
-
-pub(crate) fn new_turn_id() -> TurnId {
-    TurnId::new(uuid::Uuid::new_v4().to_string())
-}
-
-pub(crate) fn new_request_id() -> RequestId {
-    RequestId::new(uuid::Uuid::new_v4().to_string())
-}
-
-pub(crate) fn new_call_id() -> CallId {
-    CallId::new(uuid::Uuid::new_v4().to_string())
 }
 
 fn current_year() -> u16 {
@@ -5622,14 +5467,14 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
                 item_id: item_id.clone(),
                 text: text.clone(),
-                kind: Some(item::KIND_AGENT_MESSAGE.to_string()),
+                kind: Some(crate::item::KIND_AGENT_MESSAGE.to_string()),
             })
         }
         SessionUpdate::AgentReasoningChunk { item_id, text } => {
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
                 item_id: item_id.clone(),
                 text: text.clone(),
-                kind: Some(item::KIND_AGENT_REASONING.to_string()),
+                kind: Some(crate::item::KIND_AGENT_REASONING.to_string()),
             })
         }
         SessionUpdate::ItemCompleted { item_id, kind } => {
@@ -6047,7 +5892,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             activity_title: payload.activity_title.clone(),
         }),
         StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
-            Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
+            Some(crate::item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
                 item_id: payload.item_id.clone(),
                 text: payload.text.clone(),
             }),
@@ -6509,7 +6354,7 @@ impl Session {
         call_id: &CallId,
         model: &ModelRef,
         protocol: windagent_protocol::v3::Protocol,
-        snapshot: &crate::loop_::types::ModelCallReport,
+        snapshot: &crate::report::ModelCallReport,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
         let model_id = model.model_id.clone();
@@ -6668,6 +6513,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item::PersistedToolCall;
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
     use tempfile::TempDir;
     use windagent_protocol::v3::{

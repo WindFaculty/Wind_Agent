@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::{SessionMode, SessionUpdate, TodoItem, ToolKind};
 
-use crate::session::Item;
+use crate::item::Item;
 use crate::tools::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, params_schema,
 };

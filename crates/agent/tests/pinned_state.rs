@@ -5,8 +5,8 @@ mod common;
 use common::*;
 use serde_json::json;
 use windagent_agent::Item;
+use windagent_agent::PersistedToolCall;
 use windagent_agent::context::{self, CompactionRecord};
-use windagent_agent::session::PersistedToolCall;
 use windagent_gateway::{Part, Role};
 use windagent_protocol::v3::{CallId, ContentBlock, ItemId, ToolCallId, TurnId, TurnState};
 
@@ -587,7 +587,7 @@ fn last_review_survives_compaction() {
     assert_eq!(marker.rev, 3);
     assert_eq!(
         marker.verdict,
-        windagent_agent::review::ReviewVerdict::FixFirst
+        windagent_agent::review_marker::ReviewVerdict::FixFirst
     );
     assert_eq!(marker.findings.len(), 1);
     assert_eq!(marker.findings[0].id, "F1");

@@ -6,8 +6,9 @@ mod common;
 use common::*;
 use serde_json::json;
 use windagent_agent::Item;
-use windagent_agent::context::{self, ContextPolicy, ProjectionState};
-use windagent_agent::session::{PersistedToolCall, ReasoningData};
+use windagent_agent::context::{self, ProjectionState};
+use windagent_agent::context_policy::ContextPolicy;
+use windagent_agent::{PersistedToolCall, ReasoningData};
 use windagent_gateway::{Message, Part, Role};
 use windagent_protocol::v3::{
     ContentBlock, ContentRef, ItemId, ModeSource, SessionMode, ToolCallId, TurnId, TurnState,

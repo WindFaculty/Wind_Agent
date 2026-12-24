@@ -10,8 +10,8 @@ use common::*;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use windagent_agent::Item;
-use windagent_agent::subagent::{SpawnOutcome, SpawnRequest, SubagentService};
-use windagent_agent::tools::submit::{submit_nudge_due, submit_required_for};
+use windagent_agent::submit_gate::{submit_nudge_due, submit_required_for};
+use windagent_agent::{SpawnOutcome, SpawnRequest, SubagentService};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
 use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, TurnState};
 

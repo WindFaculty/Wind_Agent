@@ -7,11 +7,11 @@ use std::sync::Arc;
 use common::*;
 use serde_json::json;
 use windagent_agent::Item;
+use windagent_agent::PersistedToolCall;
 use windagent_agent::hooks::{
     AfterToolEffect, AfterToolHookInput, BeforeToolDecision, BeforeToolHookInput,
     HookLifecycleOutcome, StopHookInput, ToolHookRunner,
 };
-use windagent_agent::session::PersistedToolCall;
 use windagent_agent::verification::{
     MAX_REVIEW_BOUNCES, ReviewGateClass, analyze_review, analyze_review_with_text,
     review_gate_block,
