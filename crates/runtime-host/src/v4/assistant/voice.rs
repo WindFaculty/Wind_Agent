@@ -110,7 +110,7 @@ impl Voice {
     /// Chuyển cập nhật của phiên tới phiên Live đang gọi phiên đó.
     pub(super) fn route_session_update(
         &self,
-        update: &windagent_protocol::v3::SessionUpdateNotification,
+        update: &windagent_session_api::SessionUpdateNotification,
     ) {
         let senders: Vec<_> = {
             let inner = self.lock();
@@ -396,7 +396,7 @@ async fn start(
 ) -> Result<q::VoiceCallStartResult> {
     let target = target_of(params.target)?;
     if let Target::Session { session_id } = &target {
-        let sid: windagent_protocol::v3::SessionId = session_id.as_str().into();
+        let sid: windagent_types::SessionId = session_id.as_str().into();
         if bridge.state.session(&sid).is_none() {
             return Err(ApiError::new(
                 ErrorCode::NotFound,
@@ -620,12 +620,12 @@ async fn auto_end(bridge: Arc<Bridge>, reason: String) {
     let status = bridge.state.assistant.status();
     if !matches!(
         status.state,
-        windagent_protocol::v3::AssistantState::Idle
-            | windagent_protocol::v3::AssistantState::Error
+        windagent_assistant_api::AssistantState::Idle
+            | windagent_assistant_api::AssistantState::Error
     ) {
         return;
     }
-    let reason = if status.state == windagent_protocol::v3::AssistantState::Error {
+    let reason = if status.state == windagent_assistant_api::AssistantState::Error {
         status
             .error
             .filter(|text| !text.trim().is_empty())
@@ -656,46 +656,48 @@ async fn auto_end(bridge: Arc<Bridge>, reason: String) {
 /// Theo dõi trạng thái trợ lý: đổi pha cuộc gọi, kết thúc khi trợ lý tắt,
 /// và đẩy khung âm thanh 24 kHz ra kênh của cuộc gọi đang nói.
 pub fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
-    if let Some(update) = event.get::<windagent_protocol::v3::SessionUpdateNotification>() {
+    if let Some(update) = event.get::<windagent_session_api::SessionUpdateNotification>() {
         bridge.voice.route_session_update(update);
         return;
     }
-    let Some(update) = event.get::<windagent_protocol::v3::AssistantUpdate>() else {
+    let Some(update) = event.get::<windagent_assistant_api::AssistantUpdate>() else {
         return;
     };
     match update {
-        windagent_protocol::v3::AssistantUpdate::StateChanged { state, error, .. } => match state {
-            windagent_protocol::v3::AssistantState::Connected => {
-                set_phase(bridge, State::Listening);
+        windagent_assistant_api::AssistantUpdate::StateChanged { state, error, .. } => {
+            match state {
+                windagent_assistant_api::AssistantState::Connected => {
+                    set_phase(bridge, State::Listening);
+                }
+                windagent_assistant_api::AssistantState::Idle => {
+                    let reason = "Trợ lý đã dừng.".to_owned();
+                    tokio::spawn(auto_end(Arc::clone(bridge), reason));
+                }
+                windagent_assistant_api::AssistantState::Error => {
+                    let reason = error
+                        .clone()
+                        .filter(|text| !text.trim().is_empty())
+                        .unwrap_or_else(|| "Trợ lý gặp lỗi.".to_owned());
+                    tokio::spawn(auto_end(Arc::clone(bridge), reason));
+                }
+                windagent_assistant_api::AssistantState::Connecting => {}
             }
-            windagent_protocol::v3::AssistantState::Idle => {
-                let reason = "Trợ lý đã dừng.".to_owned();
-                tokio::spawn(auto_end(Arc::clone(bridge), reason));
-            }
-            windagent_protocol::v3::AssistantState::Error => {
-                let reason = error
-                    .clone()
-                    .filter(|text| !text.trim().is_empty())
-                    .unwrap_or_else(|| "Trợ lý gặp lỗi.".to_owned());
-                tokio::spawn(auto_end(Arc::clone(bridge), reason));
-            }
-            windagent_protocol::v3::AssistantState::Connecting => {}
-        },
-        windagent_protocol::v3::AssistantUpdate::InputTranscript {
+        }
+        windagent_assistant_api::AssistantUpdate::InputTranscript {
             finished: false, ..
         }
-        | windagent_protocol::v3::AssistantUpdate::TurnComplete => {
+        | windagent_assistant_api::AssistantUpdate::TurnComplete => {
             set_phase(bridge, State::Listening);
         }
-        windagent_protocol::v3::AssistantUpdate::OutputTranscript {
+        windagent_assistant_api::AssistantUpdate::OutputTranscript {
             finished: false, ..
         } => set_phase(bridge, State::Speaking),
-        windagent_protocol::v3::AssistantUpdate::AudioChunk { pcm24k_base64 } => {
+        windagent_assistant_api::AssistantUpdate::AudioChunk { pcm24k_base64 } => {
             if let Ok(bytes) = decode_base64(pcm24k_base64) {
                 bridge.voice.output_audio(bytes);
             }
         }
-        windagent_protocol::v3::AssistantUpdate::Interrupted => {
+        windagent_assistant_api::AssistantUpdate::Interrupted => {
             bridge.voice.clear_output();
         }
         _ => {}

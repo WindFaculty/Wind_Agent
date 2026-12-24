@@ -5,7 +5,7 @@ use windagent_agent_api::code_graph::{CodeGraphReply, CodeGraphRequest};
 use windagent_code_api::{CodegraphSearchParams, GraphState};
 use windagent_types::Profile;
 
-use crate::memory::HostPaths;
+use crate::base::paths::HostPaths;
 use crate::state::HostState;
 
 fn session_graph(state: &Arc<HostState>, workspace: &Arc<Workspace>) -> Arc<SessionGraph> {

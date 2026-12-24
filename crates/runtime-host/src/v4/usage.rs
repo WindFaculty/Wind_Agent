@@ -12,7 +12,6 @@ use windagent_api_v4::ns::usage::{
 use windagent_api_v4::value::{
     BudgetId, CallId, Cursor, ModelId, ProviderId, SafeU64, SessionId, TurnId,
 };
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -91,11 +90,13 @@ async fn call_list(bridge: &Bridge, params: UsageCallListParams) -> Result<Usage
         to_ms: params.to_ms.get(),
         provider_id: params
             .provider_id
-            .map(|id| v3::ProviderId::from(id.0.as_str())),
-        model_id: params.model_id.map(|id| v3::ModelId::from(id.0.as_str())),
+            .map(|id| windagent_types::ProviderId::from(id.0.as_str())),
+        model_id: params
+            .model_id
+            .map(|id| windagent_types::ModelId::from(id.0.as_str())),
         session_id: params
             .session_id
-            .map(|id| v3::SessionId::from(id.0.as_str())),
+            .map(|id| windagent_types::SessionId::from(id.0.as_str())),
         ok: params.ok,
         cursor: params.cursor.map(|cursor| cursor.0),
         limit: params.limit,
@@ -103,7 +104,7 @@ async fn call_list(bridge: &Bridge, params: UsageCallListParams) -> Result<Usage
     let page = usage_ledger::usage_call_list(&bridge.state, query)
         .await
         .map_err(|code| match code {
-            v3::ErrorCode::InvalidParams => {
+            windagent_types::ErrorCode::InvalidParams => {
                 error::invalid("cursor", "Vị trí trong danh sách không hợp lệ.")
             }
             code => error::from_code(code),
@@ -125,27 +126,27 @@ async fn budgets(bridge: &Bridge) -> Result<UsageBudgetGetResult> {
             .map(|budget| UsageBudget {
                 budget_id: BudgetId::from(budget.id),
                 scope: match budget.scope {
-                    v3::BudgetScope::Total => BudgetScope::Total,
-                    v3::BudgetScope::Provider => BudgetScope::Provider,
-                    v3::BudgetScope::Background => BudgetScope::Background,
-                    v3::BudgetScope::Department => BudgetScope::Department,
-                    v3::BudgetScope::Project => BudgetScope::Project,
-                    v3::BudgetScope::Employee => BudgetScope::Employee,
-                    v3::BudgetScope::Task => BudgetScope::Task,
+                    windagent_gateway_api::BudgetScope::Total => BudgetScope::Total,
+                    windagent_gateway_api::BudgetScope::Provider => BudgetScope::Provider,
+                    windagent_gateway_api::BudgetScope::Background => BudgetScope::Background,
+                    windagent_gateway_api::BudgetScope::Department => BudgetScope::Department,
+                    windagent_gateway_api::BudgetScope::Project => BudgetScope::Project,
+                    windagent_gateway_api::BudgetScope::Employee => BudgetScope::Employee,
+                    windagent_gateway_api::BudgetScope::Task => BudgetScope::Task,
                 },
                 provider_id: budget.provider_id.map(|id| id.0.into()),
                 scope_id: budget.scope_id,
                 period: match budget.period {
-                    v3::BudgetPeriod::Day => BudgetPeriod::Day,
-                    v3::BudgetPeriod::Month => BudgetPeriod::Month,
+                    windagent_gateway_api::BudgetPeriod::Day => BudgetPeriod::Day,
+                    windagent_gateway_api::BudgetPeriod::Month => BudgetPeriod::Month,
                 },
                 limit_usd: budget.limit_usd,
                 spent_usd: budget.spent_usd,
                 reserved_usd: budget.reserved_usd,
                 state: match budget.state {
-                    v3::BudgetState::Ok => BudgetState::Ok,
-                    v3::BudgetState::Warn => BudgetState::Warn,
-                    v3::BudgetState::Exceeded => BudgetState::Exceeded,
+                    windagent_gateway_api::BudgetState::Ok => BudgetState::Ok,
+                    windagent_gateway_api::BudgetState::Warn => BudgetState::Warn,
+                    windagent_gateway_api::BudgetState::Exceeded => BudgetState::Exceeded,
                 },
             })
             .collect(),
@@ -249,7 +250,7 @@ fn error_code(raw: &str) -> Option<V4Code> {
 }
 
 /// `usage.recorded` on topic `model`: the call ended and is in the ledger.
-pub(super) async fn recorded(bridge: &Bridge, call_id: &v3::CallId) {
+pub(super) async fn recorded(bridge: &Bridge, call_id: &windagent_types::CallId) {
     let id = call_id.as_str().to_string();
     let row = bridge
         .state
@@ -275,15 +276,15 @@ pub(super) async fn recorded(bridge: &Bridge, call_id: &v3::CallId) {
     }
 }
 
-fn entry_call(entry: &v3::ApiCallLogEntry) -> UsageCall {
+fn entry_call(entry: &windagent_gateway_api::ApiCallLogEntry) -> UsageCall {
     let caller = match entry.source {
-        v3::ApiCallSource::Probe | v3::ApiCallSource::Catalog | v3::ApiCallSource::System => {
-            Caller::System
-        }
-        v3::ApiCallSource::ExternalAgent => Caller::Worker {
+        windagent_gateway_api::ApiCallSource::Probe
+        | windagent_gateway_api::ApiCallSource::Catalog
+        | windagent_gateway_api::ApiCallSource::System => Caller::System,
+        windagent_gateway_api::ApiCallSource::ExternalAgent => Caller::Worker {
             name: "external agent".to_string(),
         },
-        v3::ApiCallSource::Internal => Caller::Main,
+        windagent_gateway_api::ApiCallSource::Internal => Caller::Main,
     };
     let usage =
         (entry.input_tokens.is_some() || entry.output_tokens.is_some()).then(|| TokenUsage {

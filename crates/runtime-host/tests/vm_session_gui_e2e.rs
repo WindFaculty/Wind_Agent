@@ -38,7 +38,7 @@ use windagent_agent_api::guest::HUMAN_CONTROLS_REASON;
 use windagent_gateway::{CatalogModel, Provider};
 use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_guestd_proto::Stream;
-use windagent_runtime_host::memory::HostPaths;
+use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},

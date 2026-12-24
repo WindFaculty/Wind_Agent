@@ -3839,6 +3839,9 @@ export interface OrchMessageReplyResult {
 export interface OrchRunGetParams {
   run_id: string;
 }
+/**
+ * A run with everything in it.
+ */
 export interface OrchRunGetResult {
   dispatches: OrchDispatch[];
   gates: OrchGate[];

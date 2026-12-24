@@ -31,9 +31,9 @@ use windagent_api_v4::ns::orchestration::{
 use windagent_api_v4::ns::overview::OrchestrationOverview;
 use windagent_api_v4::value::Cursor;
 use windagent_events::AnyEvent;
-use windagent_protocol::v3::RpcCode;
-use windagent_protocol::v3::{self, OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
 use windagent_rpc::Router;
+use windagent_types::Failure;
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
 
 use super::{Bridge, Result, convert, error, session};
 use crate::orchestration::control::{self, ReassignWorkerInput};
@@ -55,8 +55,8 @@ pub struct Orchestration {
 #[derive(Default)]
 struct State {
     published: HashMap<String, String>,
-    facts: HashMap<v3::SessionId, SessionFacts>,
-    owners: HashMap<v3::SessionId, Owner>,
+    facts: HashMap<windagent_types::SessionId, SessionFacts>,
+    owners: HashMap<windagent_types::SessionId, Owner>,
 }
 
 #[derive(Clone)]
@@ -111,7 +111,7 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// Projects host events into the topic `orchestration:<run_id>`.
 pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
-    if let Some(update) = event.get::<v3::OrchUpdateNotification>() {
+    if let Some(update) = event.get::<windagent_orchestration_api::OrchUpdateNotification>() {
         refresh_run(bridge, &update.run_id).await;
     } else if let Some(notice) = event.get::<WorkerLogNotice>() {
         let _state = bridge.orchestration.inner.lock().await;
@@ -122,7 +122,9 @@ pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
         bridge
             .hub
             .publish::<OrchestrationTopic>(Some(notice.run_id.as_str()), &logged);
-    } else if let Some(notification) = event.get::<v3::SessionUpdateNotification>() {
+    } else if let Some(notification) =
+        event.get::<windagent_session_api::SessionUpdateNotification>()
+    {
         session_update(bridge, notification).await;
     }
 }
@@ -149,29 +151,34 @@ fn lifecycle_error(error: LifecycleError) -> ApiError {
     let LifecycleError { code, message } = error;
     let code = *code;
     match code {
-        v3::ErrorCode::NotFound => ApiError::new(ErrorCode::NotFound, "Không tìm thấy mục này."),
-        v3::ErrorCode::InvalidParams => {
+        windagent_types::ErrorCode::NotFound => {
+            ApiError::new(ErrorCode::NotFound, "Không tìm thấy mục này.")
+        }
+        windagent_types::ErrorCode::InvalidParams => {
             ApiError::new(ErrorCode::InvalidParams, "Thông tin gửi lên chưa hợp lệ.")
         }
-        v3::ErrorCode::LifecycleConflict | v3::ErrorCode::StaleDispatch => ApiError::new(
+        windagent_types::ErrorCode::LifecycleConflict
+        | windagent_types::ErrorCode::StaleDispatch => ApiError::new(
             ErrorCode::InvalidState,
             "Worker không ở trạng thái cho phép việc này.",
         ),
-        v3::ErrorCode::CapabilityNotNegotiated => error::unsupported("place", &message),
-        v3::ErrorCode::PolicyDenied => ApiError::new(
+        windagent_types::ErrorCode::CapabilityNotNegotiated => {
+            error::unsupported("place", &message)
+        }
+        windagent_types::ErrorCode::PolicyDenied => ApiError::new(
             ErrorCode::PolicyDenied,
             "Việc này đang bị tắt trong cài đặt.",
         ),
-        other => error::from_v3(v3::RpcError {
-            code: other.rpc_code(),
-            message,
-            data: other,
-        }),
+        other => error::from_failure(Failure::new(other, message)),
     }
 }
 
 /// Looks up the worker session's run and worker once and remembers it.
-fn owner_of(bridge: &Bridge, state: &mut State, session_id: &v3::SessionId) -> Option<Owner> {
+fn owner_of(
+    bridge: &Bridge,
+    state: &mut State,
+    session_id: &windagent_types::SessionId,
+) -> Option<Owner> {
     if let Some(owner) = state.owners.get(session_id) {
         return Some(owner.clone());
     }
@@ -200,12 +207,15 @@ fn owner_of(bridge: &Bridge, state: &mut State, session_id: &v3::SessionId) -> O
 
 /// Streaming text and unrelated session updates cost nothing here: no lock,
 /// no database, no file. Only model call and todo updates touch the cache.
-async fn session_update(bridge: &Arc<Bridge>, notification: &v3::SessionUpdateNotification) {
+async fn session_update(
+    bridge: &Arc<Bridge>,
+    notification: &windagent_session_api::SessionUpdateNotification,
+) {
     let relevant = matches!(
         &notification.update,
-        v3::SessionUpdate::ModelCallStarted { .. }
-            | v3::SessionUpdate::ModelCallFinished { .. }
-            | v3::SessionUpdate::TodoUpdated { .. }
+        windagent_session_api::SessionUpdate::ModelCallStarted { .. }
+            | windagent_session_api::SessionUpdate::ModelCallFinished { .. }
+            | windagent_session_api::SessionUpdate::TodoUpdated { .. }
     );
     if !relevant {
         return;
@@ -716,7 +726,7 @@ async fn worker_reassign(
     let input = ReassignWorkerInput {
         worker_id,
         runner: params.runner,
-        model_ref: params.model_ref.map(convert::v3_model_ref),
+        model_ref: params.model_ref.map(convert::domain_model_ref),
         place,
     };
     let outcome = control::reassign_worker(&bridge.state, &input, now_safe())
@@ -731,7 +741,7 @@ async fn gate_resolve(
 ) -> Result<OrchestrationGate> {
     let gate = ops::resolve_gate(
         &bridge.state,
-        &v3::OrchGateId::from(params.gate_id.0),
+        &windagent_types::OrchGateId::from(params.gate_id.0),
         &params.resolution,
         &request_id("gate"),
     )
@@ -748,8 +758,8 @@ async fn message_reply(
     if params.body.trim().is_empty() {
         return Err(error::invalid("body", "Câu trả lời đang để trống."));
     }
-    let answer = v3::OrchMessageReplyParams {
-        message_id: v3::OrchMessageId::from(params.message_id.0),
+    let answer = windagent_orchestration_api::OrchMessageReplyParams {
+        message_id: windagent_types::OrchMessageId::from(params.message_id.0),
         body: params.body,
         request_id: request_id("reply"),
         decision: None,

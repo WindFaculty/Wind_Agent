@@ -1,7 +1,7 @@
 use crate::{SessionUpdate, TurnState};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::{SafeU64, SessionId, WorkspaceId, optional};
+use windagent_types::{SafeU64, SessionId, TurnId, WorkspaceId, optional};
 use windagent_workspace_api::LineRange;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize, JsonSchema)]
@@ -170,4 +170,26 @@ pub struct SessionLoadResult {
         deserialize_with = "optional::deserialize"
     )]
     pub shared_vm: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanExecuteParams {
+    pub session_id: SessionId,
+    pub target: PlanTarget,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub task_id: Option<String>,
+    pub place: PlanExecutePlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanExecuteResult {
+    pub session_id: SessionId,
+    pub turn_id: TurnId,
+    pub mode: SessionMode,
 }

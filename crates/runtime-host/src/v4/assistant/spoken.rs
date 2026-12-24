@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, params};
-use windagent_protocol::v3 as p;
 
 pub struct Spoken(Mutex<Inner>);
 
@@ -57,14 +56,18 @@ impl Spoken {
     }
 
     /// Marks the message when it is one that a call announced.
-    pub fn recognise(&self, session_id: &str, update: &p::SessionUpdate) -> Option<String> {
-        let p::SessionUpdate::UserMessage {
+    pub fn recognise(
+        &self,
+        session_id: &str,
+        update: &windagent_session_api::SessionUpdate,
+    ) -> Option<String> {
+        let windagent_session_api::SessionUpdate::UserMessage {
             item_id, content, ..
         } = update
         else {
             return None;
         };
-        let [p::ContentBlock::Text { text }] = content.as_slice() else {
+        let [windagent_session_api::ContentBlock::Text { text }] = content.as_slice() else {
             return None;
         };
         let mut inner = self.lock();

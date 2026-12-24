@@ -141,7 +141,7 @@ mod tests {
     use windagent_types::Profile;
 
     use super::*;
-    use crate::memory::HostPaths;
+    use crate::base::paths::HostPaths;
     use crate::state::HostState;
     use crate::subagents::{create_worktree_from_head, remove_worktree};
 

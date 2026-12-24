@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::Empty;
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_vm::VmManager;
 
@@ -49,9 +48,9 @@ async fn log(bridge: &Bridge, params: q::VmLogParams) -> Result<q::VmLogResult> 
             "Máy này không có nhật ký máy ảo.",
         ));
     }
-    let result: p::VmLogResult = vm_ops::machine::log(
+    let result: windagent_vm_api::VmLogResult = vm_ops::machine::log(
         &bridge.state,
-        p::VmLogParams {
+        windagent_vm_api::VmLogParams {
             session_id: vm_id.as_str().into(),
             tail_lines: params.tail_lines.map(convert::wide),
         },
@@ -94,11 +93,11 @@ async fn console(bridge: &Bridge, params: q::VmConsoleParams) -> Result<q::VmTex
             .map_err(error::internal)?;
         return Ok(q::VmText { text, truncated });
     }
-    let result: p::VmConsoleResult = vm_ops::exec::console(
+    let result: windagent_vm_api::VmConsoleResult = vm_ops::exec::console(
         &bridge.state,
-        p::VmConsoleParams {
+        windagent_vm_api::VmConsoleParams {
             session_id: vm_id.as_str().into(),
-            max_bytes: Some(p::SafeU64::saturating(max_bytes as u64)),
+            max_bytes: Some(windagent_types::SafeU64::saturating(max_bytes as u64)),
         },
     )
     .await
@@ -114,8 +113,8 @@ async fn orphans(
     _params: Empty,
     apply: bool,
 ) -> Result<(q::VmOrphanListResult, q::VmOrphanCleanResult)> {
-    let result: p::VmOrphansResult =
-        vm_ops::upkeep::orphans(&bridge.state, p::VmOrphansParams { apply })
+    let result: windagent_vm_api::VmOrphansResult =
+        vm_ops::upkeep::orphans(&bridge.state, windagent_vm_api::VmOrphansParams { apply })
             .await
             .map_err(error::from_failure)?;
     let items: Vec<q::VmOrphan> = result.orphans.into_iter().map(convert::orphan).collect();
@@ -131,9 +130,9 @@ async fn orphans(
 }
 
 async fn gui_template(bridge: &Bridge, params: q::VmGuiTemplateParams) -> Result<q::VmTemplate> {
-    let result: p::VmGuiTemplateResult = vm_ops::upkeep::gui_template(
+    let result: windagent_vm_api::VmGuiTemplateResult = vm_ops::upkeep::gui_template(
         &bridge.state,
-        p::VmGuiTemplateParams {
+        windagent_vm_api::VmGuiTemplateParams {
             build: params.build,
         },
     )

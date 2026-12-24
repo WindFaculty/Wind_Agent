@@ -9,7 +9,6 @@ use windagent_api_v4::ns::model::{
     ModelTier, Provider, ProviderQuota, ProviderTestError, QuotaWindow, RateLimit, RateLimitSource,
 };
 use windagent_api_v4::value::{ProviderId, SafeU64};
-use windagent_protocol::v3;
 
 use super::super::convert;
 use crate::models::Models;
@@ -25,20 +24,20 @@ pub(super) struct Snapshot {
 
 /// One catalogue entry, from the gateway's own list or from v3 `models/list`.
 pub(super) struct Entry {
-    provider_id: v3::ProviderId,
-    model_id: v3::ModelId,
+    provider_id: windagent_types::ProviderId,
+    model_id: windagent_types::ModelId,
     display_name: String,
-    protocol: v3::Protocol,
+    protocol: windagent_gateway_api::Protocol,
     context_window: Option<u64>,
     max_output_tokens: Option<u64>,
     supports_tools: bool,
     supports_reasoning: bool,
     free: bool,
     local: bool,
-    price: Option<v3::ModelPrice>,
-    health: Option<v3::ModelHealth>,
+    price: Option<windagent_gateway_api::ModelPrice>,
+    health: Option<windagent_gateway_api::ModelHealth>,
     vram_mib: Option<u64>,
-    rate_limit: Option<v3::ModelRateLimit>,
+    rate_limit: Option<windagent_gateway_api::ModelRateLimit>,
 }
 
 impl Entry {
@@ -106,7 +105,7 @@ impl TierLookup {
         }
     }
 
-    fn add_v3(&mut self, tier: ModelTier, models: &[v3::ModelRef]) {
+    fn add_domain(&mut self, tier: ModelTier, models: &[windagent_types::ModelRef]) {
         for model in models {
             self.insert(tier, model.provider_id.as_str(), model.model_id.as_str());
         }
@@ -119,9 +118,9 @@ impl TierLookup {
             lookup.add_routing(ModelTier::Standard, &config.tiers.standard);
             lookup.add_routing(ModelTier::Strong, &config.tiers.strong);
         } else if let Some(auto) = &state.settings_snapshot().auto_model {
-            lookup.add_v3(ModelTier::Light, &auto.tiers.light);
-            lookup.add_v3(ModelTier::Standard, &auto.tiers.standard);
-            lookup.add_v3(ModelTier::Strong, &auto.tiers.strong);
+            lookup.add_domain(ModelTier::Light, &auto.tiers.light);
+            lookup.add_domain(ModelTier::Standard, &auto.tiers.standard);
+            lookup.add_domain(ModelTier::Strong, &auto.tiers.strong);
         }
         lookup
     }
@@ -137,7 +136,7 @@ impl TierLookup {
             Some(ModelTier::Standard)
         } else if self.strong.contains(&key) {
             Some(ModelTier::Strong)
-        } else if entry.protocol == v3::Protocol::GeminiLive {
+        } else if entry.protocol == windagent_gateway_api::Protocol::GeminiLive {
             Some(ModelTier::Voice)
         } else {
             None
@@ -204,16 +203,16 @@ fn model_view(state: &Models, lookup: &TierLookup, entry: Entry) -> Model {
     }
 }
 
-fn health_state(state: v3::HealthState) -> HealthState {
+fn health_state(state: windagent_gateway_api::HealthState) -> HealthState {
     match state {
-        v3::HealthState::Healthy => HealthState::Healthy,
-        v3::HealthState::Degraded => HealthState::Degraded,
-        v3::HealthState::Open => HealthState::Open,
-        v3::HealthState::Unknown => HealthState::Unknown,
+        windagent_gateway_api::HealthState::Healthy => HealthState::Healthy,
+        windagent_gateway_api::HealthState::Degraded => HealthState::Degraded,
+        windagent_gateway_api::HealthState::Open => HealthState::Open,
+        windagent_gateway_api::HealthState::Unknown => HealthState::Unknown,
     }
 }
 
-fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
+fn rate_limit(limit: windagent_gateway_api::ModelRateLimit) -> RateLimit {
     RateLimit {
         rpm_used: convert::num(limit.rpm_used),
         rpm_limit: limit.rpm_limit.map(convert::num),
@@ -228,10 +227,9 @@ fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
         daily_exhausted: limit.daily_exhausted,
         tier: limit.tier,
         source: limit.source.map(|source| match source {
-            v3::RateLimitSource::Api => RateLimitSource::Api,
-            v3::RateLimitSource::Observed | v3::RateLimitSource::Manual => {
-                RateLimitSource::Observed
-            }
+            windagent_gateway_api::RateLimitSource::Api => RateLimitSource::Api,
+            windagent_gateway_api::RateLimitSource::Observed
+            | windagent_gateway_api::RateLimitSource::Manual => RateLimitSource::Observed,
         }),
         last_quota_id: limit.last_quota_id,
     }
@@ -239,8 +237,8 @@ fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
 
 /// `true` when the provider has what it needs to be called: a key-less
 /// provider always does, one that requires a key only when it is saved.
-fn has_credential(auth: v3::AuthKind, saved: bool) -> bool {
-    auth == v3::AuthKind::None || saved
+fn has_credential(auth: windagent_gateway_api::AuthKind, saved: bool) -> bool {
+    auth == windagent_gateway_api::AuthKind::None || saved
 }
 
 /// Whether a provider view counts as healthy: a key-requiring provider
@@ -284,10 +282,10 @@ pub(super) fn provider_views(state: &Models, models: &[Model]) -> Vec<Provider> 
 struct ProviderBase {
     id: String,
     name: String,
-    protocol: v3::Protocol,
-    protocols: Vec<v3::Protocol>,
+    protocol: windagent_gateway_api::Protocol,
+    protocols: Vec<windagent_gateway_api::Protocol>,
     base_url: String,
-    auth: v3::AuthKind,
+    auth: windagent_gateway_api::AuthKind,
     builtin: bool,
 }
 
@@ -297,10 +295,10 @@ fn provider_view(
     models: &[Model],
     base: ProviderBase,
 ) -> Provider {
-    let v3_id = v3::ProviderId::from(base.id.as_str());
-    let enabled = state.gateway.provider_enabled(&v3_id);
-    let credential_saved = has_credential(base.auth, state.credentials.exists(&v3_id));
-    let probe = state.provider_probe(&v3_id);
+    let domain_id = windagent_types::ProviderId::from(base.id.as_str());
+    let enabled = state.gateway.provider_enabled(&domain_id);
+    let credential_saved = has_credential(base.auth, state.credentials.exists(&domain_id));
+    let probe = state.provider_probe(&domain_id);
     let health = provider_health(diagnostics, &base.id, probe.as_ref());
     let quota = provider_quota(models, &base.id);
     let rev = provider_revision(&base, enabled, credential_saved);
@@ -321,12 +319,12 @@ fn provider_view(
     }
 }
 
-fn auth_kind(kind: v3::AuthKind) -> AuthKind {
+fn auth_kind(kind: windagent_gateway_api::AuthKind) -> AuthKind {
     match kind {
-        v3::AuthKind::Bearer => AuthKind::Bearer,
-        v3::AuthKind::XApiKey => AuthKind::XApiKey,
-        v3::AuthKind::XGoogApiKey => AuthKind::XGoogApiKey,
-        v3::AuthKind::None => AuthKind::None,
+        windagent_gateway_api::AuthKind::Bearer => AuthKind::Bearer,
+        windagent_gateway_api::AuthKind::XApiKey => AuthKind::XApiKey,
+        windagent_gateway_api::AuthKind::XGoogApiKey => AuthKind::XGoogApiKey,
+        windagent_gateway_api::AuthKind::None => AuthKind::None,
     }
 }
 
@@ -404,12 +402,13 @@ pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
         .providers()
         .into_iter()
         .map(|provider| CredentialStatus {
-            has_key: provider.auth == v3::AuthKind::None || state.credentials.exists(&provider.id),
+            has_key: provider.auth == windagent_gateway_api::AuthKind::None
+                || state.credentials.exists(&provider.id),
             provider_id: provider.id.0.into(),
         })
         .collect();
     for name in crate::models::ops::KEY_ONLY_CREDENTIALS {
-        let provider_id = v3::ProviderId::from(name);
+        let provider_id = windagent_types::ProviderId::from(name);
         statuses.push(CredentialStatus {
             has_key: state.credentials.exists(&provider_id),
             provider_id: provider_id.0.into(),
@@ -418,7 +417,7 @@ pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
     statuses
 }
 
-pub(super) fn codex_limit(limit: v3::CodexLimitWindow) -> CodexLimitWindow {
+pub(super) fn codex_limit(limit: windagent_gateway_api::CodexLimitWindow) -> CodexLimitWindow {
     CodexLimitWindow {
         used_percent: u32::from(limit.used_percent),
         window_minutes: limit.window_minutes,

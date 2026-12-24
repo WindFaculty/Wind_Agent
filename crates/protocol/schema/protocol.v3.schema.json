@@ -9934,6 +9934,7 @@
     },
     "OrchRunGetResult": {
       "additionalProperties": false,
+      "description": "A run with everything in it.",
       "properties": {
         "dispatches": {
           "items": {

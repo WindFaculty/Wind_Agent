@@ -17,7 +17,6 @@ use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
 use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_types::Failure;
 
@@ -321,7 +320,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(Empty {})
     });
     router.handle::<q::AssistantCaptureSet, _, _>(|bridge, params| async move {
-        let mode = v3_capture_mode(params.mode);
+        let mode = domain_capture_mode(params.mode);
         bridge
             .state
             .assistant
@@ -340,7 +339,11 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantModeSet, _, _>(|bridge, params| async move {
-        bridge.state.assistant.set_mode(v3_mode(params.mode)).await;
+        bridge
+            .state
+            .assistant
+            .set_mode(domain_mode(params.mode))
+            .await;
         bridge.settled().await;
         Ok(status_of(&bridge))
     });
@@ -360,7 +363,7 @@ pub fn register(router: &mut Router<Bridge>) {
         bridge
             .state
             .assistant
-            .set_config(p::AssistantSetConfigParams {
+            .set_config(windagent_assistant_api::AssistantSetConfigParams {
                 planner_model: params.planner_model,
                 decision_model: params.decision_model,
                 stt_model: params.stt_model,
@@ -372,9 +375,9 @@ pub fn register(router: &mut Router<Bridge>) {
         let result = bridge
             .state
             .assistant
-            .run_task(p::AssistantRunTaskParams {
+            .run_task(windagent_assistant_api::AssistantRunTaskParams {
                 text: params.text,
-                mode: params.mode.map(v3_mode),
+                mode: params.mode.map(domain_mode),
             })
             .await
             .map_err(told)?;
@@ -416,7 +419,10 @@ async fn start_service(bridge: &Bridge) -> Result<()> {
     let started = bridge.state.assistant.start(params).await;
     started.map(drop).map_err(|message| {
         if message.contains("API key") {
-            return error::from_failure(Failure::new(p::ErrorCode::ProviderAuth, message));
+            return error::from_failure(Failure::new(
+                windagent_types::ErrorCode::ProviderAuth,
+                message,
+            ));
         }
         told(message)
     })
@@ -424,7 +430,7 @@ async fn start_service(bridge: &Bridge) -> Result<()> {
 
 /// The assistant explains its own failures to the user.
 fn told(message: String) -> ApiError {
-    error::from_failure(Failure::new(p::ErrorCode::Internal, message))
+    error::from_failure(Failure::new(windagent_types::ErrorCode::Internal, message))
 }
 
 fn status_of(bridge: &Bridge) -> q::AssistantStatus {
@@ -519,30 +525,34 @@ fn publish_status(bridge: &Bridge, clear_pending: bool) {
 
 /// Dịch thông báo v3 của trợ lý thành sự kiện v4.
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
-    let Some(update) = event.get::<p::AssistantUpdate>() else {
+    let Some(update) = event.get::<windagent_assistant_api::AssistantUpdate>() else {
         return;
     };
     match update {
-        p::AssistantUpdate::StateChanged { state, .. } => {
-            let stopped = matches!(state, p::AssistantState::Idle | p::AssistantState::Error);
+        windagent_assistant_api::AssistantUpdate::StateChanged { state, .. } => {
+            let stopped = matches!(
+                state,
+                windagent_assistant_api::AssistantState::Idle
+                    | windagent_assistant_api::AssistantState::Error
+            );
             if stopped {
                 bridge.assistant.flush_transcript(bridge);
             }
             publish_status(bridge, stopped);
         }
-        p::AssistantUpdate::Interrupted => {
+        windagent_assistant_api::AssistantUpdate::Interrupted => {
             bridge.assistant.flush_transcript(bridge);
             bridge
                 .hub
                 .publish::<q::AssistantTopic>(None, &q::AssistantEvent::AudioInterrupted(Empty {}));
         }
-        p::AssistantUpdate::InputTranscript { text, finished } => {
+        windagent_assistant_api::AssistantUpdate::InputTranscript { text, finished } => {
             transcript(bridge, q::AssistantSpeaker::User, text, *finished);
             bridge
                 .assistant
                 .record_transcript(bridge, q::AssistantSpeaker::User, text, *finished);
         }
-        p::AssistantUpdate::OutputTranscript { text, finished } => {
+        windagent_assistant_api::AssistantUpdate::OutputTranscript { text, finished } => {
             transcript(bridge, q::AssistantSpeaker::Assistant, text, *finished);
             bridge.assistant.record_transcript(
                 bridge,
@@ -551,13 +561,13 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 *finished,
             );
         }
-        p::AssistantUpdate::TurnComplete => {
+        windagent_assistant_api::AssistantUpdate::TurnComplete => {
             bridge.assistant.flush_transcript(bridge);
             bridge
                 .hub
                 .publish::<q::AssistantTopic>(None, &q::AssistantEvent::TurnCompleted(Empty {}));
         }
-        p::AssistantUpdate::ScreenFrame {
+        windagent_assistant_api::AssistantUpdate::ScreenFrame {
             mime_type,
             data_base64,
             width,
@@ -573,7 +583,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 source_title.clone(),
             );
         }
-        p::AssistantUpdate::ToolActivity {
+        windagent_assistant_api::AssistantUpdate::ToolActivity {
             call_id,
             name,
             status,
@@ -586,7 +596,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
             *status,
             summary,
         ),
-        p::AssistantUpdate::CommandActivity {
+        windagent_assistant_api::AssistantUpdate::CommandActivity {
             call_id,
             line,
             status,
@@ -599,7 +609,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
             *status,
             summary,
         ),
-        p::AssistantUpdate::GroundingSources { sources } => {
+        windagent_assistant_api::AssistantUpdate::GroundingSources { sources } => {
             bridge.hub.publish::<q::AssistantTopic>(
                 None,
                 &q::AssistantEvent::SourcesFound {
@@ -613,10 +623,12 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 },
             )
         }
-        p::AssistantUpdate::ModeChanged { .. }
-        | p::AssistantUpdate::PlannerState { .. }
-        | p::AssistantUpdate::TaskList { .. } => publish_status(bridge, false),
-        p::AssistantUpdate::ConfirmRequest {
+        windagent_assistant_api::AssistantUpdate::ModeChanged { .. }
+        | windagent_assistant_api::AssistantUpdate::PlannerState { .. }
+        | windagent_assistant_api::AssistantUpdate::TaskList { .. } => {
+            publish_status(bridge, false)
+        }
+        windagent_assistant_api::AssistantUpdate::ConfirmRequest {
             confirm_id,
             line,
             reason,
@@ -634,7 +646,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 .publish::<q::AssistantTopic>(None, &q::AssistantEvent::ConfirmRequested(confirm));
             publish_status(bridge, false);
         }
-        p::AssistantUpdate::ConfirmResolved {
+        windagent_assistant_api::AssistantUpdate::ConfirmResolved {
             confirm_id,
             approved,
         } => {
@@ -657,7 +669,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
             );
             publish_status(bridge, false);
         }
-        p::AssistantUpdate::AudioChunk { .. } => {}
+        windagent_assistant_api::AssistantUpdate::AudioChunk { .. } => {}
     }
 }
 
@@ -677,13 +689,17 @@ fn activity(
     kind: q::AssistantActivityKind,
     call_id: &str,
     label: &str,
-    status: p::AssistantToolStatus,
+    status: windagent_assistant_api::AssistantToolStatus,
     summary: &str,
 ) {
     let status = match status {
-        p::AssistantToolStatus::Running => q::AssistantActivityStatus::Running,
-        p::AssistantToolStatus::Completed => q::AssistantActivityStatus::Completed,
-        p::AssistantToolStatus::Failed => q::AssistantActivityStatus::Failed,
+        windagent_assistant_api::AssistantToolStatus::Running => {
+            q::AssistantActivityStatus::Running
+        }
+        windagent_assistant_api::AssistantToolStatus::Completed => {
+            q::AssistantActivityStatus::Completed
+        }
+        windagent_assistant_api::AssistantToolStatus::Failed => q::AssistantActivityStatus::Failed,
     };
     bridge.hub.publish::<q::AssistantTopic>(
         None,
@@ -701,8 +717,8 @@ fn screen_frame(
     bridge: &Bridge,
     mime_type: String,
     data_base64: String,
-    width: p::SafeU64,
-    height: p::SafeU64,
+    width: windagent_types::SafeU64,
+    height: windagent_types::SafeU64,
     source_title: String,
 ) {
     let Ok(bytes) = windagent_text::decode_base64(&data_base64) else {
@@ -794,27 +810,31 @@ async fn next_job(screen: &ScreenFrames, bridge: &Arc<Bridge>) -> Option<FrameJo
 }
 
 pub fn convert_status(
-    live: p::AssistantStatusResult,
+    live: windagent_assistant_api::AssistantStatusResult,
     pending: Option<q::AssistantConfirm>,
 ) -> q::AssistantStatus {
     q::AssistantStatus {
         state: match live.state {
-            p::AssistantState::Idle => q::AssistantState::Idle,
-            p::AssistantState::Connecting => q::AssistantState::Connecting,
-            p::AssistantState::Connected => q::AssistantState::Connected,
-            p::AssistantState::Error => q::AssistantState::Error,
+            windagent_assistant_api::AssistantState::Idle => q::AssistantState::Idle,
+            windagent_assistant_api::AssistantState::Connecting => q::AssistantState::Connecting,
+            windagent_assistant_api::AssistantState::Connected => q::AssistantState::Connected,
+            windagent_assistant_api::AssistantState::Error => q::AssistantState::Error,
         },
         mode: match live.mode {
-            p::AssistantMode::DryRun => q::AssistantMode::DryRun,
-            p::AssistantMode::Background => q::AssistantMode::Background,
-            p::AssistantMode::Drive => q::AssistantMode::Drive,
-            p::AssistantMode::Guide => q::AssistantMode::Guide,
+            windagent_assistant_api::AssistantMode::DryRun => q::AssistantMode::DryRun,
+            windagent_assistant_api::AssistantMode::Background => q::AssistantMode::Background,
+            windagent_assistant_api::AssistantMode::Drive => q::AssistantMode::Drive,
+            windagent_assistant_api::AssistantMode::Guide => q::AssistantMode::Guide,
         },
         capture: q::AssistantCapture {
             mode: match live.capture_mode {
-                p::AssistantCaptureMode::Off => q::AssistantCaptureMode::Off,
-                p::AssistantCaptureMode::Screen => q::AssistantCaptureMode::Screen,
-                p::AssistantCaptureMode::Window => q::AssistantCaptureMode::Window,
+                windagent_assistant_api::AssistantCaptureMode::Off => q::AssistantCaptureMode::Off,
+                windagent_assistant_api::AssistantCaptureMode::Screen => {
+                    q::AssistantCaptureMode::Screen
+                }
+                windagent_assistant_api::AssistantCaptureMode::Window => {
+                    q::AssistantCaptureMode::Window
+                }
             },
             target_id: live.capture_target_id,
             target_title: live.capture_target_title,
@@ -827,13 +847,23 @@ pub fn convert_status(
         stt_model: live.stt_model,
         has_gemini_key: live.has_gemini_key,
         planner_state: match live.planner_state {
-            p::AssistantPlannerState::Idle => q::AssistantPlannerState::Idle,
-            p::AssistantPlannerState::Planning => q::AssistantPlannerState::Planning,
-            p::AssistantPlannerState::Acting => q::AssistantPlannerState::Acting,
-            p::AssistantPlannerState::AwaitingConfirm => q::AssistantPlannerState::AwaitingConfirm,
-            p::AssistantPlannerState::Done => q::AssistantPlannerState::Done,
-            p::AssistantPlannerState::Stopped => q::AssistantPlannerState::Stopped,
-            p::AssistantPlannerState::Error => q::AssistantPlannerState::Error,
+            windagent_assistant_api::AssistantPlannerState::Idle => q::AssistantPlannerState::Idle,
+            windagent_assistant_api::AssistantPlannerState::Planning => {
+                q::AssistantPlannerState::Planning
+            }
+            windagent_assistant_api::AssistantPlannerState::Acting => {
+                q::AssistantPlannerState::Acting
+            }
+            windagent_assistant_api::AssistantPlannerState::AwaitingConfirm => {
+                q::AssistantPlannerState::AwaitingConfirm
+            }
+            windagent_assistant_api::AssistantPlannerState::Done => q::AssistantPlannerState::Done,
+            windagent_assistant_api::AssistantPlannerState::Stopped => {
+                q::AssistantPlannerState::Stopped
+            }
+            windagent_assistant_api::AssistantPlannerState::Error => {
+                q::AssistantPlannerState::Error
+            }
         },
         planner_detail: live.planner_detail,
         tasks: live.tasks.into_iter().map(task).collect(),
@@ -842,34 +872,38 @@ pub fn convert_status(
     }
 }
 
-fn task(value: p::AssistantTask) -> q::AssistantTask {
+fn task(value: windagent_assistant_api::AssistantTask) -> q::AssistantTask {
     q::AssistantTask {
         task_id: convert::num(value.id),
         title: value.title,
         status: match value.status {
-            p::AssistantTaskStatus::Active => q::AssistantTaskStatus::Active,
-            p::AssistantTaskStatus::Queued => q::AssistantTaskStatus::Queued,
-            p::AssistantTaskStatus::Done => q::AssistantTaskStatus::Done,
-            p::AssistantTaskStatus::Stopped => q::AssistantTaskStatus::Stopped,
+            windagent_assistant_api::AssistantTaskStatus::Active => q::AssistantTaskStatus::Active,
+            windagent_assistant_api::AssistantTaskStatus::Queued => q::AssistantTaskStatus::Queued,
+            windagent_assistant_api::AssistantTaskStatus::Done => q::AssistantTaskStatus::Done,
+            windagent_assistant_api::AssistantTaskStatus::Stopped => {
+                q::AssistantTaskStatus::Stopped
+            }
         },
         outcome: value.outcome,
     }
 }
 
-fn v3_mode(mode: q::AssistantMode) -> p::AssistantMode {
+fn domain_mode(mode: q::AssistantMode) -> windagent_assistant_api::AssistantMode {
     match mode {
-        q::AssistantMode::DryRun => p::AssistantMode::DryRun,
-        q::AssistantMode::Background => p::AssistantMode::Background,
-        q::AssistantMode::Drive => p::AssistantMode::Drive,
-        q::AssistantMode::Guide => p::AssistantMode::Guide,
+        q::AssistantMode::DryRun => windagent_assistant_api::AssistantMode::DryRun,
+        q::AssistantMode::Background => windagent_assistant_api::AssistantMode::Background,
+        q::AssistantMode::Drive => windagent_assistant_api::AssistantMode::Drive,
+        q::AssistantMode::Guide => windagent_assistant_api::AssistantMode::Guide,
     }
 }
 
-fn v3_capture_mode(mode: q::AssistantCaptureMode) -> p::AssistantCaptureMode {
+fn domain_capture_mode(
+    mode: q::AssistantCaptureMode,
+) -> windagent_assistant_api::AssistantCaptureMode {
     match mode {
-        q::AssistantCaptureMode::Off => p::AssistantCaptureMode::Off,
-        q::AssistantCaptureMode::Screen => p::AssistantCaptureMode::Screen,
-        q::AssistantCaptureMode::Window => p::AssistantCaptureMode::Window,
+        q::AssistantCaptureMode::Off => windagent_assistant_api::AssistantCaptureMode::Off,
+        q::AssistantCaptureMode::Screen => windagent_assistant_api::AssistantCaptureMode::Screen,
+        q::AssistantCaptureMode::Window => windagent_assistant_api::AssistantCaptureMode::Window,
     }
 }
 

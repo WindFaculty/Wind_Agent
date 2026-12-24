@@ -12,7 +12,6 @@ use windagent_api_v4::ns::memory::{
 use windagent_api_v4::value::{
     Cursor, Empty, JobAccepted, MemoryBatchId, MemoryId, MemoryUpkeepId, SafeU64, WorkspaceId,
 };
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
@@ -28,7 +27,7 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// Revision of an entry as the page shows it. `is_new` is left out: marking
 /// entries seen must not make a save look stale.
-fn entry_revision(entry: &v3::MemoryEntry) -> SafeU64 {
+fn entry_revision(entry: &windagent_memory_api::MemoryEntry) -> SafeU64 {
     convert::revision(&serde_json::json!({
         "memory_id": entry.id,
         "scope": serde_json::to_value(entry.scope).unwrap_or_default(),
@@ -40,9 +39,9 @@ fn entry_revision(entry: &v3::MemoryEntry) -> SafeU64 {
     }))
 }
 
-fn entry_view(entry: v3::MemoryEntry) -> MemoryEntry {
+fn entry_view(entry: windagent_memory_api::MemoryEntry) -> MemoryEntry {
     let revision = entry_revision(&entry);
-    let v3::MemoryEntry {
+    let windagent_memory_api::MemoryEntry {
         id,
         scope,
         text,
@@ -79,8 +78,8 @@ fn not_found_entry() -> ApiError {
 /// The entry as stored now, when it still has the revision the caller saw.
 fn unchanged_since(
     bridge: &Bridge,
-    scope: v3::MemoryScope,
-    workspace: Option<&v3::WorkspaceId>,
+    scope: windagent_memory_api::MemoryScope,
+    workspace: Option<&windagent_types::WorkspaceId>,
     id: &str,
     expected: SafeU64,
 ) -> Result<()> {
@@ -101,20 +100,23 @@ fn unchanged_since(
 fn scope_params(
     scope: MemoryScope,
     workspace_id: Option<WorkspaceId>,
-) -> Result<(v3::MemoryScope, Option<v3::WorkspaceId>)> {
-    let scope_v3 = convert::v3_memory_scope(scope);
-    let workspace_v3 = workspace_id.map(|id| v3::WorkspaceId::from(id.0));
-    if scope_v3 == v3::MemoryScope::Workspace && workspace_v3.is_none() {
+) -> Result<(
+    windagent_memory_api::MemoryScope,
+    Option<windagent_types::WorkspaceId>,
+)> {
+    let scope_domain = convert::domain_memory_scope(scope);
+    let workspace_domain = workspace_id.map(|id| windagent_types::WorkspaceId::from(id.0));
+    if scope_domain == windagent_memory_api::MemoryScope::Workspace && workspace_domain.is_none() {
         return Err(error::invalid(
             "workspace_id",
             "Cần workspace_id cho ghi nhớ của workspace.",
         ));
     }
-    Ok((scope_v3, workspace_v3))
+    Ok((scope_domain, workspace_domain))
 }
 
 fn list(bridge: &Bridge, params: MemoryListParams) -> Result<MemoryListResult> {
-    let workspace = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace = windagent_types::WorkspaceId::from(params.workspace_id.0);
     let mark_seen = params.mark_seen.unwrap_or(false);
     let entries = bridge.state.memory.list(&workspace, mark_seen);
     let entries = entries.map_err(error::from_code)?;
@@ -166,7 +168,7 @@ async fn undo(bridge: &Bridge, params: MemoryUndoParams) -> Result<MemoryUndoRes
     })
 }
 
-fn report_view(report: v3::MemoryUpkeepReport) -> MemoryUpkeepReport {
+fn report_view(report: windagent_memory_api::MemoryUpkeepReport) -> MemoryUpkeepReport {
     MemoryUpkeepReport {
         upkeep_id: MemoryUpkeepId::from(report.id),
         created_ms: convert::num(report.created_ms),
@@ -193,17 +195,19 @@ fn report_view(report: v3::MemoryUpkeepReport) -> MemoryUpkeepReport {
 }
 
 fn upkeep_run(bridge: Arc<Bridge>, params: MemoryUpkeepRunParams) -> Result<JobAccepted> {
-    let (scope_v3, workspace_v3) = scope_params(params.scope, params.workspace_id)?;
-    let title = match scope_v3 {
-        v3::MemoryScope::User => "Chạy dọn bộ nhớ hồ sơ",
-        v3::MemoryScope::Workspace => "Chạy dọn bộ nhớ workspace",
+    let (scope_domain, workspace_domain) = scope_params(params.scope, params.workspace_id)?;
+    let title = match scope_domain {
+        windagent_memory_api::MemoryScope::User => "Chạy dọn bộ nhớ hồ sơ",
+        windagent_memory_api::MemoryScope::Workspace => "Chạy dọn bộ nhớ workspace",
     };
     let host = Arc::clone(&bridge);
     Ok(bridge
         .jobs
         .start::<MemoryUpkeepRun, _, _>(title, move |_| async move {
             let memory = &host.state.memory;
-            let report = memory.run_upkeep(scope_v3, workspace_v3.as_ref()).await;
+            let report = memory
+                .run_upkeep(scope_domain, workspace_domain.as_ref())
+                .await;
             Ok(report_view(report.map_err(error::from_code)?))
         }))
 }
@@ -212,19 +216,21 @@ async fn upkeep_list(
     bridge: &Bridge,
     params: MemoryUpkeepListParams,
 ) -> Result<MemoryUpkeepListResult> {
-    let scope_v3 = params.scope.map(convert::v3_memory_scope);
-    let workspace_v3 = params.workspace_id.map(|id| v3::WorkspaceId::from(id.0));
+    let scope_domain = params.scope.map(convert::domain_memory_scope);
+    let workspace_domain = params
+        .workspace_id
+        .map(|id| windagent_types::WorkspaceId::from(id.0));
     let page = bridge
         .state
         .memory
         .upkeep_reports(
-            scope_v3,
-            workspace_v3.as_ref(),
+            scope_domain,
+            workspace_domain.as_ref(),
             params.cursor.as_ref().map(|cursor| cursor.0.as_str()),
             session::page_size(params.limit) as u64,
         )
         .map_err(|code| match code {
-            v3::ErrorCode::InvalidParams => session::bad_cursor(),
+            windagent_types::ErrorCode::InvalidParams => session::bad_cursor(),
             code => error::from_code(code),
         })?;
     Ok(MemoryUpkeepListResult {

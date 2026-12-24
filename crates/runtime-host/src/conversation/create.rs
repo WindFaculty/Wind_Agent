@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{SessionNewParams, SessionNewResult};
 use windagent_session_api::SessionMode;
 use windagent_setting_api::HostPermissionMode;
-use windagent_types::Failure;
+use windagent_types::{Failure, ModelRef, SessionId, WorkspaceId};
 use windagent_vm::runtime::ProbeResult;
-use windagent_vm_api::SessionExecution;
+use windagent_vm_api::{SessionExecution, VmSettings};
 
 use super::refused;
 use crate::models::validate_model;
@@ -16,6 +15,27 @@ use crate::session_config::SessionConfig;
 use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::vm::session::VmSessionManager;
+
+/// A session as the client wants it.
+pub(crate) struct NewSession {
+    pub workspace_id: WorkspaceId,
+    pub model_ref: ModelRef,
+    pub title: Option<String>,
+    pub mode: Option<SessionMode>,
+    /// The setting decides when the client does not.
+    pub execution: Option<SessionExecution>,
+    /// Only for a session on the host.
+    pub host_permission_mode: Option<HostPermissionMode>,
+    /// Only for a machine of its own.
+    pub vm: Option<VmSettings>,
+}
+
+pub(crate) struct Created {
+    pub session_id: SessionId,
+    /// Where it runs, which may be the host although a machine was asked for.
+    pub execution: SessionExecution,
+    pub fallback_reason: Option<String>,
+}
 
 fn permission_only(mode: HostPermissionMode) -> SessionConfig {
     SessionConfig {
@@ -26,10 +46,7 @@ fn permission_only(mode: HostPermissionMode) -> SessionConfig {
 
 /// When no machine can be had, the session runs on the host in auto mode and
 /// `fallback_reason` tells the user why (REQ-G7-012).
-pub(crate) async fn create(
-    state: &Arc<HostState>,
-    params: SessionNewParams,
-) -> Result<SessionNewResult, Failure> {
+pub(crate) async fn create(state: &Arc<HostState>, params: NewSession) -> Result<Created, Failure> {
     let settings = state.settings_snapshot();
     let requested_execution = params
         .execution
@@ -68,7 +85,7 @@ pub(crate) async fn create(
     } else {
         // G7 P7a (REQ-G7-012): kiểm tra WHP + gói nvx trước khi khởi tạo phiên máy ảo.
         // Nếu máy không có WHP hoặc AgentVm không khởi động được thì rơi về phiên host auto
-        // và trả thông báo tiếng Việt rõ ràng qua `SessionNewResult.fallback_reason`.
+        // và trả thông báo tiếng Việt rõ ràng qua `Created::fallback_reason`.
         let vm_error = match state.vm.probe() {
             ProbeResult::Unavailable(reason) => Some(reason),
             ProbeResult::Available => {
@@ -108,9 +125,9 @@ pub(crate) async fn create(
         }
     }
 
-    Ok(SessionNewResult {
+    Ok(Created {
         session_id,
-        execution: Some(effective_execution),
+        execution: effective_execution,
         fallback_reason,
     })
 }
@@ -124,12 +141,10 @@ mod tests {
     use futures_util::future::BoxFuture;
     use tokio::sync::mpsc;
     use windagent_agent_api::guest::GuestInitializeResult;
-    use windagent_setting_api::HostPermissionMode;
-    use windagent_types::{ModelRef, Profile, WorkspaceId};
-    use windagent_vm_api::SessionExecution;
+    use windagent_types::Profile;
     use windagent_workspace_api::StorageMode;
 
-    use crate::memory::HostPaths;
+    use crate::base::paths::HostPaths;
     use crate::sessions::WorkspaceActor;
     use crate::state::HostState;
     use crate::vm::session::{
@@ -271,7 +286,7 @@ mod tests {
 
         let result = create(
             &state,
-            SessionNewParams {
+            NewSession {
                 workspace_id: ws_id,
                 model_ref: ModelRef::auto(),
                 title: Some("Phiên mặc định".to_string()),
@@ -284,7 +299,7 @@ mod tests {
         .await
         .expect("session/new must succeed via host auto fallback");
 
-        assert_eq!(result.execution, Some(SessionExecution::Host));
+        assert_eq!(result.execution, SessionExecution::Host);
         let reason = result
             .fallback_reason
             .as_deref()
@@ -330,7 +345,7 @@ mod tests {
 
         let result = create(
             &state,
-            SessionNewParams {
+            NewSession {
                 workspace_id: ws_id,
                 model_ref: ModelRef::auto(),
                 title: Some("Phiên máy ảo mặc định".to_string()),
@@ -343,7 +358,7 @@ mod tests {
         .await
         .expect("session/new with WHP must succeed");
 
-        assert_eq!(result.execution, Some(SessionExecution::Vm));
+        assert_eq!(result.execution, SessionExecution::Vm);
         assert_eq!(result.fallback_reason, None);
         assert_eq!(spawn_calls.load(Ordering::SeqCst), 1);
         assert_eq!(init_calls.load(Ordering::SeqCst), 1);
@@ -372,7 +387,7 @@ mod tests {
 
         let result = create(
             &state,
-            SessionNewParams {
+            NewSession {
                 workspace_id: ws_id,
                 model_ref: ModelRef::auto(),
                 title: None,
@@ -385,7 +400,7 @@ mod tests {
         .await
         .expect("must fall back instead of failing");
 
-        assert_eq!(result.execution, Some(SessionExecution::Host));
+        assert_eq!(result.execution, SessionExecution::Host);
         let reason = result.fallback_reason.expect("fallback_reason");
         assert!(reason.contains("AgentVm"), "reason: {reason}");
         assert!(!state.vm_sessions.is_loaded(&result.session_id).await);
@@ -412,7 +427,7 @@ mod tests {
 
         let result = create(
             &state,
-            SessionNewParams {
+            NewSession {
                 workspace_id: ws_id,
                 model_ref: ModelRef::auto(),
                 title: Some("Host auto".to_string()),
@@ -425,7 +440,7 @@ mod tests {
         .await
         .expect("explicit host session");
 
-        assert_eq!(result.execution, Some(SessionExecution::Host));
+        assert_eq!(result.execution, SessionExecution::Host);
         assert_eq!(result.fallback_reason, None);
         assert_eq!(probe_calls.load(Ordering::SeqCst), 0);
         let actor = state.session(&result.session_id).expect("actor");

@@ -6,7 +6,6 @@ use windagent_api_v4::ns::extension::{
     HookSource,
 };
 use windagent_api_v4::value::WorkspaceId;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
@@ -18,7 +17,7 @@ pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<HookEnabledSet, _, _>(|b, p| async move { set_enabled(&b, p).await });
 }
 
-fn hook_view(view: v3::HookView) -> Hook {
+fn hook_view(view: windagent_extension_api::HookView) -> Hook {
     Hook {
         hook_id: view.hook_id,
         event: view.event,
@@ -95,7 +94,9 @@ async fn list(bridge: &Bridge, params: HookListParams) -> Result<HookListResult>
     let listed = bridge
         .state
         .extension
-        .list_hooks(&v3::WorkspaceId::from(params.workspace_id.0.clone()));
+        .list_hooks(&windagent_types::WorkspaceId::from(
+            params.workspace_id.0.clone(),
+        ));
     let hooks: Vec<Hook> = listed.hooks.into_iter().map(hook_view).collect();
     let workspace = WorkspaceId::from(params.workspace_id.0);
     let (profile, workspace_hooks): (Vec<Hook>, Vec<Hook>) = hooks
@@ -117,7 +118,7 @@ async fn approve(bridge: &Bridge, params: HookApproveParams) -> Result<Hook> {
     let workspace_id = params
         .workspace_id
         .as_ref()
-        .map(|id| v3::WorkspaceId::from(id.0.clone()));
+        .map(|id| windagent_types::WorkspaceId::from(id.0.clone()));
     bridge
         .state
         .extension
@@ -151,7 +152,7 @@ async fn set_enabled(bridge: &Bridge, params: HookEnabledSetParams) -> Result<Ho
     let workspace_id = params
         .workspace_id
         .as_ref()
-        .map(|id| v3::WorkspaceId::from(id.0.clone()));
+        .map(|id| windagent_types::WorkspaceId::from(id.0.clone()));
     bridge
         .state
         .extension

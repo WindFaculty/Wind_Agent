@@ -8,8 +8,8 @@ use std::sync::Arc;
 use serde_json::json;
 use windagent_clock::now_ms;
 use windagent_orchestration::store::touch_orch_run_row;
+use windagent_orchestration_api::OrchRunGetResult;
 use windagent_orchestration_api::{OrchDispatch, OrchGate, OrchMessage, OrchMessageReplyParams};
-use windagent_protocol::v3::OrchRunGetResult;
 use windagent_types::{ErrorCode, Failure, OrchDispatchId, OrchGateId, OrchRunId, SafeU64};
 
 use super::events::flush_orch_updates;

@@ -24,7 +24,6 @@ use tokio::sync::broadcast;
 use tokio::time::{Duration, MissedTickBehavior, interval};
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{BlobId, Cursor, ExecId, SafeU64, SessionId, VmActivityId, VmId};
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_vm_activity::{
     Activity, ActivityStore, Category, Kind, NewActivity, Query as ActivityQuery,
@@ -710,9 +709,9 @@ async fn watch_shared(bridge: &Bridge) {
     if bridge.vm.is_busy(&name) {
         return;
     }
-    let status: p::AgentVmStatusResult = match vm_ops::shared::status(
+    let status: windagent_vm_api::AgentVmStatusResult = match vm_ops::shared::status(
         &bridge.state,
-        p::AgentVmStatusParams {
+        windagent_vm_api::AgentVmStatusParams {
             name: Some(name.clone()),
         },
     )
@@ -806,7 +805,7 @@ async fn watch_execs(bridge: &Bridge) {
 
 /// Lời gọi của công cụ màn hình có dòng riêng trong nhật ký, không phải lệnh
 /// để người dùng đọc.
-pub(super) fn typed_by_agent(exec: &windagent_protocol::v3::VmExecInfo) -> bool {
+pub(super) fn typed_by_agent(exec: &windagent_vm_api::VmExecInfo) -> bool {
     !windagent_tools_gui::gui::is_driver_command(&exec.command)
 }
 

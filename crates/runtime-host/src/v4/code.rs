@@ -16,7 +16,6 @@ use windagent_api_v4::ns::code::{
 };
 use windagent_api_v4::value::{JobAccepted, TraceId};
 use windagent_code::codegraph::{QueryError, record_traces, traces};
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -50,19 +49,19 @@ pub fn register(router: &mut Router<Bridge>) {
     });
 }
 
-fn workspace_id(id: &windagent_api_v4::value::WorkspaceId) -> v3::WorkspaceId {
-    v3::WorkspaceId::from(id.0.clone())
+fn workspace_id(id: &windagent_api_v4::value::WorkspaceId) -> windagent_types::WorkspaceId {
+    windagent_types::WorkspaceId::from(id.0.clone())
 }
 
-fn v3_limit(value: Option<u32>) -> Option<v3::SafeU64> {
-    value.map(|value| v3::SafeU64::saturating(u64::from(value)))
+fn domain_limit(value: Option<u32>) -> Option<windagent_types::SafeU64> {
+    value.map(|value| windagent_types::SafeU64::saturating(u64::from(value)))
 }
 
-fn u32_of(value: v3::SafeU64) -> u32 {
+fn u32_of(value: windagent_types::SafeU64) -> u32 {
     u32::try_from(value.get()).unwrap_or(u32::MAX)
 }
 
-async fn owner(bridge: &Bridge, id: &v3::WorkspaceId) -> Result<Arc<WorkspaceActor>> {
+async fn owner(bridge: &Bridge, id: &windagent_types::WorkspaceId) -> Result<Arc<WorkspaceActor>> {
     bridge
         .state
         .open_workspace(id)
@@ -108,7 +107,7 @@ fn readable(error: QueryError) -> ApiError {
     ApiError::new(ErrorCode::InvalidParams, message)
 }
 
-fn node_ref(node: v3::GraphNodeRef) -> GraphNodeRef {
+fn node_ref(node: windagent_code_api::graph::GraphNodeRef) -> GraphNodeRef {
     GraphNodeRef {
         file: node.file,
         symbol_id: node.symbol_id,
@@ -117,7 +116,7 @@ fn node_ref(node: v3::GraphNodeRef) -> GraphNodeRef {
     }
 }
 
-fn edge(edge: v3::GraphEdge) -> GraphEdge {
+fn edge(edge: windagent_code_api::graph::GraphEdge) -> GraphEdge {
     GraphEdge {
         from: node_ref(edge.from),
         to: node_ref(edge.to),
@@ -130,7 +129,7 @@ fn edge(edge: v3::GraphEdge) -> GraphEdge {
     }
 }
 
-fn symbol(symbol: v3::GraphSymbol) -> GraphSymbol {
+fn symbol(symbol: windagent_code_api::graph::GraphSymbol) -> GraphSymbol {
     GraphSymbol {
         id: symbol.id,
         name: symbol.name,
@@ -144,7 +143,7 @@ fn symbol(symbol: v3::GraphSymbol) -> GraphSymbol {
     }
 }
 
-fn file(file: v3::GraphFile) -> GraphFile {
+fn file(file: windagent_code_api::graph::GraphFile) -> GraphFile {
     GraphFile {
         path: file.path,
         language: convert::graph_language(file.language),
@@ -155,7 +154,7 @@ fn file(file: v3::GraphFile) -> GraphFile {
     }
 }
 
-fn language_stats(stats: v3::GraphLanguageStats) -> GraphLanguageStats {
+fn language_stats(stats: windagent_code_api::graph::GraphLanguageStats) -> GraphLanguageStats {
     GraphLanguageStats {
         language: convert::graph_language(stats.language),
         files: convert::num(stats.files),
@@ -193,7 +192,7 @@ async fn status(bridge: &Bridge, params: GraphWorkspaceParams) -> Result<GraphSt
 }
 
 async fn map(bridge: &Bridge, params: GraphMapParams) -> Result<GraphMapResult> {
-    let request = v3::CodegraphMapParams {
+    let request = windagent_code_api::graph::CodegraphMapParams {
         workspace_id: workspace_id(&params.workspace_id),
         path: params.path,
         include_tests: params.include_tests.unwrap_or(false),
@@ -225,10 +224,10 @@ async fn map(bridge: &Bridge, params: GraphMapParams) -> Result<GraphMapResult> 
 }
 
 async fn search(bridge: &Bridge, params: GraphSearchParams) -> Result<GraphSearchResult> {
-    let request = v3::CodegraphSearchParams {
+    let request = windagent_code_api::graph::CodegraphSearchParams {
         workspace_id: workspace_id(&params.workspace_id),
         query: params.query,
-        limit: v3_limit(params.limit),
+        limit: domain_limit(params.limit),
     };
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
@@ -255,7 +254,7 @@ async fn search(bridge: &Bridge, params: GraphSearchParams) -> Result<GraphSearc
 }
 
 async fn inspect(bridge: &Bridge, params: GraphInspectParams) -> Result<GraphInspectResult> {
-    let request = v3::CodegraphInspectParams {
+    let request = windagent_code_api::graph::CodegraphInspectParams {
         workspace_id: workspace_id(&params.workspace_id),
         target: params.target,
     };
@@ -282,16 +281,16 @@ async fn neighbors(bridge: &Bridge, params: GraphNeighborsParams) -> Result<Grap
         .kinds
         .unwrap_or_default()
         .into_iter()
-        .map(convert::v3_graph_edge_kind)
+        .map(convert::domain_graph_edge_kind)
         .collect();
-    let request = v3::CodegraphNeighborsParams {
+    let request = windagent_code_api::graph::CodegraphNeighborsParams {
         workspace_id: workspace_id(&params.workspace_id),
         target: params.target,
-        direction: convert::v3_graph_direction(params.direction),
+        direction: convert::domain_graph_direction(params.direction),
         kinds,
-        depth: v3_limit(params.depth),
-        limit: v3_limit(params.limit),
-        offset: v3_limit(params.offset),
+        depth: domain_limit(params.depth),
+        limit: domain_limit(params.limit),
+        offset: domain_limit(params.offset),
     };
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
@@ -309,12 +308,12 @@ async fn neighbors(bridge: &Bridge, params: GraphNeighborsParams) -> Result<Grap
 }
 
 async fn flow(bridge: &Bridge, params: GraphFlowParams) -> Result<GraphFlowResult> {
-    let request = v3::CodegraphFlowParams {
+    let request = windagent_code_api::graph::CodegraphFlowParams {
         workspace_id: workspace_id(&params.workspace_id),
         entry: params.entry,
         goal: params.goal,
-        depth: v3_limit(params.depth),
-        limit: v3_limit(params.limit),
+        depth: domain_limit(params.depth),
+        limit: domain_limit(params.limit),
         include_external: params.include_external.unwrap_or(false),
     };
     let owner = owner(bridge, &request.workspace_id).await?;
@@ -361,11 +360,11 @@ async fn flow(bridge: &Bridge, params: GraphFlowParams) -> Result<GraphFlowResul
 }
 
 async fn impact(bridge: &Bridge, params: GraphImpactParams) -> Result<GraphImpactResult> {
-    let request = v3::CodegraphImpactParams {
+    let request = windagent_code_api::graph::CodegraphImpactParams {
         workspace_id: workspace_id(&params.workspace_id),
         targets: params.targets.unwrap_or_default(),
-        depth: v3_limit(params.depth),
-        limit: v3_limit(params.limit),
+        depth: domain_limit(params.depth),
+        limit: domain_limit(params.limit),
     };
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = graph::impact(&bridge.state, &owner, request)
@@ -412,7 +411,7 @@ fn trace_control(params: &TraceControlParams) -> TraceControlResult {
     }
 }
 
-fn trace_summary(summary: v3::GraphTraceSummary) -> TraceSummary {
+fn trace_summary(summary: windagent_code_api::graph::GraphTraceSummary) -> TraceSummary {
     TraceSummary {
         trace_id: TraceId::from(summary.trace_id),
         name: summary.name,
@@ -467,7 +466,7 @@ async fn lsp_install(bridge: &Arc<Bridge>, params: LspInstallParams) -> Result<J
             let result = crate::lsp::install(
                 &worker.state,
                 &worker.state.lsp,
-                convert::v3_lsp_language(language),
+                convert::domain_lsp_language(language),
             )
             .await
             .map_err(error::from_failure)?;

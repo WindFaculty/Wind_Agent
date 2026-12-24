@@ -20,9 +20,10 @@ use windagent_protocol::{
     WireMessage,
 };
 use windagent_runtime_host::{
+    base::paths::HostPaths,
     exec::EventEmitter,
     host::{HostRuntime, serve_async},
-    memory::{HostPaths, SessionStore},
+    memory::SessionStore,
     model::{
         BoxFuture, ModelBudget, ModelGateway, ModelProvider, ModelRequest, ProviderError,
         StreamChunk,

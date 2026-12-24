@@ -9,8 +9,6 @@ use std::time::Duration;
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
-use windagent_protocol::v3 as p;
-use windagent_protocol::v3::RpcCode;
 use windagent_rpc::Router;
 use windagent_vm::VmStatus as HostVmStatus;
 use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};
@@ -45,12 +43,14 @@ pub fn register(router: &mut Router<Bridge>) {
 
 pub(super) fn vm_error_text(error: VmError) -> ApiError {
     let code = match &error {
-        VmError::NotFound(_) => p::ErrorCode::NotFound,
-        VmError::InvalidConfig(_) | VmError::Unavailable(_) => p::ErrorCode::InvalidParams,
+        VmError::NotFound(_) => windagent_types::ErrorCode::NotFound,
+        VmError::InvalidConfig(_) | VmError::Unavailable(_) => {
+            windagent_types::ErrorCode::InvalidParams
+        }
         VmError::Nvx {
             kind: Some(kind), ..
-        } if kind == "timed_out" => p::ErrorCode::Timeout,
-        _ => p::ErrorCode::Internal,
+        } if kind == "timed_out" => windagent_types::ErrorCode::Timeout,
+        _ => windagent_types::ErrorCode::Internal,
     };
     let message = match &error {
         VmError::Unavailable(reason) => format!(
@@ -59,11 +59,7 @@ pub(super) fn vm_error_text(error: VmError) -> ApiError {
         VmError::InvalidConfig(reason) => format!("Cấu hình máy ảo không hợp lệ: {reason}"),
         other => other.to_string(),
     };
-    error::from_v3(p::RpcError {
-        code: code.rpc_code(),
-        message,
-        data: code,
-    })
+    error::from_failure(windagent_types::Failure::new(code, message))
 }
 
 pub(super) fn invalid_state(message: &str, state: &str) -> ApiError {
@@ -193,9 +189,9 @@ pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatu
     if shared::is_machine_name(&bridge.state, vm_id) {
         return shared::status(bridge, vm_id).await;
     }
-    let status: p::VmStatusResult = vm_ops::machine::status(
+    let status: windagent_vm_api::VmStatusResult = vm_ops::machine::status(
         &bridge.state,
-        p::VmStatusParams {
+        windagent_vm_api::VmStatusParams {
             session_id: vm_id.into(),
         },
     )
@@ -574,9 +570,9 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     if vm_id == "host" {
         return Err(not_session());
     }
-    let _: p::VmStopResult = vm_ops::machine::stop(
+    let _: windagent_vm_api::VmStopResult = vm_ops::machine::stop(
         &bridge.state,
-        p::VmStopParams {
+        windagent_vm_api::VmStopParams {
             session_id: vm_id.as_str().into(),
             force: false,
         },
@@ -611,7 +607,7 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     }
     vm_ops::machine::kill(
         &bridge.state,
-        p::VmKillParams {
+        windagent_vm_api::VmKillParams {
             session_id: vm_id.as_str().into(),
         },
     )
@@ -653,7 +649,7 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
     }
     vm_ops::machine::delete(
         &bridge.state,
-        p::VmDeleteParams {
+        windagent_vm_api::VmDeleteParams {
             session_id: vm_id.as_str().into(),
             delete_data: params.delete_data,
         },
@@ -680,9 +676,9 @@ async fn import(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
         jobs.start::<q::VmImport, _, _>("Nhập thay đổi từ máy ảo", move |_handle| async move {
-            let result: p::VmImportResult = vm_ops::machine::import(
+            let result: windagent_vm_api::VmImportResult = vm_ops::machine::import(
                 &worker.state,
-                p::VmImportParams {
+                windagent_vm_api::VmImportParams {
                     session_id: vm_id.as_str().into(),
                 },
             )
@@ -704,9 +700,9 @@ async fn export(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     Ok(jobs.start::<q::VmExport, _, _>(
         "Xuất thay đổi ra thư mục làm việc",
         move |_handle| async move {
-            let result: p::VmExportResult = vm_ops::machine::export(
+            let result: windagent_vm_api::VmExportResult = vm_ops::machine::export(
                 &worker.state,
-                p::VmExportParams {
+                windagent_vm_api::VmExportParams {
                     session_id: vm_id.as_str().into(),
                 },
             )

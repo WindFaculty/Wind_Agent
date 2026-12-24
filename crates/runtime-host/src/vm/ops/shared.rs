@@ -3,14 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use windagent_protocol::v3::{
-    AgentVmBuildTemplateParams, AgentVmCleanupParams, AgentVmCleanupResult,
-    AgentVmResizeDiskParams, AgentVmSetResourcesParams, AgentVmStartParams, AgentVmStatusParams,
-    AgentVmStatusResult, AgentVmStopParams, AgentVmTemplateResult,
-};
 use windagent_types::{ErrorCode, Failure, SafeU64};
 use windagent_vm::AgentVmSpec;
-use windagent_vm_api::{AgentVmSessionUsage, AgentVmTemplateState};
+use windagent_vm_api::{
+    AgentVmBuildTemplateParams, AgentVmCleanupParams, AgentVmCleanupResult,
+    AgentVmResizeDiskParams, AgentVmSessionUsage, AgentVmSetResourcesParams, AgentVmStartParams,
+    AgentVmStatusParams, AgentVmStatusResult, AgentVmStopParams, AgentVmTemplateResult,
+    AgentVmTemplateState,
+};
 
 use crate::vm::Machines;
 use windagent_vm_service::service::protocol_state;

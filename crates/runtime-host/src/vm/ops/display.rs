@@ -12,14 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use windagent_guestd_proto::SHARE_BINARY_REL;
-use windagent_protocol::v3::{
-    VmDisplayCloseParams, VmDisplayCloseResult, VmDisplayLeaseParams, VmDisplayLeaseResult,
-    VmDisplayOpenParams, VmDisplayOpenResult, VmDisplayStatusParams, VmDisplayStatusResult,
-    VmDisplayTicketParams, VmDisplayTicketResult,
-};
 use windagent_types::{ErrorCode, Failure};
 use windagent_vm::{VmManager, VmNetworkPreset};
-use windagent_vm_api::{VmDisplayLeaseHolder, VmDisplayState};
+use windagent_vm_api::{
+    VmDisplayCloseParams, VmDisplayCloseResult, VmDisplayLeaseHolder, VmDisplayLeaseParams,
+    VmDisplayLeaseResult, VmDisplayOpenParams, VmDisplayOpenResult, VmDisplayState,
+    VmDisplayStatusParams, VmDisplayStatusResult, VmDisplayTicketParams, VmDisplayTicketResult,
+};
 
 use crate::sessions::SessionActor;
 use crate::vm::Machines;
@@ -491,7 +490,7 @@ pub(crate) async fn display_lease(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::HostPaths;
+    use crate::base::paths::HostPaths;
     use crate::sessions::WorkspaceActor;
     use crate::state::HostState;
 

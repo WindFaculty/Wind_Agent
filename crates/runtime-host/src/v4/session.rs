@@ -18,8 +18,8 @@ use windagent_api_v4::ns::session::{
 use windagent_api_v4::ns::turn::Turn;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, ModelRef, TurnId};
 use windagent_events::AnyEvent;
-use windagent_protocol::v3::{self, SessionUpdateNotification};
 use windagent_rpc::Router;
+use windagent_session_api::SessionUpdateNotification;
 use windagent_session_store::index::SessionRow;
 
 use super::history::History;
@@ -111,10 +111,14 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
         history.spoken.extend(spoken);
         history.apply(seq, convert::now_ms(), update.clone(), &mut events);
         publish(bridge, session_id.as_str(), &events);
-        if matches!(update, v3::SessionUpdate::TurnStarted { .. }) {
+        if matches!(
+            update,
+            windagent_session_api::SessionUpdate::TurnStarted { .. }
+        ) {
             refresh(bridge, history, &actor);
         }
-    } else if let Some(update) = event.get::<v3::OrchUpdateNotification>() {
+    } else if let Some(update) = event.get::<windagent_orchestration_api::OrchUpdateNotification>()
+    {
         // The first plan of a session gives it an orchestration run.
         let run_id = update.run_id.clone();
         let run = bridge
@@ -193,12 +197,12 @@ impl Open {
 }
 
 async fn read(bridge: &Bridge, actor: &Arc<SessionActor>) -> Result<History> {
-    actor.session.flush().await.map_err(v3_error)?;
+    actor.session.flush().await.map_err(domain_error)?;
     let session = Arc::clone(&actor.session);
     let replay = tokio::task::spawn_blocking(move || session.replay())
         .await
         .map_err(error::internal)?
-        .map_err(v3_error)?;
+        .map_err(domain_error)?;
     let mut session = describe(bridge, actor);
     session.created_ms = convert::time(replay.created_ms);
     session.updated_ms = session.created_ms;
@@ -327,7 +331,7 @@ fn config(
     })
 }
 
-fn execution(bridge: &Bridge, id: &v3::SessionId, log_path: &Path) -> Execution {
+fn execution(bridge: &Bridge, id: &windagent_types::SessionId, log_path: &Path) -> Execution {
     let own_machine = || {
         let record = bridge.state.vm.manager().record(id.as_str());
         record.is_ok_and(|record| record.is_some())
@@ -341,7 +345,7 @@ fn execution(bridge: &Bridge, id: &v3::SessionId, log_path: &Path) -> Execution 
 
 fn orchestration_run(
     bridge: &Bridge,
-    id: &v3::SessionId,
+    id: &windagent_types::SessionId,
 ) -> Option<windagent_api_v4::value::OrchestrationRunId> {
     let store = &bridge.state.work;
     store
@@ -351,7 +355,9 @@ fn orchestration_run(
         .map(|run| run.id.0.into())
 }
 
-fn v3_error(error: windagent_agent_api::error::SessionError) -> windagent_api_v4::error::ApiError {
+fn domain_error(
+    error: windagent_agent_api::error::SessionError,
+) -> windagent_api_v4::error::ApiError {
     error::from_code(error.code())
 }
 
@@ -429,18 +435,18 @@ pub fn bad_cursor() -> windagent_api_v4::error::ApiError {
 }
 
 async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionCreateResult> {
-    let execution = params.execution.map(convert::v3_execution);
+    let execution = params.execution.map(convert::domain_execution);
     let config = config(params.permission, params.max_workers, || {
         let settings = bridge.state.settings_snapshot();
         let execution = execution.unwrap_or_else(|| settings.effective_default_execution());
-        execution == v3::SessionExecution::Vm
+        execution == windagent_vm_api::SessionExecution::Vm
             && crate::vm::session::VmSessionManager::shared_sessions_enabled(&settings)
     })?;
-    let request = v3::SessionNewParams {
+    let request = conversation::NewSession {
         workspace_id: params.workspace_id.0.into(),
-        model_ref: convert::v3_model_ref(params.model_ref),
+        model_ref: convert::domain_model_ref(params.model_ref),
         title: params.title,
-        mode: params.mode.map(convert::v3_mode),
+        mode: params.mode.map(convert::domain_mode),
         execution,
         host_permission_mode: None,
         vm: None,
@@ -483,7 +489,7 @@ async fn list(bridge: &Bridge, params: SessionListParams) -> Result<SessionListR
     state.wait_journals().await;
     bridge.settled().await;
     let watermark = bridge.hub.watermark::<SessionsTopic>(None);
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     let loaded: Vec<_> = state
         .sessions
         .read()
@@ -646,7 +652,7 @@ async fn compact(bridge: &Arc<Bridge>, params: SessionIdParams) -> Result<JobAcc
     Ok(bridge
         .jobs
         .start::<SessionCompact, _, _>("Tóm tắt phiên", |mut handle| async move {
-            let session_id = v3::SessionId::from(id.as_str());
+            let session_id = windagent_types::SessionId::from(id.as_str());
             let done = {
                 let compact = conversation::compact(&worker.state, &session_id);
                 tokio::select! {
@@ -701,7 +707,7 @@ async fn set_mode(bridge: &Bridge, params: SessionModeSetParams) -> Result<Sessi
     conversation::set_mode(
         &bridge.state,
         &params.session_id.as_str().into(),
-        convert::v3_mode(params.mode),
+        convert::domain_mode(params.mode),
     )
     .await
     .map_err(error::from_failure)?;
@@ -716,7 +722,7 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
         crate::vm::session::has_proxy_metadata(actor.session.log_path())
     })?;
     if let Some(model) = params.model_ref {
-        conversation::set_model(&bridge.state, &id.into(), &convert::v3_model_ref(model))
+        conversation::set_model(&bridge.state, &id.into(), &convert::domain_model_ref(model))
             .await
             .map_err(error::from_failure)?;
     }
@@ -727,17 +733,17 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
 }
 
 async fn execute(bridge: &Bridge, params: PlanExecuteParams) -> Result<PlanExecuteResult> {
-    let request = v3::PlanExecuteParams {
+    let request = windagent_session_api::PlanExecuteParams {
         session_id: params.session_id.0.into(),
-        target: v3::PlanTarget {
+        target: windagent_session_api::PlanTarget {
             kind: match params.kind {
-                PlanKind::Plan => v3::PlanTargetKind::Plan,
-                PlanKind::Spec => v3::PlanTargetKind::Spec,
+                PlanKind::Plan => windagent_session_api::PlanTargetKind::Plan,
+                PlanKind::Spec => windagent_session_api::PlanTargetKind::Spec,
             },
             id: params.id,
         },
         task_id: params.task_id,
-        place: convert::v3_place(params.place),
+        place: convert::domain_place(params.place),
     };
     let started = conversation::plan::execute(&bridge.state, request)
         .await
@@ -772,7 +778,7 @@ async fn update_task(bridge: &Bridge, params: SpecTaskUpdateParams) -> Result<Sp
         &params.workspace_id.as_str().into(),
         &params.spec_id,
         &params.task_id,
-        convert::v3_task_status(params.status),
+        convert::domain_task_status(params.status),
     )
     .await
     .map_err(error::from_failure)?;

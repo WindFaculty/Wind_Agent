@@ -27,7 +27,7 @@ use windagent_extension::mcp::{
 };
 use windagent_extension_api::{McpServerConfig, McpTimeouts, McpTransport, McpVarRef};
 use windagent_runtime_host::{
-    memory::HostPaths,
+    base::paths::HostPaths,
     sessions::{SessionActor, WorkspaceActor},
     state::HostState,
 };

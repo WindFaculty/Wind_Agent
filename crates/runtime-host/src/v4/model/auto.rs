@@ -10,7 +10,6 @@ use windagent_gateway::{
     AutoCaller, AutoRoutingClassifier, AutoRoutingCondition, AutoRoutingConfig, AutoRoutingMode,
     AutoRoutingModelRef, AutoRoutingOtherwise, AutoRoutingRule, AutoRoutingTiers,
 };
-use windagent_protocol::v3;
 
 use super::{Bridge, Result, conflict, error, sync_locked};
 use crate::base::Base;
@@ -182,7 +181,7 @@ fn caller_view(caller: AutoCaller) -> CallerKind {
     }
 }
 
-fn caller_v3(caller: CallerKind) -> AutoCaller {
+fn caller_domain(caller: CallerKind) -> AutoCaller {
     match caller {
         CallerKind::Main => AutoCaller::Main,
         CallerKind::Worker => AutoCaller::Worker,
@@ -201,7 +200,7 @@ fn task_kind_view(kind: windagent_gateway::AutoRoutingTaskKind) -> TaskKind {
     }
 }
 
-fn task_kind_v3(kind: TaskKind) -> windagent_gateway::AutoRoutingTaskKind {
+fn task_kind_domain(kind: TaskKind) -> windagent_gateway::AutoRoutingTaskKind {
     use windagent_gateway::AutoRoutingTaskKind as V;
     match kind {
         TaskKind::Chat => V::Chat,
@@ -212,12 +211,12 @@ fn task_kind_v3(kind: TaskKind) -> windagent_gateway::AutoRoutingTaskKind {
     }
 }
 
-fn decision_view(reference: &v3::DecisionBackendRef) -> DecisionBackendRef {
+fn decision_view(reference: &windagent_gateway_api::DecisionBackendRef) -> DecisionBackendRef {
     DecisionBackendRef {
         backend: match reference.backend {
-            v3::DecisionBackend::Ollama => DecisionBackend::Ollama,
-            v3::DecisionBackend::Openrouter => DecisionBackend::Openrouter,
-            v3::DecisionBackend::Gemini => DecisionBackend::Gemini,
+            windagent_gateway_api::DecisionBackend::Ollama => DecisionBackend::Ollama,
+            windagent_gateway_api::DecisionBackend::Openrouter => DecisionBackend::Openrouter,
+            windagent_gateway_api::DecisionBackend::Gemini => DecisionBackend::Gemini,
         },
         model: reference.model.clone(),
     }
@@ -275,10 +274,10 @@ fn routing_config(params: ModelAutoSetParams) -> Result<AutoRoutingConfig> {
                 enabled: rule.enabled,
                 when: match rule.when {
                     AutoModelCondition::Caller { caller } => AutoRoutingCondition::Caller {
-                        caller: caller_v3(caller),
+                        caller: caller_domain(caller),
                     },
                     AutoModelCondition::TaskKind { task_kind } => AutoRoutingCondition::TaskKind {
-                        task_kind: task_kind_v3(task_kind),
+                        task_kind: task_kind_domain(task_kind),
                     },
                     AutoModelCondition::Contains { text } => {
                         AutoRoutingCondition::Contains { text }

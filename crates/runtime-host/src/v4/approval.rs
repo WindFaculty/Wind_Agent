@@ -12,10 +12,9 @@ use windagent_api_v4::ns::approval::{
 };
 use windagent_api_v4::value::{Cursor, Empty};
 use windagent_events::AnyEvent;
-use windagent_protocol::v3::{
-    self, PermissionCategory, PermissionDecision, PermissionResolvedBy, SessionUpdate,
-};
+use windagent_policy_api::{PermissionCategory, PermissionDecision, PermissionResolvedBy};
 use windagent_rpc::Router;
+use windagent_session_api::SessionUpdate;
 
 use super::{Bridge, Result, convert, error, notification, session, turn};
 use crate::conversation;
@@ -28,11 +27,11 @@ const MAX_ANSWERED: usize = 500;
 #[derive(Clone)]
 enum Asker {
     Turn {
-        request_id: v3::RequestId,
+        request_id: windagent_types::RequestId,
         token: String,
     },
     /// A background run, a worker or the review of a company task.
-    Run(v3::ApprovalsDecideParams),
+    Run(windagent_run_api::ApprovalsDecideParams),
 }
 
 struct Entry {
@@ -59,7 +58,7 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
-    if let Some(notification) = event.get::<v3::SessionUpdateNotification>() {
+    if let Some(notification) = event.get::<windagent_session_api::SessionUpdateNotification>() {
         let session_id = notification.session_id.as_str();
         match &notification.update {
             SessionUpdate::PermissionRequested { .. } => {
@@ -99,7 +98,10 @@ pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
             }
             _ => {}
         }
-    } else if event.get::<v3::ApprovalsChangedNotification>().is_some() {
+    } else if event
+        .get::<windagent_run_api::ApprovalsChangedNotification>()
+        .is_some()
+    {
         // Not here: an answer in progress would hold up every event.
         let bridge = Arc::clone(bridge);
         tokio::spawn(async move {
@@ -251,7 +253,7 @@ pub async fn refresh(bridge: &Bridge) -> Result<()> {
 }
 
 /// The same question keeps its id between two lists.
-fn background_id(entry: &v3::ApprovalEntry) -> String {
+fn background_id(entry: &windagent_run_api::ApprovalEntry) -> String {
     crate::orchestration::approvals::background_approval_id(
         entry.run_id.as_str(),
         entry.dispatch_id.as_ref().map(|id| id.as_str()),
@@ -278,7 +280,7 @@ fn shell_command(details: &str) -> Option<String> {
     (!command.is_empty()).then_some(command)
 }
 
-fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
+fn background(bridge: &Bridge, id: String, entry: windagent_run_api::ApprovalEntry) -> Entry {
     let category = if entry.review_of.is_some() {
         ApprovalCategory::Merge
     } else {
@@ -298,7 +300,7 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
     let worker = entry.dispatch_id.as_ref().map(|dispatch_id| {
         let store = &bridge.state.work;
         let run = store
-            .get_orch_run(&v3::OrchRunId::from(entry.run_id.as_str()))
+            .get_orch_run(&windagent_types::OrchRunId::from(entry.run_id.as_str()))
             .ok()
             .flatten();
         let label = store
@@ -347,10 +349,10 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
             expires_ms: None,
             decided_ms: None,
         },
-        asker: Asker::Run(v3::ApprovalsDecideParams {
+        asker: Asker::Run(windagent_run_api::ApprovalsDecideParams {
             run_id: entry.run_id,
             action_key: entry.action_key,
-            decision: v3::RunApprovalDecision::Deny,
+            decision: windagent_run_api::RunApprovalDecision::Deny,
             dispatch_id: entry.dispatch_id,
             comment: None,
         }),
@@ -468,7 +470,7 @@ async fn decide(bridge: &Bridge, params: ApprovalDecideParams) -> Result<Empty> 
                 &approval.source.turn_id,
             ) {
                 // The answer counts even when the turn ends before it reads this.
-                let content = vec![v3::ContentBlock::Text { text }];
+                let content = vec![windagent_session_api::ContentBlock::Text { text }];
                 let _ =
                     turn::steer_with(bridge, session_id.as_str(), turn_id.as_str(), content).await;
             }
@@ -476,9 +478,15 @@ async fn decide(bridge: &Bridge, params: ApprovalDecideParams) -> Result<Empty> 
         }
         Asker::Run(mut answer) => {
             let (decision, state) = if allow {
-                (v3::RunApprovalDecision::Allow, ApprovalState::Allowed)
+                (
+                    windagent_run_api::RunApprovalDecision::Allow,
+                    ApprovalState::Allowed,
+                )
             } else {
-                (v3::RunApprovalDecision::Deny, ApprovalState::Denied)
+                (
+                    windagent_run_api::RunApprovalDecision::Deny,
+                    ApprovalState::Denied,
+                )
             };
             answer.decision = decision;
             answer.comment = comment;

@@ -7,7 +7,6 @@ use windagent_api_v4::ns::git::{
     WorktreeGitState, WorktreeKeepReason, WorktreeKept, WorktreeList, WorktreeListParams,
     WorktreeListResult,
 };
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -25,10 +24,12 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 async fn list(bridge: &Bridge, params: WorktreeListParams) -> Result<WorktreeListResult> {
-    let result: v3::WorktreeListResult = cleanup::list_worktrees(
+    let result: windagent_scm_api::WorktreeListResult = cleanup::list_worktrees(
         &bridge.state,
-        v3::WorktreeListParams {
-            workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
+        windagent_scm_api::WorktreeListParams {
+            workspace_id: params
+                .workspace_id
+                .map(|id| windagent_types::WorkspaceId::from(id.0)),
         },
     )
     .await
@@ -39,7 +40,7 @@ async fn list(bridge: &Bridge, params: WorktreeListParams) -> Result<WorktreeLis
     })
 }
 
-fn entry(value: v3::WorktreeListEntry) -> WorktreeEntry {
+fn entry(value: windagent_scm_api::WorktreeListEntry) -> WorktreeEntry {
     WorktreeEntry {
         worktree_id: value.worktree_id.into(),
         path: value.path,
@@ -62,7 +63,7 @@ fn entry(value: v3::WorktreeListEntry) -> WorktreeEntry {
     }
 }
 
-fn git_state(state: v3::WorktreeGitState) -> WorktreeGitState {
+fn git_state(state: windagent_scm_api::WorktreeGitState) -> WorktreeGitState {
     WorktreeGitState {
         head_sha: state.head_sha,
         branch: state.branch,
@@ -78,14 +79,19 @@ async fn cleanup_preview(
     bridge: &Bridge,
     params: WorktreeCleanupPreviewParams,
 ) -> Result<WorktreeCleanupPreviewResult> {
-    let result: v3::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
+    let result: windagent_scm_api::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
         &bridge.state,
-        v3::WorktreeCleanupPreviewParams {
+        windagent_scm_api::WorktreeCleanupPreviewParams {
             older_than_days: params.older_than_days,
-            states: params
-                .states
-                .map(|states| states.into_iter().map(convert::v3_worktree_state).collect()),
-            workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
+            states: params.states.map(|states| {
+                states
+                    .into_iter()
+                    .map(convert::domain_worktree_state)
+                    .collect()
+            }),
+            workspace_id: params
+                .workspace_id
+                .map(|id| windagent_types::WorkspaceId::from(id.0)),
             include_dirty: params.include_dirty,
         },
     )
@@ -110,7 +116,7 @@ async fn cleanup_preview(
     })
 }
 
-fn cleanup_entry(value: v3::WorktreeCleanupEntry) -> WorktreeCleanupEntry {
+fn cleanup_entry(value: windagent_scm_api::WorktreeCleanupEntry) -> WorktreeCleanupEntry {
     WorktreeCleanupEntry {
         worktree_id: value.worktree_id.into(),
         path: value.path,
@@ -162,18 +168,20 @@ async fn cleanup_apply(
             "Cần ít nhất một worktree để xoá.",
         ));
     }
-    let listed: v3::WorktreeListResult =
-        cleanup::list_worktrees(&bridge.state, v3::WorktreeListParams { workspace_id: None })
-            .await
-            .map_err(error::from_code)?;
-    let preview: v3::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
+    let listed: windagent_scm_api::WorktreeListResult = cleanup::list_worktrees(
         &bridge.state,
-        v3::WorktreeCleanupPreviewParams {
+        windagent_scm_api::WorktreeListParams { workspace_id: None },
+    )
+    .await
+    .map_err(error::from_code)?;
+    let preview: windagent_scm_api::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
+        &bridge.state,
+        windagent_scm_api::WorktreeCleanupPreviewParams {
             older_than_days: Some(0),
             states: Some(vec![
-                v3::WorktreeState::Ready,
-                v3::WorktreeState::Leftover,
-                v3::WorktreeState::Discarded,
+                windagent_scm_api::WorktreeState::Ready,
+                windagent_scm_api::WorktreeState::Leftover,
+                windagent_scm_api::WorktreeState::Discarded,
             ]),
             workspace_id: None,
             include_dirty: Some(false),
@@ -233,9 +241,9 @@ async fn cleanup_apply(
         }
     }
     if !to_delete.is_empty() {
-        let applied: v3::WorktreeCleanupApplyResult = cleanup::apply_cleanup(
+        let applied: windagent_scm_api::WorktreeCleanupApplyResult = cleanup::apply_cleanup(
             &bridge.state,
-            v3::WorktreeCleanupApplyParams {
+            windagent_scm_api::WorktreeCleanupApplyParams {
                 preview_token: preview.preview_token,
                 worktree_ids: to_delete,
             },
@@ -275,8 +283,8 @@ async fn cleanup_apply(
 fn kept_from_entry(
     worktree_id: &str,
     reason: WorktreeKeepReason,
-    git: &Option<v3::WorktreeGitState>,
-    fallback: Option<&v3::WorktreeGitState>,
+    git: &Option<windagent_scm_api::WorktreeGitState>,
+    fallback: Option<&windagent_scm_api::WorktreeGitState>,
 ) -> WorktreeKept {
     let source = git.as_ref().or(fallback);
     let unmerged =

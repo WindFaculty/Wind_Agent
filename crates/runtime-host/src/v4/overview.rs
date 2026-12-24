@@ -12,7 +12,6 @@ use windagent_api_v4::ns::overview::{
     OverviewTopic,
 };
 use windagent_api_v4::value::{SafeU64, SessionId, VmId};
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, model, notification, orchestration, vm};
@@ -164,7 +163,11 @@ fn running_sessions(state: &crate::sessions::Sessions) -> Vec<SessionId> {
             original
                 && actor.session.turns().is_ok_and(|turns| {
                     turns.iter().any(|turn| {
-                        matches!(turn.state, v3::TurnState::Queued | v3::TurnState::Running)
+                        matches!(
+                            turn.state,
+                            windagent_session_api::TurnState::Queued
+                                | windagent_session_api::TurnState::Running
+                        )
                     })
                 })
         })

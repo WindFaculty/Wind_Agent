@@ -14,8 +14,8 @@ use windagent_audit::AuditLog;
 use windagent_disk::ProfileRoot;
 use windagent_platform::job::{descendant_pids, is_process_alive};
 use windagent_runtime_host::{
+    base::paths::HostPaths,
     host::HostRuntime,
-    memory::HostPaths,
     rpc,
     state::HostState,
     supervisor::{

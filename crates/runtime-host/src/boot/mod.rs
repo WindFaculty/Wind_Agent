@@ -33,12 +33,12 @@ use crate::sessions::Sessions;
 use crate::state::{HostState, RecoveryView};
 use crate::vm::Machines;
 use crate::{
+    base::paths::HostPaths,
     base::{
         Base,
         index::IndexAccess,
         settings::{load_settings, load_workspace_records},
     },
-    memory::HostPaths,
     models::{Models, test_credentials_enabled},
     settings_check::validate_settings,
     supervisor::ProcessSupervisor,

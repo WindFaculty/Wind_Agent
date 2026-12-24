@@ -11,7 +11,6 @@ use windagent_api_v4::ns::setting::{
     SettingUpdateParams,
 };
 use windagent_api_v4::value::SafeU64;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error};
@@ -25,7 +24,7 @@ pub fn register(router: &mut Router<Bridge>) {
 /// The settings as v4 shows them. The revision is a hash of that view, so a
 /// host change the page does not show (a model switched off, a key the host
 /// does not know) never makes the next save a conflict.
-fn current(settings: &v3::HostSettings) -> Setting {
+fn current(settings: &windagent_setting_api::HostSettings) -> Setting {
     let mut setting = view::setting_view(settings, 0);
     let digest = Sha256::digest(serde_json::to_vec(&setting).unwrap_or_default());
     let mut head = [0u8; 8];

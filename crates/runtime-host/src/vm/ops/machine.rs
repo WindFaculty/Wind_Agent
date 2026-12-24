@@ -5,17 +5,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::vm::folder::folder;
-use windagent_protocol::v3::{
-    VmDeleteParams, VmDeleteResult, VmExportParams, VmExportResult, VmImportParams, VmImportResult,
-    VmKillParams, VmKillResult, VmListParams, VmListResult, VmLogParams, VmLogResult,
-    VmResizeParams, VmResizeResult, VmResolveConflictParams, VmResolveConflictResult,
-    VmResourcesParams, VmResourcesResult, VmResourcesSetParams, VmSetNetworkParams,
-    VmSetNetworkResult, VmStatusParams, VmStopParams, VmStopResult,
-};
 use windagent_types::{ErrorCode, Failure, SafeU64, SessionId};
 use windagent_vm::{VmManager, VmStatus};
 use windagent_vm_api::{
-    AgentVmSettings, VmConflictChoice, VmFeature, VmSessionSummary, VmStatusResult,
+    AgentVmSettings, VmConflictChoice, VmDeleteParams, VmDeleteResult, VmExportParams,
+    VmExportResult, VmFeature, VmImportParams, VmImportResult, VmKillParams, VmKillResult,
+    VmListParams, VmListResult, VmLogParams, VmLogResult, VmResizeParams, VmResizeResult,
+    VmResolveConflictParams, VmResolveConflictResult, VmResourcesParams, VmResourcesResult,
+    VmResourcesSetParams, VmSessionSummary, VmSetNetworkParams, VmSetNetworkResult, VmStatusParams,
+    VmStatusResult, VmStopParams, VmStopResult,
 };
 
 use crate::sessions::SessionActor;

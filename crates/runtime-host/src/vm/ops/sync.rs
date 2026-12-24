@@ -4,11 +4,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use windagent_protocol::v3::{
-    VmChangesParams, VmChangesResult, VmDiffParams, VmSyncLogParams, VmSyncLogResult,
-};
 use windagent_types::{ErrorCode, Failure, SafeU64};
-use windagent_vm_api::VmDiffResult;
+use windagent_vm_api::{
+    VmChangesParams, VmChangesResult, VmDiffParams, VmDiffResult, VmSyncLogParams, VmSyncLogResult,
+};
 
 use crate::vm::Machines;
 

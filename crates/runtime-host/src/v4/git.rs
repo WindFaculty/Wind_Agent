@@ -14,7 +14,6 @@ use windagent_api_v4::ns::git::{
 };
 use windagent_api_v4::ns::workspace::WorkspaceTopic;
 use windagent_api_v4::value::{BlobId, CiRunId, SafeU64, WorkspaceId};
-use windagent_protocol::v3::{self, RpcCode as _};
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -53,7 +52,7 @@ pub fn register(router: &mut Router<Bridge>) {
 /// Workspace must exist before the Git handler runs, so a missing one gets a
 /// readable message instead of the short error code.
 async fn workspace(bridge: &Bridge, id: &WorkspaceId) -> Result<Arc<WorkspaceActor>> {
-    let workspace_id = v3::WorkspaceId::from(id.0.clone());
+    let workspace_id = windagent_types::WorkspaceId::from(id.0.clone());
     bridge
         .state
         .open_workspace(&workspace_id)
@@ -70,7 +69,7 @@ async fn blob(bridge: &Bridge, text: String) -> Result<BlobId> {
     Ok(hash.as_str().into())
 }
 
-fn file_entry(entry: v3::GitFileEntry) -> GitFileEntry {
+fn file_entry(entry: windagent_scm_api::GitFileEntry) -> GitFileEntry {
     GitFileEntry {
         path: entry.path,
         status: file_status(&entry.status),
@@ -91,7 +90,7 @@ fn file_status(status: &str) -> GitFileStatus {
     }
 }
 
-fn conflict(entry: v3::GitConflictEntry) -> GitConflictEntry {
+fn conflict(entry: windagent_scm_api::GitConflictEntry) -> GitConflictEntry {
     GitConflictEntry {
         path: entry.path,
         kind: convert::conflict_kind(entry.kind),
@@ -109,12 +108,7 @@ fn ai_session(result: windagent_scm::types::AiSession) -> GitAiSessionResult {
 }
 
 fn git_error(failure: Failure) -> ApiError {
-    let code = failure.code;
-    error::from_v3(v3::RpcError {
-        code: code.rpc_code(),
-        message: failure.message.into(),
-        data: code,
-    })
+    error::from_failure(failure)
 }
 
 async fn status(bridge: &Bridge, params: GitStatusParams) -> Result<GitStatusResult> {
@@ -205,7 +199,7 @@ async fn push(bridge: &Bridge, params: GitPushParams) -> Result<GitPushResult> {
         &bridge.state.git,
         bridge.state.models().base().as_ref(),
         &workspace.workspace,
-        convert::v3_push_mode(mode),
+        convert::domain_push_mode(mode),
         confirm,
     )
     .await
@@ -234,7 +228,7 @@ async fn continue_operation(
     {
         Ok(result) => result,
         Err(error)
-            if error.code == v3::ErrorCode::InvalidParams
+            if error.code == windagent_types::ErrorCode::InvalidParams
                 && (error.message.starts_with("Không có merge/rebase")
                     || error.message.starts_with("Còn tệp xung đột")) =>
         {
@@ -268,7 +262,7 @@ async fn commit_draft(
     params: GitCommitDraftParams,
 ) -> Result<GitCommitDraftResult> {
     let workspace = workspace(bridge, &params.workspace_id).await?;
-    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let model_ref = params.model_ref.map(convert::domain_model_ref);
     let result = ops::generate_commit(
         bridge.state.models().as_ref(),
         &workspace.workspace,
@@ -290,7 +284,7 @@ async fn pr_draft(bridge: &Bridge, params: GitPrDraftParams) -> Result<GitPrDraf
         return Err(error::invalid("base", "Nhánh đích không được để trống."));
     }
     let workspace = workspace(bridge, &params.workspace_id).await?;
-    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let model_ref = params.model_ref.map(convert::domain_model_ref);
     let result = ops::generate_pr(
         bridge.state.models().as_ref(),
         &workspace.workspace,
@@ -313,7 +307,7 @@ async fn pr_draft(bridge: &Bridge, params: GitPrDraftParams) -> Result<GitPrDraf
 
 async fn fix_commit(bridge: &Bridge, params: GitFixParams) -> Result<GitAiSessionResult> {
     let workspace = workspace(bridge, &params.workspace_id).await?;
-    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let model_ref = params.model_ref.map(convert::domain_model_ref);
     let result = git_sessions::open_hook_fix_session(&bridge.state, &workspace, model_ref.as_ref())
         .await
         .map_err(git_error)?;
@@ -322,7 +316,7 @@ async fn fix_commit(bridge: &Bridge, params: GitFixParams) -> Result<GitAiSessio
 
 async fn fix_conflict(bridge: &Bridge, params: GitFixParams) -> Result<GitAiSessionResult> {
     let workspace = workspace(bridge, &params.workspace_id).await?;
-    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let model_ref = params.model_ref.map(convert::domain_model_ref);
     let workspace_id = workspace.workspace.id().clone();
     let result = git_sessions::open_resolve_conflicts_session(
         &bridge.state,
@@ -386,7 +380,7 @@ fn ci_error_message(raw: &str, available: bool) -> String {
         .to_owned()
 }
 
-fn ci_run(run: v3::GitCiRun) -> GitCiRun {
+fn ci_run(run: windagent_scm_api::GitCiRun) -> GitCiRun {
     GitCiRun {
         run_id: CiRunId::from(run.run_id),
         workflow_name: run.workflow_name,
@@ -448,7 +442,7 @@ async fn ci_log(bridge: &Bridge, params: GitCiLogParams) -> Result<GitCiLogResul
 
 async fn ci_fix(bridge: &Bridge, params: GitCiFixParams) -> Result<GitCiFixResult> {
     let workspace = workspace(bridge, &params.workspace_id).await?;
-    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let model_ref = params.model_ref.map(convert::domain_model_ref);
     let workspace_id = workspace.workspace.id().clone();
     let result = git_sessions::create_ci_fix_task(
         &bridge.state,

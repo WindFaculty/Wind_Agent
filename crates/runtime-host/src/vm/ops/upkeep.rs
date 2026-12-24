@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    VmGuiTemplateParams, VmGuiTemplateResult, VmOrphansParams, VmOrphansResult,
-};
 use windagent_types::{ErrorCode, Failure, SafeU64, SessionId};
 use windagent_vm::{OrphanKind, VmError};
-use windagent_vm_api::{VmGuiTemplateState, VmOrphan, VmOrphanKind};
+use windagent_vm_api::{
+    VmGuiTemplateParams, VmGuiTemplateResult, VmGuiTemplateState, VmOrphan, VmOrphanKind,
+    VmOrphansParams, VmOrphansResult,
+};
 
 use crate::vm::Machines;
 use windagent_vm_service::service::{GuiTemplateInfo, GuiTemplateState};

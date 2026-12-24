@@ -8,7 +8,6 @@ use windagent_api_v4::ns::run as q;
 use windagent_api_v4::value::ScheduleId;
 use windagent_events::AnyEvent;
 use windagent_orchestration::attention;
-use windagent_protocol::v3 as p;
 
 use super::super::{Bridge, error};
 use super::convert;
@@ -152,7 +151,9 @@ pub(super) fn publish_insight(bridge: &Bridge, published: &mut Published, view: 
         .publish::<q::RunTopic>(None, &q::RunEvent::InsightUpdated(view));
 }
 
-pub(super) fn fetch_schedules(bridge: &Bridge) -> super::super::Result<Vec<p::Schedule>> {
+pub(super) fn fetch_schedules(
+    bridge: &Bridge,
+) -> super::super::Result<Vec<windagent_schedule_api::Schedule>> {
     bridge
         .state
         .scheduler
@@ -163,7 +164,7 @@ pub(super) fn fetch_schedules(bridge: &Bridge) -> super::super::Result<Vec<p::Sc
 
 pub(super) fn fetch_triggers(bridge: &Bridge) -> super::super::Result<Vec<q::Trigger>> {
     let result = bridge.state.triggers.list().map_err(error::from_failure)?;
-    let states: HashMap<&str, &p::OrchTriggerState> = result
+    let states: HashMap<&str, &windagent_schedule_api::OrchTriggerState> = result
         .states
         .iter()
         .map(|state| (state.trigger_id.as_str(), state))
@@ -193,7 +194,7 @@ pub(super) fn fetch_insights(bridge: &Bridge) -> super::super::Result<Vec<q::Ins
 pub(super) fn fetch_run_detail(
     bridge: &Bridge,
     run_id: &windagent_api_v4::value::RunId,
-) -> super::super::Result<p::RunDetail> {
+) -> super::super::Result<windagent_run_api::RunDetail> {
     ops::run_detail(&bridge.state, run_id).map_err(error::from_failure)
 }
 
@@ -213,7 +214,7 @@ pub(super) async fn sync_attentions(bridge: &Bridge, published: &mut Published) 
 
 /// Dự án lại sự kiện của host thành sự kiện topic `run` (dưới khoá của feed).
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
-    if let Some(change) = event.get::<p::SchedulesChangedNotification>() {
+    if let Some(change) = event.get::<windagent_schedule_api::SchedulesChangedNotification>() {
         let mut published = bridge.run.lock().await;
         match fetch_schedules(bridge) {
             Ok(schedules) => {
@@ -236,7 +237,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 error.message
             ),
         }
-    } else if let Some(change) = event.get::<p::RunsChangedNotification>() {
+    } else if let Some(change) = event.get::<windagent_run_api::RunsChangedNotification>() {
         let mut published = bridge.run.lock().await;
         if let Ok(detail) = fetch_run_detail(bridge, &change.run_id) {
             publish_run(bridge, &mut published, convert::run_from_detail(&detail));
@@ -257,15 +258,16 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
                 error.message
             ),
         }
-    } else if let Some(update) = event.get::<p::OrchUpdateNotification>() {
+    } else if let Some(update) = event.get::<windagent_orchestration_api::OrchUpdateNotification>()
+    {
         let terminal = matches!(
             &update.change,
-            p::OrchChange::DispatchUpserted { dispatch }
+            windagent_orchestration_api::OrchChange::DispatchUpserted { dispatch }
                 if matches!(
                     dispatch.state,
-                    p::OrchDispatchState::Completed
-                        | p::OrchDispatchState::Failed
-                        | p::OrchDispatchState::CircuitBroken
+                    windagent_orchestration_api::OrchDispatchState::Completed
+                        | windagent_orchestration_api::OrchDispatchState::Failed
+                        | windagent_orchestration_api::OrchDispatchState::CircuitBroken
                 )
         );
         if terminal {

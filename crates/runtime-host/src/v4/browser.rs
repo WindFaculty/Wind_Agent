@@ -8,7 +8,6 @@ use windagent_api_v4::ns::browser::{
     BrowserStatusResult, BrowserStop, BrowserTakeover, BrowserTopic,
 };
 use windagent_events::AnyEvent;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -56,7 +55,7 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// After the browser manager: publishes each run change as the whole run.
 pub fn project(bridge: &Bridge, event: &AnyEvent) {
-    let Some(update) = event.get::<v3::BrowserUpdate>() else {
+    let Some(update) = event.get::<windagent_desktop_api::BrowserUpdate>() else {
         return;
     };
     let run = BrowserRun {
@@ -72,7 +71,7 @@ pub fn project(bridge: &Bridge, event: &AnyEvent) {
         .publish::<BrowserTopic>(None, &BrowserEvent::RunUpdated(run));
 }
 
-fn run(bridge: &Bridge, info: v3::BrowserRunInfo) -> BrowserRun {
+fn run(bridge: &Bridge, info: windagent_desktop_api::BrowserRunInfo) -> BrowserRun {
     let title = bridge.browser.title(&info.run_id);
     BrowserRun {
         browser_run_id: info.run_id.into(),
@@ -124,5 +123,5 @@ async fn control(bridge: &Bridge, params: BrowserRunParams, method: &str) -> Res
         .into_iter()
         .find(|info| info.run_id == run_id)
         .map(|info| run(bridge, info))
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))
+        .ok_or_else(|| error::from_code(windagent_types::ErrorCode::NotFound))
 }

@@ -10,7 +10,6 @@ use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::ExecId;
 #[cfg(test)]
 use windagent_api_v4::value::SafeU64;
-use windagent_protocol::v3 as p;
 use windagent_rpc::EventHub;
 
 use super::super::Bridge;
@@ -81,7 +80,7 @@ pub(super) async fn sync_relay(bridge: Arc<Bridge>) {
 }
 
 async fn sync_relay_inner(
-    rx: &mut broadcast::Receiver<(String, p::VmSyncEntry)>,
+    rx: &mut broadcast::Receiver<(String, windagent_vm_api::VmSyncEntry)>,
     hub: &EventHub,
     stop: &CancellationToken,
 ) {
@@ -158,10 +157,10 @@ mod relay_tests {
             let stop = stop.clone();
             tokio::spawn(async move { sync_relay_inner(&mut rx, &hub, &stop).await })
         };
-        let entry = |files_changed| p::VmSyncEntry {
+        let entry = |files_changed| windagent_vm_api::VmSyncEntry {
             at_ms: SafeU64::new(1),
-            direction: p::VmSyncDirection::VmToWork,
-            trigger: p::VmSyncTrigger::Exec,
+            direction: windagent_vm_api::VmSyncDirection::VmToWork,
+            trigger: windagent_vm_api::VmSyncTrigger::Exec,
             files_changed: SafeU64::new(files_changed),
             files_deleted: SafeU64::new(0),
             conflicts: Vec::new(),

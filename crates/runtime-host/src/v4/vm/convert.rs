@@ -2,57 +2,56 @@
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
-use windagent_protocol::v3 as p;
 
 use super::super::convert::num;
 use super::super::error;
 
-pub fn state(value: p::VmState) -> q::VmState {
+pub fn state(value: windagent_vm_api::VmState) -> q::VmState {
     match value {
-        p::VmState::NotCreated => q::VmState::NotCreated,
-        p::VmState::Creating => q::VmState::Creating,
-        p::VmState::Running => q::VmState::Running,
-        p::VmState::Attaching => q::VmState::Attaching,
-        p::VmState::Stopped => q::VmState::Stopped,
-        p::VmState::Error => q::VmState::Error,
+        windagent_vm_api::VmState::NotCreated => q::VmState::NotCreated,
+        windagent_vm_api::VmState::Creating => q::VmState::Creating,
+        windagent_vm_api::VmState::Running => q::VmState::Running,
+        windagent_vm_api::VmState::Attaching => q::VmState::Attaching,
+        windagent_vm_api::VmState::Stopped => q::VmState::Stopped,
+        windagent_vm_api::VmState::Error => q::VmState::Error,
     }
 }
 
-pub fn network(value: p::VmNetworkPreset) -> q::VmNetworkPreset {
+pub fn network(value: windagent_vm_api::VmNetworkPreset) -> q::VmNetworkPreset {
     match value {
-        p::VmNetworkPreset::Default => q::VmNetworkPreset::Default,
-        p::VmNetworkPreset::ProxyOnly => q::VmNetworkPreset::ProxyOnly,
-        p::VmNetworkPreset::Offline => q::VmNetworkPreset::Offline,
+        windagent_vm_api::VmNetworkPreset::Default => q::VmNetworkPreset::Default,
+        windagent_vm_api::VmNetworkPreset::ProxyOnly => q::VmNetworkPreset::ProxyOnly,
+        windagent_vm_api::VmNetworkPreset::Offline => q::VmNetworkPreset::Offline,
     }
 }
 
-pub fn wide(value: u32) -> p::SafeU64 {
-    p::SafeU64::new(u64::from(value))
+pub fn wide(value: u32) -> windagent_types::SafeU64 {
+    windagent_types::SafeU64::new(u64::from(value))
 }
 
-pub fn v3_network(value: q::VmNetworkPreset) -> p::VmNetworkPreset {
+pub fn domain_network(value: q::VmNetworkPreset) -> windagent_vm_api::VmNetworkPreset {
     match value {
-        q::VmNetworkPreset::Default => p::VmNetworkPreset::Default,
-        q::VmNetworkPreset::ProxyOnly => p::VmNetworkPreset::ProxyOnly,
-        q::VmNetworkPreset::Offline => p::VmNetworkPreset::Offline,
+        q::VmNetworkPreset::Default => windagent_vm_api::VmNetworkPreset::Default,
+        q::VmNetworkPreset::ProxyOnly => windagent_vm_api::VmNetworkPreset::ProxyOnly,
+        q::VmNetworkPreset::Offline => windagent_vm_api::VmNetworkPreset::Offline,
     }
 }
 
-fn feature_name(value: p::VmFeatureName) -> q::VmFeatureName {
+fn feature_name(value: windagent_vm_api::VmFeatureName) -> q::VmFeatureName {
     match value {
-        p::VmFeatureName::Guestd => q::VmFeatureName::Guestd,
-        p::VmFeatureName::ConcurrentExec => q::VmFeatureName::ConcurrentExec,
-        p::VmFeatureName::MemoryGrow => q::VmFeatureName::MemoryGrow,
-        p::VmFeatureName::MemoryShrink => q::VmFeatureName::MemoryShrink,
-        p::VmFeatureName::CpuHotplug => q::VmFeatureName::CpuHotplug,
-        p::VmFeatureName::Display => q::VmFeatureName::Display,
-        p::VmFeatureName::GuiTools => q::VmFeatureName::GuiTools,
-        p::VmFeatureName::Vsock => q::VmFeatureName::Vsock,
-        p::VmFeatureName::Root => q::VmFeatureName::Root,
+        windagent_vm_api::VmFeatureName::Guestd => q::VmFeatureName::Guestd,
+        windagent_vm_api::VmFeatureName::ConcurrentExec => q::VmFeatureName::ConcurrentExec,
+        windagent_vm_api::VmFeatureName::MemoryGrow => q::VmFeatureName::MemoryGrow,
+        windagent_vm_api::VmFeatureName::MemoryShrink => q::VmFeatureName::MemoryShrink,
+        windagent_vm_api::VmFeatureName::CpuHotplug => q::VmFeatureName::CpuHotplug,
+        windagent_vm_api::VmFeatureName::Display => q::VmFeatureName::Display,
+        windagent_vm_api::VmFeatureName::GuiTools => q::VmFeatureName::GuiTools,
+        windagent_vm_api::VmFeatureName::Vsock => q::VmFeatureName::Vsock,
+        windagent_vm_api::VmFeatureName::Root => q::VmFeatureName::Root,
     }
 }
 
-fn feature(value: p::VmFeature) -> q::VmFeature {
+fn feature(value: windagent_vm_api::VmFeature) -> q::VmFeature {
     q::VmFeature {
         name: feature_name(value.name),
         supported: value.supported,
@@ -61,13 +60,13 @@ fn feature(value: p::VmFeature) -> q::VmFeature {
     }
 }
 
-pub fn template_from_gui(value: p::VmGuiTemplateResult) -> q::VmTemplate {
+pub fn template_from_gui(value: windagent_vm_api::VmGuiTemplateResult) -> q::VmTemplate {
     q::VmTemplate {
         state: match value.state {
-            p::VmGuiTemplateState::Missing => q::VmTemplateState::Missing,
-            p::VmGuiTemplateState::Building => q::VmTemplateState::Building,
-            p::VmGuiTemplateState::Ready => q::VmTemplateState::Ready,
-            p::VmGuiTemplateState::Failed => q::VmTemplateState::Failed,
+            windagent_vm_api::VmGuiTemplateState::Missing => q::VmTemplateState::Missing,
+            windagent_vm_api::VmGuiTemplateState::Building => q::VmTemplateState::Building,
+            windagent_vm_api::VmGuiTemplateState::Ready => q::VmTemplateState::Ready,
+            windagent_vm_api::VmGuiTemplateState::Failed => q::VmTemplateState::Failed,
         },
         version: value.version,
         path: value.path,
@@ -88,7 +87,7 @@ pub fn status(
     vm_id: &str,
     session_id: Option<&str>,
     name: Option<String>,
-    value: p::VmStatusResult,
+    value: windagent_vm_api::VmStatusResult,
     spec: SpecInfo,
 ) -> q::VmStatus {
     q::VmStatus {
@@ -114,7 +113,7 @@ pub fn status(
     }
 }
 
-pub fn shared(value: p::AgentVmStatusResult) -> q::SharedVmStatus {
+pub fn shared(value: windagent_vm_api::AgentVmStatusResult) -> q::SharedVmStatus {
     q::SharedVmStatus {
         name: value.name,
         state: state(value.state),
@@ -127,10 +126,10 @@ pub fn shared(value: p::AgentVmStatusResult) -> q::SharedVmStatus {
         disk_gib: u32::try_from(value.disk_gib.get()).unwrap_or(u32::MAX),
         uptime_s: value.uptime_s.map(num),
         template_state: match value.template_state {
-            p::AgentVmTemplateState::Missing => q::VmTemplateState::Missing,
-            p::AgentVmTemplateState::Building => q::VmTemplateState::Building,
-            p::AgentVmTemplateState::Ready => q::VmTemplateState::Ready,
-            p::AgentVmTemplateState::Failed => q::VmTemplateState::Failed,
+            windagent_vm_api::AgentVmTemplateState::Missing => q::VmTemplateState::Missing,
+            windagent_vm_api::AgentVmTemplateState::Building => q::VmTemplateState::Building,
+            windagent_vm_api::AgentVmTemplateState::Ready => q::VmTemplateState::Ready,
+            windagent_vm_api::AgentVmTemplateState::Failed => q::VmTemplateState::Failed,
         },
         template_version: value.template_version,
         disk_total_bytes: value.disk_total_bytes.map(num),
@@ -149,7 +148,7 @@ pub fn shared(value: p::AgentVmStatusResult) -> q::SharedVmStatus {
     }
 }
 
-pub fn resources(vm_id: &str, value: p::VmResourcesResult) -> q::VmResources {
+pub fn resources(vm_id: &str, value: windagent_vm_api::VmResourcesResult) -> q::VmResources {
     q::VmResources {
         vm_id: vm_id.into(),
         running: value.running,
@@ -174,7 +173,7 @@ pub fn resources(vm_id: &str, value: p::VmResourcesResult) -> q::VmResources {
     }
 }
 
-pub fn exec(_vm_id: &str, value: p::VmExecInfo) -> q::VmExec {
+pub fn exec(_vm_id: &str, value: windagent_vm_api::VmExecInfo) -> q::VmExec {
     q::VmExec {
         exec_id: value.exec_id.into(),
         session_id: value.session_id.0.into(),
@@ -183,8 +182,8 @@ pub fn exec(_vm_id: &str, value: p::VmExecInfo) -> q::VmExec {
         cwd_guest: value.cwd_guest,
         started_ms: num(value.started_ms),
         state: match value.state {
-            p::VmExecState::Running => q::VmExecState::Running,
-            p::VmExecState::Exited => q::VmExecState::Exited,
+            windagent_vm_api::VmExecState::Running => q::VmExecState::Running,
+            windagent_vm_api::VmExecState::Exited => q::VmExecState::Exited,
         },
         stdin_open: value.stdin_open,
         exit_code: value.exit_code,
@@ -192,7 +191,7 @@ pub fn exec(_vm_id: &str, value: p::VmExecInfo) -> q::VmExec {
     }
 }
 
-pub fn process(value: p::VmProcess) -> q::VmProcess {
+pub fn process(value: windagent_vm_api::VmProcess) -> q::VmProcess {
     q::VmProcess {
         pid: u32::try_from(value.pid.get()).unwrap_or(u32::MAX),
         ppid: value.ppid.and_then(|v| u32::try_from(v.get()).ok()),
@@ -206,21 +205,21 @@ pub fn process(value: p::VmProcess) -> q::VmProcess {
     }
 }
 
-pub fn sync_entry(value: p::VmSyncEntry) -> q::VmSyncEntry {
+pub fn sync_entry(value: windagent_vm_api::VmSyncEntry) -> q::VmSyncEntry {
     q::VmSyncEntry {
         at_ms: num(value.at_ms),
         direction: match value.direction {
-            p::VmSyncDirection::HostToVm => q::VmSyncDirection::HostToVm,
-            p::VmSyncDirection::VmToWork => q::VmSyncDirection::VmToWork,
-            p::VmSyncDirection::Import => q::VmSyncDirection::Import,
-            p::VmSyncDirection::Export => q::VmSyncDirection::Export,
-            p::VmSyncDirection::Resolve => q::VmSyncDirection::Resolve,
+            windagent_vm_api::VmSyncDirection::HostToVm => q::VmSyncDirection::HostToVm,
+            windagent_vm_api::VmSyncDirection::VmToWork => q::VmSyncDirection::VmToWork,
+            windagent_vm_api::VmSyncDirection::Import => q::VmSyncDirection::Import,
+            windagent_vm_api::VmSyncDirection::Export => q::VmSyncDirection::Export,
+            windagent_vm_api::VmSyncDirection::Resolve => q::VmSyncDirection::Resolve,
         },
         trigger: match value.trigger {
-            p::VmSyncTrigger::Exec => q::VmSyncTrigger::Exec,
-            p::VmSyncTrigger::TurnStart => q::VmSyncTrigger::TurnStart,
-            p::VmSyncTrigger::TurnEnd => q::VmSyncTrigger::TurnEnd,
-            p::VmSyncTrigger::User => q::VmSyncTrigger::User,
+            windagent_vm_api::VmSyncTrigger::Exec => q::VmSyncTrigger::Exec,
+            windagent_vm_api::VmSyncTrigger::TurnStart => q::VmSyncTrigger::TurnStart,
+            windagent_vm_api::VmSyncTrigger::TurnEnd => q::VmSyncTrigger::TurnEnd,
+            windagent_vm_api::VmSyncTrigger::User => q::VmSyncTrigger::User,
         },
         files_changed: u32::try_from(value.files_changed.get()).unwrap_or(u32::MAX),
         files_deleted: u32::try_from(value.files_deleted.get()).unwrap_or(u32::MAX),
@@ -230,25 +229,25 @@ pub fn sync_entry(value: p::VmSyncEntry) -> q::VmSyncEntry {
     }
 }
 
-pub fn file_change(value: p::VmFileChange) -> q::VmFileChange {
+pub fn file_change(value: windagent_vm_api::VmFileChange) -> q::VmFileChange {
     q::VmFileChange {
         path: value.path,
         change: match value.change {
-            p::VmFileChangeKind::Added => q::VmFileChangeKind::Added,
-            p::VmFileChangeKind::Modified => q::VmFileChangeKind::Modified,
-            p::VmFileChangeKind::Deleted => q::VmFileChangeKind::Deleted,
+            windagent_vm_api::VmFileChangeKind::Added => q::VmFileChangeKind::Added,
+            windagent_vm_api::VmFileChangeKind::Modified => q::VmFileChangeKind::Modified,
+            windagent_vm_api::VmFileChangeKind::Deleted => q::VmFileChangeKind::Deleted,
         },
         conflict: value.conflict,
         guest_size: value.guest_size.map(num),
     }
 }
 
-pub fn orphan(value: p::VmOrphan) -> q::VmOrphan {
+pub fn orphan(value: windagent_vm_api::VmOrphan) -> q::VmOrphan {
     q::VmOrphan {
         kind: match value.kind {
-            p::VmOrphanKind::Process => q::VmOrphanKind::Process,
-            p::VmOrphanKind::SessionDir => q::VmOrphanKind::SessionDir,
-            p::VmOrphanKind::TempDir => q::VmOrphanKind::TempDir,
+            windagent_vm_api::VmOrphanKind::Process => q::VmOrphanKind::Process,
+            windagent_vm_api::VmOrphanKind::SessionDir => q::VmOrphanKind::SessionDir,
+            windagent_vm_api::VmOrphanKind::TempDir => q::VmOrphanKind::TempDir,
         },
         session_id: value.session_id.map(|id| id.0.into()),
         pid: value.pid.and_then(|v| u32::try_from(v.get()).ok()),

@@ -1067,7 +1067,7 @@ fn changes_export_anh_xa_thanh_vm_file_change_da_sap_xep() {
 async fn resolve_concrete_model_auto_uses_auto_resolver_not_fallback_chain() {
     use windagent_gateway_api::{AutoModelSettings, BreakerSettings, ModelTiers, RoutingSettings};
 
-    use crate::memory::HostPaths;
+    use crate::base::paths::HostPaths;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let base = dir.path();

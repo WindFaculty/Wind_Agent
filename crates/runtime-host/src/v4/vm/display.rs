@@ -2,7 +2,6 @@
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SessionId, VmId};
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_vm_api::{VmConflictChoice, VmDisplayLeaseHolder};
 
@@ -18,7 +17,7 @@ pub fn register(router: &mut Router<Bridge>) {
         let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
         vm_ops::display::display_close(
             &bridge.state,
-            p::VmDisplayCloseParams {
+            windagent_vm_api::VmDisplayCloseParams {
                 session_id: screen.owner.as_str().into(),
             },
         )
@@ -33,9 +32,9 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmDisplayTicket, _, _>(|bridge, params| async move {
         let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
-        let result: p::VmDisplayTicketResult = vm_ops::display::display_ticket(
+        let result: windagent_vm_api::VmDisplayTicketResult = vm_ops::display::display_ticket(
             &bridge.state,
-            p::VmDisplayTicketParams {
+            windagent_vm_api::VmDisplayTicketParams {
                 session_id: screen.owner.as_str().into(),
             },
         )
@@ -51,7 +50,7 @@ pub fn register(router: &mut Router<Bridge>) {
         };
         vm_ops::display::display_lease(
             &bridge.state,
-            p::VmDisplayLeaseParams {
+            windagent_vm_api::VmDisplayLeaseParams {
                 session_id: screen.owner.as_str().into(),
                 holder,
             },
@@ -64,9 +63,9 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmSyncChanges, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmChangesResult = vm_ops::sync::changes(
+        let result: windagent_vm_api::VmChangesResult = vm_ops::sync::changes(
             &bridge.state,
-            p::VmChangesParams {
+            windagent_vm_api::VmChangesParams {
                 session_id: params.vm_id.as_str().into(),
             },
         )
@@ -91,7 +90,7 @@ pub fn register(router: &mut Router<Bridge>) {
         };
         vm_ops::machine::resolve_conflict(
             &bridge.state,
-            p::VmResolveConflictParams {
+            windagent_vm_api::VmResolveConflictParams {
                 session_id: params.vm_id.as_str().into(),
                 path: params.path,
                 keep,
@@ -144,10 +143,10 @@ async fn screen_of(bridge: &Bridge, vm_id: VmId, session_id: Option<SessionId>) 
     })
 }
 
-fn holder(value: p::VmDisplayLeaseHolder) -> q::VmDisplayHolder {
+fn holder(value: windagent_vm_api::VmDisplayLeaseHolder) -> q::VmDisplayHolder {
     match value {
-        p::VmDisplayLeaseHolder::Agent => q::VmDisplayHolder::Agent,
-        p::VmDisplayLeaseHolder::Human => q::VmDisplayHolder::Human,
+        windagent_vm_api::VmDisplayLeaseHolder::Agent => q::VmDisplayHolder::Agent,
+        windagent_vm_api::VmDisplayLeaseHolder::Human => q::VmDisplayHolder::Human,
     }
 }
 
@@ -159,9 +158,9 @@ async fn display_status(bridge: &Bridge, params: q::VmDisplayParams) -> Result<q
 }
 
 async fn display_status_of(bridge: &Bridge, screen: &Screen) -> Result<q::VmDisplayStatus> {
-    let value: p::VmDisplayStatusResult = vm_ops::display::display_status(
+    let value: windagent_vm_api::VmDisplayStatusResult = vm_ops::display::display_status(
         &bridge.state,
-        p::VmDisplayStatusParams {
+        windagent_vm_api::VmDisplayStatusParams {
             session_id: screen.owner.as_str().into(),
         },
     )
@@ -184,9 +183,9 @@ async fn display_open(
     if screen.session_id.is_some() {
         shared::require_desktop(bridge, screen.vm_id.as_str()).await?;
     }
-    let result: p::VmDisplayOpenResult = vm_ops::display::display_open(
+    let result: windagent_vm_api::VmDisplayOpenResult = vm_ops::display::display_open(
         &bridge.state,
-        p::VmDisplayOpenParams {
+        windagent_vm_api::VmDisplayOpenParams {
             session_id: screen.owner.as_str().into(),
             width: params.width.map(convert::wide),
             height: params.height.map(convert::wide),
@@ -199,7 +198,7 @@ async fn display_open(
         .unwrap_or(q::VmDisplayStatus {
             vm_id: screen.vm_id.clone(),
             session_id: screen.session_id.clone(),
-            guest_connected: result.state == p::VmDisplayState::Connected,
+            guest_connected: result.state == windagent_vm_api::VmDisplayState::Connected,
             viewer_connected: false,
             holder: holder(result.holder),
         });
@@ -224,9 +223,9 @@ async fn store_text(bridge: &Bridge, text: Option<String>) -> Result<Option<Blob
 
 async fn sync_diff(bridge: &Bridge, params: q::VmSyncDiffParams) -> Result<q::VmSyncDiffResult> {
     session_machine(bridge, &params.vm_id.0)?;
-    let result: p::VmDiffResult = vm_ops::sync::diff(
+    let result: windagent_vm_api::VmDiffResult = vm_ops::sync::diff(
         &bridge.state,
-        p::VmDiffParams {
+        windagent_vm_api::VmDiffParams {
             session_id: params.vm_id.as_str().into(),
             path: params.path,
         },
@@ -271,16 +270,17 @@ async fn sync_log(bridge: &Bridge, params: q::VmSyncLogParams) -> Result<q::VmSy
         .limit
         .map_or(100usize, |value| value as usize)
         .clamp(1, 500);
-    let result: p::VmSyncLogResult = vm_ops::sync::sync_log(
+    let result: windagent_vm_api::VmSyncLogResult = vm_ops::sync::sync_log(
         &bridge.state,
-        p::VmSyncLogParams {
+        windagent_vm_api::VmSyncLogParams {
             session_id: params.vm_id.as_str().into(),
-            limit: Some(p::SafeU64::new(500)),
+            limit: Some(windagent_types::SafeU64::new(500)),
         },
     )
     .await
     .map_err(error::from_failure)?;
-    let all: Vec<(usize, p::VmSyncEntry)> = result.entries.into_iter().enumerate().collect();
+    let all: Vec<(usize, windagent_vm_api::VmSyncEntry)> =
+        result.entries.into_iter().enumerate().collect();
     let start = cursor.map_or(0, |(at, index)| {
         all.iter()
             .position(|(pos, entry)| {

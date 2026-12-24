@@ -11,7 +11,8 @@ use windagent_api_v4::ns::session::{FileChange, FileChangeKind, TokenUsage};
 use windagent_api_v4::value::{
     ApprovalId, GateId, MessageId, ModelRef, OrchestrationRunId, SafeU64, TaskId, VmId, WorkerId,
 };
-use windagent_protocol::v3::{self, OrchRunId, OrchTaskKind};
+use windagent_orchestration_api::OrchTaskKind;
+use windagent_types::OrchRunId;
 
 use super::super::{Bridge, convert};
 use super::State;
@@ -31,7 +32,7 @@ pub(super) struct Snapshot {
 
 fn unknown_workspace() -> LifecycleError {
     LifecycleError {
-        code: Box::new(v3::ErrorCode::Internal),
+        code: Box::new(windagent_types::ErrorCode::Internal),
         message: "run workspace is unknown".to_string(),
     }
 }
@@ -270,16 +271,18 @@ fn file_change(change: OrchFileChange) -> FileChange {
     }
 }
 
-pub(super) fn gate(gate: v3::OrchGate) -> OrchestrationGate {
+pub(super) fn gate(gate: windagent_orchestration_api::OrchGate) -> OrchestrationGate {
     OrchestrationGate {
         gate_id: gate.id.0.into(),
         task_id: gate.task_id.0.into(),
         question: gate.question,
         options: gate.options,
         state: match gate.state {
-            v3::OrchGateState::Pending => OrchestrationGateState::Pending,
-            v3::OrchGateState::Resolved => OrchestrationGateState::Resolved,
-            v3::OrchGateState::Timeout => OrchestrationGateState::Timeout,
+            windagent_orchestration_api::OrchGateState::Pending => OrchestrationGateState::Pending,
+            windagent_orchestration_api::OrchGateState::Resolved => {
+                OrchestrationGateState::Resolved
+            }
+            windagent_orchestration_api::OrchGateState::Timeout => OrchestrationGateState::Timeout,
         },
         resolution: gate.resolution,
         created_ms: convert::num(gate.created_ms),
@@ -287,19 +290,31 @@ pub(super) fn gate(gate: v3::OrchGate) -> OrchestrationGate {
     }
 }
 
-pub(super) fn message(message: v3::OrchMessage) -> OrchestrationMessage {
+pub(super) fn message(message: windagent_orchestration_api::OrchMessage) -> OrchestrationMessage {
     OrchestrationMessage {
         message_id: message.id.0.into(),
         worker_id: message.dispatch_id.map(|id| id.0.into()),
         kind: match message.kind {
-            v3::OrchMessageKind::WorkerDone => OrchestrationMessageKind::WorkerDone,
-            v3::OrchMessageKind::Question => OrchestrationMessageKind::Question,
-            v3::OrchMessageKind::Answer => OrchestrationMessageKind::Answer,
-            v3::OrchMessageKind::Escalation => OrchestrationMessageKind::Escalation,
-            v3::OrchMessageKind::Status => OrchestrationMessageKind::Status,
-            v3::OrchMessageKind::Gate => OrchestrationMessageKind::Gate,
-            v3::OrchMessageKind::Stuck => OrchestrationMessageKind::Stuck,
-            v3::OrchMessageKind::Approval => OrchestrationMessageKind::Approval,
+            windagent_orchestration_api::OrchMessageKind::WorkerDone => {
+                OrchestrationMessageKind::WorkerDone
+            }
+            windagent_orchestration_api::OrchMessageKind::Question => {
+                OrchestrationMessageKind::Question
+            }
+            windagent_orchestration_api::OrchMessageKind::Answer => {
+                OrchestrationMessageKind::Answer
+            }
+            windagent_orchestration_api::OrchMessageKind::Escalation => {
+                OrchestrationMessageKind::Escalation
+            }
+            windagent_orchestration_api::OrchMessageKind::Status => {
+                OrchestrationMessageKind::Status
+            }
+            windagent_orchestration_api::OrchMessageKind::Gate => OrchestrationMessageKind::Gate,
+            windagent_orchestration_api::OrchMessageKind::Stuck => OrchestrationMessageKind::Stuck,
+            windagent_orchestration_api::OrchMessageKind::Approval => {
+                OrchestrationMessageKind::Approval
+            }
         },
         from: message.r#from,
         to: message.to,

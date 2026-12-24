@@ -16,10 +16,11 @@ use windagent_api_v4::ns::workspace::{
     WorkspaceStorageSet, WorkspaceStorageSetParams, WorkspaceTopic, WorkspaceWriteGrant,
     WorkspaceWriteRevoke, WorkspaceWriteRevokeResult, WorkspacesEvent, WorkspacesTopic,
 };
+use windagent_code_api::graph::{GraphSemanticState, GraphState};
 use windagent_events::AnyEvent;
-use windagent_protocol::v3::{self, GraphSemanticState, GraphState, RunState};
 use windagent_rpc::Router;
 use windagent_session_store::index::{IndexReader, SessionRow};
+use windagent_types::RunState;
 
 use super::{Bridge, Result, convert, error};
 use crate::base::settings::WorkspaceRecord;
@@ -84,19 +85,27 @@ pub fn start(bridge: &Arc<Bridge>) {
 }
 
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
-    if let Some(notification) = event.get::<v3::WorkspaceUpdateNotification>() {
+    if let Some(notification) = event.get::<windagent_workspace_api::WorkspaceUpdateNotification>()
+    {
         project_workspace(bridge, notification).await;
-    } else if event.get::<v3::OrchUpdateNotification>().is_some()
-        || event.get::<v3::RunsChangedNotification>().is_some()
+    } else if event
+        .get::<windagent_orchestration_api::OrchUpdateNotification>()
+        .is_some()
+        || event
+            .get::<windagent_run_api::RunsChangedNotification>()
+            .is_some()
     {
         bridge.workspaces.stale.store(true, Ordering::Release);
     }
 }
 
-async fn project_workspace(bridge: &Bridge, notification: &v3::WorkspaceUpdateNotification) {
+async fn project_workspace(
+    bridge: &Bridge,
+    notification: &windagent_workspace_api::WorkspaceUpdateNotification,
+) {
     let key = notification.workspace_id.as_str();
     let event = match &notification.update {
-        v3::WorkspaceUpdate::FilesChanged { paths, source } => {
+        windagent_workspace_api::WorkspaceUpdate::FilesChanged { paths, source } => {
             WorkspaceEvent::FilesChanged(WorkspaceFilesChanged {
                 paths: paths.clone(),
                 source: convert::change_source(*source),
@@ -104,20 +113,20 @@ async fn project_workspace(bridge: &Bridge, notification: &v3::WorkspaceUpdateNo
             })
         }
         // Another program changed the files; there is no session behind it.
-        v3::WorkspaceUpdate::ExternalChangeDetected { paths } => {
+        windagent_workspace_api::WorkspaceUpdate::ExternalChangeDetected { paths } => {
             WorkspaceEvent::FilesChanged(WorkspaceFilesChanged {
                 paths: paths.clone(),
                 source: ChangeSource::User,
                 external: true,
             })
         }
-        v3::WorkspaceUpdate::LockChanged { locked, by_turn_id } => {
+        windagent_workspace_api::WorkspaceUpdate::LockChanged { locked, by_turn_id } => {
             WorkspaceEvent::LockChanged(WorkspaceLock {
                 locked: *locked,
                 by_turn_id: by_turn_id.as_ref().map(|id| id.as_str().into()),
             })
         }
-        v3::WorkspaceUpdate::ReviewChanged { changeset_id } => {
+        windagent_workspace_api::WorkspaceUpdate::ReviewChanged { changeset_id } => {
             match super::change::load(bridge, changeset_id.as_str(), None).await {
                 Ok(change) => WorkspaceEvent::ReviewChanged(change),
                 Err(_) => {
@@ -126,7 +135,7 @@ async fn project_workspace(bridge: &Bridge, notification: &v3::WorkspaceUpdateNo
                 }
             }
         }
-        v3::WorkspaceUpdate::CodegraphChanged {
+        windagent_workspace_api::WorkspaceUpdate::CodegraphChanged {
             snapshot,
             state,
             semantic,
@@ -193,7 +202,7 @@ async fn open(bridge: &Bridge, params: WorkspaceOpenParams) -> Result<Workspace>
 }
 
 async fn close(bridge: &Bridge, params: WorkspaceIdParams) -> Result<Workspace> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.wait_journals().await;
     ops::close(&bridge.state, &workspace_id)
         .await
@@ -216,12 +225,12 @@ async fn list(bridge: &Bridge) -> Result<WorkspaceListResult> {
 }
 
 async fn set_storage(bridge: &Bridge, params: WorkspaceStorageSetParams) -> Result<Workspace> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.wait_journals().await;
     ops::set_storage(
         &bridge.state,
         &workspace_id,
-        convert::v3_storage_mode(params.mode),
+        convert::domain_storage_mode(params.mode),
     )
     .await
     .map_err(error::from_code)?;
@@ -230,7 +239,7 @@ async fn set_storage(bridge: &Bridge, params: WorkspaceStorageSetParams) -> Resu
 }
 
 async fn grant_write(bridge: &Bridge, params: WorkspaceIdParams) -> Result<Workspace> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     ops::grant_write(&bridge.state, &workspace_id).map_err(error::from_code)?;
     bridge.settled().await;
     publish_current(bridge, &workspace_id, false).await
@@ -240,7 +249,7 @@ async fn revoke_write(
     bridge: &Bridge,
     params: WorkspaceIdParams,
 ) -> Result<WorkspaceWriteRevokeResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     let revoked = ops::revoke_write(&bridge.state, &workspace_id).map_err(error::from_code)?;
     bridge.settled().await;
     let workspace = publish_current(bridge, &workspace_id, false).await?;
@@ -280,14 +289,14 @@ async fn publish_view(bridge: &Bridge, record: &WorkspaceRecord, created: bool) 
 /// Takes the lock, reads the record again, then publishes the current view.
 async fn publish_current(
     bridge: &Bridge,
-    workspace_id: &v3::WorkspaceId,
+    workspace_id: &windagent_types::WorkspaceId,
     created: bool,
 ) -> Result<Workspace> {
     let mut published = bridge.workspaces.published.lock().await;
     let record = bridge
         .state
         .record(workspace_id)
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
+        .ok_or_else(|| error::from_code(windagent_types::ErrorCode::NotFound))?;
     let view = view_of(&bridge.state, &record).await;
     publish_locked(bridge, &mut published, view.clone(), created);
     Ok(view)
@@ -311,7 +320,10 @@ async fn view_of(state: &crate::scheduler::Schedules, record: &WorkspaceRecord) 
     }
 }
 
-async fn session_count(state: &crate::sessions::Sessions, workspace_id: &v3::WorkspaceId) -> usize {
+async fn session_count(
+    state: &crate::sessions::Sessions,
+    workspace_id: &windagent_types::WorkspaceId,
+) -> usize {
     let mut ids: HashSet<String> = HashSet::new();
     if let Ok(sessions) = state.sessions.read() {
         for actor in sessions.values() {
@@ -345,7 +357,10 @@ async fn session_count(state: &crate::sessions::Sessions, workspace_id: &v3::Wor
     ids.len()
 }
 
-fn running_workers(state: &crate::scheduler::Schedules, workspace_id: &v3::WorkspaceId) -> usize {
+fn running_workers(
+    state: &crate::scheduler::Schedules,
+    workspace_id: &windagent_types::WorkspaceId,
+) -> usize {
     let runs = state
         .scheduler
         .list_runs(None, Some(workspace_id), Some(RunState::Running), 10_000)

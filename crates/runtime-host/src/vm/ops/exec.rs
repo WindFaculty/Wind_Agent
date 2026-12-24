@@ -8,19 +8,18 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use windagent_protocol::v3::{
-    VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult, VmExecForgetParams,
-    VmExecForgetResult, VmExecListParams, VmExecListResult, VmExecOutputParams, VmExecStdinParams,
-    VmExecStdinResult, VmProcessesParams, VmProcessesResult, VmTerminalCloseParams,
-    VmTerminalCloseResult, VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams,
-    VmTerminalReadResult, VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams,
-    VmTerminalWriteResult,
-};
 use windagent_session_api::log::{StoredEvent, ToolCallRecorded};
 use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_session_store::read_log;
 use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
-use windagent_vm_api::{VmExecInfo, VmExecOutputResult, VmExecState, VmProcess};
+use windagent_vm_api::{
+    VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult, VmExecForgetParams,
+    VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult, VmExecOutputParams,
+    VmExecOutputResult, VmExecState, VmExecStdinParams, VmExecStdinResult, VmProcess,
+    VmProcessesParams, VmProcessesResult, VmTerminalCloseParams, VmTerminalCloseResult,
+    VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams, VmTerminalReadResult,
+    VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams, VmTerminalWriteResult,
+};
 
 use crate::sessions::SessionActor;
 use crate::vm::Machines;

@@ -12,7 +12,6 @@ use windagent_api_v4::ns::extension::{
 };
 use windagent_api_v4::value::{Empty, JobAccepted, WorkspaceId};
 use windagent_extension::SkillManager;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 use windagent_skill::discover_skills;
 
@@ -39,7 +38,7 @@ pub(super) fn register(router: &mut Router<Bridge>) {
 /// Skills as seen from one workspace (or without one: profile and bundled only).
 fn skill_views(
     state: &crate::sessions::Sessions,
-    workspace_id: Option<&v3::WorkspaceId>,
+    workspace_id: Option<&windagent_types::WorkspaceId>,
 ) -> Vec<Skill> {
     let settings = state.settings_snapshot();
     let root = workspace_id.and_then(|id| workspace_root(state, id));
@@ -66,7 +65,10 @@ fn skill_views(
 /// Brings the published skills of one workspace up to date, publishing one
 /// event per added, changed or removed skill. The first snapshot of a
 /// workspace is recorded without events: nobody was told it before.
-pub(super) fn sync_workspace(bridge: &Bridge, workspace_id: &v3::WorkspaceId) -> Vec<Skill> {
+pub(super) fn sync_workspace(
+    bridge: &Bridge,
+    workspace_id: &windagent_types::WorkspaceId,
+) -> Vec<Skill> {
     let mut guard = bridge.extensions.skills();
     let current = skill_views(&bridge.state, Some(workspace_id));
     let Some(previous) = guard.get(workspace_id.as_str()).cloned() else {
@@ -109,7 +111,7 @@ pub(super) fn sync_workspace(bridge: &Bridge, workspace_id: &v3::WorkspaceId) ->
 
 /// Records the current skills as published for workspaces not seen yet, so a
 /// mutation right after turns into exact diffs.
-fn ensure_targets(bridge: &Bridge, targets: &[v3::WorkspaceId]) {
+fn ensure_targets(bridge: &Bridge, targets: &[windagent_types::WorkspaceId]) {
     let mut guard = bridge.extensions.skills();
     for workspace_id in targets {
         if !guard.contains_key(workspace_id.as_str()) {
@@ -121,8 +123,8 @@ fn ensure_targets(bridge: &Bridge, targets: &[v3::WorkspaceId]) {
 
 fn sync_targets(
     bridge: &Bridge,
-    targets: &[v3::WorkspaceId],
-) -> Vec<(v3::WorkspaceId, Vec<Skill>)> {
+    targets: &[windagent_types::WorkspaceId],
+) -> Vec<(windagent_types::WorkspaceId, Vec<Skill>)> {
     targets
         .iter()
         .map(|workspace_id| (workspace_id.clone(), sync_workspace(bridge, workspace_id)))
@@ -131,8 +133,8 @@ fn sync_targets(
 
 fn find_skill(
     state: &crate::sessions::Sessions,
-    views: &[(v3::WorkspaceId, Vec<Skill>)],
-    workspace_id: Option<&v3::WorkspaceId>,
+    views: &[(windagent_types::WorkspaceId, Vec<Skill>)],
+    workspace_id: Option<&windagent_types::WorkspaceId>,
     name: &str,
     source: &SkillSource,
 ) -> Option<Skill> {
@@ -151,7 +153,7 @@ fn find_skill(
 }
 
 async fn list(bridge: &Bridge, params: SkillListParams) -> Result<SkillListResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.extension.list_skills(&workspace_id).await;
     bridge.settled().await;
     let items = sync_workspace(bridge, &workspace_id);
@@ -187,7 +189,7 @@ fn install_start(
         }))
 }
 
-fn preview_view(preview: v3::SkillInstallPreview) -> SkillInstallPreview {
+fn preview_view(preview: windagent_extension_api::SkillInstallPreview) -> SkillInstallPreview {
     SkillInstallPreview {
         staging_id: preview.staging_id,
         name: preview.name,
@@ -226,7 +228,10 @@ async fn confirm(bridge: &Bridge, params: SkillInstallConfirmParams) -> Result<S
         .ok_or_else(|| error::internal(format!("installed skill '{name}' has no view")))
 }
 
-async fn versions_of(bridge: &Bridge, name: &str) -> Result<Vec<v3::SkillVersion>> {
+async fn versions_of(
+    bridge: &Bridge,
+    name: &str,
+) -> Result<Vec<windagent_extension_api::SkillVersion>> {
     bridge
         .state
         .extension
@@ -234,7 +239,7 @@ async fn versions_of(bridge: &Bridge, name: &str) -> Result<Vec<v3::SkillVersion
         .map_err(error::from_code)
 }
 
-fn version_view(version: v3::SkillVersion) -> SkillVersion {
+fn version_view(version: windagent_extension_api::SkillVersion) -> SkillVersion {
     let note = version.note.trim();
     SkillVersion {
         name: version.name,
@@ -281,7 +286,7 @@ async fn set_enabled(bridge: &Bridge, params: SkillEnabledSetParams) -> Result<S
     let requested = params
         .workspace_id
         .as_ref()
-        .map(|id| v3::WorkspaceId::from(id.0.clone()));
+        .map(|id| windagent_types::WorkspaceId::from(id.0.clone()));
     let targets = match &requested {
         Some(workspace_id) => vec![workspace_id.clone()],
         None => known_workspaces(&bridge.state),
@@ -293,7 +298,7 @@ async fn set_enabled(bridge: &Bridge, params: SkillEnabledSetParams) -> Result<S
         .extension
         .set_skill_enabled(
             &params.name,
-            convert::v3_skill_source(source),
+            convert::domain_skill_source(source),
             requested.clone(),
             params.enabled,
         )
@@ -356,7 +361,7 @@ async fn set_binding(bridge: &Bridge, params: SkillBindingSetParams) -> Result<S
         .state
         .extension
         .set_skill_binding(
-            &v3::EmployeeId::from(params.employee_id.0.as_str()),
+            &windagent_types::EmployeeId::from(params.employee_id.0.as_str()),
             &params.skill,
             &params.version,
             params.override_reason.as_deref().unwrap_or_default(),

@@ -2,7 +2,6 @@
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::Empty;
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, error};
@@ -23,9 +22,9 @@ pub fn register(router: &mut Router<Bridge>) {
             });
         }
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecListResult = vm_ops::exec::exec_list(
+        let result: windagent_vm_api::VmExecListResult = vm_ops::exec::exec_list(
             &bridge.state,
-            p::VmExecListParams {
+            windagent_vm_api::VmExecListParams {
                 session_id: params.vm_id.as_str().into(),
             },
         )
@@ -47,9 +46,9 @@ pub fn register(router: &mut Router<Bridge>) {
             .hub
             .watermark::<q::VmTopic>(Some(params.vm_id.as_str()));
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecOutputResult = vm_ops::exec::exec_output(
+        let result: windagent_vm_api::VmExecOutputResult = vm_ops::exec::exec_output(
             &bridge.state,
-            p::VmExecOutputParams {
+            windagent_vm_api::VmExecOutputParams {
                 session_id: params.vm_id.as_str().into(),
                 exec_id: params.exec_id.0,
                 max_bytes: params.max_bytes.map(convert::wide),
@@ -63,8 +62,8 @@ pub fn register(router: &mut Router<Bridge>) {
                 truncated: result.truncated,
             },
             state: match result.state {
-                p::VmExecState::Running => q::VmExecState::Running,
-                p::VmExecState::Exited => q::VmExecState::Exited,
+                windagent_vm_api::VmExecState::Running => q::VmExecState::Running,
+                windagent_vm_api::VmExecState::Exited => q::VmExecState::Exited,
             },
             exit_code: result.exit_code,
             watermark,
@@ -72,9 +71,9 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmExecStdin, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecStdinResult = vm_ops::exec::exec_stdin(
+        let result: windagent_vm_api::VmExecStdinResult = vm_ops::exec::exec_stdin(
             &bridge.state,
-            p::VmExecStdinParams {
+            windagent_vm_api::VmExecStdinParams {
                 session_id: params.vm_id.as_str().into(),
                 exec_id: params.exec_id.0,
                 data: params.data,
@@ -90,9 +89,9 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmExecCancel, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecCancelResult = vm_ops::exec::exec_cancel(
+        let result: windagent_vm_api::VmExecCancelResult = vm_ops::exec::exec_cancel(
             &bridge.state,
-            p::VmExecCancelParams {
+            windagent_vm_api::VmExecCancelParams {
                 session_id: params.vm_id.as_str().into(),
                 exec_id: params.exec_id.0,
             },
@@ -107,7 +106,7 @@ pub fn register(router: &mut Router<Bridge>) {
         session_machine(&bridge, &params.vm_id.0)?;
         vm_ops::exec::exec_forget(
             &bridge.state,
-            p::VmExecForgetParams {
+            windagent_vm_api::VmExecForgetParams {
                 session_id: params.vm_id.as_str().into(),
                 exec_id: params.exec_id.0,
             },
@@ -119,9 +118,9 @@ pub fn register(router: &mut Router<Bridge>) {
     register_terminals(router);
     router.handle::<q::VmProcessList, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmProcessesResult = vm_ops::exec::processes(
+        let result: windagent_vm_api::VmProcessesResult = vm_ops::exec::processes(
             &bridge.state,
-            p::VmProcessesParams {
+            windagent_vm_api::VmProcessesParams {
                 session_id: params.vm_id.as_str().into(),
             },
         )
@@ -138,9 +137,9 @@ pub fn register(router: &mut Router<Bridge>) {
 fn register_terminals(router: &mut Router<Bridge>) {
     router.handle::<q::VmTerminalOpen, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalOpenResult = vm_ops::exec::terminal_open(
+        let result: windagent_vm_api::VmTerminalOpenResult = vm_ops::exec::terminal_open(
             &bridge.state,
-            p::VmTerminalOpenParams {
+            windagent_vm_api::VmTerminalOpenParams {
                 session_id: params.vm_id.as_str().into(),
                 cols: convert::wide(params.cols),
                 rows: convert::wide(params.rows),
@@ -155,12 +154,12 @@ fn register_terminals(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmTerminalRead, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalReadResult = vm_ops::exec::terminal_read(
+        let result: windagent_vm_api::VmTerminalReadResult = vm_ops::exec::terminal_read(
             &bridge.state,
-            p::VmTerminalReadParams {
+            windagent_vm_api::VmTerminalReadParams {
                 session_id: params.vm_id.as_str().into(),
                 terminal_id: params.terminal_id.0,
-                offset: super::super::convert::v3_num(params.offset),
+                offset: super::super::convert::domain_num(params.offset),
             },
         )
         .await
@@ -174,9 +173,9 @@ fn register_terminals(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmTerminalWrite, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalWriteResult = vm_ops::exec::terminal_write(
+        let result: windagent_vm_api::VmTerminalWriteResult = vm_ops::exec::terminal_write(
             &bridge.state,
-            p::VmTerminalWriteParams {
+            windagent_vm_api::VmTerminalWriteParams {
                 session_id: params.vm_id.as_str().into(),
                 terminal_id: params.terminal_id.0,
                 data_base64: params.data_base64,
@@ -192,7 +191,7 @@ fn register_terminals(router: &mut Router<Bridge>) {
         session_machine(&bridge, &params.vm_id.0)?;
         vm_ops::exec::terminal_resize(
             &bridge.state,
-            p::VmTerminalResizeParams {
+            windagent_vm_api::VmTerminalResizeParams {
                 session_id: params.vm_id.as_str().into(),
                 terminal_id: params.terminal_id.0,
                 cols: convert::wide(params.cols),
@@ -207,7 +206,7 @@ fn register_terminals(router: &mut Router<Bridge>) {
         session_machine(&bridge, &params.vm_id.0)?;
         vm_ops::exec::terminal_close(
             &bridge.state,
-            p::VmTerminalCloseParams {
+            windagent_vm_api::VmTerminalCloseParams {
                 session_id: params.vm_id.as_str().into(),
                 terminal_id: params.terminal_id.0,
             },
@@ -245,7 +244,7 @@ fn session_machine(bridge: &Bridge, vm_id: &str) -> Result<()> {
             .flatten()
             .is_none()
     {
-        return Err(error::from_code(p::ErrorCode::NotFound));
+        return Err(error::from_code(windagent_types::ErrorCode::NotFound));
     }
     Ok(())
 }

@@ -12,7 +12,7 @@ use windagent_api_v4::ns::session::{
 };
 use windagent_api_v4::ns::turn::{Turn, TurnState};
 use windagent_api_v4::value::{ItemId, SafeU64, TurnId};
-use windagent_protocol::v3::{self, SessionUpdate};
+use windagent_session_api::SessionUpdate;
 
 use super::{convert, error};
 
@@ -251,7 +251,11 @@ impl History {
                 content_ref,
                 citations: found,
             } => log.edit_tool(tool_call_id.as_str(), |item| {
-                item.complete = !matches!(new, v3::ToolStatus::Pending | v3::ToolStatus::Running);
+                item.complete = !matches!(
+                    new,
+                    windagent_session_api::ToolStatus::Pending
+                        | windagent_session_api::ToolStatus::Running
+                );
                 let ItemBody::ToolCall {
                     status,
                     output_preview,
@@ -263,7 +267,9 @@ impl History {
                     return;
                 };
                 // The tool reports a refusal as a failure.
-                if !(*status == ToolStatus::Denied && new == v3::ToolStatus::Failed) {
+                if !(*status == ToolStatus::Denied
+                    && new == windagent_session_api::ToolStatus::Failed)
+                {
                     *status = tool_status(new);
                 }
                 if preview.is_some() {
@@ -297,12 +303,18 @@ impl History {
             } => {
                 let call_id = log.history.asked.remove(request_id.as_str());
                 // A cancelled question ends with its turn.
-                if let (Some(call_id), v3::PermissionResolvedBy::User) = (call_id, by) {
+                if let (Some(call_id), windagent_policy_api::PermissionResolvedBy::User) =
+                    (call_id, by)
+                {
                     log.edit_tool(&call_id, |item| {
                         if let ItemBody::ToolCall { status, .. } = &mut item.body {
                             *status = match decision {
-                                v3::PermissionDecision::AllowOnce => ToolStatus::Running,
-                                v3::PermissionDecision::Deny => ToolStatus::Denied,
+                                windagent_policy_api::PermissionDecision::AllowOnce => {
+                                    ToolStatus::Running
+                                }
+                                windagent_policy_api::PermissionDecision::Deny => {
+                                    ToolStatus::Denied
+                                }
                             };
                         }
                     });
@@ -319,7 +331,7 @@ impl History {
             } => log.edit_tool(tool_call_id.as_str(), |item| {
                 if let ItemBody::ToolCall { verdict, .. } = &mut item.body {
                     *verdict = Some(SafetyVerdict {
-                        allowed: decision == v3::VerdictKind::Allow,
+                        allowed: decision == windagent_gateway_api::VerdictKind::Allow,
                         category,
                         reason,
                         model,
@@ -563,7 +575,7 @@ impl History {
                 ActivityKind::Hook,
                 format!("{event} · {hook_id}"),
                 summary,
-                outcome == v3::HookOutcome::Ran,
+                outcome == windagent_extension_api::HookOutcome::Ran,
             ),
             SessionUpdate::MemoryUpdated {
                 memory_id, action, ..
@@ -735,7 +747,7 @@ impl Change<'_> {
             .push(SessionEvent::SessionUpdated(self.history.session.clone()));
     }
 
-    fn turn_started(&mut self, turn_id: TurnId, model: v3::ModelRef) {
+    fn turn_started(&mut self, turn_id: TurnId, model: windagent_types::ModelRef) {
         let session = &mut self.history.session;
         if model.provider_id.as_str() != GUEST_GATEWAY {
             session.model_ref = convert::model_ref(model);
@@ -756,7 +768,12 @@ impl Change<'_> {
         self.session_changed();
     }
 
-    fn turn_ended(&mut self, id: &str, state: v3::TurnState, error: Option<&str>) {
+    fn turn_ended(
+        &mut self,
+        id: &str,
+        state: windagent_session_api::TurnState,
+        error: Option<&str>,
+    ) {
         let state = convert::turn_state(state);
         self.close_items(id);
         let at = self.at;
@@ -809,14 +826,14 @@ fn subject(tool: &str, title: String) -> String {
     }
 }
 
-fn tool_status(status: v3::ToolStatus) -> ToolStatus {
+fn tool_status(status: windagent_session_api::ToolStatus) -> ToolStatus {
     match status {
-        v3::ToolStatus::Pending => ToolStatus::Pending,
-        v3::ToolStatus::Running => ToolStatus::Running,
-        v3::ToolStatus::Completed => ToolStatus::Completed,
-        v3::ToolStatus::Failed => ToolStatus::Failed,
-        v3::ToolStatus::Denied => ToolStatus::Denied,
-        v3::ToolStatus::Cancelled => ToolStatus::Cancelled,
+        windagent_session_api::ToolStatus::Pending => ToolStatus::Pending,
+        windagent_session_api::ToolStatus::Running => ToolStatus::Running,
+        windagent_session_api::ToolStatus::Completed => ToolStatus::Completed,
+        windagent_session_api::ToolStatus::Failed => ToolStatus::Failed,
+        windagent_session_api::ToolStatus::Denied => ToolStatus::Denied,
+        windagent_session_api::ToolStatus::Cancelled => ToolStatus::Cancelled,
     }
 }
 
@@ -828,7 +845,7 @@ fn subagent_state(status: &str) -> SubagentState {
     }
 }
 
-fn citation(citation: v3::SearchCitation) -> Citation {
+fn citation(citation: windagent_gateway_api::SearchCitation) -> Citation {
     Citation {
         number: small(citation.n),
         title: citation.title,
@@ -837,14 +854,14 @@ fn citation(citation: v3::SearchCitation) -> Citation {
     }
 }
 
-fn file_change(file: v3::ChangeSetFileChange) -> FileChange {
+fn file_change(file: windagent_workspace_api::ChangeSetFileChange) -> FileChange {
     FileChange {
         path: file.path,
         kind: match file.status {
-            v3::FileChangeStatus::Added => FileChangeKind::Created,
-            v3::FileChangeStatus::Modified => FileChangeKind::Modified,
-            v3::FileChangeStatus::Deleted => FileChangeKind::Deleted,
-            v3::FileChangeStatus::Renamed => FileChangeKind::Renamed,
+            windagent_workspace_api::FileChangeStatus::Added => FileChangeKind::Created,
+            windagent_workspace_api::FileChangeStatus::Modified => FileChangeKind::Modified,
+            windagent_workspace_api::FileChangeStatus::Deleted => FileChangeKind::Deleted,
+            windagent_workspace_api::FileChangeStatus::Renamed => FileChangeKind::Renamed,
         },
         old_path: None,
         added_lines: convert::num(file.added),
@@ -852,17 +869,17 @@ fn file_change(file: v3::ChangeSetFileChange) -> FileChange {
     }
 }
 
-fn memory_action(action: v3::MemoryAction) -> &'static str {
+fn memory_action(action: windagent_memory_api::MemoryAction) -> &'static str {
     match action {
-        v3::MemoryAction::Added => "Đã nhớ thêm",
-        v3::MemoryAction::Updated => "Đã sửa ghi nhớ",
-        v3::MemoryAction::Deleted => "Đã xóa ghi nhớ",
-        v3::MemoryAction::Merged => "Đã gộp ghi nhớ",
-        v3::MemoryAction::Undone => "Đã hoàn tác ghi nhớ",
+        windagent_memory_api::MemoryAction::Added => "Đã nhớ thêm",
+        windagent_memory_api::MemoryAction::Updated => "Đã sửa ghi nhớ",
+        windagent_memory_api::MemoryAction::Deleted => "Đã xóa ghi nhớ",
+        windagent_memory_api::MemoryAction::Merged => "Đã gộp ghi nhớ",
+        windagent_memory_api::MemoryAction::Undone => "Đã hoàn tác ghi nhớ",
     }
 }
 
-fn small(value: v3::SafeU64) -> u32 {
+fn small(value: windagent_types::SafeU64) -> u32 {
     u32::try_from(value.get()).unwrap_or(u32::MAX)
 }
 

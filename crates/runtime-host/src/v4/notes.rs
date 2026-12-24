@@ -25,7 +25,6 @@ use windagent_note::{
     Anchor, Error as StoreError, FileMark, LineAnchor, ListQuery, NewNote, Note, NoteStore,
     TextQuote as StoredQuote,
 };
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -73,12 +72,13 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// After the workspace projection: follows notes of files that changed.
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
-    let Some(notification) = event.get::<v3::WorkspaceUpdateNotification>() else {
+    let Some(notification) = event.get::<windagent_workspace_api::WorkspaceUpdateNotification>()
+    else {
         return;
     };
     let paths: &[String] = match &notification.update {
-        v3::WorkspaceUpdate::FilesChanged { paths, .. } => paths,
-        v3::WorkspaceUpdate::ExternalChangeDetected { paths } => paths,
+        windagent_workspace_api::WorkspaceUpdate::FilesChanged { paths, .. } => paths,
+        windagent_workspace_api::WorkspaceUpdate::ExternalChangeDetected { paths } => paths,
         _ => return,
     };
     relocate(bridge, notification.workspace_id.as_str(), paths).await;
@@ -95,7 +95,7 @@ async fn add(bridge: &Bridge, params: ChangeNoteAddParams) -> Result<ChangeNote>
     // A line anchor keeps the text of its lines.
     super::file::reject_secret(
         bridge,
-        &v3::WorkspaceId::from(params.workspace_id.as_str()),
+        &windagent_types::WorkspaceId::from(params.workspace_id.as_str()),
         &params.path,
         "Tệp có thể chứa bí mật nên không ghi chú được.",
     )
@@ -384,7 +384,7 @@ fn missing_mark() -> FileMark {
 fn workspace_root(bridge: &Bridge, workspace_id: &str) -> Option<PathBuf> {
     bridge
         .state
-        .record(&v3::WorkspaceId::from(workspace_id))
+        .record(&windagent_types::WorkspaceId::from(workspace_id))
         .map(|record| PathBuf::from(record.root))
 }
 

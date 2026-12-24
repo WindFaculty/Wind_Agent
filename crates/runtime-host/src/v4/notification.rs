@@ -14,17 +14,19 @@ use windagent_api_v4::ns::notification::{
 use windagent_api_v4::ns::turn::TurnState;
 use windagent_api_v4::value::Cursor;
 use windagent_events::AnyEvent;
+use windagent_gateway_api::ApiCallLogEntry;
 use windagent_gateway_api::UsageRecorded;
 use windagent_notification::{
     Change, Error, Level, ListQuery, NewNotification, Notification, NotificationStore, Settings,
     Target,
 };
-use windagent_protocol::v3::{
-    ApiCallLogEntry, OrchChange, OrchDispatch, OrchDispatchState, OrchRunId, OrchTaskState,
-    OrchUpdateNotification, RunState, RunsChangedNotification, SessionId, SessionUpdate,
-    SessionUpdateNotification,
+use windagent_orchestration_api::{
+    OrchChange, OrchDispatch, OrchDispatchState, OrchTaskState, OrchUpdateNotification,
 };
 use windagent_rpc::Router;
+use windagent_run_api::RunsChangedNotification;
+use windagent_session_api::{SessionUpdate, SessionUpdateNotification};
+use windagent_types::{OrchRunId, RunState, SessionId};
 
 use super::{Bridge, Result, approval, convert, error, session};
 use crate::orchestration::outcome;
@@ -101,7 +103,7 @@ const PROVIDER: &str = "provider:";
 
 /// A provider call ended: a failure with a provider-wide cause raises one
 /// warning per cause until a later call to the same provider succeeds.
-fn provider_ended(bridge: &Bridge, call_id: &windagent_protocol::v3::CallId) {
+fn provider_ended(bridge: &Bridge, call_id: &windagent_types::CallId) {
     let Some(entry) = bridge
         .state
         .recent_api_calls_snapshot()

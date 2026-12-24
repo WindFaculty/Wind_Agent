@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use windagent_agent_api::plan::SpecRecord;
 use windagent_agent_context::plan;
-use windagent_protocol::v3::{PlanExecuteParams, PlanExecuteResult};
 use windagent_session_api::{
-    ContentBlock, ModeSource, PlanExecutePlace, PlanTargetKind, SessionMode, SpecTaskStatus,
+    ContentBlock, ModeSource, PlanExecuteParams, PlanExecutePlace, PlanExecuteResult,
+    PlanTargetKind, SessionMode, SpecTaskStatus,
 };
 use windagent_types::{ErrorCode, Failure, PlanNotExecutableReason, WorkspaceId};
 

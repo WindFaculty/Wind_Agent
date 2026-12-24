@@ -12,6 +12,5 @@ pub(crate) mod memory;
 pub(crate) mod run;
 pub(crate) mod schedule;
 pub(crate) mod scm;
-pub(crate) mod vm;
 pub(crate) mod web_search;
 mod worktree;

@@ -13,7 +13,6 @@ use windagent_api_v4::ns::extension::{
     Agent, ExtensionEvent, ExtensionTopic, Hook, HookSource, Skill,
 };
 use windagent_events::AnyEvent;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::Bridge;
@@ -61,9 +60,9 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// Turns host updates into events of topic `extension`.
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
-    if let Some(changed) = event.get::<v3::SkillsChangedNotification>() {
+    if let Some(changed) = event.get::<windagent_extension_api::SkillsChangedNotification>() {
         skills::sync_workspace(bridge, &changed.workspace_id);
-    } else if let Some(status) = event.get::<v3::McpStatusNotification>() {
+    } else if let Some(status) = event.get::<windagent_extension_api::McpStatusNotification>() {
         mcp::status_changed(bridge, &status.server_id).await;
     }
 }
@@ -77,7 +76,11 @@ pub(super) const PROFILE_SCOPE: &str = "profile";
 
 /// Keeps the hook snapshot in step with a hook changed by an RPC, so the next
 /// list does not announce the same change again.
-pub(super) fn record_hook(bridge: &Bridge, workspace_id: Option<&v3::WorkspaceId>, hook: &Hook) {
+pub(super) fn record_hook(
+    bridge: &Bridge,
+    workspace_id: Option<&windagent_types::WorkspaceId>,
+    hook: &Hook,
+) {
     let key = if hook.source == HookSource::Profile {
         PROFILE_SCOPE.to_string()
     } else {
@@ -97,7 +100,7 @@ pub(super) fn record_hook(bridge: &Bridge, workspace_id: Option<&v3::WorkspaceId
 /// Folder of a workspace on disk: the open actor first, then the registry record.
 pub(super) fn workspace_root(
     state: &crate::sessions::Sessions,
-    workspace_id: &v3::WorkspaceId,
+    workspace_id: &windagent_types::WorkspaceId,
 ) -> Option<PathBuf> {
     if let Some(actor) = state.workspace(workspace_id) {
         return Some(actor.workspace.display_root().to_path_buf());
@@ -109,7 +112,9 @@ pub(super) fn workspace_root(
 
 /// Workspaces whose views follow a profile-wide change: the open ones and
 /// every registered record, in a stable order.
-pub(super) fn known_workspaces(state: &crate::sessions::Sessions) -> Vec<v3::WorkspaceId> {
+pub(super) fn known_workspaces(
+    state: &crate::sessions::Sessions,
+) -> Vec<windagent_types::WorkspaceId> {
     let mut ids: Vec<String> = state
         .workspaces
         .read()
@@ -122,5 +127,7 @@ pub(super) fn known_workspaces(state: &crate::sessions::Sessions) -> Vec<v3::Wor
         }
     }
     ids.sort();
-    ids.into_iter().map(v3::WorkspaceId::from).collect()
+    ids.into_iter()
+        .map(windagent_types::WorkspaceId::from)
+        .collect()
 }

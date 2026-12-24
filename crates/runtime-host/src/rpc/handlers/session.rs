@@ -10,11 +10,11 @@ use windagent_protocol::v3::{
     SESSION_SET_MODEL, SPEC_GET, SPEC_UPDATE_TASK, SessionCancelParams, SessionCancelResult,
     SessionCompactParams, SessionCompactResult, SessionDeleteParams, SessionDeleteResult,
     SessionListParams, SessionListResult, SessionLoadParams, SessionLoadResult, SessionNewParams,
-    SessionPromptParams, SessionPromptResult, SessionRenameParams, SessionRenameResult,
-    SessionResumeParams, SessionResumeResult, SessionSetModeParams, SessionSetModeResult,
-    SessionSetModelParams, SessionSetModelResult, SessionSteerParams, SessionSteerResult,
-    SessionSummary, SpecGetParams, SpecGetResult, SpecUpdateTaskParams, SpecUpdateTaskResult,
-    TurnState,
+    SessionNewResult, SessionPromptParams, SessionPromptResult, SessionRenameParams,
+    SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionSetModeParams,
+    SessionSetModeResult, SessionSetModelParams, SessionSetModelResult, SessionSteerParams,
+    SessionSteerResult, SessionSummary, SpecGetParams, SpecGetResult, SpecUpdateTaskParams,
+    SpecUpdateTaskResult, TurnState,
 };
 use windagent_session_store::index::IndexReader;
 use windagent_types::Failure;
@@ -81,8 +81,22 @@ pub(crate) fn register_permission(router: &mut Router) {
 
 async fn new_session(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: SessionNewParams = parse(params).map_err(RpcError::from_code)?;
-    let created = conversation::create(ctx.state(), params).await?;
-    to_value(created).map_err(RpcError::from_code)
+    let new = conversation::NewSession {
+        workspace_id: params.workspace_id,
+        model_ref: params.model_ref,
+        title: params.title,
+        mode: params.mode,
+        execution: params.execution,
+        host_permission_mode: params.host_permission_mode,
+        vm: params.vm,
+    };
+    let created = conversation::create(ctx.state(), new).await?;
+    to_value(SessionNewResult {
+        session_id: created.session_id,
+        execution: Some(created.execution),
+        fallback_reason: created.fallback_reason,
+    })
+    .map_err(RpcError::from_code)
 }
 
 async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

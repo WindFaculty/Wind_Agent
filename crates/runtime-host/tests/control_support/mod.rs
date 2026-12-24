@@ -16,7 +16,7 @@ use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
     OrchWorker, OrchWorkerState,
 };
-use windagent_runtime_host::memory::HostPaths;
+use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{

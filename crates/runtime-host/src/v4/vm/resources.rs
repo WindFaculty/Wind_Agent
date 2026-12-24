@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, error};
@@ -85,10 +84,10 @@ pub(super) async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> R
     }
     vm_ops::machine::resize(
         &bridge.state,
-        p::VmResizeParams {
+        windagent_vm_api::VmResizeParams {
             session_id: vm_id.as_str().into(),
             vcpu: convert::wide(params.vcpu),
-            ram_mib: super::super::convert::v3_num(params.ram_mib),
+            ram_mib: super::super::convert::domain_num(params.ram_mib),
         },
     )
     .await
@@ -134,9 +133,9 @@ pub(super) async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Resu
     if vm_id == "host" {
         return Err(not_session());
     }
-    let result: p::VmResourcesResult = vm_ops::machine::resources(
+    let result: windagent_vm_api::VmResourcesResult = vm_ops::machine::resources(
         &bridge.state,
-        p::VmResourcesParams {
+        windagent_vm_api::VmResourcesParams {
             session_id: vm_id.as_str().into(),
         },
     )
@@ -197,18 +196,18 @@ pub(super) async fn resource_set(
         .session_id
         .as_ref()
         .map_or_else(|| vm_id.clone(), |id| id.0.clone());
-    let result: p::VmResourcesResult = vm_ops::machine::resources_set(
+    let result: windagent_vm_api::VmResourcesResult = vm_ops::machine::resources_set(
         &bridge.state,
-        p::VmResourcesSetParams {
+        windagent_vm_api::VmResourcesSetParams {
             session_id: session_id.as_str().into(),
             vcpu: params.vcpu.map(convert::wide),
-            memory_mib: params.memory_mib.map(super::super::convert::v3_num),
+            memory_mib: params.memory_mib.map(super::super::convert::domain_num),
             autoscale_cpu: params.autoscale_cpu,
             autoscale_memory: params.autoscale_memory,
             session_cpu_limit_percent: params.session_cpu_limit_percent.map(convert::wide),
             session_memory_limit_mib: params
                 .session_memory_limit_mib
-                .map(super::super::convert::v3_num),
+                .map(super::super::convert::domain_num),
         },
     )
     .await
@@ -249,9 +248,9 @@ pub(super) async fn network_set(
     }
     vm_ops::machine::set_network(
         &bridge.state,
-        p::VmSetNetworkParams {
+        windagent_vm_api::VmSetNetworkParams {
             session_id: vm_id.as_str().into(),
-            preset: convert::v3_network(params.preset),
+            preset: convert::domain_network(params.preset),
             proxy_port: params.proxy_port.map(convert::wide),
         },
     )

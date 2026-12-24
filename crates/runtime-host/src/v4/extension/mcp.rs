@@ -7,7 +7,6 @@ use windagent_api_v4::ns::extension::{
     McpServerParams, McpTimeouts, McpTransport as V4Transport, McpUpsert, McpUpsertParams, McpVar,
 };
 use windagent_api_v4::value::{Empty, SafeU64};
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
@@ -25,25 +24,28 @@ pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<McpRestart, _, _>(|b, p| async move { restart(&b, p).await });
 }
 
-fn transport_view(state: &crate::sessions::Sessions, transport: &v3::McpTransport) -> V4Transport {
-    let var = |entry: &v3::McpVarRef| McpVar {
+fn transport_view(
+    state: &crate::sessions::Sessions,
+    transport: &windagent_extension_api::McpTransport,
+) -> V4Transport {
+    let var = |entry: &windagent_extension_api::McpVarRef| McpVar {
         name: entry.name.clone(),
         has_value: state.extension.credentials().exists(&entry.credential),
     };
     match transport {
-        v3::McpTransport::Stdio { command, args, env } => V4Transport::Stdio {
+        windagent_extension_api::McpTransport::Stdio { command, args, env } => V4Transport::Stdio {
             command: command.clone(),
             args: args.clone(),
             env: env.iter().map(var).collect(),
         },
-        v3::McpTransport::Http { url, headers } => V4Transport::Http {
+        windagent_extension_api::McpTransport::Http { url, headers } => V4Transport::Http {
             url: url.clone(),
             headers: headers.iter().map(var).collect(),
         },
     }
 }
 
-fn timeouts_view(timeouts: &v3::McpTimeouts) -> McpTimeouts {
+fn timeouts_view(timeouts: &windagent_extension_api::McpTimeouts) -> McpTimeouts {
     McpTimeouts {
         start_ms: timeouts.start_ms.map(convert::num),
         catalog_ms: timeouts.catalog_ms.map(convert::num),
@@ -51,11 +53,11 @@ fn timeouts_view(timeouts: &v3::McpTimeouts) -> McpTimeouts {
     }
 }
 
-fn timeouts_v3(timeouts: &McpTimeouts) -> v3::McpTimeouts {
-    v3::McpTimeouts {
-        start_ms: timeouts.start_ms.map(convert::v3_num),
-        catalog_ms: timeouts.catalog_ms.map(convert::v3_num),
-        tool_ms: timeouts.tool_ms.map(convert::v3_num),
+fn timeouts_domain(timeouts: &McpTimeouts) -> windagent_extension_api::McpTimeouts {
+    windagent_extension_api::McpTimeouts {
+        start_ms: timeouts.start_ms.map(convert::domain_num),
+        catalog_ms: timeouts.catalog_ms.map(convert::domain_num),
+        tool_ms: timeouts.tool_ms.map(convert::domain_num),
     }
 }
 
@@ -75,7 +77,10 @@ fn revision_of(
     }))
 }
 
-fn server_view(state: &crate::sessions::Sessions, view: &v3::McpServerView) -> McpServer {
+fn server_view(
+    state: &crate::sessions::Sessions,
+    view: &windagent_extension_api::McpServerView,
+) -> McpServer {
     let transport = transport_view(state, &view.transport);
     let timeouts = view.timeouts.as_ref().map(timeouts_view);
     let revision = revision_of(&view.id, &transport, view.enabled, timeouts.as_ref());
@@ -124,17 +129,25 @@ fn conflict(message: &str, current_revision: SafeU64) -> ApiError {
     })
 }
 
-fn var_ref(state: &Base, server_id: &str, name: &str, field: &str) -> Result<v3::McpVarRef> {
+fn var_ref(
+    state: &Base,
+    server_id: &str,
+    name: &str,
+    field: &str,
+) -> Result<windagent_extension_api::McpVarRef> {
     let trimmed = name.trim();
     let credential = derive_var_credential_target(state.profile, server_id, trimmed)
         .map_err(|message| error::invalid(field, &message))?;
-    Ok(v3::McpVarRef {
+    Ok(windagent_extension_api::McpVarRef {
         name: trimmed.to_string(),
         credential,
     })
 }
 
-fn config_from_input(state: &Base, input: &McpServerInput) -> Result<v3::McpServerConfig> {
+fn config_from_input(
+    state: &Base,
+    input: &McpServerInput,
+) -> Result<windagent_extension_api::McpServerConfig> {
     let server_id = validate_server_id(&input.server_id)
         .map_err(|message| error::invalid("server.server_id", &message))?;
     let transport = match &input.transport {
@@ -143,7 +156,7 @@ fn config_from_input(state: &Base, input: &McpServerInput) -> Result<v3::McpServ
             for name in env {
                 refs.push(var_ref(state, &server_id, name, "server.transport.env")?);
             }
-            v3::McpTransport::Stdio {
+            windagent_extension_api::McpTransport::Stdio {
                 command: command.trim().to_string(),
                 args: args.clone(),
                 env: refs,
@@ -159,17 +172,17 @@ fn config_from_input(state: &Base, input: &McpServerInput) -> Result<v3::McpServ
                     "server.transport.headers",
                 )?);
             }
-            v3::McpTransport::Http {
+            windagent_extension_api::McpTransport::Http {
                 url: url.trim().to_string(),
                 headers: refs,
             }
         }
     };
-    Ok(v3::McpServerConfig {
+    Ok(windagent_extension_api::McpServerConfig {
         id: server_id,
         transport,
         enabled: input.enabled,
-        timeouts: input.timeouts.as_ref().map(timeouts_v3),
+        timeouts: input.timeouts.as_ref().map(timeouts_domain),
     })
 }
 

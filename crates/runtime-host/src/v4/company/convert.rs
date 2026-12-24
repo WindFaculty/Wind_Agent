@@ -5,12 +5,11 @@ use std::collections::BTreeMap;
 use windagent_api_v4::ns::company as q;
 use windagent_api_v4::ns::vm::VmSettings;
 use windagent_api_v4::value::{EmployeeId, SafeU64};
-use windagent_protocol::v3 as p;
 
-use super::super::convert::{self, num, revision, v3_num};
+use super::super::convert::{self, domain_num, num, revision};
 use super::super::vm::convert as vm_convert;
 
-pub fn department(value: p::Department) -> q::Department {
+pub fn department(value: windagent_company_api::Department) -> q::Department {
     let revision = revision(&value);
     q::Department {
         department_id: value.id.0.into(),
@@ -24,8 +23,8 @@ pub fn department(value: p::Department) -> q::Department {
     }
 }
 
-pub fn v3_department(params: q::CompanyOrgUpsertParams) -> p::Department {
-    p::Department {
+pub fn domain_department(params: q::CompanyOrgUpsertParams) -> windagent_company_api::Department {
+    windagent_company_api::Department {
         id: params
             .department_id
             .map_or_else(|| generated("dep"), |id| id.0)
@@ -41,7 +40,7 @@ pub fn generated(prefix: &str) -> String {
     format!("{prefix}-{}", uuid::Uuid::new_v4().simple())
 }
 
-fn model_policy(value: p::ModelPolicy) -> q::EmployeeModelPolicy {
+fn model_policy(value: windagent_company_api::ModelPolicy) -> q::EmployeeModelPolicy {
     q::EmployeeModelPolicy {
         free_first: value.free_first,
         default_model: value.default_model.map(convert::model_ref),
@@ -51,55 +50,67 @@ fn model_policy(value: p::ModelPolicy) -> q::EmployeeModelPolicy {
     }
 }
 
-fn v3_model_policy(value: q::EmployeeModelPolicy) -> p::ModelPolicy {
-    p::ModelPolicy {
+fn domain_model_policy(value: q::EmployeeModelPolicy) -> windagent_company_api::ModelPolicy {
+    windagent_company_api::ModelPolicy {
         free_first: value.free_first,
-        default_model: value.default_model.map(convert::v3_model_ref),
-        light: value.light.into_iter().map(convert::v3_model_ref).collect(),
+        default_model: value.default_model.map(convert::domain_model_ref),
+        light: value
+            .light
+            .into_iter()
+            .map(convert::domain_model_ref)
+            .collect(),
         standard: value
             .standard
             .into_iter()
-            .map(convert::v3_model_ref)
+            .map(convert::domain_model_ref)
             .collect(),
         strong: value
             .strong
             .into_iter()
-            .map(convert::v3_model_ref)
+            .map(convert::domain_model_ref)
             .collect(),
     }
 }
 
-fn harness(value: p::EmployeeHarness) -> q::EmployeeHarness {
+fn harness(value: windagent_company_api::EmployeeHarness) -> q::EmployeeHarness {
     match value {
-        p::EmployeeHarness::Native => q::EmployeeHarness::Native,
-        p::EmployeeHarness::Acp { agent_id } => q::EmployeeHarness::Acp { agent_id },
+        windagent_company_api::EmployeeHarness::Native => q::EmployeeHarness::Native,
+        windagent_company_api::EmployeeHarness::Acp { agent_id } => {
+            q::EmployeeHarness::Acp { agent_id }
+        }
     }
 }
 
-fn v3_harness(value: q::EmployeeHarness) -> p::EmployeeHarness {
+fn domain_harness(value: q::EmployeeHarness) -> windagent_company_api::EmployeeHarness {
     match value {
-        q::EmployeeHarness::Native => p::EmployeeHarness::Native,
-        q::EmployeeHarness::Acp { agent_id } => p::EmployeeHarness::Acp { agent_id },
+        q::EmployeeHarness::Native => windagent_company_api::EmployeeHarness::Native,
+        q::EmployeeHarness::Acp { agent_id } => {
+            windagent_company_api::EmployeeHarness::Acp { agent_id }
+        }
     }
 }
 
-fn autonomy(value: p::AutonomyLevel) -> q::AutonomyLevel {
+fn autonomy(value: windagent_company_api::AutonomyLevel) -> q::AutonomyLevel {
     match value {
-        p::AutonomyLevel::AskAlways => q::AutonomyLevel::AskAlways,
-        p::AutonomyLevel::AutoInsidePolicy => q::AutonomyLevel::AutoInsidePolicy,
-        p::AutonomyLevel::Unsupervised => q::AutonomyLevel::Unsupervised,
+        windagent_company_api::AutonomyLevel::AskAlways => q::AutonomyLevel::AskAlways,
+        windagent_company_api::AutonomyLevel::AutoInsidePolicy => {
+            q::AutonomyLevel::AutoInsidePolicy
+        }
+        windagent_company_api::AutonomyLevel::Unsupervised => q::AutonomyLevel::Unsupervised,
     }
 }
 
-fn v3_autonomy(value: q::AutonomyLevel) -> p::AutonomyLevel {
+fn domain_autonomy(value: q::AutonomyLevel) -> windagent_company_api::AutonomyLevel {
     match value {
-        q::AutonomyLevel::AskAlways => p::AutonomyLevel::AskAlways,
-        q::AutonomyLevel::AutoInsidePolicy => p::AutonomyLevel::AutoInsidePolicy,
-        q::AutonomyLevel::Unsupervised => p::AutonomyLevel::Unsupervised,
+        q::AutonomyLevel::AskAlways => windagent_company_api::AutonomyLevel::AskAlways,
+        q::AutonomyLevel::AutoInsidePolicy => {
+            windagent_company_api::AutonomyLevel::AutoInsidePolicy
+        }
+        q::AutonomyLevel::Unsupervised => windagent_company_api::AutonomyLevel::Unsupervised,
     }
 }
 
-fn vm_settings(value: p::VmSettings) -> VmSettings {
+fn vm_settings(value: windagent_vm_api::VmSettings) -> VmSettings {
     VmSettings {
         processors: u32::try_from(value.processors.get()).unwrap_or(u32::MAX),
         ram_mib: num(value.ram_mib),
@@ -115,15 +126,15 @@ fn vm_settings(value: p::VmSettings) -> VmSettings {
     }
 }
 
-fn v3_vm_settings(value: VmSettings) -> p::VmSettings {
-    p::VmSettings {
-        processors: v3_num(SafeU64::from(value.processors)),
-        ram_mib: v3_num(value.ram_mib),
-        ram_max_mib: value.ram_max_mib.map(v3_num),
-        scratch_gib: v3_num(SafeU64::from(value.scratch_gib)),
+fn domain_vm_settings(value: VmSettings) -> windagent_vm_api::VmSettings {
+    windagent_vm_api::VmSettings {
+        processors: domain_num(SafeU64::from(value.processors)),
+        ram_mib: domain_num(value.ram_mib),
+        ram_max_mib: value.ram_max_mib.map(domain_num),
+        scratch_gib: domain_num(SafeU64::from(value.scratch_gib)),
         root_workload: value.root_workload,
-        network: vm_convert::v3_network(value.network),
-        work_quota_mib: value.work_quota_mib.map(v3_num),
+        network: vm_convert::domain_network(value.network),
+        work_quota_mib: value.work_quota_mib.map(domain_num),
         data_root: value.data_root,
         runtime_root: value.runtime_root,
         scratch_template: value.scratch_template,
@@ -131,7 +142,7 @@ fn v3_vm_settings(value: VmSettings) -> p::VmSettings {
     }
 }
 
-pub fn employee(value: p::EmployeeProfile) -> q::Employee {
+pub fn employee(value: windagent_company_api::EmployeeProfile) -> q::Employee {
     q::Employee {
         employee_id: value.id.0.into(),
         spec: q::EmployeeSpec {
@@ -158,14 +169,14 @@ pub fn employee(value: p::EmployeeProfile) -> q::Employee {
     }
 }
 
-pub fn v3_employee(
+pub fn domain_employee(
     employee_id: Option<EmployeeId>,
     spec: q::EmployeeSpec,
     created_ms: Option<SafeU64>,
     updated_ms: Option<SafeU64>,
-) -> p::EmployeeProfile {
-    let now = v3_num(SafeU64::new(u64::try_from(convert::now_ms()).unwrap_or(0)));
-    p::EmployeeProfile {
+) -> windagent_company_api::EmployeeProfile {
+    let now = domain_num(SafeU64::new(u64::try_from(convert::now_ms()).unwrap_or(0)));
+    windagent_company_api::EmployeeProfile {
         id: employee_id
             .map_or_else(|| generated("emp"), |id| id.0)
             .into(),
@@ -174,32 +185,32 @@ pub fn v3_employee(
         department_id: spec.department_id.0.into(),
         reports_to: spec.reports_to.map(|id| id.0.into()),
         role_template: spec.role_template,
-        harness: v3_harness(spec.harness),
-        model_policy: v3_model_policy(spec.model_policy),
+        harness: domain_harness(spec.harness),
+        model_policy: domain_model_policy(spec.model_policy),
         skills: spec.skills,
         mcp_servers: spec.mcp_servers,
         acp_agents: spec.acp_agents,
         connector_accounts: spec.connector_accounts,
-        execution: convert::v3_execution(spec.execution),
-        vm: spec.vm.map(v3_vm_settings),
-        max_parallel_runs: v3_num(SafeU64::from(spec.max_parallel_runs)),
-        autonomy: v3_autonomy(spec.autonomy),
+        execution: convert::domain_execution(spec.execution),
+        vm: spec.vm.map(domain_vm_settings),
+        max_parallel_runs: domain_num(SafeU64::from(spec.max_parallel_runs)),
+        autonomy: domain_autonomy(spec.autonomy),
         enabled: spec.enabled,
-        created_ms: created_ms.map_or(now, v3_num),
-        updated_ms: updated_ms.map_or(now, v3_num),
+        created_ms: created_ms.map_or(now, domain_num),
+        updated_ms: updated_ms.map_or(now, domain_num),
     }
 }
 
-fn goal_state(value: p::GoalState) -> q::GoalState {
+fn goal_state(value: windagent_company_api::GoalState) -> q::GoalState {
     match value {
-        p::GoalState::Active => q::GoalState::Active,
-        p::GoalState::Paused => q::GoalState::Paused,
-        p::GoalState::Done => q::GoalState::Done,
-        p::GoalState::Failed => q::GoalState::Failed,
+        windagent_company_api::GoalState::Active => q::GoalState::Active,
+        windagent_company_api::GoalState::Paused => q::GoalState::Paused,
+        windagent_company_api::GoalState::Done => q::GoalState::Done,
+        windagent_company_api::GoalState::Failed => q::GoalState::Failed,
     }
 }
 
-pub fn goal(value: p::Goal) -> q::Goal {
+pub fn goal(value: windagent_company_api::Goal) -> q::Goal {
     q::Goal {
         goal_id: value.id.0.into(),
         parent_id: value.parent_id.map(|id| id.0.into()),
@@ -213,23 +224,23 @@ pub fn goal(value: p::Goal) -> q::Goal {
     }
 }
 
-fn project_state(value: p::ProjectState) -> q::ProjectState {
+fn project_state(value: windagent_company_api::ProjectState) -> q::ProjectState {
     match value {
-        p::ProjectState::Active => q::ProjectState::Active,
-        p::ProjectState::Paused => q::ProjectState::Paused,
-        p::ProjectState::Done => q::ProjectState::Done,
+        windagent_company_api::ProjectState::Active => q::ProjectState::Active,
+        windagent_company_api::ProjectState::Paused => q::ProjectState::Paused,
+        windagent_company_api::ProjectState::Done => q::ProjectState::Done,
     }
 }
 
-fn v3_project_state(value: q::ProjectState) -> p::ProjectState {
+fn domain_project_state(value: q::ProjectState) -> windagent_company_api::ProjectState {
     match value {
-        q::ProjectState::Active => p::ProjectState::Active,
-        q::ProjectState::Paused => p::ProjectState::Paused,
-        q::ProjectState::Done => p::ProjectState::Done,
+        q::ProjectState::Active => windagent_company_api::ProjectState::Active,
+        q::ProjectState::Paused => windagent_company_api::ProjectState::Paused,
+        q::ProjectState::Done => windagent_company_api::ProjectState::Done,
     }
 }
 
-pub fn project(value: p::Project) -> q::Project {
+pub fn project(value: windagent_company_api::Project) -> q::Project {
     let revision = revision(&value);
     q::Project {
         project_id: value.id.0.into(),
@@ -243,8 +254,8 @@ pub fn project(value: p::Project) -> q::Project {
     }
 }
 
-pub fn v3_project(value: q::ProjectUpsertParams) -> p::Project {
-    p::Project {
+pub fn domain_project(value: q::ProjectUpsertParams) -> windagent_company_api::Project {
+    windagent_company_api::Project {
         id: value
             .project_id
             .map_or_else(|| generated("prj"), |id| id.0)
@@ -252,59 +263,61 @@ pub fn v3_project(value: q::ProjectUpsertParams) -> p::Project {
         goal_id: value.spec.goal_id.0.into(),
         name: value.spec.name,
         instructions_path: value.spec.instructions_path,
-        state: v3_project_state(value.spec.state),
+        state: domain_project_state(value.spec.state),
     }
 }
 
-fn task_kind(value: p::TaskKind) -> q::CompanyTaskKind {
+fn task_kind(value: windagent_company_api::TaskKind) -> q::CompanyTaskKind {
     match value {
-        p::TaskKind::Work => q::CompanyTaskKind::Work,
-        p::TaskKind::Review => q::CompanyTaskKind::Review,
-        p::TaskKind::Synthesis => q::CompanyTaskKind::Synthesis,
+        windagent_company_api::TaskKind::Work => q::CompanyTaskKind::Work,
+        windagent_company_api::TaskKind::Review => q::CompanyTaskKind::Review,
+        windagent_company_api::TaskKind::Synthesis => q::CompanyTaskKind::Synthesis,
     }
 }
 
-pub fn task_state(value: p::TaskState) -> q::CompanyTaskState {
+pub fn task_state(value: windagent_company_api::TaskState) -> q::CompanyTaskState {
     match value {
-        p::TaskState::Backlog => q::CompanyTaskState::Backlog,
-        p::TaskState::Ready => q::CompanyTaskState::Ready,
-        p::TaskState::Blocked => q::CompanyTaskState::Blocked,
-        p::TaskState::Claimed => q::CompanyTaskState::Claimed,
-        p::TaskState::InProgress => q::CompanyTaskState::InProgress,
-        p::TaskState::Review => q::CompanyTaskState::Review,
-        p::TaskState::Done => q::CompanyTaskState::Done,
-        p::TaskState::Failed => q::CompanyTaskState::Failed,
-        p::TaskState::Cancelled => q::CompanyTaskState::Cancelled,
+        windagent_company_api::TaskState::Backlog => q::CompanyTaskState::Backlog,
+        windagent_company_api::TaskState::Ready => q::CompanyTaskState::Ready,
+        windagent_company_api::TaskState::Blocked => q::CompanyTaskState::Blocked,
+        windagent_company_api::TaskState::Claimed => q::CompanyTaskState::Claimed,
+        windagent_company_api::TaskState::InProgress => q::CompanyTaskState::InProgress,
+        windagent_company_api::TaskState::Review => q::CompanyTaskState::Review,
+        windagent_company_api::TaskState::Done => q::CompanyTaskState::Done,
+        windagent_company_api::TaskState::Failed => q::CompanyTaskState::Failed,
+        windagent_company_api::TaskState::Cancelled => q::CompanyTaskState::Cancelled,
     }
 }
 
-fn v3_task_state(value: q::CompanyTaskState) -> p::TaskState {
+fn domain_task_state(value: q::CompanyTaskState) -> windagent_company_api::TaskState {
     match value {
-        q::CompanyTaskState::Backlog => p::TaskState::Backlog,
-        q::CompanyTaskState::Ready => p::TaskState::Ready,
-        q::CompanyTaskState::Blocked => p::TaskState::Blocked,
-        q::CompanyTaskState::Claimed => p::TaskState::Claimed,
-        q::CompanyTaskState::InProgress => p::TaskState::InProgress,
-        q::CompanyTaskState::Review => p::TaskState::Review,
-        q::CompanyTaskState::Done => p::TaskState::Done,
-        q::CompanyTaskState::Failed => p::TaskState::Failed,
-        q::CompanyTaskState::Cancelled => p::TaskState::Cancelled,
+        q::CompanyTaskState::Backlog => windagent_company_api::TaskState::Backlog,
+        q::CompanyTaskState::Ready => windagent_company_api::TaskState::Ready,
+        q::CompanyTaskState::Blocked => windagent_company_api::TaskState::Blocked,
+        q::CompanyTaskState::Claimed => windagent_company_api::TaskState::Claimed,
+        q::CompanyTaskState::InProgress => windagent_company_api::TaskState::InProgress,
+        q::CompanyTaskState::Review => windagent_company_api::TaskState::Review,
+        q::CompanyTaskState::Done => windagent_company_api::TaskState::Done,
+        q::CompanyTaskState::Failed => windagent_company_api::TaskState::Failed,
+        q::CompanyTaskState::Cancelled => windagent_company_api::TaskState::Cancelled,
     }
 }
 
-pub fn v3_task_state_filter(value: q::CompanyTaskState) -> p::TaskState {
-    v3_task_state(value)
+pub fn domain_task_state_filter(value: q::CompanyTaskState) -> windagent_company_api::TaskState {
+    domain_task_state(value)
 }
 
-fn verdict(value: p::ReviewVerdict) -> q::ReviewVerdict {
+fn verdict(value: windagent_company_api::ReviewVerdict) -> q::ReviewVerdict {
     match value {
-        p::ReviewVerdict::Approved => q::ReviewVerdict::Approved,
-        p::ReviewVerdict::ChangesRequested => q::ReviewVerdict::ChangesRequested,
-        p::ReviewVerdict::Escalated => q::ReviewVerdict::Escalated,
+        windagent_company_api::ReviewVerdict::Approved => q::ReviewVerdict::Approved,
+        windagent_company_api::ReviewVerdict::ChangesRequested => {
+            q::ReviewVerdict::ChangesRequested
+        }
+        windagent_company_api::ReviewVerdict::Escalated => q::ReviewVerdict::Escalated,
     }
 }
 
-pub fn task(value: p::CompanyTask) -> q::CompanyTask {
+pub fn task(value: windagent_company_api::CompanyTask) -> q::CompanyTask {
     q::CompanyTask {
         task_id: value.id.0.into(),
         project_id: value.project_id.map(|id| id.0.into()),
@@ -349,7 +362,7 @@ pub fn task(value: p::CompanyTask) -> q::CompanyTask {
     }
 }
 
-pub fn eval_suite(value: p::EvalSuite) -> q::EvalSuite {
+pub fn eval_suite(value: windagent_company_api::EvalSuite) -> q::EvalSuite {
     let revision = revision(&value);
     q::EvalSuite {
         suite_id: value.id.into(),
@@ -376,8 +389,8 @@ pub fn eval_suite(value: p::EvalSuite) -> q::EvalSuite {
     }
 }
 
-pub fn v3_eval_suite(value: q::EvalSuiteUpsertParams) -> p::EvalSuite {
-    p::EvalSuite {
+pub fn domain_eval_suite(value: q::EvalSuiteUpsertParams) -> windagent_company_api::EvalSuite {
+    windagent_company_api::EvalSuite {
         id: value.suite_id.map_or_else(|| generated("suite"), |id| id.0),
         name: value.spec.name,
         workspace_id: value.spec.workspace_id.0.into(),
@@ -385,11 +398,11 @@ pub fn v3_eval_suite(value: q::EvalSuiteUpsertParams) -> p::EvalSuite {
             .spec
             .cases
             .into_iter()
-            .map(|case| p::EvalCase {
+            .map(|case| windagent_company_api::EvalCase {
                 id: case.case_id,
                 prompt: case.prompt,
                 fixture: case.fixture,
-                expect: p::EvalExpectation {
+                expect: windagent_company_api::EvalExpectation {
                     must_pass_tests: case.expect.must_pass_tests,
                     must_touch: case.expect.must_touch,
                     forbidden_tools: case.expect.forbidden_tools,
@@ -400,7 +413,7 @@ pub fn v3_eval_suite(value: q::EvalSuiteUpsertParams) -> p::EvalSuite {
     }
 }
 
-pub fn eval_run(value: p::EvalRun) -> q::EvalRun {
+pub fn eval_run(value: windagent_company_api::EvalRun) -> q::EvalRun {
     q::EvalRun {
         eval_run_id: value.id.into(),
         suite_id: value.suite_id.into(),
@@ -428,15 +441,15 @@ pub fn eval_run(value: p::EvalRun) -> q::EvalRun {
     }
 }
 
-fn run_state(value: p::RunState) -> q::CompanyRunState {
+fn run_state(value: windagent_types::RunState) -> q::CompanyRunState {
     match value {
-        p::RunState::Queued => q::CompanyRunState::Queued,
-        p::RunState::Running => q::CompanyRunState::Running,
-        p::RunState::NeedsApproval => q::CompanyRunState::NeedsApproval,
-        p::RunState::Done => q::CompanyRunState::Done,
-        p::RunState::Failed => q::CompanyRunState::Failed,
-        p::RunState::Cancelled => q::CompanyRunState::Cancelled,
-        p::RunState::Interrupted => q::CompanyRunState::Interrupted,
+        windagent_types::RunState::Queued => q::CompanyRunState::Queued,
+        windagent_types::RunState::Running => q::CompanyRunState::Running,
+        windagent_types::RunState::NeedsApproval => q::CompanyRunState::NeedsApproval,
+        windagent_types::RunState::Done => q::CompanyRunState::Done,
+        windagent_types::RunState::Failed => q::CompanyRunState::Failed,
+        windagent_types::RunState::Cancelled => q::CompanyRunState::Cancelled,
+        windagent_types::RunState::Interrupted => q::CompanyRunState::Interrupted,
     }
 }
 
@@ -468,7 +481,7 @@ fn task_state_from_wire(value: &str) -> Option<q::CompanyTaskState> {
     }
 }
 
-pub fn team(value: p::TeamInfo) -> q::TeamInfo {
+pub fn team(value: windagent_company_api::TeamInfo) -> q::TeamInfo {
     q::TeamInfo {
         key: value.key,
         version: value.version,
@@ -478,7 +491,7 @@ pub fn team(value: p::TeamInfo) -> q::TeamInfo {
     }
 }
 
-pub fn connector(value: p::ConnectorAccount) -> q::ConnectorAccount {
+pub fn connector(value: windagent_company_api::ConnectorAccount) -> q::ConnectorAccount {
     let revision = revision(&value);
     q::ConnectorAccount {
         account_id: value.id,
@@ -493,8 +506,10 @@ pub fn connector(value: p::ConnectorAccount) -> q::ConnectorAccount {
     }
 }
 
-pub fn v3_connector(value: q::ConnectorUpsertParams) -> p::ConnectorAccount {
-    p::ConnectorAccount {
+pub fn domain_connector(
+    value: q::ConnectorUpsertParams,
+) -> windagent_company_api::ConnectorAccount {
+    windagent_company_api::ConnectorAccount {
         id: value.account_id,
         label: value.spec.label,
         kind: value.spec.kind,
@@ -504,39 +519,39 @@ pub fn v3_connector(value: q::ConnectorUpsertParams) -> p::ConnectorAccount {
     }
 }
 
-pub fn budgets(values: Vec<p::BudgetStatus>) -> Vec<q::CompanyBudget> {
+pub fn budgets(values: Vec<windagent_gateway_api::BudgetStatus>) -> Vec<q::CompanyBudget> {
     values
         .into_iter()
         .map(|value| q::CompanyBudget {
             budget_id: value.id,
             scope: match value.scope {
-                p::BudgetScope::Total => q::CompanyBudgetScope::Total,
-                p::BudgetScope::Provider => q::CompanyBudgetScope::Provider,
-                p::BudgetScope::Background => q::CompanyBudgetScope::Background,
-                p::BudgetScope::Department => q::CompanyBudgetScope::Department,
-                p::BudgetScope::Project => q::CompanyBudgetScope::Project,
-                p::BudgetScope::Employee => q::CompanyBudgetScope::Employee,
-                p::BudgetScope::Task => q::CompanyBudgetScope::Task,
+                windagent_gateway_api::BudgetScope::Total => q::CompanyBudgetScope::Total,
+                windagent_gateway_api::BudgetScope::Provider => q::CompanyBudgetScope::Provider,
+                windagent_gateway_api::BudgetScope::Background => q::CompanyBudgetScope::Background,
+                windagent_gateway_api::BudgetScope::Department => q::CompanyBudgetScope::Department,
+                windagent_gateway_api::BudgetScope::Project => q::CompanyBudgetScope::Project,
+                windagent_gateway_api::BudgetScope::Employee => q::CompanyBudgetScope::Employee,
+                windagent_gateway_api::BudgetScope::Task => q::CompanyBudgetScope::Task,
             },
             provider_id: value.provider_id.map(|id| id.0.into()),
             scope_id: value.scope_id,
             period: match value.period {
-                p::BudgetPeriod::Day => q::CompanyBudgetPeriod::Day,
-                p::BudgetPeriod::Month => q::CompanyBudgetPeriod::Month,
+                windagent_gateway_api::BudgetPeriod::Day => q::CompanyBudgetPeriod::Day,
+                windagent_gateway_api::BudgetPeriod::Month => q::CompanyBudgetPeriod::Month,
             },
             limit_usd: value.limit_usd,
             spent_usd: value.spent_usd,
             reserved_usd: value.reserved_usd,
             state: match value.state {
-                p::BudgetState::Ok => q::CompanyBudgetState::Ok,
-                p::BudgetState::Warn => q::CompanyBudgetState::Warn,
-                p::BudgetState::Exceeded => q::CompanyBudgetState::Exceeded,
+                windagent_gateway_api::BudgetState::Ok => q::CompanyBudgetState::Ok,
+                windagent_gateway_api::BudgetState::Warn => q::CompanyBudgetState::Warn,
+                windagent_gateway_api::BudgetState::Exceeded => q::CompanyBudgetState::Exceeded,
             },
         })
         .collect()
 }
 
-pub fn summary(value: p::CompanySummary) -> q::CompanySummary {
+pub fn summary(value: windagent_company_api::CompanySummary) -> q::CompanySummary {
     q::CompanySummary {
         tasks: counts(value.tasks_by_state, task_state_from_wire)
             .into_iter()
@@ -553,7 +568,7 @@ pub fn summary(value: p::CompanySummary) -> q::CompanySummary {
 }
 
 fn counts<T: Copy>(
-    values: BTreeMap<String, p::SafeU64>,
+    values: BTreeMap<String, windagent_types::SafeU64>,
     map: impl Fn(&str) -> Option<T>,
 ) -> Vec<(T, u32)> {
     values

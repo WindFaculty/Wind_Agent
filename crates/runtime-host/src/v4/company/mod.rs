@@ -10,7 +10,6 @@ use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::company as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
 use windagent_company::{Company, Org};
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
@@ -97,7 +96,7 @@ fn revision_zero() -> SafeU64 {
 }
 
 async fn start(bridge: &Bridge, params: q::CompanyStartParams) -> Result<q::Goal> {
-    let request = p::CompanyStartParams {
+    let request = windagent_company_api::CompanyStartParams {
         goal_title: params.goal_title,
         goal_statement: params.goal_statement,
     };
@@ -156,7 +155,7 @@ async fn org_get(bridge: &Bridge) -> Result<q::CompanyOrg> {
 
 async fn org_upsert(bridge: &Bridge, params: q::CompanyOrgUpsertParams) -> Result<q::Department> {
     let expected = params.expected_revision;
-    let department = convert::v3_department(params);
+    let department = convert::domain_department(params);
     let _guard = bridge.state.company_lock.lock().await;
     let org = org(bridge)?;
     let current = org
@@ -183,7 +182,7 @@ async fn task_list(
     let tasks = company_orch::list_company_tasks(
         &bridge.state.work,
         params.goal_id.map(|id| id.0.into()).as_ref(),
-        params.state.map(convert::v3_task_state_filter),
+        params.state.map(convert::domain_task_state_filter),
     )
     .map_err(error::internal)?;
     let mut items: Vec<q::CompanyTask> = tasks.into_iter().map(convert::task).collect();
@@ -234,7 +233,7 @@ async fn employee_upsert(bridge: &Bridge, params: q::EmployeeUpsertParams) -> Re
     let current = existing.map_or_else(revision_zero, |item| super::convert::num(item.updated_ms));
     check_revision(expected, current)?;
     let created_ms = existing.map(|item| super::convert::num(item.created_ms));
-    let employee = convert::v3_employee(employee_id, spec, created_ms, None);
+    let employee = convert::domain_employee(employee_id, spec, created_ms, None);
     let employee = ops::upsert_employee(&bridge.state, &employee).map_err(error::from_failure)?;
     Ok(convert::employee(employee))
 }
@@ -259,8 +258,8 @@ async fn employee_enabled(
 
 async fn doc_get(bridge: &Bridge, params: q::EmployeeDocGetParams) -> Result<q::EmployeeDoc> {
     let kind = match params.kind {
-        q::EmployeeDocKind::Soul => p::EmployeeDocKind::Soul,
-        q::EmployeeDocKind::Memory => p::EmployeeDocKind::Memory,
+        q::EmployeeDocKind::Soul => windagent_company_api::EmployeeDocKind::Soul,
+        q::EmployeeDocKind::Memory => windagent_company_api::EmployeeDocKind::Memory,
     };
     let doc = ops::read_doc(&bridge.state, &params.employee_id.0.clone().into(), kind)
         .map_err(error::from_failure)?;
@@ -276,15 +275,15 @@ async fn doc_get(bridge: &Bridge, params: q::EmployeeDocGetParams) -> Result<q::
 
 async fn doc_update(bridge: &Bridge, params: q::EmployeeDocUpdateParams) -> Result<q::EmployeeDoc> {
     let kind = match params.kind {
-        q::EmployeeDocKind::Soul => p::EmployeeDocKind::Soul,
-        q::EmployeeDocKind::Memory => p::EmployeeDocKind::Memory,
+        q::EmployeeDocKind::Soul => windagent_company_api::EmployeeDocKind::Soul,
+        q::EmployeeDocKind::Memory => windagent_company_api::EmployeeDocKind::Memory,
     };
     let doc = ops::update_doc(
         &bridge.state,
         &params.employee_id.0.clone().into(),
         kind,
         &params.content,
-        params.expected_revision.map(super::convert::v3_num),
+        params.expected_revision.map(super::convert::domain_num),
     )
     .map_err(error::from_failure)?;
     Ok(q::EmployeeDoc {
@@ -299,7 +298,7 @@ async fn doc_update(bridge: &Bridge, params: q::EmployeeDocUpdateParams) -> Resu
 
 async fn project_upsert(bridge: &Bridge, params: q::ProjectUpsertParams) -> Result<q::Project> {
     let expected = params.expected_revision;
-    let project = convert::v3_project(params);
+    let project = convert::domain_project(params);
     let _guard = bridge.state.company_lock.lock().await;
     let projects = company(bridge)
         .projects(None)
@@ -332,7 +331,7 @@ async fn eval_suite_upsert(
     params: q::EvalSuiteUpsertParams,
 ) -> Result<q::EvalSuite> {
     let expected = params.expected_revision;
-    let suite = convert::v3_eval_suite(params);
+    let suite = convert::domain_eval_suite(params);
     let _guard = bridge.state.company_lock.lock().await;
     let current = company(bridge)
         .suite(&suite.id)
@@ -368,14 +367,14 @@ async fn eval_get(bridge: &Bridge, params: q::EvalGetParams) -> Result<q::EvalRu
     let run = company(bridge)
         .eval_run(&params.eval_run_id.0)
         .map_err(error::from_failure)?
-        .ok_or_else(|| error::from_code(p::ErrorCode::NotFound))?;
+        .ok_or_else(|| error::from_code(windagent_types::ErrorCode::NotFound))?;
     Ok(convert::eval_run(run))
 }
 
 async fn team_list(bridge: &Bridge, params: q::TeamListParams) -> Result<q::TeamListResult> {
     let teams = company(bridge).teams(&match params.dir {
         Some(dir) if dir.trim().is_empty() => {
-            return Err(error::from_code(p::ErrorCode::InvalidParams));
+            return Err(error::from_code(windagent_types::ErrorCode::InvalidParams));
         }
         Some(dir) => PathBuf::from(dir),
         None => bridge.state.profile_root.catalog_dir(),
@@ -407,7 +406,7 @@ async fn connector_upsert(
     params: q::ConnectorUpsertParams,
 ) -> Result<q::ConnectorAccount> {
     let expected = params.expected_revision;
-    let account = convert::v3_connector(params);
+    let account = convert::domain_connector(params);
     let _guard = bridge.state.company_lock.lock().await;
     let accounts = company(bridge).connectors().map_err(error::from_failure)?;
     let current = accounts

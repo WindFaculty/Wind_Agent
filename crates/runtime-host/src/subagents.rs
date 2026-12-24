@@ -1857,7 +1857,7 @@ mod merge_tests {
         git(&root, &["config", "core.autocrlf", "false"]);
         git(&root, &["add", "-f", "."]);
         git(&root, &["commit", "--quiet", "-m", "init"]);
-        let paths = crate::memory::HostPaths::from_root(
+        let paths = crate::base::paths::HostPaths::from_root(
             windagent_types::Profile::Dev,
             &temp.path().join("profile"),
         )

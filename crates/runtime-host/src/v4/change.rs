@@ -10,7 +10,6 @@ use windagent_api_v4::ns::change::{
 use windagent_api_v4::ns::session::{FileChange, FileChangeKind, SessionTopic};
 use windagent_api_v4::ns::workspace::WorkspaceTopic;
 use windagent_api_v4::value::{Cursor, SafeU64};
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 use windagent_workspace::{ChangeSetHunk, OpKind, StoredChangeSet, paths::path_string};
 
@@ -32,9 +31,13 @@ pub fn register(router: &mut Router<Bridge>) {
 /// One change set as every client sees it; also used for `review.changed`.
 pub(super) async fn load(bridge: &Bridge, change_id: &str, path: Option<&str>) -> Result<Change> {
     bridge.state.wait_journals().await;
-    let detail = crate::changeset::ops::get(&bridge.state, &v3::ChangeSetId::from(change_id), path)
-        .await
-        .map_err(error::from_code)?;
+    let detail = crate::changeset::ops::get(
+        &bridge.state,
+        &windagent_types::ChangeSetId::from(change_id),
+        path,
+    )
+    .await
+    .map_err(error::from_code)?;
     Ok(change(detail))
 }
 
@@ -53,7 +56,7 @@ fn change(result: crate::changeset::ops::ChangeSetDetail) -> Change {
     }
 }
 
-fn change_file(file: v3::ChangeSetFile) -> ChangeFile {
+fn change_file(file: windagent_workspace_api::ChangeSetFile) -> ChangeFile {
     ChangeFile {
         path: file.path,
         kind: file_kind(file.status),
@@ -80,12 +83,12 @@ fn change_file(file: v3::ChangeSetFile) -> ChangeFile {
     }
 }
 
-fn file_kind(status: v3::FileChangeStatus) -> FileChangeKind {
+fn file_kind(status: windagent_workspace_api::FileChangeStatus) -> FileChangeKind {
     match status {
-        v3::FileChangeStatus::Added => FileChangeKind::Created,
-        v3::FileChangeStatus::Modified => FileChangeKind::Modified,
-        v3::FileChangeStatus::Deleted => FileChangeKind::Deleted,
-        v3::FileChangeStatus::Renamed => FileChangeKind::Renamed,
+        windagent_workspace_api::FileChangeStatus::Added => FileChangeKind::Created,
+        windagent_workspace_api::FileChangeStatus::Modified => FileChangeKind::Modified,
+        windagent_workspace_api::FileChangeStatus::Deleted => FileChangeKind::Deleted,
+        windagent_workspace_api::FileChangeStatus::Renamed => FileChangeKind::Renamed,
     }
 }
 
@@ -123,16 +126,16 @@ async fn list(bridge: &Bridge, params: ChangeListParams) -> Result<ChangeListRes
     let watermark = bridge.hub.watermark::<WorkspaceTopic>(Some(workspace_id));
     bridge.state.wait_journals().await;
     let query = crate::changeset::ops::ListQuery {
-        workspace_id: Some(v3::WorkspaceId::from(workspace_id)),
+        workspace_id: Some(windagent_types::WorkspaceId::from(workspace_id)),
         session_id: params
             .session_id
             .as_ref()
-            .map(|id| v3::SessionId::from(id.as_str())),
+            .map(|id| windagent_types::SessionId::from(id.as_str())),
         turn_id: params
             .turn_id
             .as_ref()
-            .map(|id| v3::TurnId::from(id.as_str())),
-        review_state: params.review_state.map(convert::v3_review_state),
+            .map(|id| windagent_types::TurnId::from(id.as_str())),
+        review_state: params.review_state.map(convert::domain_review_state),
         status: None,
     };
     let listed = crate::changeset::ops::list(&bridge.state, &query)
@@ -199,7 +202,7 @@ async fn list(bridge: &Bridge, params: ChangeListParams) -> Result<ChangeListRes
 
 async fn diff(bridge: &Bridge, params: ChangeDiffGetParams) -> Result<ChangeDiffGetResult> {
     bridge.state.wait_journals().await;
-    let id = v3::ChangeSetId::from(params.change_id.as_str());
+    let id = windagent_types::ChangeSetId::from(params.change_id.as_str());
     let found = crate::changeset::ops::get(&bridge.state, &id, None)
         .await
         .map_err(error::from_code)?;
@@ -313,26 +316,28 @@ async fn review(bridge: &Bridge, params: ChangeReviewParams) -> Result<ChangeRev
         return Err(error::invalid("change_id", "Cần change_id hoặc turn_id."));
     }
     let (scope, targets) = match &params.target {
-        ReviewTarget::All => (v3::ReviewScope::All, Vec::new()),
-        ReviewTarget::Files { paths } => (v3::ReviewScope::File, paths.clone()),
+        ReviewTarget::All => (windagent_workspace_api::ReviewScope::All, Vec::new()),
+        ReviewTarget::Files { paths } => {
+            (windagent_workspace_api::ReviewScope::File, paths.clone())
+        }
         ReviewTarget::Hunks { hunk_ids } => (
-            v3::ReviewScope::Hunk,
+            windagent_workspace_api::ReviewScope::Hunk,
             hunk_ids.iter().map(|id| id.0.clone()).collect(),
         ),
     };
     let action = match params.action {
-        ReviewAction::Keep => v3::ReviewAction::Keep,
-        ReviewAction::Revert => v3::ReviewAction::Revert,
+        ReviewAction::Keep => windagent_workspace_api::ReviewAction::Keep,
+        ReviewAction::Revert => windagent_workspace_api::ReviewAction::Revert,
     };
     let input = crate::changeset::ops::ReviewInput {
         changeset_id: params
             .change_id
             .as_ref()
-            .map(|id| v3::ChangeSetId::from(id.as_str())),
+            .map(|id| windagent_types::ChangeSetId::from(id.as_str())),
         turn_id: params
             .turn_id
             .as_ref()
-            .map(|id| v3::TurnId::from(id.as_str())),
+            .map(|id| windagent_types::TurnId::from(id.as_str())),
         scope,
         targets,
         action,
@@ -364,7 +369,7 @@ async fn review(bridge: &Bridge, params: ChangeReviewParams) -> Result<ChangeRev
 }
 
 async fn file_list(bridge: &Bridge, params: ChangeFileListParams) -> Result<ChangeFileListResult> {
-    let session_id = v3::SessionId::from(params.session_id.as_str());
+    let session_id = windagent_types::SessionId::from(params.session_id.as_str());
     let actor = bridge
         .state
         .open_session(&session_id)
@@ -390,7 +395,7 @@ async fn file_list(bridge: &Bridge, params: ChangeFileListParams) -> Result<Chan
 /// set that touched it.
 fn latest_files(
     changesets: Vec<StoredChangeSet>,
-    session_id: &v3::SessionId,
+    session_id: &windagent_types::SessionId,
 ) -> Vec<SessionFileChange> {
     let mut latest: std::collections::HashMap<String, SessionFileChange> =
         std::collections::HashMap::new();
@@ -441,16 +446,20 @@ mod tests {
         id: &str,
         session: Option<&str>,
         created_ms: u64,
-        files: &[(&str, Option<&str>, v3::FileChangeStatus)],
+        files: &[(
+            &str,
+            Option<&str>,
+            windagent_workspace_api::FileChangeStatus,
+        )],
     ) -> StoredChangeSet {
         StoredChangeSet {
             changeset: ChangeSet {
-                id: v3::ChangeSetId::from(id),
-                workspace_id: v3::WorkspaceId::from("ws"),
-                session_id: session.map(v3::SessionId::from),
+                id: windagent_types::ChangeSetId::from(id),
+                workspace_id: windagent_types::WorkspaceId::from("ws"),
+                session_id: session.map(windagent_types::SessionId::from),
                 turn_id: None,
                 tool_call_id: None,
-                source: v3::ChangeSource::Agent,
+                source: windagent_workspace_api::ChangeSource::Agent,
                 created_ms,
                 ops: Vec::new(),
             },
@@ -470,34 +479,54 @@ mod tests {
 
     #[test]
     fn one_entry_per_path_keeps_the_latest_change_set_of_the_session() {
-        let session = v3::SessionId::from("s1");
+        let session = windagent_types::SessionId::from("s1");
         let changes = vec![
             stored(
                 "c1",
                 Some("s1"),
                 100,
                 &[
-                    ("a.rs", None, v3::FileChangeStatus::Added),
-                    ("b.rs", None, v3::FileChangeStatus::Added),
+                    (
+                        "a.rs",
+                        None,
+                        windagent_workspace_api::FileChangeStatus::Added,
+                    ),
+                    (
+                        "b.rs",
+                        None,
+                        windagent_workspace_api::FileChangeStatus::Added,
+                    ),
                 ],
             ),
             stored(
                 "c2",
                 Some("s2"),
                 150,
-                &[("a.rs", None, v3::FileChangeStatus::Modified)],
+                &[(
+                    "a.rs",
+                    None,
+                    windagent_workspace_api::FileChangeStatus::Modified,
+                )],
             ),
             stored(
                 "c3",
                 Some("s1"),
                 200,
-                &[("a.rs", None, v3::FileChangeStatus::Modified)],
+                &[(
+                    "a.rs",
+                    None,
+                    windagent_workspace_api::FileChangeStatus::Modified,
+                )],
             ),
             stored(
                 "c4",
                 Some("s1"),
                 200,
-                &[("b.rs", Some("old.rs"), v3::FileChangeStatus::Renamed)],
+                &[(
+                    "b.rs",
+                    Some("old.rs"),
+                    windagent_workspace_api::FileChangeStatus::Renamed,
+                )],
             ),
         ];
         let items = latest_files(changes, &session);
@@ -516,7 +545,7 @@ mod tests {
     #[test]
     fn a_diff_has_context_and_counts_matching_its_lines() {
         let hunk = ChangeSetHunk {
-            hunk_id: v3::HunkId::from("h"),
+            hunk_id: windagent_types::HunkId::from("h"),
             old_start: 4,
             old_lines: 0,
             new_start: 4,
@@ -537,7 +566,7 @@ mod tests {
     #[test]
     fn a_whole_new_file_starts_at_line_zero() {
         let hunk = ChangeSetHunk {
-            hunk_id: v3::HunkId::from("h"),
+            hunk_id: windagent_types::HunkId::from("h"),
             old_start: 1,
             old_lines: 0,
             new_start: 1,

@@ -7,7 +7,6 @@ use windagent_api_v4::ns::extension::{
     AgentRegistryEntry, AgentRegistryList, AgentRegistryListParams, AgentRegistryListResult,
     ExtensionEvent, ExtensionTopic, ExternalAgent,
 };
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert};
@@ -21,7 +20,7 @@ pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<AgentExternalProbe, _, _>(|b, p| async move { external_probe(&b, p).await });
 }
 
-fn external_agent(agent: v3::AcpAgentInfo) -> ExternalAgent {
+fn external_agent(agent: windagent_extension_api::AcpAgentInfo) -> ExternalAgent {
     ExternalAgent {
         agent_id: agent.id,
         name: agent.name,
@@ -89,7 +88,7 @@ async fn registry_list(
             .collect(),
         fetched_at_ms: result
             .fetched_at_ms
-            .map(|ms| convert::num(v3::SafeU64::new(ms))),
+            .map(|ms| convert::num(windagent_types::SafeU64::new(ms))),
         stale: result.stale,
     })
 }

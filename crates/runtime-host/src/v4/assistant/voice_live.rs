@@ -14,7 +14,6 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_gateway_api::{LiveError, LiveEvent, ModelService};
-use windagent_protocol::v3 as p;
 use windagent_voice_call::State;
 
 use super::super::{Bridge, session, turn};
@@ -45,7 +44,7 @@ pub(super) enum LiveCommand {
     /// PCM 16 kHz base64 từ kênh âm thanh của cuộc gọi.
     Audio(String),
     /// Cập nhật của phiên trò chuyện đích.
-    Session(p::SessionUpdate),
+    Session(windagent_session_api::SessionUpdate),
 }
 
 /// Phiên Live đang chạy của một cuộc gọi có đích là phiên trò chuyện.
@@ -269,7 +268,7 @@ async fn disconnected(
 }
 
 fn setup_frame() -> Value {
-    let model = p::DEFAULT_ASSISTANT_MODEL.trim();
+    let model = windagent_assistant_api::DEFAULT_ASSISTANT_MODEL.trim();
     let model = if model.starts_with("models/") {
         model.to_string()
     } else {
@@ -283,7 +282,7 @@ fn setup_frame() -> Value {
                 "speechConfig": {
                     "voiceConfig": {
                         "prebuiltVoiceConfig": {
-                            "voiceName": p::DEFAULT_ASSISTANT_VOICE,
+                            "voiceName": windagent_assistant_api::DEFAULT_ASSISTANT_VOICE,
                         }
                     }
                 }
@@ -368,16 +367,16 @@ impl Conversation {
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
         out: &Out,
-        update: p::SessionUpdate,
+        update: windagent_session_api::SessionUpdate,
     ) -> Result<(), String> {
         match update {
-            p::SessionUpdate::TurnStarted { turn_id, .. } => {
+            windagent_session_api::SessionUpdate::TurnStarted { turn_id, .. } => {
                 if self.pending_turn.as_deref() == Some(turn_id.as_str()) {
                     self.reply_chunks.clear();
                     self.last_reply = None;
                 }
             }
-            p::SessionUpdate::AgentMessageChunk { item_id, text } => {
+            windagent_session_api::SessionUpdate::AgentMessageChunk { item_id, text } => {
                 if self.pending_turn.is_some() {
                     self.reply_chunks
                         .entry(item_id.as_str().to_owned())
@@ -385,7 +384,7 @@ impl Conversation {
                         .push_str(&text);
                 }
             }
-            p::SessionUpdate::ItemCompleted { item_id, kind } => {
+            windagent_session_api::SessionUpdate::ItemCompleted { item_id, kind } => {
                 if self.pending_turn.is_some()
                     && kind == windagent_agent_api::item::KIND_AGENT_MESSAGE
                     && let Some(text) = self.reply_chunks.remove(item_id.as_str())
@@ -397,10 +396,10 @@ impl Conversation {
                     });
                 }
             }
-            p::SessionUpdate::TurnCompleted { turn_id, state, .. }
+            windagent_session_api::SessionUpdate::TurnCompleted { turn_id, state, .. }
                 if self.pending_turn.as_deref() == Some(turn_id.as_str()) =>
             {
-                let reply = if matches!(state, p::TurnState::Completed) {
+                let reply = if matches!(state, windagent_session_api::TurnState::Completed) {
                     self.last_reply.take()
                 } else {
                     None
@@ -571,13 +570,13 @@ impl Conversation {
         text: String,
     ) -> Result<(), String> {
         self.reset_reply();
-        let sid: p::SessionId = self.session_id.as_str().into();
+        let sid: windagent_types::SessionId = self.session_id.as_str().into();
         let active_turn = bridge
             .state
             .session(&sid)
             .and_then(|actor| actor.session.active_turn().ok().flatten());
         if let Some(turn_id) = active_turn {
-            let hint = vec![p::ContentBlock::Text { text: text.clone() }];
+            let hint = vec![windagent_session_api::ContentBlock::Text { text: text.clone() }];
             match turn::steer_with(bridge, sid.as_str(), turn_id.as_str(), hint).await {
                 Ok(accepted) if accepted => {
                     self.pending_turn = Some(turn_id.as_str().to_owned());
@@ -599,7 +598,7 @@ impl Conversation {
             &bridge.state,
             &sid,
             &uuid::Uuid::new_v4().to_string(),
-            vec![p::ContentBlock::Text { text }],
+            vec![windagent_session_api::ContentBlock::Text { text }],
             None,
         )
         .await

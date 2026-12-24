@@ -7,6 +7,7 @@
 
 pub mod events;
 pub mod index;
+pub mod paths;
 pub mod settings;
 
 use std::io;
@@ -22,7 +23,7 @@ use windagent_types::Profile;
 
 use self::index::IndexHandle;
 use self::settings::default_settings;
-use crate::memory::HostPaths;
+use crate::base::paths::HostPaths;
 use crate::work::WorkStore;
 use windagent_log::HostLog;
 

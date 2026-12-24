@@ -1,8 +1,7 @@
-//! v3 errors in the words of v4.
+//! The errors of the domains in the words of v4.
 
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
-use windagent_protocol::v3::{ErrorCode as V3, RpcError, SafeU64};
-use windagent_types::Failure;
+use windagent_types::{ErrorCode as Cause, Failure, SafeU64};
 
 use super::convert::{file_version, num};
 
@@ -25,72 +24,69 @@ pub fn invalid(field: &str, message: &str) -> ApiError {
     })
 }
 
-pub fn from_code(code: V3) -> ApiError {
-    from_v3(RpcError::from_code(code))
+pub fn from_code(code: Cause) -> ApiError {
+    from_failure(code)
 }
 
 pub fn from_failure(failure: impl Into<Failure>) -> ApiError {
-    from_v3(failure.into().into())
-}
-
-pub fn from_v3(error: RpcError) -> ApiError {
+    let Failure { code, message } = failure.into();
     let mut details = ErrorDetails::default();
     let mut retry_after_ms = None;
-    let code = match error.data {
-        V3::InvalidParams | V3::RequestConflict => ErrorCode::InvalidParams,
-        V3::CapabilityNotNegotiated => ErrorCode::Unsupported,
-        V3::VersionMismatch => ErrorCode::VersionMismatch,
-        V3::NotFound => ErrorCode::NotFound,
-        V3::Conflict { path, actual, .. } => {
+    let code = match code {
+        Cause::InvalidParams | Cause::RequestConflict => ErrorCode::InvalidParams,
+        Cause::CapabilityNotNegotiated => ErrorCode::Unsupported,
+        Cause::VersionMismatch => ErrorCode::VersionMismatch,
+        Cause::NotFound => ErrorCode::NotFound,
+        Cause::Conflict { path, actual, .. } => {
             details.path = Some(path);
             details.current_version = Some(file_version(actual));
             ErrorCode::Conflict
         }
-        V3::FileLocked { path } => {
+        Cause::FileLocked { path } => {
             details.path = Some(path);
             ErrorCode::FileLocked
         }
-        V3::WorkspaceBusy { turn_id } => {
+        Cause::WorkspaceBusy { turn_id } => {
             details.turn_id = Some(turn_id.0.into());
             ErrorCode::WorkspaceBusy
         }
-        V3::PathOutOfScope => ErrorCode::PathOutOfScope,
-        V3::SecretFile => ErrorCode::SecretFile,
-        V3::ApprovalInvalid | V3::ApprovalExpired => ErrorCode::ApprovalExpired,
-        V3::PolicyDenied => ErrorCode::PolicyDenied,
-        V3::ProviderAuth => ErrorCode::ProviderAuth,
-        V3::ProviderRateLimited { retry_after_s } => {
+        Cause::PathOutOfScope => ErrorCode::PathOutOfScope,
+        Cause::SecretFile => ErrorCode::SecretFile,
+        Cause::ApprovalInvalid | Cause::ApprovalExpired => ErrorCode::ApprovalExpired,
+        Cause::PolicyDenied => ErrorCode::PolicyDenied,
+        Cause::ProviderAuth => ErrorCode::ProviderAuth,
+        Cause::ProviderRateLimited { retry_after_s } => {
             let wait = SafeU64::saturating(retry_after_s.get().saturating_mul(1000));
             retry_after_ms = (wait.get() > 0).then(|| num(wait));
             ErrorCode::ProviderRateLimited
         }
-        V3::ProviderOverloaded => ErrorCode::ProviderOverloaded,
-        V3::ProviderError { .. } => ErrorCode::ProviderError,
-        V3::Timeout => ErrorCode::Timeout,
-        V3::Cancelled => ErrorCode::Cancelled,
-        V3::FrameTooLarge => ErrorCode::FrameTooLarge,
-        V3::Internal => ErrorCode::Internal,
-        V3::HashMismatch | V3::DownloadFailed | V3::RegistryUnavailable { .. } => {
+        Cause::ProviderOverloaded => ErrorCode::ProviderOverloaded,
+        Cause::ProviderError { .. } => ErrorCode::ProviderError,
+        Cause::Timeout => ErrorCode::Timeout,
+        Cause::Cancelled => ErrorCode::Cancelled,
+        Cause::FrameTooLarge => ErrorCode::FrameTooLarge,
+        Cause::Internal => ErrorCode::Internal,
+        Cause::HashMismatch | Cause::DownloadFailed | Cause::RegistryUnavailable { .. } => {
             ErrorCode::DownloadFailed
         }
-        V3::DependencyUnmet { task_ids } => {
+        Cause::DependencyUnmet { task_ids } => {
             details.missing = Some(task_ids);
             ErrorCode::DependencyMissing
         }
-        V3::AcpNotProbed { .. } => ErrorCode::DependencyMissing,
-        V3::SkillExists { .. } => ErrorCode::AlreadyExists,
-        V3::HookChanged { .. } | V3::AnswerConflict => ErrorCode::Conflict,
-        V3::RunStateConflict { state, .. } => {
+        Cause::AcpNotProbed { .. } => ErrorCode::DependencyMissing,
+        Cause::SkillExists { .. } => ErrorCode::AlreadyExists,
+        Cause::HookChanged { .. } | Cause::AnswerConflict => ErrorCode::Conflict,
+        Cause::RunStateConflict { state, .. } => {
             details.state = serde_json::to_value(state)
                 .ok()
                 .and_then(|state| state.as_str().map(str::to_owned));
             ErrorCode::InvalidState
         }
-        V3::PlanNotExecutable { .. } | V3::LifecycleConflict | V3::StaleDispatch => {
+        Cause::PlanNotExecutable { .. } | Cause::LifecycleConflict | Cause::StaleDispatch => {
             ErrorCode::InvalidState
         }
     };
-    let mut converted = ApiError::new(code, error.message);
+    let mut converted = ApiError::new(code, message);
     converted.retry_after_ms = retry_after_ms;
     if details != ErrorDetails::default() {
         converted = converted.with_details(details);
@@ -100,6 +96,6 @@ pub fn from_v3(error: RpcError) -> ApiError {
 
 /// Why a turn failed. The log keeps either the name of an error or its text.
 pub fn from_turn(text: &str) -> ApiError {
-    serde_json::from_value::<V3>(serde_json::json!(text))
+    serde_json::from_value::<Cause>(serde_json::json!(text))
         .map_or_else(|_| ApiError::new(ErrorCode::ProviderError, text), from_code)
 }

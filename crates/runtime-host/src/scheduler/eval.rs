@@ -1042,7 +1042,7 @@ mod tests {
     #[tokio::test]
     async fn denied_must_pass_command_fails_and_never_executes() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::memory::HostPaths::new(
+        let paths = crate::base::paths::HostPaths::new(
             windagent_types::Profile::Dev,
             dir.path().join("config"),
             dir.path().join("data"),

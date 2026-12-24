@@ -1,6 +1,6 @@
 use std::{io, path::PathBuf, sync::Arc};
 use windagent_runtime_host::{
-    host::HostRuntime, memory::HostPaths, stdio, win32::WindowsCredentialManagerStore,
+    base::paths::HostPaths, host::HostRuntime, stdio, win32::WindowsCredentialManagerStore,
 };
 use windagent_types::Profile;
 

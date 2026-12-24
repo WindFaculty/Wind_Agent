@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use windagent_api_v4::ns::run as q;
 use windagent_api_v4::ns::session::TokenUsage;
 use windagent_api_v4::value::{ApprovalId, ChangeId, CheckpointId, InsightId, SafeU64};
-use windagent_protocol::v3 as p;
 
 use super::super::convert::{self, num, revision};
 use super::super::{Result, error};
@@ -25,10 +24,12 @@ fn secs_to_ms(secs: SafeU64) -> SafeU64 {
     SafeU64::new(secs.get().saturating_mul(1000))
 }
 
-fn schedule_trigger_v4(value: q::ScheduleTrigger) -> Result<p::ScheduleTrigger> {
+fn schedule_trigger_v4(
+    value: q::ScheduleTrigger,
+) -> Result<windagent_schedule_api::ScheduleTrigger> {
     Ok(match value {
-        q::ScheduleTrigger::At { at_ms } => p::ScheduleTrigger::At {
-            at_ms: convert::v3_num(at_ms),
+        q::ScheduleTrigger::At { at_ms } => windagent_schedule_api::ScheduleTrigger::At {
+            at_ms: convert::domain_num(at_ms),
         },
         q::ScheduleTrigger::Every { every_ms } => {
             let secs = checked_secs(every_ms, "trigger.every_ms")?;
@@ -38,51 +39,59 @@ fn schedule_trigger_v4(value: q::ScheduleTrigger) -> Result<p::ScheduleTrigger> 
                     "Khoảng lặp phải ít nhất 60 giây.",
                 ));
             }
-            p::ScheduleTrigger::Every {
-                every_seconds: convert::v3_num(secs),
+            windagent_schedule_api::ScheduleTrigger::Every {
+                every_seconds: convert::domain_num(secs),
             }
         }
-        q::ScheduleTrigger::Cron { expr, timezone } => p::ScheduleTrigger::Cron { expr, timezone },
+        q::ScheduleTrigger::Cron { expr, timezone } => {
+            windagent_schedule_api::ScheduleTrigger::Cron { expr, timezone }
+        }
     })
 }
 
-fn trigger_v4(value: p::ScheduleTrigger) -> q::ScheduleTrigger {
+fn trigger_v4(value: windagent_schedule_api::ScheduleTrigger) -> q::ScheduleTrigger {
     match value {
-        p::ScheduleTrigger::At { at_ms } => q::ScheduleTrigger::At { at_ms: num(at_ms) },
-        p::ScheduleTrigger::Every { every_seconds } => q::ScheduleTrigger::Every {
-            every_ms: secs_to_ms(num(every_seconds)),
-        },
-        p::ScheduleTrigger::Cron { expr, timezone } => q::ScheduleTrigger::Cron { expr, timezone },
+        windagent_schedule_api::ScheduleTrigger::At { at_ms } => {
+            q::ScheduleTrigger::At { at_ms: num(at_ms) }
+        }
+        windagent_schedule_api::ScheduleTrigger::Every { every_seconds } => {
+            q::ScheduleTrigger::Every {
+                every_ms: secs_to_ms(num(every_seconds)),
+            }
+        }
+        windagent_schedule_api::ScheduleTrigger::Cron { expr, timezone } => {
+            q::ScheduleTrigger::Cron { expr, timezone }
+        }
     }
 }
 
-fn v4_isolation(value: p::RunIsolation) -> q::RunIsolation {
+fn v4_isolation(value: windagent_run_api::RunIsolation) -> q::RunIsolation {
     match value {
-        p::RunIsolation::Shared => q::RunIsolation::Shared,
-        p::RunIsolation::Worktree => q::RunIsolation::Worktree,
+        windagent_run_api::RunIsolation::Shared => q::RunIsolation::Shared,
+        windagent_run_api::RunIsolation::Worktree => q::RunIsolation::Worktree,
     }
 }
 
-fn v3_isolation(value: q::RunIsolation) -> p::RunIsolation {
+fn domain_isolation(value: q::RunIsolation) -> windagent_run_api::RunIsolation {
     match value {
-        q::RunIsolation::Shared => p::RunIsolation::Shared,
-        q::RunIsolation::Worktree => p::RunIsolation::Worktree,
+        q::RunIsolation::Shared => windagent_run_api::RunIsolation::Shared,
+        q::RunIsolation::Worktree => windagent_run_api::RunIsolation::Worktree,
     }
 }
 
-fn v4_session_reuse(value: p::SessionReuse) -> q::SessionReuse {
+fn v4_session_reuse(value: windagent_schedule_api::SessionReuse) -> q::SessionReuse {
     match value {
-        p::SessionReuse::Fresh => q::SessionReuse::Fresh,
-        p::SessionReuse::Pinned => q::SessionReuse::Pinned,
-        p::SessionReuse::Thread => q::SessionReuse::Thread,
+        windagent_schedule_api::SessionReuse::Fresh => q::SessionReuse::Fresh,
+        windagent_schedule_api::SessionReuse::Pinned => q::SessionReuse::Pinned,
+        windagent_schedule_api::SessionReuse::Thread => q::SessionReuse::Thread,
     }
 }
 
-fn v3_session_reuse(value: q::SessionReuse) -> p::SessionReuse {
+fn domain_session_reuse(value: q::SessionReuse) -> windagent_schedule_api::SessionReuse {
     match value {
-        q::SessionReuse::Fresh => p::SessionReuse::Fresh,
-        q::SessionReuse::Pinned => p::SessionReuse::Pinned,
-        q::SessionReuse::Thread => p::SessionReuse::Thread,
+        q::SessionReuse::Fresh => windagent_schedule_api::SessionReuse::Fresh,
+        q::SessionReuse::Pinned => windagent_schedule_api::SessionReuse::Pinned,
+        q::SessionReuse::Thread => windagent_schedule_api::SessionReuse::Thread,
     }
 }
 
@@ -90,7 +99,7 @@ fn max_runs_u32(value: SafeU64) -> u32 {
     u32::try_from(value.get()).unwrap_or(u32::MAX)
 }
 
-fn policy_v4(value: p::SchedulePolicy) -> q::SchedulePolicy {
+fn policy_v4(value: windagent_schedule_api::SchedulePolicy) -> q::SchedulePolicy {
     q::SchedulePolicy {
         max_runs_per_day: value.max_runs_per_day.map(max_runs_u32),
         cooldown_ms: value.cooldown_secs.map(|secs| secs_to_ms(num(secs))),
@@ -98,32 +107,34 @@ fn policy_v4(value: p::SchedulePolicy) -> q::SchedulePolicy {
     }
 }
 
-fn policy_v3(value: Option<q::SchedulePolicy>) -> Result<p::SchedulePolicy> {
+fn policy_domain(
+    value: Option<q::SchedulePolicy>,
+) -> Result<windagent_schedule_api::SchedulePolicy> {
     let Some(value) = value else {
-        return Ok(p::SchedulePolicy::default());
+        return Ok(windagent_schedule_api::SchedulePolicy::default());
     };
-    Ok(p::SchedulePolicy {
+    Ok(windagent_schedule_api::SchedulePolicy {
         max_runs_per_day: value
             .max_runs_per_day
-            .map(|runs| convert::v3_num(SafeU64::new(u64::from(runs)))),
+            .map(|runs| convert::domain_num(SafeU64::new(u64::from(runs)))),
         cooldown_secs: value
             .cooldown_ms
             .map(|ms| checked_secs(ms, "policy.cooldown_ms"))
             .transpose()?
-            .map(convert::v3_num),
-        expires_at_ms: value.expires_at_ms.map(convert::v3_num),
+            .map(convert::domain_num),
+        expires_at_ms: value.expires_at_ms.map(convert::domain_num),
     })
 }
 
-fn timeout_ms(value: Option<SafeU64>) -> Result<Option<p::SafeU64>> {
+fn timeout_ms(value: Option<SafeU64>) -> Result<Option<windagent_types::SafeU64>> {
     Ok(value
         .map(|ms| checked_secs(ms, "per_run_timeout_ms"))
         .transpose()?
-        .map(convert::v3_num))
+        .map(convert::domain_num))
 }
 
 /// Lịch v3 → v4; `revision` là băm của chính khung nhìn này (đặt 0 trước khi băm).
-pub fn schedule_view(value: p::Schedule) -> Result<q::Schedule> {
+pub fn schedule_view(value: windagent_schedule_api::Schedule) -> Result<q::Schedule> {
     let id = value
         .id
         .ok_or_else(|| error::internal("schedule thiếu id"))?;
@@ -165,11 +176,13 @@ pub fn schedule_view(value: p::Schedule) -> Result<q::Schedule> {
 /// vì biểu mẫu tạo/sửa lịch không có chúng.
 pub fn schedule_input(
     params: q::ScheduleUpsertParams,
-    existing: Option<&p::Schedule>,
-) -> Result<p::Schedule> {
+    existing: Option<&windagent_schedule_api::Schedule>,
+) -> Result<windagent_schedule_api::Schedule> {
     let input = params.schedule;
-    let id = input.schedule_id.map(|id| p::ScheduleId::from(id.0));
-    Ok(p::Schedule {
+    let id = input
+        .schedule_id
+        .map(|id| windagent_types::ScheduleId::from(id.0));
+    Ok(windagent_schedule_api::Schedule {
         id,
         name: input.name,
         enabled: input.enabled,
@@ -177,15 +190,15 @@ pub fn schedule_input(
         trigger: schedule_trigger_v4(input.trigger)?,
         workspace_id: input.workspace_id,
         prompt: input.prompt,
-        model_ref: input.model_ref.map(convert::v3_model_ref),
-        mode: input.mode.map(convert::v3_mode).unwrap_or_default(),
-        isolation: input.isolation.map(v3_isolation).unwrap_or_default(),
+        model_ref: input.model_ref.map(convert::domain_model_ref),
+        mode: input.mode.map(convert::domain_mode).unwrap_or_default(),
+        isolation: input.isolation.map(domain_isolation).unwrap_or_default(),
         delegate_agents: input.delegate_agents,
         mcp_servers: input.mcp_servers,
         per_run_max_turns: input
             .per_run_max_turns
-            .map(|turns| convert::v3_num(SafeU64::new(u64::from(turns)))),
-        per_run_max_tokens: input.per_run_max_tokens.map(convert::v3_num),
+            .map(|turns| convert::domain_num(SafeU64::new(u64::from(turns)))),
+        per_run_max_tokens: input.per_run_max_tokens.map(convert::domain_num),
         per_run_timeout_secs: timeout_ms(input.per_run_timeout_ms)?,
         next_run_at_ms: None,
         last_run_at_ms: None,
@@ -199,39 +212,39 @@ pub fn schedule_input(
         task_kinds: existing
             .map(|old| old.task_kinds.clone())
             .unwrap_or_default(),
-        policy: policy_v3(input.policy)?,
+        policy: policy_domain(input.policy)?,
         session_reuse: input
             .session_reuse
-            .map(v3_session_reuse)
+            .map(domain_session_reuse)
             .unwrap_or_default(),
     })
 }
 
-pub fn run_state(value: p::RunState) -> q::RunState {
+pub fn run_state(value: windagent_types::RunState) -> q::RunState {
     match value {
-        p::RunState::Queued => q::RunState::Queued,
-        p::RunState::Running => q::RunState::Running,
-        p::RunState::NeedsApproval => q::RunState::NeedsApproval,
-        p::RunState::Done => q::RunState::Done,
-        p::RunState::Failed => q::RunState::Failed,
-        p::RunState::Cancelled => q::RunState::Cancelled,
-        p::RunState::Interrupted => q::RunState::Interrupted,
+        windagent_types::RunState::Queued => q::RunState::Queued,
+        windagent_types::RunState::Running => q::RunState::Running,
+        windagent_types::RunState::NeedsApproval => q::RunState::NeedsApproval,
+        windagent_types::RunState::Done => q::RunState::Done,
+        windagent_types::RunState::Failed => q::RunState::Failed,
+        windagent_types::RunState::Cancelled => q::RunState::Cancelled,
+        windagent_types::RunState::Interrupted => q::RunState::Interrupted,
     }
 }
 
-fn merge_state(value: p::MergeState) -> q::MergeState {
+fn merge_state(value: windagent_run_api::MergeState) -> q::MergeState {
     match value {
-        p::MergeState::None => q::MergeState::None,
-        p::MergeState::PendingReview => q::MergeState::PendingReview,
-        p::MergeState::Merged => q::MergeState::Merged,
-        p::MergeState::Conflict => q::MergeState::Conflict,
-        p::MergeState::Cleaned => q::MergeState::Cleaned,
+        windagent_run_api::MergeState::None => q::MergeState::None,
+        windagent_run_api::MergeState::PendingReview => q::MergeState::PendingReview,
+        windagent_run_api::MergeState::Merged => q::MergeState::Merged,
+        windagent_run_api::MergeState::Conflict => q::MergeState::Conflict,
+        windagent_run_api::MergeState::Cleaned => q::MergeState::Cleaned,
     }
 }
 
 fn approval_for(
     run_id: &windagent_api_v4::value::RunId,
-    pending: Option<&p::PendingApproval>,
+    pending: Option<&windagent_run_api::PendingApproval>,
 ) -> Option<ApprovalId> {
     pending.map(|pending| {
         ApprovalId::from(background_approval_id(
@@ -246,7 +259,7 @@ struct RunParts {
     run_id: windagent_api_v4::value::RunId,
     schedule_id: windagent_api_v4::value::ScheduleId,
     workspace_id: windagent_api_v4::value::WorkspaceId,
-    state: p::RunState,
+    state: windagent_types::RunState,
     due_at_ms: SafeU64,
     catch_up: bool,
     session_id: Option<windagent_api_v4::value::SessionId>,
@@ -254,7 +267,7 @@ struct RunParts {
     turns_used: SafeU64,
     tokens_used: SafeU64,
     spent_usd: String,
-    merge_state: p::MergeState,
+    merge_state: windagent_run_api::MergeState,
     approval_id: Option<ApprovalId>,
     stop_reason: Option<String>,
     error: Option<String>,
@@ -288,7 +301,10 @@ pub fn approval_id(run_id: &windagent_api_v4::value::RunId, action_key: &str) ->
     ApprovalId::from(background_approval_id(run_id.as_str(), None, action_key))
 }
 
-pub fn run_from_summary(value: p::RunSummary, approval_id: Option<ApprovalId>) -> q::Run {
+pub fn run_from_summary(
+    value: windagent_run_api::RunSummary,
+    approval_id: Option<ApprovalId>,
+) -> q::Run {
     build_run(RunParts {
         run_id: value.id,
         schedule_id: value.schedule_id,
@@ -310,7 +326,7 @@ pub fn run_from_summary(value: p::RunSummary, approval_id: Option<ApprovalId>) -
     })
 }
 
-pub fn run_from_detail(value: &p::RunDetail) -> q::Run {
+pub fn run_from_detail(value: &windagent_run_api::RunDetail) -> q::Run {
     build_run(RunParts {
         run_id: value.id.clone(),
         schedule_id: value.schedule_id.clone(),
@@ -332,7 +348,7 @@ pub fn run_from_detail(value: &p::RunDetail) -> q::Run {
     })
 }
 
-fn tokens(value: Option<p::TokenUsage>) -> Option<TokenUsage> {
+fn tokens(value: Option<windagent_session_api::TokenUsage>) -> Option<TokenUsage> {
     value.map(|usage| TokenUsage {
         input_tokens: num(usage.input_tokens),
         output_tokens: num(usage.output_tokens),
@@ -341,16 +357,16 @@ fn tokens(value: Option<p::TokenUsage>) -> Option<TokenUsage> {
     })
 }
 
-fn activity_phase(value: p::ActivityPhase) -> q::RunActivityPhase {
+fn activity_phase(value: windagent_run_api::ActivityPhase) -> q::RunActivityPhase {
     match value {
-        p::ActivityPhase::Thinking => q::RunActivityPhase::Thinking,
-        p::ActivityPhase::Tool => q::RunActivityPhase::Tool,
-        p::ActivityPhase::Blocked => q::RunActivityPhase::Blocked,
-        p::ActivityPhase::Done => q::RunActivityPhase::Done,
+        windagent_run_api::ActivityPhase::Thinking => q::RunActivityPhase::Thinking,
+        windagent_run_api::ActivityPhase::Tool => q::RunActivityPhase::Tool,
+        windagent_run_api::ActivityPhase::Blocked => q::RunActivityPhase::Blocked,
+        windagent_run_api::ActivityPhase::Done => q::RunActivityPhase::Done,
     }
 }
 
-fn activity(value: p::AcpActivity) -> q::RunActivity {
+fn activity(value: windagent_run_api::AcpActivity) -> q::RunActivity {
     q::RunActivity {
         phase: activity_phase(value.phase),
         current_tool: value.current_tool,
@@ -367,7 +383,7 @@ fn activity(value: p::AcpActivity) -> q::RunActivity {
     }
 }
 
-pub fn run_detail_view(value: p::RunDetail) -> q::RunGetResult {
+pub fn run_detail_view(value: windagent_run_api::RunDetail) -> q::RunGetResult {
     q::RunGetResult {
         run: run_from_detail(&value),
         prompt: value.prompt,
@@ -383,37 +399,37 @@ pub fn run_detail_view(value: p::RunDetail) -> q::RunGetResult {
     }
 }
 
-fn github_poll_event(value: p::GithubPollEvent) -> q::GithubPollEvent {
+fn github_poll_event(value: windagent_schedule_api::GithubPollEvent) -> q::GithubPollEvent {
     match value {
-        p::GithubPollEvent::PrOpened => q::GithubPollEvent::PrOpened,
-        p::GithubPollEvent::CheckFailed => q::GithubPollEvent::CheckFailed,
-        p::GithubPollEvent::Mention => q::GithubPollEvent::Mention,
+        windagent_schedule_api::GithubPollEvent::PrOpened => q::GithubPollEvent::PrOpened,
+        windagent_schedule_api::GithubPollEvent::CheckFailed => q::GithubPollEvent::CheckFailed,
+        windagent_schedule_api::GithubPollEvent::Mention => q::GithubPollEvent::Mention,
     }
 }
 
-fn v3_github_poll_event(value: q::GithubPollEvent) -> p::GithubPollEvent {
+fn domain_github_poll_event(value: q::GithubPollEvent) -> windagent_schedule_api::GithubPollEvent {
     match value {
-        q::GithubPollEvent::PrOpened => p::GithubPollEvent::PrOpened,
-        q::GithubPollEvent::CheckFailed => p::GithubPollEvent::CheckFailed,
-        q::GithubPollEvent::Mention => p::GithubPollEvent::Mention,
+        q::GithubPollEvent::PrOpened => windagent_schedule_api::GithubPollEvent::PrOpened,
+        q::GithubPollEvent::CheckFailed => windagent_schedule_api::GithubPollEvent::CheckFailed,
+        q::GithubPollEvent::Mention => windagent_schedule_api::GithubPollEvent::Mention,
     }
 }
 
-fn trigger_kind(value: p::TriggerKind) -> q::TriggerKind {
+fn trigger_kind(value: windagent_schedule_api::TriggerKind) -> q::TriggerKind {
     match value {
-        p::TriggerKind::GithubPoll => q::TriggerKind::GithubPoll,
-        p::TriggerKind::Webhook => q::TriggerKind::Webhook,
+        windagent_schedule_api::TriggerKind::GithubPoll => q::TriggerKind::GithubPoll,
+        windagent_schedule_api::TriggerKind::Webhook => q::TriggerKind::Webhook,
     }
 }
 
-fn v3_trigger_kind(value: q::TriggerKind) -> p::TriggerKind {
+fn domain_trigger_kind(value: q::TriggerKind) -> windagent_schedule_api::TriggerKind {
     match value {
-        q::TriggerKind::GithubPoll => p::TriggerKind::GithubPoll,
-        q::TriggerKind::Webhook => p::TriggerKind::Webhook,
+        q::TriggerKind::GithubPoll => windagent_schedule_api::TriggerKind::GithubPoll,
+        q::TriggerKind::Webhook => windagent_schedule_api::TriggerKind::Webhook,
     }
 }
 
-fn github_poll(value: p::GithubPollConfig) -> q::GithubPoll {
+fn github_poll(value: windagent_schedule_api::GithubPollConfig) -> q::GithubPoll {
     q::GithubPoll {
         repo: value.repo,
         events: value.events.into_iter().map(github_poll_event).collect(),
@@ -424,36 +440,40 @@ fn github_poll(value: p::GithubPollConfig) -> q::GithubPoll {
     }
 }
 
-fn v3_github_poll(value: q::GithubPoll) -> Result<p::GithubPollConfig> {
+fn domain_github_poll(value: q::GithubPoll) -> Result<windagent_schedule_api::GithubPollConfig> {
     let secs = match value.poll_interval_ms {
         Some(ms) => checked_secs(ms, "github_poll.poll_interval_ms")?,
         None => SafeU64::new(0),
     };
-    Ok(p::GithubPollConfig {
+    Ok(windagent_schedule_api::GithubPollConfig {
         repo: value.repo,
-        events: value.events.into_iter().map(v3_github_poll_event).collect(),
+        events: value
+            .events
+            .into_iter()
+            .map(domain_github_poll_event)
+            .collect(),
         branch: value.branch,
-        poll_interval_secs: convert::v3_num(secs),
+        poll_interval_secs: convert::domain_num(secs),
         mention_login: value.mention_login,
     })
 }
 
-fn webhook(value: p::WebhookConfig) -> q::Webhook {
+fn webhook(value: windagent_schedule_api::WebhookConfig) -> q::Webhook {
     q::Webhook {
         event_filter: value.event_filter,
         mention_login: value.mention_login,
     }
 }
 
-fn template(value: p::TriggerTemplate) -> q::TriggerTemplate {
+fn template(value: windagent_schedule_api::TriggerTemplate) -> q::TriggerTemplate {
     q::TriggerTemplate {
         objective_template: value.objective_template,
         task_title_template: value.task_title_template,
         task_spec_template: value.task_spec_template,
         runner: value.agent,
         isolation: match value.isolation {
-            p::OrchIsolation::Shared => q::RunIsolation::Shared,
-            p::OrchIsolation::Worktree => q::RunIsolation::Worktree,
+            windagent_orchestration_api::OrchIsolation::Shared => q::RunIsolation::Shared,
+            windagent_orchestration_api::OrchIsolation::Worktree => q::RunIsolation::Worktree,
         },
         model_ref: value.model_ref.map(convert::model_ref),
         max_runs_per_hour: u32::try_from(value.max_runs_per_hour.get()).unwrap_or(u32::MAX),
@@ -461,24 +481,24 @@ fn template(value: p::TriggerTemplate) -> q::TriggerTemplate {
     }
 }
 
-fn v3_template(value: q::TriggerTemplate) -> Result<p::TriggerTemplate> {
+fn domain_template(value: q::TriggerTemplate) -> Result<windagent_schedule_api::TriggerTemplate> {
     let cooldown_secs = checked_secs(value.cooldown_ms, "template.cooldown_ms")?;
-    Ok(p::TriggerTemplate {
+    Ok(windagent_schedule_api::TriggerTemplate {
         objective_template: value.objective_template,
         task_title_template: value.task_title_template,
         task_spec_template: value.task_spec_template,
         agent: value.runner,
         isolation: match value.isolation {
-            q::RunIsolation::Shared => p::OrchIsolation::Shared,
-            q::RunIsolation::Worktree => p::OrchIsolation::Worktree,
+            q::RunIsolation::Shared => windagent_orchestration_api::OrchIsolation::Shared,
+            q::RunIsolation::Worktree => windagent_orchestration_api::OrchIsolation::Worktree,
         },
-        model_ref: value.model_ref.map(convert::v3_model_ref),
-        max_runs_per_hour: convert::v3_num(SafeU64::new(u64::from(value.max_runs_per_hour))),
-        cooldown_secs: convert::v3_num(cooldown_secs),
+        model_ref: value.model_ref.map(convert::domain_model_ref),
+        max_runs_per_hour: convert::domain_num(SafeU64::new(u64::from(value.max_runs_per_hour))),
+        cooldown_secs: convert::domain_num(cooldown_secs),
     })
 }
 
-fn poll_state(value: &p::OrchTriggerState) -> q::TriggerPollState {
+fn poll_state(value: &windagent_schedule_api::OrchTriggerState) -> q::TriggerPollState {
     q::TriggerPollState {
         etag: value.etag.clone(),
         cursor: value.cursor.clone(),
@@ -492,7 +512,10 @@ fn poll_state(value: &p::OrchTriggerState) -> q::TriggerPollState {
     }
 }
 
-pub fn trigger_view(value: p::OrchTrigger, state: Option<&p::OrchTriggerState>) -> q::Trigger {
+pub fn trigger_view(
+    value: windagent_schedule_api::OrchTrigger,
+    state: Option<&windagent_schedule_api::OrchTriggerState>,
+) -> q::Trigger {
     let kind = trigger_kind(value.kind);
     let poll = match kind {
         q::TriggerKind::GithubPoll => state.map(poll_state),
@@ -518,21 +541,25 @@ pub fn trigger_view(value: p::OrchTrigger, state: Option<&p::OrchTriggerState>) 
     view
 }
 
-pub fn trigger_input(params: q::TriggerUpsertParams) -> Result<p::OrchTriggerUpsertParams> {
+pub fn trigger_input(
+    params: q::TriggerUpsertParams,
+) -> Result<windagent_schedule_api::OrchTriggerUpsertParams> {
     let input = params.trigger;
-    Ok(p::OrchTriggerUpsertParams {
-        trigger: p::OrchTriggerInput {
+    Ok(windagent_schedule_api::OrchTriggerUpsertParams {
+        trigger: windagent_schedule_api::OrchTriggerInput {
             id: input.trigger_id,
             name: input.name,
             enabled: input.enabled,
-            kind: v3_trigger_kind(input.kind),
+            kind: domain_trigger_kind(input.kind),
             workspace_id: input.workspace_id,
-            github_poll: input.github_poll.map(v3_github_poll).transpose()?,
-            webhook: input.webhook.map(|webhook| p::WebhookConfig {
-                event_filter: webhook.event_filter,
-                mention_login: webhook.mention_login,
-            }),
-            template: v3_template(input.template)?,
+            github_poll: input.github_poll.map(domain_github_poll).transpose()?,
+            webhook: input
+                .webhook
+                .map(|webhook| windagent_schedule_api::WebhookConfig {
+                    event_filter: webhook.event_filter,
+                    mention_login: webhook.mention_login,
+                }),
+            template: domain_template(input.template)?,
             allowed_actors: input.allowed_actors,
         },
         webhook_secret: params.webhook_secret,
@@ -548,7 +575,7 @@ pub fn poll_status(value: &str) -> q::TriggerPollStatus {
     }
 }
 
-pub fn poll_result(value: p::OrchTriggerPollResult) -> q::TriggerPollResult {
+pub fn poll_result(value: windagent_schedule_api::OrchTriggerPollResult) -> q::TriggerPollResult {
     q::TriggerPollResult {
         status: poll_status(&value.status),
         events: value.events,
@@ -557,10 +584,10 @@ pub fn poll_result(value: p::OrchTriggerPollResult) -> q::TriggerPollResult {
     }
 }
 
-pub fn attention(item: p::OrchAttentionItem) -> q::AttentionItem {
+pub fn attention(item: windagent_schedule_api::OrchAttentionItem) -> q::AttentionItem {
     let outcome = match item.outcome {
-        p::OrchOutcome::Succeeded => q::AttentionOutcome::Succeeded,
-        p::OrchOutcome::Failed => q::AttentionOutcome::Failed,
+        windagent_orchestration_api::OrchOutcome::Succeeded => q::AttentionOutcome::Succeeded,
+        windagent_orchestration_api::OrchOutcome::Failed => q::AttentionOutcome::Failed,
     };
     q::AttentionItem {
         attention_id: item.id.into(),
@@ -587,27 +614,27 @@ pub fn attention(item: p::OrchAttentionItem) -> q::AttentionItem {
     }
 }
 
-fn insight_status(value: p::LookAroundStatus) -> q::InsightStatus {
+fn insight_status(value: windagent_memory_api::LookAroundStatus) -> q::InsightStatus {
     match value {
-        p::LookAroundStatus::Ok => q::InsightStatus::Ok,
-        p::LookAroundStatus::InvalidOutput => q::InsightStatus::InvalidOutput,
-        p::LookAroundStatus::Failed => q::InsightStatus::Failed,
+        windagent_memory_api::LookAroundStatus::Ok => q::InsightStatus::Ok,
+        windagent_memory_api::LookAroundStatus::InvalidOutput => q::InsightStatus::InvalidOutput,
+        windagent_memory_api::LookAroundStatus::Failed => q::InsightStatus::Failed,
     }
 }
 
-fn ref_kind(value: p::LookAroundRefKind) -> q::InsightRefKind {
+fn ref_kind(value: windagent_memory_api::LookAroundRefKind) -> q::InsightRefKind {
     match value {
-        p::LookAroundRefKind::Run => q::InsightRefKind::Run,
-        p::LookAroundRefKind::Task => q::InsightRefKind::Task,
-        p::LookAroundRefKind::Gate => q::InsightRefKind::Gate,
-        p::LookAroundRefKind::Approval => q::InsightRefKind::Approval,
-        p::LookAroundRefKind::Pr => q::InsightRefKind::Pr,
-        p::LookAroundRefKind::Ci => q::InsightRefKind::Ci,
-        p::LookAroundRefKind::Other => q::InsightRefKind::Other,
+        windagent_memory_api::LookAroundRefKind::Run => q::InsightRefKind::Run,
+        windagent_memory_api::LookAroundRefKind::Task => q::InsightRefKind::Task,
+        windagent_memory_api::LookAroundRefKind::Gate => q::InsightRefKind::Gate,
+        windagent_memory_api::LookAroundRefKind::Approval => q::InsightRefKind::Approval,
+        windagent_memory_api::LookAroundRefKind::Pr => q::InsightRefKind::Pr,
+        windagent_memory_api::LookAroundRefKind::Ci => q::InsightRefKind::Ci,
+        windagent_memory_api::LookAroundRefKind::Other => q::InsightRefKind::Other,
     }
 }
 
-fn input_counts(counts: BTreeMap<String, p::SafeU64>) -> q::InsightInputCounts {
+fn input_counts(counts: BTreeMap<String, windagent_types::SafeU64>) -> q::InsightInputCounts {
     let get = |key: &str| counts.get(key).map_or(SafeU64::new(0), |value| num(*value));
     q::InsightInputCounts {
         runs: get("runs"),
@@ -622,7 +649,7 @@ fn input_counts(counts: BTreeMap<String, p::SafeU64>) -> q::InsightInputCounts {
     }
 }
 
-pub fn insight(report: p::LookAroundReport) -> q::InsightReport {
+pub fn insight(report: windagent_memory_api::LookAroundReport) -> q::InsightReport {
     q::InsightReport {
         insight_id: InsightId::from(report.id),
         created_ms: num(report.created_ms),

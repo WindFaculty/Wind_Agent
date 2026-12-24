@@ -5,7 +5,6 @@ use windagent_api_v4::ns::turn::{
     TurnSteerParams, TurnSteerResult,
 };
 use windagent_api_v4::value::Empty;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
@@ -29,8 +28,8 @@ async fn start(bridge: &Bridge, params: TurnStartParams) -> Result<TurnStartResu
         &bridge.state,
         &session_id.as_str().into(),
         &request_id(),
-        convert::v3_content(params.content)?,
-        params.model_ref.map(convert::v3_model_ref),
+        convert::domain_content(params.content)?,
+        params.model_ref.map(convert::domain_model_ref),
     )
     .await
     .map_err(error::from_failure)?;
@@ -51,7 +50,7 @@ async fn cancel(bridge: &Bridge, params: TurnCancelParams) -> Result<Empty> {
 }
 
 async fn steer(bridge: &Bridge, params: TurnSteerParams) -> Result<TurnSteerResult> {
-    let content = convert::v3_content(params.content)?;
+    let content = convert::domain_content(params.content)?;
     let accepted = steer_with(
         bridge,
         params.session_id.as_str(),
@@ -66,7 +65,7 @@ pub async fn steer_with(
     bridge: &Bridge,
     session_id: &str,
     turn_id: &str,
-    content: Vec<v3::ContentBlock>,
+    content: Vec<windagent_session_api::ContentBlock>,
 ) -> Result<bool> {
     conversation::turn::steer(
         &bridge.state,

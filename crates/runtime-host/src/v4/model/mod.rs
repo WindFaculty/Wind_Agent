@@ -20,7 +20,6 @@ use windagent_api_v4::ns::model::{
 use windagent_api_v4::value::{Empty, JobAccepted, SafeU64};
 use windagent_events::AnyEvent;
 use windagent_gateway_api::{CatalogChanged, CredentialChanged, UsageRecorded};
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -192,7 +191,7 @@ fn provider_list(bridge: &Bridge) -> ProviderListResult {
 fn refresh(bridge: Arc<Bridge>, params: ModelRefreshParams) -> Result<JobAccepted> {
     let provider_id = params
         .provider_id
-        .map(|id| v3::ProviderId::from(id.0.as_str()));
+        .map(|id| windagent_types::ProviderId::from(id.0.as_str()));
     if let Some(id) = &provider_id
         && !bridge
             .state
@@ -244,13 +243,13 @@ async fn enabled_set(
             )));
         }
     }
-    let changes: Vec<(v3::ModelRef, bool)> = params
+    let changes: Vec<(windagent_types::ModelRef, bool)> = params
         .models
         .iter()
         .map(|change| {
-            let reference = v3::ModelRef {
-                provider_id: v3::ProviderId::from(provider_id.as_str()),
-                model_id: v3::ModelId::from(change.model_id.0.as_str()),
+            let reference = windagent_types::ModelRef {
+                provider_id: windagent_types::ProviderId::from(provider_id.as_str()),
+                model_id: windagent_types::ModelId::from(change.model_id.0.as_str()),
             };
             let needs_opt_in = !bridge
                 .state
@@ -304,17 +303,17 @@ async fn provider_upsert(bridge: &Bridge, params: ProviderUpsertParams) -> Resul
     model_ops::upsert_provider(
         bridge.state.models(),
         model_ops::UpsertProvider {
-            id: v3::ProviderId::from(id.as_str()),
+            id: windagent_types::ProviderId::from(id.as_str()),
             name: params.name,
-            protocol: convert::v3_protocol(params.protocol),
+            protocol: convert::domain_protocol(params.protocol),
             protocols: params
                 .protocols
                 .unwrap_or_default()
                 .into_iter()
-                .map(convert::v3_protocol)
+                .map(convert::domain_protocol)
                 .collect(),
             base_url: params.base_url,
-            auth: v3_auth(params.auth),
+            auth: domain_auth(params.auth),
         },
     )
     .await
@@ -330,9 +329,12 @@ async fn provider_remove(bridge: &Bridge, params: ProviderRemoveParams) -> Resul
         return Err(not_found("Không tìm thấy provider này."));
     }
     check_provider_revision(bridge, &id, params.expected_revision)?;
-    model_ops::remove_provider(bridge.state.models(), &v3::ProviderId::from(id.as_str()))
-        .await
-        .map_err(error::from_code)?;
+    model_ops::remove_provider(
+        bridge.state.models(),
+        &windagent_types::ProviderId::from(id.as_str()),
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
     Ok(Empty {})
 }
@@ -370,7 +372,10 @@ async fn provider_enabled_set(
     }
     bridge
         .state
-        .set_provider_enabled(&v3::ProviderId::from(id.as_str()), params.enabled)
+        .set_provider_enabled(
+            &windagent_types::ProviderId::from(id.as_str()),
+            params.enabled,
+        )
         .await
         .map_err(|_| error::internal("save provider switch"))?;
     sync(bridge).await;
@@ -380,16 +385,21 @@ async fn provider_enabled_set(
 
 async fn provider_test(bridge: &Bridge, params: ProviderTestParams) -> Result<ProviderTestResult> {
     let id = params.provider_id.0.clone();
-    let result =
-        model_ops::test_provider(bridge.state.models(), &v3::ProviderId::from(id.as_str()))
-            .await
-            .map_err(error::from_code)?;
+    let result = model_ops::test_provider(
+        bridge.state.models(),
+        &windagent_types::ProviderId::from(id.as_str()),
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
     let detail = bridge
         .state
         .recent_api_calls_snapshot()
         .into_iter()
-        .find(|entry| entry.source == v3::ApiCallSource::Probe && entry.provider_id.as_str() == id)
+        .find(|entry| {
+            entry.source == windagent_gateway_api::ApiCallSource::Probe
+                && entry.provider_id.as_str() == id
+        })
         .and_then(|entry| entry.error)
         .filter(|text| !text.trim().is_empty());
     let error_code = view::test_error(result.error_code.as_deref());
@@ -422,7 +432,7 @@ async fn credential_prompt(
 ) -> Result<CredentialPromptResult> {
     let outcome = model_ops::prompt_credential(
         bridge.state.models(),
-        &v3::ProviderId::from(params.provider_id.0.as_str()),
+        &windagent_types::ProviderId::from(params.provider_id.0.as_str()),
         params.parent_hwnd.map_or(0, |value| value.get()),
     )
     .await
@@ -444,9 +454,12 @@ async fn credential_delete(
     params: CredentialDeleteParams,
 ) -> Result<CredentialStatus> {
     let id = params.provider_id.0.clone();
-    model_ops::delete_credential(bridge.state.models(), &v3::ProviderId::from(id.as_str()))
-        .await
-        .map_err(error::from_code)?;
+    model_ops::delete_credential(
+        bridge.state.models(),
+        &windagent_types::ProviderId::from(id.as_str()),
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
     let listed = model_ops::credentials_status(bridge.state.models()).await;
     Ok(listed
@@ -498,7 +511,7 @@ fn local_pull(bridge: Arc<Bridge>, params: ModelLocalPullParams) -> Result<JobAc
         }))
 }
 
-fn credential(status: v3::CredentialStatus) -> CredentialStatus {
+fn credential(status: windagent_gateway_api::CredentialStatus) -> CredentialStatus {
     CredentialStatus {
         provider_id: status.provider_id.0.into(),
         has_key: status.has_key,
@@ -516,11 +529,11 @@ pub(super) fn conflict(message: &str, current_revision: u64) -> ApiError {
     })
 }
 
-fn v3_auth(kind: AuthKind) -> v3::AuthKind {
+fn domain_auth(kind: AuthKind) -> windagent_gateway_api::AuthKind {
     match kind {
-        AuthKind::Bearer => v3::AuthKind::Bearer,
-        AuthKind::XApiKey => v3::AuthKind::XApiKey,
-        AuthKind::XGoogApiKey => v3::AuthKind::XGoogApiKey,
-        AuthKind::None => v3::AuthKind::None,
+        AuthKind::Bearer => windagent_gateway_api::AuthKind::Bearer,
+        AuthKind::XApiKey => windagent_gateway_api::AuthKind::XApiKey,
+        AuthKind::XGoogApiKey => windagent_gateway_api::AuthKind::XGoogApiKey,
+        AuthKind::None => windagent_gateway_api::AuthKind::None,
     }
 }

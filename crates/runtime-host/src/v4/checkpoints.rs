@@ -7,7 +7,6 @@ use windagent_api_v4::ns::change::{
 };
 use windagent_api_v4::ns::session::{FileChange, FileChangeKind, RewindScope};
 use windagent_api_v4::value::CheckpointId;
-use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
@@ -26,7 +25,7 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 async fn list(bridge: &Bridge, params: CheckpointListParams) -> Result<CheckpointListResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.wait_journals().await;
     let workspace = bridge
         .state
@@ -59,7 +58,7 @@ async fn diff(bridge: &Bridge, params: CheckpointDiffParams) -> Result<Checkpoin
         Some(CheckpointBaseline::WorkingTree) => Some("working_tree".to_owned()),
         Some(CheckpointBaseline::Checkpoint { checkpoint_id }) => Some(checkpoint_id.0),
     };
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.wait_journals().await;
     let workspace = bridge
         .state
@@ -81,9 +80,11 @@ async fn diff(bridge: &Bridge, params: CheckpointDiffParams) -> Result<Checkpoin
             .map(|file| FileChange {
                 path: file.path,
                 kind: match file.status {
-                    v3::CheckpointFileStatus::Added => FileChangeKind::Created,
-                    v3::CheckpointFileStatus::Modified => FileChangeKind::Modified,
-                    v3::CheckpointFileStatus::Deleted => FileChangeKind::Deleted,
+                    windagent_session_api::CheckpointFileStatus::Added => FileChangeKind::Created,
+                    windagent_session_api::CheckpointFileStatus::Modified => {
+                        FileChangeKind::Modified
+                    }
+                    windagent_session_api::CheckpointFileStatus::Deleted => FileChangeKind::Deleted,
                 },
                 old_path: None,
                 added_lines: convert::num(file.added),
@@ -109,15 +110,17 @@ async fn restore(
             "Cần session_id khi khôi phục hội thoại.",
         ));
     }
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.0);
     bridge.state.wait_journals().await;
     let outcome = crate::sessions::checkpoint_ops::restore(
         &bridge.state,
         ops::RestoreInput {
             workspace_id,
             checkpoint_id: params.checkpoint_id.0,
-            scope: convert::v3_rewind_scope(params.scope),
-            session_id: params.session_id.map(|id| v3::SessionId::from(id.0)),
+            scope: convert::domain_rewind_scope(params.scope),
+            session_id: params
+                .session_id
+                .map(|id| windagent_types::SessionId::from(id.0)),
             files: params.files,
         },
     )

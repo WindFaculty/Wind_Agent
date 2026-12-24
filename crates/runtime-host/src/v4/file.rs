@@ -14,11 +14,11 @@ use windagent_api_v4::ns::file::{
 use windagent_api_v4::ns::workspace::WorkspaceTopic;
 use windagent_api_v4::value::{Cursor, SafeU64};
 use windagent_preview::{Preview, PreviewError, PreviewOptions, PreviewSource};
-use windagent_protocol::v3::{self, TreeEntryKind};
 use windagent_rpc::Router;
 use windagent_workspace::{
     Eol, PathError, ResolvedPath, TextEncoding, Workspace, paths::path_string,
 };
+use windagent_workspace_api::TreeEntryKind;
 
 use super::{Bridge, Result, convert, error};
 use crate::files::ops;
@@ -49,7 +49,7 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 async fn list(bridge: &Bridge, params: FileListParams) -> Result<FileListResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.as_str());
     bridge.state.wait_journals().await;
     let watermark = bridge
         .hub
@@ -104,7 +104,7 @@ async fn list(bridge: &Bridge, params: FileListParams) -> Result<FileListResult>
 }
 
 async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.as_str());
     let (start_line, max_lines) = match params.range {
         Some(range) => {
             if range.start_line.get() < 1 || range.end_line.get() < range.start_line.get() {
@@ -165,7 +165,7 @@ async fn read(bridge: &Bridge, params: FileReadParams) -> Result<FileReadResult>
 }
 
 async fn write(bridge: &Bridge, params: FileWriteParams) -> Result<FileWriteResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.as_str());
     reject_secret(
         bridge,
         &workspace_id,
@@ -174,7 +174,7 @@ async fn write(bridge: &Bridge, params: FileWriteParams) -> Result<FileWriteResu
     )
     .await?;
     bridge.state.wait_journals().await;
-    let base_version = convert::v3_file_version(params.expected_version);
+    let base_version = convert::domain_file_version(params.expected_version);
     let changeset_id = ops::write(
         &bridge.state,
         &workspace_id,
@@ -204,7 +204,7 @@ async fn search(bridge: &Bridge, params: FileSearchParams) -> Result<FileSearchR
     if params.max_results < 1 {
         return Err(error::invalid("max_results", "max_results phải lớn hơn 0."));
     }
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.as_str());
     bridge.state.wait_journals().await;
     let result = ops::search(
         &bridge.state,
@@ -217,7 +217,7 @@ async fn search(bridge: &Bridge, params: FileSearchParams) -> Result<FileSearchR
     )
     .await
     .map_err(|code| match code {
-        v3::ErrorCode::InvalidParams => {
+        windagent_types::ErrorCode::InvalidParams => {
             error::invalid("query", "Mẫu tìm kiếm hoặc bộ lọc tệp không hợp lệ.")
         }
         code => error::from_code(code),
@@ -282,7 +282,7 @@ fn best_paths(paths: Vec<String>, query: &str, limit: usize) -> Vec<String> {
 async fn workspace(bridge: &Bridge, id: &str) -> Result<Arc<Workspace>> {
     let actor = bridge
         .state
-        .open_workspace(&v3::WorkspaceId::from(id))
+        .open_workspace(&windagent_types::WorkspaceId::from(id))
         .await
         .map_err(error::from_code)?;
     Ok(Arc::clone(&actor.workspace))
@@ -290,7 +290,7 @@ async fn workspace(bridge: &Bridge, id: &str) -> Result<Arc<Workspace>> {
 
 pub(super) async fn reject_secret(
     bridge: &Bridge,
-    workspace_id: &v3::WorkspaceId,
+    workspace_id: &windagent_types::WorkspaceId,
     path: &str,
     message: &'static str,
 ) -> Result<()> {
@@ -316,7 +316,7 @@ async fn preview_open(
     bridge: &Bridge,
     params: FilePreviewOpenParams,
 ) -> Result<FilePreviewOpenResult> {
-    let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
+    let workspace_id = windagent_types::WorkspaceId::from(params.workspace_id.as_str());
     let actor = bridge
         .state
         .open_workspace(&workspace_id)
@@ -345,8 +345,8 @@ enum PreviewDeny {
 impl PreviewDeny {
     fn api_error(self) -> ApiError {
         match self {
-            Self::NotFound => error::from_code(v3::ErrorCode::NotFound),
-            Self::Forbidden => error::from_code(v3::ErrorCode::PathOutOfScope),
+            Self::NotFound => error::from_code(windagent_types::ErrorCode::NotFound),
+            Self::Forbidden => error::from_code(windagent_types::ErrorCode::PathOutOfScope),
             Self::Secret => ApiError::new(
                 ErrorCode::SecretFile,
                 "Tệp có thể chứa bí mật nên không mở xem trước được.",
@@ -377,7 +377,7 @@ impl PreviewSource for WorkspacePreview {
         root_key: &str,
         relative_path: &str,
     ) -> std::result::Result<Vec<u8>, PreviewError> {
-        let workspace_id = v3::WorkspaceId::from(root_key);
+        let workspace_id = windagent_types::WorkspaceId::from(root_key);
         let actor = self
             .state
             .workspace(&workspace_id)
@@ -421,8 +421,8 @@ fn open_preview(bridge: &Bridge, workspace_id: &str, path: &str) -> Result<FileP
     let opened = preview
         .open(workspace_id, path)
         .map_err(|deny| match deny {
-            PreviewError::NotFound => error::from_code(v3::ErrorCode::NotFound),
-            PreviewError::Forbidden => error::from_code(v3::ErrorCode::PathOutOfScope),
+            PreviewError::NotFound => error::from_code(windagent_types::ErrorCode::NotFound),
+            PreviewError::Forbidden => error::from_code(windagent_types::ErrorCode::PathOutOfScope),
             PreviewError::TooLarge => error::invalid("path", "Tệp quá lớn để xem trước."),
         })?;
     Ok(FilePreviewOpenResult {

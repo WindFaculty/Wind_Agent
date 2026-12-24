@@ -4,7 +4,6 @@ use windagent_api_v4::ns::code::LspArtifact;
 use windagent_api_v4::ns::setting::{self as v4, LspInstalled};
 use windagent_api_v4::ns::vm::VmSettings;
 use windagent_api_v4::value::{BudgetId, ProviderId, SafeU64};
-use windagent_protocol::v3;
 
 use crate::v4::convert;
 use crate::v4::setting::convert::{
@@ -15,7 +14,10 @@ use crate::v4::setting::convert::{
 
 /// The whole `Setting` view of the stored settings with `revision`.
 #[must_use]
-pub(super) fn setting_view(settings: &v3::HostSettings, revision: u64) -> v4::Setting {
+pub(super) fn setting_view(
+    settings: &windagent_setting_api::HostSettings,
+    revision: u64,
+) -> v4::Setting {
     let tray = settings.tray.clone().unwrap_or_default();
     v4::Setting {
         revision: SafeU64::new(revision),
@@ -65,7 +67,7 @@ pub(super) fn setting_view(settings: &v3::HostSettings, revision: u64) -> v4::Se
     }
 }
 
-fn agent_view(settings: &v3::HostSettings) -> v4::AgentSetting {
+fn agent_view(settings: &windagent_setting_api::HostSettings) -> v4::AgentSetting {
     v4::AgentSetting {
         default_execution: convert::execution(settings.effective_default_execution()),
         permission: permission_v4(settings.host_permission_mode.unwrap_or_default()),
@@ -79,7 +81,7 @@ fn agent_view(settings: &v3::HostSettings) -> v4::AgentSetting {
     }
 }
 
-fn safety_view(settings: &v3::HostSettings) -> v4::SafetySetting {
+fn safety_view(settings: &windagent_setting_api::HostSettings) -> v4::SafetySetting {
     let judge = settings.safety_judge.clone().unwrap_or_default();
     v4::SafetySetting {
         enabled: judge.enabled,
@@ -95,33 +97,35 @@ fn safety_view(settings: &v3::HostSettings) -> v4::SafetySetting {
     }
 }
 
-fn web_search_view(settings: &v3::HostSettings) -> v4::WebSearchSetting {
-    let search = settings
-        .web_search
-        .clone()
-        .unwrap_or_else(|| v3::WebSearchSettings {
-            backends: vec![
-                v3::SearchBackend::GeminiGrounding,
-                v3::SearchBackend::Exa,
-                v3::SearchBackend::Browser,
-            ],
-            max_results: v3::SafeU64::new(5),
-        });
+fn web_search_view(settings: &windagent_setting_api::HostSettings) -> v4::WebSearchSetting {
+    let search =
+        settings
+            .web_search
+            .clone()
+            .unwrap_or_else(|| windagent_gateway_api::WebSearchSettings {
+                backends: vec![
+                    windagent_gateway_api::SearchBackend::GeminiGrounding,
+                    windagent_gateway_api::SearchBackend::Exa,
+                    windagent_gateway_api::SearchBackend::Browser,
+                ],
+                max_results: windagent_types::SafeU64::new(5),
+            });
     v4::WebSearchSetting {
         backends: search.backends.into_iter().map(search_backend_v4).collect(),
         max_results: u32_of(search.max_results),
     }
 }
 
-fn browser_view(settings: &v3::HostSettings) -> v4::BrowserSetting {
-    let browser = settings
-        .browser
-        .clone()
-        .unwrap_or_else(|| v3::BrowserSettings {
-            enabled: true,
-            driver_decision: None,
-            max_steps: v3::SafeU64::new(30),
-        });
+fn browser_view(settings: &windagent_setting_api::HostSettings) -> v4::BrowserSetting {
+    let browser =
+        settings
+            .browser
+            .clone()
+            .unwrap_or_else(|| windagent_desktop_api::BrowserSettings {
+                enabled: true,
+                driver_decision: None,
+                max_steps: windagent_types::SafeU64::new(30),
+            });
     v4::BrowserSetting {
         enabled: browser.enabled,
         driver_decision: browser.driver_decision.as_ref().map(decision_v4),
@@ -129,16 +133,19 @@ fn browser_view(settings: &v3::HostSettings) -> v4::BrowserSetting {
     }
 }
 
-fn sandbox_view(settings: &v3::HostSettings) -> v4::SandboxSetting {
-    let sandbox = settings.sandbox.clone().unwrap_or(v3::SandboxSettings {
-        mode: v3::SandboxMode::Restricted,
-    });
+fn sandbox_view(settings: &windagent_setting_api::HostSettings) -> v4::SandboxSetting {
+    let sandbox = settings
+        .sandbox
+        .clone()
+        .unwrap_or(windagent_policy_api::SandboxSettings {
+            mode: windagent_policy_api::SandboxMode::Restricted,
+        });
     v4::SandboxSetting {
         mode: sandbox_mode_v4(sandbox.mode),
     }
 }
 
-fn budget_view(settings: &v3::HostSettings) -> v4::BudgetSetting {
+fn budget_view(settings: &windagent_setting_api::HostSettings) -> v4::BudgetSetting {
     v4::BudgetSetting {
         items: settings
             .budgets
@@ -158,20 +165,21 @@ fn budget_view(settings: &v3::HostSettings) -> v4::BudgetSetting {
     }
 }
 
-fn routing_view(settings: &v3::HostSettings) -> v4::RoutingSetting {
-    let routing = settings
-        .routing
-        .clone()
-        .unwrap_or_else(|| v3::RoutingSettings {
-            free_first: true,
-            fallback_chain: Vec::new(),
-            breaker: v3::BreakerSettings {
-                failures: v3::SafeU64::new(5),
-                window_s: v3::SafeU64::new(60),
-                cooldown_s: v3::SafeU64::new(60),
-            },
-            policy: None,
-        });
+fn routing_view(settings: &windagent_setting_api::HostSettings) -> v4::RoutingSetting {
+    let routing =
+        settings
+            .routing
+            .clone()
+            .unwrap_or_else(|| windagent_gateway_api::RoutingSettings {
+                free_first: true,
+                fallback_chain: Vec::new(),
+                breaker: windagent_gateway_api::BreakerSettings {
+                    failures: windagent_types::SafeU64::new(5),
+                    window_s: windagent_types::SafeU64::new(60),
+                    cooldown_s: windagent_types::SafeU64::new(60),
+                },
+                policy: None,
+            });
     v4::RoutingSetting {
         free_first: routing.free_first,
         fallback_chain: routing.fallback_chain.iter().map(model_v4).collect(),
@@ -184,7 +192,7 @@ fn routing_view(settings: &v3::HostSettings) -> v4::RoutingSetting {
     }
 }
 
-fn policy_view(policy: &v3::GatewayPolicySettings) -> v4::GatewayPolicySetting {
+fn policy_view(policy: &windagent_gateway_api::GatewayPolicySettings) -> v4::GatewayPolicySetting {
     v4::GatewayPolicySetting {
         auth_quarantine_cooldown_ms: policy.auth_quarantine_cooldown_s.map(ms),
         quota_quarantine_cooldown_ms: policy.quota_quarantine_cooldown_s.map(ms),
@@ -197,7 +205,7 @@ fn policy_view(policy: &v3::GatewayPolicySettings) -> v4::GatewayPolicySetting {
     }
 }
 
-fn git_ai_view(settings: &v3::HostSettings) -> v4::GitAiSetting {
+fn git_ai_view(settings: &windagent_setting_api::HostSettings) -> v4::GitAiSetting {
     let git_ai = settings.effective_git_ai_settings();
     v4::GitAiSetting {
         enabled: git_ai.enabled,
@@ -207,7 +215,7 @@ fn git_ai_view(settings: &v3::HostSettings) -> v4::GitAiSetting {
     }
 }
 
-fn memory_view(settings: &v3::HostSettings) -> v4::MemorySetting {
+fn memory_view(settings: &windagent_setting_api::HostSettings) -> v4::MemorySetting {
     let memory = settings.memory.clone().unwrap_or_default();
     v4::MemorySetting {
         enabled: memory.enabled,
@@ -225,7 +233,7 @@ fn memory_view(settings: &v3::HostSettings) -> v4::MemorySetting {
     }
 }
 
-fn lsp_view(settings: &v3::HostSettings) -> v4::LspSetting {
+fn lsp_view(settings: &windagent_setting_api::HostSettings) -> v4::LspSetting {
     let lsp = settings.lsp.clone().unwrap_or_default();
     v4::LspSetting {
         enabled: lsp.enabled,
@@ -245,7 +253,7 @@ fn lsp_view(settings: &v3::HostSettings) -> v4::LspSetting {
     }
 }
 
-fn artifact_view(artifact: v3::LspArtifact) -> LspArtifact {
+fn artifact_view(artifact: windagent_code_api::LspArtifact) -> LspArtifact {
     LspArtifact {
         name: artifact.name,
         version: artifact.version,
@@ -253,7 +261,7 @@ fn artifact_view(artifact: v3::LspArtifact) -> LspArtifact {
     }
 }
 
-fn checkpoint_view(settings: &v3::HostSettings) -> v4::CheckpointSetting {
+fn checkpoint_view(settings: &windagent_setting_api::HostSettings) -> v4::CheckpointSetting {
     let checkpoint = settings.checkpoints.clone().unwrap_or_default();
     v4::CheckpointSetting {
         enabled: checkpoint.enabled,
@@ -263,14 +271,14 @@ fn checkpoint_view(settings: &v3::HostSettings) -> v4::CheckpointSetting {
     }
 }
 
-fn code_graph_view(settings: &v3::HostSettings) -> v4::CodeGraphSetting {
+fn code_graph_view(settings: &windagent_setting_api::HostSettings) -> v4::CodeGraphSetting {
     let code_graph = settings.code_graph.clone().unwrap_or_default();
     v4::CodeGraphSetting {
         agent_tool: code_graph.agent_tool,
     }
 }
 
-fn context_view(settings: &v3::HostSettings) -> v4::ContextSetting {
+fn context_view(settings: &windagent_setting_api::HostSettings) -> v4::ContextSetting {
     let context = settings.context.clone().unwrap_or_default();
     v4::ContextSetting {
         profile: context_profile_v4(context.profile),
@@ -285,7 +293,7 @@ fn context_view(settings: &v3::HostSettings) -> v4::ContextSetting {
     }
 }
 
-fn background_view(settings: &v3::HostSettings) -> v4::BackgroundSetting {
+fn background_view(settings: &windagent_setting_api::HostSettings) -> v4::BackgroundSetting {
     let background = settings.background.clone().unwrap_or_default();
     v4::BackgroundSetting {
         enabled: background.enabled,
@@ -296,7 +304,7 @@ fn background_view(settings: &v3::HostSettings) -> v4::BackgroundSetting {
     }
 }
 
-fn voice_view(settings: &v3::HostSettings) -> v4::VoiceSetting {
+fn voice_view(settings: &windagent_setting_api::HostSettings) -> v4::VoiceSetting {
     let voice = settings.voice.clone().unwrap_or_default();
     v4::VoiceSetting {
         voice: voice.voice,
@@ -304,7 +312,7 @@ fn voice_view(settings: &v3::HostSettings) -> v4::VoiceSetting {
     }
 }
 
-fn orchestration_view(settings: &v3::HostSettings) -> v4::OrchestrationSetting {
+fn orchestration_view(settings: &windagent_setting_api::HostSettings) -> v4::OrchestrationSetting {
     let orchestration = settings.orchestration.clone().unwrap_or_default();
     v4::OrchestrationSetting {
         enabled: orchestration.enabled,
@@ -318,7 +326,7 @@ fn orchestration_view(settings: &v3::HostSettings) -> v4::OrchestrationSetting {
     }
 }
 
-fn trigger_view(settings: &v3::HostSettings) -> v4::TriggerSetting {
+fn trigger_view(settings: &windagent_setting_api::HostSettings) -> v4::TriggerSetting {
     let trigger = settings.effective_trigger_settings();
     v4::TriggerSetting {
         enabled: trigger.enabled,
@@ -329,7 +337,7 @@ fn trigger_view(settings: &v3::HostSettings) -> v4::TriggerSetting {
     }
 }
 
-fn insight_view(settings: &v3::HostSettings) -> v4::InsightSetting {
+fn insight_view(settings: &windagent_setting_api::HostSettings) -> v4::InsightSetting {
     let insight = settings.effective_look_around();
     v4::InsightSetting {
         enabled: insight.enabled,
@@ -341,20 +349,23 @@ fn insight_view(settings: &v3::HostSettings) -> v4::InsightSetting {
     }
 }
 
-fn vm_view(settings: &v3::HostSettings) -> VmSettings {
-    let vm = settings.vm.clone().unwrap_or_else(|| v3::VmSettings {
-        processors: v3::SafeU64::new(2),
-        ram_mib: v3::SafeU64::new(4096),
-        ram_max_mib: None,
-        scratch_gib: v3::SafeU64::new(8),
-        root_workload: true,
-        network: v3::VmNetworkPreset::Default,
-        work_quota_mib: None,
-        data_root: None,
-        runtime_root: None,
-        scratch_template: None,
-        gui: false,
-    });
+fn vm_view(settings: &windagent_setting_api::HostSettings) -> VmSettings {
+    let vm = settings
+        .vm
+        .clone()
+        .unwrap_or_else(|| windagent_vm_api::VmSettings {
+            processors: windagent_types::SafeU64::new(2),
+            ram_mib: windagent_types::SafeU64::new(4096),
+            ram_max_mib: None,
+            scratch_gib: windagent_types::SafeU64::new(8),
+            root_workload: true,
+            network: windagent_vm_api::VmNetworkPreset::Default,
+            work_quota_mib: None,
+            data_root: None,
+            runtime_root: None,
+            scratch_template: None,
+            gui: false,
+        });
     VmSettings {
         processors: u32_of(vm.processors),
         ram_mib: convert::num(vm.ram_mib),
@@ -370,7 +381,7 @@ fn vm_view(settings: &v3::HostSettings) -> VmSettings {
     }
 }
 
-fn shared_vm_view(settings: &v3::HostSettings) -> v4::SharedVmSetting {
+fn shared_vm_view(settings: &windagent_setting_api::HostSettings) -> v4::SharedVmSetting {
     let agent_vm = settings.agent_vm.clone().unwrap_or_default();
     v4::SharedVmSetting {
         processors: u32_of(agent_vm.processors),
@@ -385,7 +396,7 @@ fn shared_vm_view(settings: &v3::HostSettings) -> v4::SharedVmSetting {
     }
 }
 
-fn acp_agent_view(agent: &v3::AcpAgentConfig) -> v4::AcpAgentConfig {
+fn acp_agent_view(agent: &windagent_extension_api::AcpAgentConfig) -> v4::AcpAgentConfig {
     v4::AcpAgentConfig {
         name: agent.name.clone(),
         command: agent.command.clone(),

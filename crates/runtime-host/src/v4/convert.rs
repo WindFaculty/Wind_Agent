@@ -13,16 +13,15 @@ use windagent_api_v4::ns::session as v4;
 use windagent_api_v4::ns::turn::{ContentBlock, TurnState};
 use windagent_api_v4::ns::workspace as workspace_ns;
 use windagent_api_v4::value::{FileVersion, LineRange, ModelRef, SafeU64, TextQuote};
-use windagent_protocol::v3;
 
 use super::{Result, error};
 
-pub fn num(value: v3::SafeU64) -> SafeU64 {
+pub fn num(value: windagent_types::SafeU64) -> SafeU64 {
     SafeU64::new(value.get())
 }
 
-pub fn v3_num(value: SafeU64) -> v3::SafeU64 {
-    v3::SafeU64::saturating(value.get())
+pub fn domain_num(value: SafeU64) -> windagent_types::SafeU64 {
+    windagent_types::SafeU64::saturating(value.get())
 }
 
 pub fn time(epoch_ms: i64) -> SafeU64 {
@@ -36,7 +35,7 @@ pub fn now_ms() -> i64 {
     i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
-pub fn file_version(token: v3::VersionToken) -> FileVersion {
+pub fn file_version(token: windagent_types::VersionToken) -> FileVersion {
     FileVersion {
         sha256: token.sha256,
         size: num(token.size),
@@ -44,171 +43,195 @@ pub fn file_version(token: v3::VersionToken) -> FileVersion {
     }
 }
 
-pub fn v3_file_version(version: FileVersion) -> v3::VersionToken {
-    v3::VersionToken {
+pub fn domain_file_version(version: FileVersion) -> windagent_types::VersionToken {
+    windagent_types::VersionToken {
         sha256: version.sha256,
-        size: v3_num(version.size),
-        mtime_ms: v3_num(version.mtime_ms),
+        size: domain_num(version.size),
+        mtime_ms: domain_num(version.mtime_ms),
     }
 }
 
-pub fn model_ref(model: v3::ModelRef) -> ModelRef {
+pub fn model_ref(model: windagent_types::ModelRef) -> ModelRef {
     ModelRef {
         provider_id: model.provider_id.0.into(),
         model_id: model.model_id.0.into(),
     }
 }
 
-pub fn v3_model_ref(model: ModelRef) -> v3::ModelRef {
-    v3::ModelRef {
+pub fn domain_model_ref(model: ModelRef) -> windagent_types::ModelRef {
+    windagent_types::ModelRef {
         provider_id: model.provider_id.0.into(),
         model_id: model.model_id.0.into(),
     }
+}
+
+/// The types of the domains that the tables below translate.
+mod domain {
+    pub use windagent_code_api::LspLanguage;
+    pub use windagent_code_api::graph::{
+        GraphBoundary, GraphControlKind, GraphDirection, GraphEdgeBasis, GraphEdgeKind,
+        GraphEdgeStatus, GraphFlowStop, GraphImpactLevel, GraphLanguage, GraphSemanticState,
+        GraphState, GraphSymbolKind,
+    };
+    pub use windagent_desktop_api::BrowserRunState;
+    pub use windagent_extension_api::{
+        AcpAgentSource, AcpInstallMethod, HookOnFailure, HookSource, McpServerState, SkillSource,
+    };
+    pub use windagent_gateway_api::RoutingCause;
+    pub use windagent_memory_api::{
+        MemoryScope, MemorySource, MemoryUpkeepDiffKind, MemoryUpkeepStatus,
+    };
+    pub use windagent_scm_api::{GitConflictKind, GitOperationKind, GitPushMode, WorktreeState};
+    pub use windagent_session_api::{
+        CheckpointKind, PlanExecutePlace, RewindScope, SessionMode, SpecTaskStatus, ToolKind,
+    };
+    pub use windagent_vm_api::SessionExecution;
+    pub use windagent_workspace_api::{ChangeSource, ReviewState, StorageMode, WriteGrant};
 }
 
 /// Two enums with the same variants. Both directions fail to compile when one
 /// side gains a variant.
 macro_rules! same_variants {
     ($(
-        $to_v4:ident / $to_v3:ident: $old:ident = $module:ident :: $new:ident { $($variant:ident),+ $(,)? }
+        $to_v4:ident / $to_domain:ident: $old:ident = $module:ident :: $new:ident { $($variant:ident),+ $(,)? }
     )+) => {$(
         #[allow(dead_code)] // Some values are only ever written.
-        pub fn $to_v4(value: v3::$old) -> $module::$new {
-            match value { $(v3::$old::$variant => $module::$new::$variant),+ }
+        pub fn $to_v4(value: domain::$old) -> $module::$new {
+            match value { $(domain::$old::$variant => $module::$new::$variant),+ }
         }
 
         #[allow(dead_code)] // Some values are only ever read.
-        pub fn $to_v3(value: $module::$new) -> v3::$old {
-            match value { $($module::$new::$variant => v3::$old::$variant),+ }
+        pub fn $to_domain(value: $module::$new) -> domain::$old {
+            match value { $($module::$new::$variant => domain::$old::$variant),+ }
         }
     )+};
     ($(
-        $to_v4:ident / $to_v3:ident: $old:ident = $new:ident { $($variant:ident),+ $(,)? }
+        $to_v4:ident / $to_domain:ident: $old:ident = $new:ident { $($variant:ident),+ $(,)? }
     )+) => {$(
         #[allow(dead_code)] // Some values are only ever written.
-        pub fn $to_v4(value: v3::$old) -> v4::$new {
-            match value { $(v3::$old::$variant => v4::$new::$variant),+ }
+        pub fn $to_v4(value: domain::$old) -> v4::$new {
+            match value { $(domain::$old::$variant => v4::$new::$variant),+ }
         }
 
         #[allow(dead_code)] // Some values are only ever read.
-        pub fn $to_v3(value: v4::$new) -> v3::$old {
-            match value { $(v4::$new::$variant => v3::$old::$variant),+ }
+        pub fn $to_domain(value: v4::$new) -> domain::$old {
+            match value { $(v4::$new::$variant => domain::$old::$variant),+ }
         }
     )+};
 }
 
 same_variants! {
-    mode / v3_mode: SessionMode = SessionMode { Normal, Plan, Spec, Autonomous, Orchestrate }
-    execution / v3_execution: SessionExecution = Execution { Host, Vm }
-    tool_kind / v3_tool_kind: ToolKind = ToolKind {
+    mode / domain_mode: SessionMode = SessionMode { Normal, Plan, Spec, Autonomous, Orchestrate }
+    execution / domain_execution: SessionExecution = Execution { Host, Vm }
+    tool_kind / domain_tool_kind: ToolKind = ToolKind {
         Read, Edit, Exec, Net, Agent, Search, Browser, Other
     }
-    task_status / v3_task_status: SpecTaskStatus = SpecTaskStatus {
+    task_status / domain_task_status: SpecTaskStatus = SpecTaskStatus {
         Pending, Running, Done, Failed, Blocked
     }
-    rewind_scope / v3_rewind_scope: RewindScope = RewindScope { Files, Conversation, Both }
-    routing_cause / v3_routing_cause: RoutingCause = RoutingCause {
+    rewind_scope / domain_rewind_scope: RewindScope = RewindScope { Files, Conversation, Both }
+    routing_cause / domain_routing_cause: RoutingCause = RoutingCause {
         Auto, Failover, BudgetDowngrade, Escalation
     }
-    place / v3_place: PlanExecutePlace = PlanPlace { Here, NewSession }
+    place / domain_place: PlanExecutePlace = PlanPlace { Here, NewSession }
 }
 
 same_variants! {
-    storage_mode / v3_storage_mode: StorageMode = workspace_ns::StorageMode { AppData, Workspace }
-    write_grant / v3_write_grant: WriteGrant = workspace_ns::WriteGrant { Granted, Revoked, NotApplicable }
-    change_source / v3_change_source: ChangeSource = change::ChangeSource {
+    storage_mode / domain_storage_mode: StorageMode = workspace_ns::StorageMode { AppData, Workspace }
+    write_grant / domain_write_grant: WriteGrant = workspace_ns::WriteGrant { Granted, Revoked, NotApplicable }
+    change_source / domain_change_source: ChangeSource = change::ChangeSource {
         Agent, Subagent, ExternalAgent, User, Revert
     }
-    review_state / v3_review_state: ReviewState = change::ReviewState {
+    review_state / domain_review_state: ReviewState = change::ReviewState {
         Unreviewed, Kept, Reverted, Partial, Conflict
     }
-    checkpoint_kind / v3_checkpoint_kind: CheckpointKind = change::CheckpointKind {
+    checkpoint_kind / domain_checkpoint_kind: CheckpointKind = change::CheckpointKind {
         TurnStart, TurnEnd, Rescue
     }
-    push_mode / v3_push_mode: GitPushMode = git_ns::GitPushMode {
+    push_mode / domain_push_mode: GitPushMode = git_ns::GitPushMode {
         Normal, ForceWithLease
     }
-    conflict_kind / v3_conflict_kind: GitConflictKind = git_ns::GitConflictKind {
+    conflict_kind / domain_conflict_kind: GitConflictKind = git_ns::GitConflictKind {
         BothModified, BothAdded, DeletedByUs, DeletedByThem, AddedByUs, AddedByThem,
         BothDeleted, Other
     }
-    operation_kind / v3_operation_kind: GitOperationKind = git_ns::GitOperationKind {
+    operation_kind / domain_operation_kind: GitOperationKind = git_ns::GitOperationKind {
         Merge, Rebase, CherryPick, Revert, Am
     }
-    worktree_state / v3_worktree_state: WorktreeState = git_ns::WorktreeState {
+    worktree_state / domain_worktree_state: WorktreeState = git_ns::WorktreeState {
         Creating, Ready, Merging, Discarded, Leftover
     }
-    browser_run_state / v3_browser_run_state: BrowserRunState = browser_ns::BrowserRunState {
+    browser_run_state / domain_browser_run_state: BrowserRunState = browser_ns::BrowserRunState {
         Running, WaitingOwner, Paused, Closed
     }
 }
 
 same_variants! {
-    graph_language / v3_graph_language: GraphLanguage = code_ns::GraphLanguage {
+    graph_language / domain_graph_language: GraphLanguage = code_ns::GraphLanguage {
         Rust, Typescript, Tsx, Javascript, Python
     }
-    graph_boundary / v3_graph_boundary: GraphBoundary = code_ns::GraphBoundary {
+    graph_boundary / domain_graph_boundary: GraphBoundary = code_ns::GraphBoundary {
         Ui, Ipc, Backend, Shared, Tooling, Test
     }
-    graph_symbol_kind / v3_graph_symbol_kind: GraphSymbolKind = code_ns::GraphSymbolKind {
+    graph_symbol_kind / domain_graph_symbol_kind: GraphSymbolKind = code_ns::GraphSymbolKind {
         Function, Method, Component, Struct, Enum, Trait, Class, Interface, TypeAlias,
         Constant, Macro
     }
-    graph_edge_kind / v3_graph_edge_kind: GraphEdgeKind = code_ns::GraphEdgeKind {
+    graph_edge_kind / domain_graph_edge_kind: GraphEdgeKind = code_ns::GraphEdgeKind {
         Call, Render, Rpc, Import, Emit, Subscribe
     }
-    graph_edge_status / v3_graph_edge_status: GraphEdgeStatus = code_ns::GraphEdgeStatus {
+    graph_edge_status / domain_graph_edge_status: GraphEdgeStatus = code_ns::GraphEdgeStatus {
         Resolved, Ambiguous
     }
-    graph_edge_basis / v3_graph_edge_basis: GraphEdgeBasis = code_ns::GraphEdgeBasis {
+    graph_edge_basis / domain_graph_edge_basis: GraphEdgeBasis = code_ns::GraphEdgeBasis {
         SameFile, Import, Path, SelfType, TypeHint, RpcName, Semantic, NameOnly
     }
-    graph_state / v3_graph_state: GraphState = code_ns::GraphState {
+    graph_state / domain_graph_state: GraphState = code_ns::GraphState {
         Idle, Indexing, Ready, Failed
     }
-    graph_semantic_state / v3_graph_semantic_state: GraphSemanticState =
+    graph_semantic_state / domain_graph_semantic_state: GraphSemanticState =
         code_ns::GraphSemanticState {
             Unavailable, Idle, Running, Ready, Stale, Failed
         }
-    graph_direction / v3_graph_direction: GraphDirection = code_ns::GraphDirection {
+    graph_direction / domain_graph_direction: GraphDirection = code_ns::GraphDirection {
         In, Out, Both
     }
-    graph_control_kind / v3_graph_control_kind: GraphControlKind = code_ns::GraphControlKind {
+    graph_control_kind / domain_graph_control_kind: GraphControlKind = code_ns::GraphControlKind {
         If, Else, MatchArm, Loop, Closure, Try, Catch, Spawn
     }
-    graph_flow_stop / v3_graph_flow_stop: GraphFlowStop = code_ns::GraphFlowStop {
+    graph_flow_stop / domain_graph_flow_stop: GraphFlowStop = code_ns::GraphFlowStop {
         External, Ambiguous, Depth, Cycle, Limit
     }
-    graph_impact_level / v3_graph_impact_level: GraphImpactLevel = code_ns::GraphImpactLevel {
+    graph_impact_level / domain_graph_impact_level: GraphImpactLevel = code_ns::GraphImpactLevel {
         Changed, Direct, Indirect
     }
-    lsp_language / v3_lsp_language: LspLanguage = code_ns::LspLanguage {
+    lsp_language / domain_lsp_language: LspLanguage = code_ns::LspLanguage {
         Rust, Typescript, Python
     }
 }
 
 same_variants! {
-    skill_source / v3_skill_source: SkillSource = extension_ns::SkillSource {
+    skill_source / domain_skill_source: SkillSource = extension_ns::SkillSource {
         WorkspaceAgents, WorkspaceClaude, Profile, Bundled
     }
-    mcp_server_state / v3_mcp_server_state: McpServerState = extension_ns::McpServerState {
+    mcp_server_state / domain_mcp_server_state: McpServerState = extension_ns::McpServerState {
         Stopped, Starting, Ready, Failed, NeedsAuth, Disabled
     }
-    hook_source / v3_hook_source: HookSource = extension_ns::HookSource { Workspace, Profile }
-    hook_on_failure / v3_hook_on_failure: HookOnFailure = extension_ns::HookOnFailure { Ignore, Block }
-    agent_install_method / v3_agent_install_method: AcpInstallMethod =
+    hook_source / domain_hook_source: HookSource = extension_ns::HookSource { Workspace, Profile }
+    hook_on_failure / domain_hook_on_failure: HookOnFailure = extension_ns::HookOnFailure { Ignore, Block }
+    agent_install_method / domain_agent_install_method: AcpInstallMethod =
         extension_ns::AgentInstallMethod { Binary, Npx, Uvx }
-    agent_source / v3_agent_source: AcpAgentSource = extension_ns::AgentSource {
+    agent_source / domain_agent_source: AcpAgentSource = extension_ns::AgentSource {
         Preset, Registry, User
     }
-    memory_scope / v3_memory_scope: MemoryScope = memory_ns::MemoryScope { User, Workspace }
-    memory_source / v3_memory_source: MemorySource = memory_ns::MemorySource {
+    memory_scope / domain_memory_scope: MemoryScope = memory_ns::MemoryScope { User, Workspace }
+    memory_source / domain_memory_source: MemorySource = memory_ns::MemorySource {
         Tool, Extraction, User
     }
-    upkeep_status / v3_upkeep_status: MemoryUpkeepStatus = memory_ns::MemoryUpkeepStatus {
+    upkeep_status / domain_upkeep_status: MemoryUpkeepStatus = memory_ns::MemoryUpkeepStatus {
         Applied, NoChanges, Skipped, InvalidOutput, Failed
     }
-    upkeep_diff_kind / v3_upkeep_diff_kind: MemoryUpkeepDiffKind = memory_ns::MemoryDiffKind {
+    upkeep_diff_kind / domain_upkeep_diff_kind: MemoryUpkeepDiffKind = memory_ns::MemoryDiffKind {
         Retired, Merged
     }
 }
@@ -244,45 +267,49 @@ fn canonical_json(value: serde_json::Value) -> serde_json::Value {
     }
 }
 
-pub fn protocol(value: v3::Protocol) -> windagent_api_v4::ns::model::Protocol {
+pub fn protocol(value: windagent_gateway_api::Protocol) -> windagent_api_v4::ns::model::Protocol {
     use windagent_api_v4::ns::model::Protocol as V4;
     match value {
-        v3::Protocol::OpenaiChat => V4::OpenaiChat,
-        v3::Protocol::OpenaiResponses => V4::OpenaiResponses,
-        v3::Protocol::AnthropicMessages => V4::AnthropicMessages,
-        v3::Protocol::GeminiGenerateContent => V4::GeminiGenerateContent,
-        v3::Protocol::GeminiLive => V4::GeminiLive,
-        v3::Protocol::GeminiDecisions => V4::GeminiDecisions,
-        v3::Protocol::Ollama => V4::Ollama,
+        windagent_gateway_api::Protocol::OpenaiChat => V4::OpenaiChat,
+        windagent_gateway_api::Protocol::OpenaiResponses => V4::OpenaiResponses,
+        windagent_gateway_api::Protocol::AnthropicMessages => V4::AnthropicMessages,
+        windagent_gateway_api::Protocol::GeminiGenerateContent => V4::GeminiGenerateContent,
+        windagent_gateway_api::Protocol::GeminiLive => V4::GeminiLive,
+        windagent_gateway_api::Protocol::GeminiDecisions => V4::GeminiDecisions,
+        windagent_gateway_api::Protocol::Ollama => V4::Ollama,
     }
 }
 
-pub fn v3_protocol(value: windagent_api_v4::ns::model::Protocol) -> v3::Protocol {
+pub fn domain_protocol(
+    value: windagent_api_v4::ns::model::Protocol,
+) -> windagent_gateway_api::Protocol {
     use windagent_api_v4::ns::model::Protocol as V4;
     match value {
-        V4::OpenaiChat => v3::Protocol::OpenaiChat,
-        V4::OpenaiResponses => v3::Protocol::OpenaiResponses,
-        V4::AnthropicMessages => v3::Protocol::AnthropicMessages,
-        V4::GeminiGenerateContent => v3::Protocol::GeminiGenerateContent,
-        V4::GeminiLive => v3::Protocol::GeminiLive,
-        V4::GeminiDecisions => v3::Protocol::GeminiDecisions,
-        V4::Ollama => v3::Protocol::Ollama,
+        V4::OpenaiChat => windagent_gateway_api::Protocol::OpenaiChat,
+        V4::OpenaiResponses => windagent_gateway_api::Protocol::OpenaiResponses,
+        V4::AnthropicMessages => windagent_gateway_api::Protocol::AnthropicMessages,
+        V4::GeminiGenerateContent => windagent_gateway_api::Protocol::GeminiGenerateContent,
+        V4::GeminiLive => windagent_gateway_api::Protocol::GeminiLive,
+        V4::GeminiDecisions => windagent_gateway_api::Protocol::GeminiDecisions,
+        V4::Ollama => windagent_gateway_api::Protocol::Ollama,
     }
 }
 
-pub fn turn_state(state: v3::TurnState) -> TurnState {
+pub fn turn_state(state: windagent_session_api::TurnState) -> TurnState {
     match state {
-        v3::TurnState::Queued => TurnState::Queued,
-        v3::TurnState::Running => TurnState::Running,
-        v3::TurnState::CancelRequested | v3::TurnState::CancelAcknowledged => TurnState::Cancelling,
-        v3::TurnState::Cancelled => TurnState::Cancelled,
-        v3::TurnState::Completed => TurnState::Completed,
-        v3::TurnState::Failed | v3::TurnState::FailedCleanup => TurnState::Failed,
-        v3::TurnState::Interrupted => TurnState::Interrupted,
+        windagent_session_api::TurnState::Queued => TurnState::Queued,
+        windagent_session_api::TurnState::Running => TurnState::Running,
+        windagent_session_api::TurnState::CancelRequested
+        | windagent_session_api::TurnState::CancelAcknowledged => TurnState::Cancelling,
+        windagent_session_api::TurnState::Cancelled => TurnState::Cancelled,
+        windagent_session_api::TurnState::Completed => TurnState::Completed,
+        windagent_session_api::TurnState::Failed
+        | windagent_session_api::TurnState::FailedCleanup => TurnState::Failed,
+        windagent_session_api::TurnState::Interrupted => TurnState::Interrupted,
     }
 }
 
-pub fn spec_tasks(tasks: Vec<v3::SpecTask>) -> Vec<v4::SpecTask> {
+pub fn spec_tasks(tasks: Vec<windagent_session_api::SpecTask>) -> Vec<v4::SpecTask> {
     tasks
         .into_iter()
         .map(|task| v4::SpecTask {
@@ -313,23 +340,27 @@ struct QuoteSource {
     selector: Option<String>,
 }
 
-pub fn v3_content(content: Vec<ContentBlock>) -> Result<Vec<v3::ContentBlock>> {
+pub fn domain_content(
+    content: Vec<ContentBlock>,
+) -> Result<Vec<windagent_session_api::ContentBlock>> {
     if content.is_empty() {
         return Err(error::invalid("content", "Tin nhắn đang trống."));
     }
-    let range = |range: LineRange| v3::LineRange {
-        start_line: v3_num(range.start_line),
-        end_line: v3_num(range.end_line),
+    let range = |range: LineRange| windagent_workspace_api::LineRange {
+        start_line: domain_num(range.start_line),
+        end_line: domain_num(range.end_line),
     };
     content
         .into_iter()
         .enumerate()
         .map(|(index, block)| match block {
-            ContentBlock::Text { text } => Ok(v3::ContentBlock::Text { text }),
-            ContentBlock::File { path, range: lines } => Ok(v3::ContentBlock::File {
-                path,
-                range: lines.map(range),
-            }),
+            ContentBlock::Text { text } => Ok(windagent_session_api::ContentBlock::Text { text }),
+            ContentBlock::File { path, range: lines } => {
+                Ok(windagent_session_api::ContentBlock::File {
+                    path,
+                    range: lines.map(range),
+                })
+            }
             ContentBlock::Quote {
                 path,
                 quote,
@@ -343,7 +374,7 @@ pub fn v3_content(content: Vec<ContentBlock>) -> Result<Vec<v3::ContentBlock>> {
                     selector: quote.selector,
                 })
                 .map_err(error::internal)?;
-                Ok(v3::ContentBlock::Text {
+                Ok(windagent_session_api::ContentBlock::Text {
                     text: format!("{QUOTE_START}{source}>\n{}{QUOTE_END}", quote.exact),
                 })
             }
@@ -355,12 +386,14 @@ pub fn v3_content(content: Vec<ContentBlock>) -> Result<Vec<v3::ContentBlock>> {
         .collect()
 }
 
-pub fn content(content: Vec<v3::ContentBlock>) -> Vec<ContentBlock> {
+pub fn content(content: Vec<windagent_session_api::ContentBlock>) -> Vec<ContentBlock> {
     content
         .into_iter()
         .map(|block| match block {
-            v3::ContentBlock::Text { text } => quote(&text).unwrap_or(ContentBlock::Text { text }),
-            v3::ContentBlock::File { path, range } => ContentBlock::File {
+            windagent_session_api::ContentBlock::Text { text } => {
+                quote(&text).unwrap_or(ContentBlock::Text { text })
+            }
+            windagent_session_api::ContentBlock::File { path, range } => ContentBlock::File {
                 path,
                 range: range.map(|range| LineRange {
                     start_line: num(range.start_line),
@@ -371,7 +404,7 @@ pub fn content(content: Vec<v3::ContentBlock>) -> Vec<ContentBlock> {
         .collect()
 }
 
-/// Reads back what [`v3_content`] wrote for a quote.
+/// Reads back what [`domain_content`] wrote for a quote.
 fn quote(text: &str) -> Option<ContentBlock> {
     let (source, exact) = text
         .strip_prefix(QUOTE_START)?
@@ -417,7 +450,7 @@ mod tests {
                 text: "Sửa chỗ này".into(),
             },
         ];
-        assert_eq!(content(v3_content(sent.clone()).unwrap()), sent);
+        assert_eq!(content(domain_content(sent.clone()).unwrap()), sent);
     }
 
     #[test]

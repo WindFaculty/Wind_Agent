@@ -9,7 +9,6 @@ use std::sync::Arc;
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::run as q;
 use windagent_api_v4::value::{ApprovalId, Cursor, Empty, JobAccepted, ScheduleId, TriggerId};
-use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
@@ -100,25 +99,27 @@ fn conflict(current: windagent_api_v4::value::SafeU64) -> ApiError {
 
 fn scheduler_error(error: impl Into<SchedulerError>) -> ApiError {
     let code = match error.into() {
-        SchedulerError::NotFound => p::ErrorCode::NotFound,
-        SchedulerError::InvalidParams(_) => p::ErrorCode::InvalidParams,
+        SchedulerError::NotFound => windagent_types::ErrorCode::NotFound,
+        SchedulerError::InvalidParams(_) => windagent_types::ErrorCode::InvalidParams,
         SchedulerError::Conflict { run_id, state } => {
-            p::ErrorCode::RunStateConflict { run_id, state }
+            windagent_types::ErrorCode::RunStateConflict { run_id, state }
         }
-        SchedulerError::ClaimLost { .. } | SchedulerError::Internal(_) => p::ErrorCode::Internal,
+        SchedulerError::ClaimLost { .. } | SchedulerError::Internal(_) => {
+            windagent_types::ErrorCode::Internal
+        }
     };
     super::error::from_code(code)
 }
 
-fn v3_run_state(value: q::RunState) -> p::RunState {
+fn domain_run_state(value: q::RunState) -> windagent_types::RunState {
     match value {
-        q::RunState::Queued => p::RunState::Queued,
-        q::RunState::Running => p::RunState::Running,
-        q::RunState::NeedsApproval => p::RunState::NeedsApproval,
-        q::RunState::Done => p::RunState::Done,
-        q::RunState::Failed => p::RunState::Failed,
-        q::RunState::Cancelled => p::RunState::Cancelled,
-        q::RunState::Interrupted => p::RunState::Interrupted,
+        q::RunState::Queued => windagent_types::RunState::Queued,
+        q::RunState::Running => windagent_types::RunState::Running,
+        q::RunState::NeedsApproval => windagent_types::RunState::NeedsApproval,
+        q::RunState::Done => windagent_types::RunState::Done,
+        q::RunState::Failed => windagent_types::RunState::Failed,
+        q::RunState::Cancelled => windagent_types::RunState::Cancelled,
+        q::RunState::Interrupted => windagent_types::RunState::Interrupted,
     }
 }
 
@@ -158,7 +159,7 @@ async fn schedule_list(
     for id in stale {
         publish_schedule_removed(bridge, &mut published, &ScheduleId::from(id));
     }
-    let mut rows: Vec<p::Schedule> = raw
+    let mut rows: Vec<windagent_schedule_api::Schedule> = raw
         .into_iter()
         .filter(|schedule| {
             params
@@ -167,7 +168,7 @@ async fn schedule_list(
                 .is_none_or(|workspace| workspace == &schedule.workspace_id)
         })
         .collect();
-    let id_of = |schedule: &p::Schedule| {
+    let id_of = |schedule: &windagent_schedule_api::Schedule| {
         schedule
             .id
             .as_ref()
@@ -328,7 +329,7 @@ async fn run_list(bridge: &Bridge, params: q::RunListParams) -> Result<q::RunLis
         .list_runs(
             params.schedule_id.as_ref(),
             params.workspace_id.as_ref(),
-            params.state.map(v3_run_state),
+            params.state.map(domain_run_state),
             ALL_RUNS,
         )
         .map_err(scheduler_error)?;
@@ -354,7 +355,7 @@ async fn run_list(bridge: &Bridge, params: q::RunListParams) -> Result<q::RunLis
     };
     let approvals: HashMap<String, ApprovalId> = if rows
         .iter()
-        .any(|row| row.state == p::RunState::NeedsApproval)
+        .any(|row| row.state == windagent_types::RunState::NeedsApproval)
     {
         let waiting = ops::waiting_approvals(&bridge.state, None).map_err(error::from_failure)?;
         waiting
