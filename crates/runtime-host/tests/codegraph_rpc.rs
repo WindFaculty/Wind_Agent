@@ -354,7 +354,7 @@ fn measure_the_host_on_a_real_repository() {
         percentiles(saves)
     );
 
-    let target = "crates/workspace/src/watcher.rs";
+    let target = "crates/domains/workspace/core/src/watcher.rs";
     let queries = [
         ("map", json!({ "workspace_id": id })),
         ("search", json!({ "workspace_id": id, "query": "emit" })),

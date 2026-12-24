@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 windagent-clock = { path = "../foundation/clock" }
+windagent-audit.workspace = true
 windagent-disk = { path = "../foundation/disk" }
 windagent-redaction = { path = "../foundation/redaction" }
 windagent-workspace-api = { path = "../domains/workspace/api" }

@@ -7,6 +7,7 @@
 //! secrets never reach disk. Files are only ever appended to.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -18,11 +19,9 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use windagent_redaction::redact_secrets;
-
-use crate::eventlog::now_ms;
-use crate::{Result, StoreError};
+use windagent_clock::now_ms;
 use windagent_disk::ProfileRoot;
+use windagent_redaction::redact_secrets;
 
 pub const AUDIT_SCHEMA_VERSION: u8 = 1;
 pub const AUDIT_BATCH_EVENTS: usize = 64;
@@ -73,6 +72,52 @@ impl AuditRecord {
     }
 }
 
+/// Why a record did not reach the log. Messages never include secret material.
+#[derive(Debug)]
+pub enum AuditError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    /// The log was closed before this call.
+    Closed,
+    /// The background writer stopped, with its reason.
+    Failed(String),
+}
+
+pub type Result<T> = std::result::Result<T, AuditError>;
+
+impl fmt::Display for AuditError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "i/o error: {error}"),
+            Self::Json(error) => write!(formatter, "json error: {error}"),
+            Self::Closed => write!(formatter, "audit writer is closed"),
+            Self::Failed(reason) => write!(formatter, "audit writer failed: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for AuditError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Json(error) => Some(error),
+            Self::Closed | Self::Failed(_) => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for AuditError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for AuditError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
 enum Command {
     Append(AuditRecord),
     Flush(oneshot::Sender<Result<()>>),
@@ -100,9 +145,8 @@ impl windagent_platform::supervisor::SupervisorAudit for AuditLog {
 
 impl AuditLog {
     pub fn open(root: ProfileRoot) -> Result<Self> {
-        let handle = tokio::runtime::Handle::try_current().map_err(|_| {
-            StoreError::Background("AuditLog::open needs a tokio runtime".to_string())
-        })?;
+        let handle = tokio::runtime::Handle::try_current()
+            .map_err(|_| AuditError::Failed("AuditLog::open needs a tokio runtime".to_string()))?;
         let (tx, rx) = mpsc::unbounded_channel();
         let failure = Arc::new(Mutex::new(None));
         let task_root = root.clone();
@@ -163,7 +207,7 @@ impl AuditLog {
         let result = received.await.map_err(|_| self.closed_error())?;
         if let Some(join) = self.join.take() {
             join.await
-                .map_err(|error| StoreError::Join(error.to_string()))?;
+                .map_err(|error| AuditError::Failed(error.to_string()))?;
         }
         result
     }
@@ -171,22 +215,22 @@ impl AuditLog {
     fn check_failure(&self) -> Result<()> {
         match self.failure.lock() {
             Ok(failure) => match failure.as_ref() {
-                Some(reason) => Err(StoreError::WriterFailed(reason.clone())),
+                Some(reason) => Err(AuditError::Failed(reason.clone())),
                 None => Ok(()),
             },
-            Err(_) => Err(StoreError::WriterFailed(
+            Err(_) => Err(AuditError::Failed(
                 "audit writer state is poisoned".to_string(),
             )),
         }
     }
 
-    fn closed_error(&self) -> StoreError {
+    fn closed_error(&self) -> AuditError {
         match self.failure.lock() {
             Ok(failure) => match failure.as_ref() {
-                Some(reason) => StoreError::WriterFailed(reason.clone()),
-                None => StoreError::WriterClosed,
+                Some(reason) => AuditError::Failed(reason.clone()),
+                None => AuditError::Closed,
             },
-            Err(_) => StoreError::WriterClosed,
+            Err(_) => AuditError::Closed,
         }
     }
 }
@@ -197,7 +241,7 @@ fn redact_record(mut record: AuditRecord) -> AuditRecord {
     record
 }
 
-pub(crate) fn redact_value(value: &mut Value) {
+fn redact_value(value: &mut Value) {
     match value {
         Value::String(text) => {
             let (clean, _) = redact_secrets(text);
@@ -290,7 +334,7 @@ async fn write_pending(root: &ProfileRoot, pending: &mut Vec<AuditRecord>) -> Re
     let root = root.clone();
     tokio::task::spawn_blocking(move || write_records(&root, &records))
         .await
-        .map_err(|error| StoreError::Background(error.to_string()))?
+        .map_err(|error| AuditError::Failed(error.to_string()))?
 }
 
 fn write_records(root: &ProfileRoot, records: &[AuditRecord]) -> Result<()> {
@@ -345,7 +389,7 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     (year as i32, month as u32, day as u32)
 }
 
-fn set_failure(failure: &Arc<Mutex<Option<String>>>, error: &StoreError) {
+fn set_failure(failure: &Arc<Mutex<Option<String>>>, error: &AuditError) {
     set_failure_message(failure, error.to_string());
 }
 

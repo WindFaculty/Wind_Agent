@@ -6,8 +6,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use windagent_store::Sha256Hex;
-use windagent_store::{AuditKind, AuditRecord};
+use windagent_audit::{AuditKind, AuditRecord};
+use windagent_disk::Sha256Hex;
 use windagent_types::ChangeSetId;
 use windagent_workspace_api::FileChangeStatus;
 

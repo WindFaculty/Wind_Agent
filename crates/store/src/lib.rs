@@ -65,16 +65,12 @@
 //! dedicated thread owns the write connection; readers use separate read-only
 //! connections. Rebuilds go to a temporary database and are swapped in.
 
-pub mod audit;
 pub mod budget;
-pub mod cas;
 pub mod eventlog;
 pub mod index;
 pub mod retention;
 
-pub use audit::{AuditKind, AuditLog, AuditRecord, AuditSink};
 pub use budget::BudgetLedger;
-pub use cas::{ObjectMeta, ObjectStore};
 pub use eventlog::{
     BatchWriter, Compaction, CompactionStarted, ContextBreakdown, ContextMeasure, EventRecord,
     ItemCompleted, ItemDelta, LogRead, ModelCallStarted, ModelChanged, PermissionRequested,
@@ -88,8 +84,11 @@ pub use index::{
     needs_rebuild, rebuild,
 };
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};
-pub use windagent_disk as paths;
-pub use windagent_disk::{InvalidHash, ProfileRoot, Sha256Hex, ensure_workspace_gitignore};
+pub use windagent_audit::{self as audit, AuditKind, AuditLog, AuditRecord, AuditSink};
+pub use windagent_disk::{self as cas, self as paths};
+pub use windagent_disk::{
+    InvalidHash, ObjectMeta, ObjectStore, ProfileRoot, Sha256Hex, ensure_workspace_gitignore,
+};
 
 use std::fmt;
 

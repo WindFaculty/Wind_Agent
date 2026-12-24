@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use windagent_store::paths::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_types::{ChangeSetId, WorkspaceId};
 use windagent_workspace_api::ChangeSource;
 

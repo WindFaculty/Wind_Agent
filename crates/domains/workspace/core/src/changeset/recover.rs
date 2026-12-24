@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use windagent_store::Sha256Hex;
-use windagent_store::cas::ObjectStore;
-use windagent_store::paths::ProfileRoot;
+use windagent_disk::ObjectStore;
+use windagent_disk::ProfileRoot;
+use windagent_disk::Sha256Hex;
 
 use crate::changeset::journal::{self, JournalHeader, JournalStep, ROLLED_BACK, StepKind};
 use crate::error::WorkspaceError;

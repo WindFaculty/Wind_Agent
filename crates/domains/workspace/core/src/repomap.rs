@@ -727,7 +727,7 @@ pub fn build_repo_map(
 mod tests {
     use super::*;
     use crate::registry::WorkspaceRegistry;
-    use windagent_store::ProfileRoot;
+    use windagent_disk::ProfileRoot;
 
     fn workspace_with(files: &[(&str, &str)]) -> (tempfile::TempDir, std::sync::Arc<Workspace>) {
         let dir = tempfile::tempdir().expect("tempdir");

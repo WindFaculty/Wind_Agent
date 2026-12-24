@@ -2,7 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use tempfile::tempdir;
-use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot};
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
+use windagent_disk::ProfileRoot;
 
 const JAN_2026: i64 = 1_768_435_200_000;
 

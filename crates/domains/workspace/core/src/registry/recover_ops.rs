@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use windagent_store::cas::ObjectStore;
+use windagent_disk::ObjectStore;
 
 use crate::changeset::journal;
 use crate::changeset::recover::{

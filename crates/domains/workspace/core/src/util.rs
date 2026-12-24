@@ -1,7 +1,6 @@
 //! Small shared helpers.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use windagent_types::ChangeSetId;
@@ -19,10 +18,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+    u64::try_from(windagent_clock::now_ms()).unwrap_or(0)
 }
 
 pub(crate) fn new_changeset_id() -> ChangeSetId {

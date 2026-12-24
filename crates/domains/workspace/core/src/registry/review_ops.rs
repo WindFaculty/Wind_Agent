@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use windagent_store::Sha256Hex;
+use windagent_disk::Sha256Hex;
 use windagent_types::{ChangeSetId, HunkId, TurnId};
 use windagent_workspace_api::ChangesetReviewResult;
 use windagent_workspace_api::{

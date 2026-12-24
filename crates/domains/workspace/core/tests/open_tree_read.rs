@@ -234,7 +234,7 @@ fn mixed_eol_reads_report_mixed() {
 #[test]
 fn registry_opens_several_workspaces_and_matches_case_insensitively() {
     let dir = tempfile::tempdir().unwrap();
-    let profile = windagent_store::paths::ProfileRoot::new(dir.path().join("profile"));
+    let profile = windagent_disk::ProfileRoot::new(dir.path().join("profile"));
     let registry = windagent_workspace::WorkspaceRegistry::new(profile);
     let first_root = dir.path().join("Alpha");
     let second_root = dir.path().join("Beta");

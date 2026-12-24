@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windagent_store::Sha256Hex;
+use windagent_disk::Sha256Hex;
 use windagent_types::{SafeU64, WorkspaceId};
 use windagent_workspace_api::{ChangeSource, VersionToken};
 

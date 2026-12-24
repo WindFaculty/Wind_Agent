@@ -27,10 +27,12 @@ members = [
     "crates/domains/setting/api",
     "crates/domains/voice/core",
     "crates/domains/workspace/api",
+    "crates/domains/workspace/core",
     "crates/edge/api-macros",
     "crates/edge/api-v4",
     "crates/edge/preview",
     "crates/edge/rpc",
+    "crates/foundation/audit",
     "crates/foundation/clock",
     "crates/foundation/db",
     "crates/foundation/disk",
@@ -59,7 +61,6 @@ members = [
     "crates/services/vm/metrics",
     "crates/store",
     "crates/services/vm/manager",
-    "crates/workspace",
 ]
 resolver = "3"
 
@@ -114,6 +115,7 @@ uuid = { version = "1", features = ["v4"] }
 url = "=2.5.9"
 windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
+windagent-audit = { path = "crates/foundation/audit" }
 windagent-browser = { path = "crates/browser" }
 windagent-clock = { path = "crates/foundation/clock" }
 windagent-code = { path = "crates/services/code/core" }
@@ -149,7 +151,7 @@ windagent-vm = { path = "crates/services/vm/manager" }
 windagent-vm-service = { path = "crates/services/vm/core" }
 windagent-vm-activity = { path = "crates/services/vm/activity" }
 windagent-vm-metrics = { path = "crates/services/vm/metrics" }
-windagent-workspace = { path = "crates/workspace" }
+windagent-workspace = { path = "crates/domains/workspace/core" }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 zeroize = "=1.8.1"
 windows = { version = "=0.62.2", features = [

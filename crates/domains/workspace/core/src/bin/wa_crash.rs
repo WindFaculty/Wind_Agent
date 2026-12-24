@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::process::exit;
 
-use windagent_store::paths::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_workspace::{
     ChangeSetDraft, CommitStage, Edit, ReadResult, WorkspaceRegistry, read_text, resolve,
 };

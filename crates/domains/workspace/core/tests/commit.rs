@@ -8,8 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{fixture, fixture_with_audit};
-use windagent_store::audit::year_month_from_unix_ms;
-use windagent_store::{AuditLog, ProfileRoot};
+use windagent_audit::AuditLog;
+use windagent_audit::year_month_from_unix_ms;
+use windagent_disk::ProfileRoot;
 use windagent_workspace::{ChangeSetDraft, Edit, ReadResult, WorkspaceError, recover_all};
 
 const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
@@ -235,7 +236,7 @@ async fn commit_writes_an_audit_record() {
         .unwrap();
     fixture.workspace.commit(changeset).await.unwrap();
     audit.flush().await.expect("flush audit");
-    let (year, month) = year_month_from_unix_ms(windagent_store::now_ms() as i64);
+    let (year, month) = year_month_from_unix_ms(windagent_clock::now_ms());
     let path = profile.audit_path(year, month);
     let content = fs::read_to_string(&path).expect("audit file");
     assert!(content.contains("\"kind\":\"changeset\""), "{content}");

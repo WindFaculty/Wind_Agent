@@ -106,4 +106,3 @@ windagent-runtime-host = [
   "windagent-workspace",
 ]
 windagent-store = []
-windagent-workspace = ["windagent-platform", "windagent-store"]

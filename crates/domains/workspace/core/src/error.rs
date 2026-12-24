@@ -34,7 +34,6 @@ pub enum WorkspaceError {
         path: Option<PathBuf>,
         source: std::io::Error,
     },
-    Store(windagent_store::StoreError),
     Platform(windagent_platform::PlatformError),
     InvalidPatch(String),
     RollbackFailed {
@@ -77,7 +76,6 @@ impl fmt::Display for WorkspaceError {
                 Some(path) => write!(formatter, "{op} {} failed: {source}", path.display()),
                 None => write!(formatter, "{op} failed: {source}"),
             },
-            Self::Store(error) => write!(formatter, "store error: {error}"),
             Self::Platform(error) => write!(formatter, "platform error: {error}"),
             Self::InvalidPatch(reason) => write!(formatter, "invalid patch: {reason}"),
             Self::RollbackFailed { message, errors } => {
@@ -96,7 +94,6 @@ impl std::error::Error for WorkspaceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::Store(error) => Some(error),
             Self::Platform(error) => Some(error),
             _ => None,
         }
@@ -110,12 +107,6 @@ impl From<std::io::Error> for WorkspaceError {
             path: None,
             source: error,
         }
-    }
-}
-
-impl From<windagent_store::StoreError> for WorkspaceError {
-    fn from(error: windagent_store::StoreError) -> Self {
-        Self::Store(error)
     }
 }
 

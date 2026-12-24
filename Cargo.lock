@@ -6066,6 +6066,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-audit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "windagent-clock",
+ "windagent-disk",
+ "windagent-platform",
+ "windagent-redaction",
+]
+
+[[package]]
 name = "windagent-browser"
 version = "0.1.0"
 dependencies = [
@@ -6208,6 +6222,7 @@ dependencies = [
 name = "windagent-disk"
 version = "0.1.0"
 dependencies = [
+ "sha2 0.10.9",
  "tempfile",
  "uuid",
  "windagent-types",
@@ -6744,6 +6759,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "windagent-audit",
  "windagent-clock",
  "windagent-disk",
  "windagent-extension-api",
@@ -6865,8 +6881,10 @@ dependencies = [
  "similar",
  "tempfile",
  "tokio",
+ "windagent-audit",
+ "windagent-clock",
+ "windagent-disk",
  "windagent-platform",
- "windagent-store",
  "windagent-types",
  "windagent-workspace-api",
 ]

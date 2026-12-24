@@ -174,7 +174,7 @@ mod tests {
     use std::sync::Arc;
 
     use tempfile::TempDir;
-    use windagent_store::paths::ProfileRoot;
+    use windagent_disk::ProfileRoot;
 
     use crate::WorkspaceError;
     use crate::changeset::ChangeSetDraft;

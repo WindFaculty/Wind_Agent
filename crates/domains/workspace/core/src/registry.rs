@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::broadcast;
-use windagent_store::audit::AuditLog;
-use windagent_store::cas::ObjectStore;
-use windagent_store::paths::ProfileRoot;
+use windagent_audit::AuditLog;
+use windagent_disk::ObjectStore;
+use windagent_disk::ProfileRoot;
 use windagent_types::{TurnId, WorkspaceId};
 
 use crate::error::WorkspaceError;

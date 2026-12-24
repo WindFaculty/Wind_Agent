@@ -8,8 +8,7 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
-use crate::Result;
-use windagent_disk::{ProfileRoot, Sha256Hex};
+use crate::{ProfileRoot, Sha256Hex};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -49,14 +48,14 @@ impl ObjectStore {
 
     /// Writes bytes atomically and returns their hash. Idempotent for existing
     /// objects: the stored file is not rewritten.
-    pub fn put_bytes(&self, bytes: &[u8]) -> Result<Sha256Hex> {
+    pub fn put_bytes(&self, bytes: &[u8]) -> io::Result<Sha256Hex> {
         let hash = Sha256Hex::from_digest(&Sha256::digest(bytes));
         if self.exists(&hash) {
             return Ok(hash);
         }
         fs::create_dir_all(&self.root)?;
         let temp = self.staging_path();
-        let written = (|| -> Result<()> {
+        let written = (|| -> io::Result<()> {
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -73,11 +72,11 @@ impl ObjectStore {
     }
 
     /// Streams a file into the store without loading it into memory.
-    pub fn put_file(&self, source: &Path) -> Result<Sha256Hex> {
+    pub fn put_file(&self, source: &Path) -> io::Result<Sha256Hex> {
         fs::create_dir_all(&self.root)?;
         let temp = self.staging_path();
         let mut reader = File::open(source)?;
-        let written = (|| -> Result<Sha256Hex> {
+        let written = (|| -> io::Result<Sha256Hex> {
             let mut file = OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -109,30 +108,30 @@ impl ObjectStore {
         self.commit_temp(&temp, &hash)
     }
 
-    pub fn get(&self, hash: &Sha256Hex) -> Result<Vec<u8>> {
-        Ok(fs::read(self.path_of(hash))?)
+    pub fn get(&self, hash: &Sha256Hex) -> io::Result<Vec<u8>> {
+        fs::read(self.path_of(hash))
     }
 
-    pub fn open(&self, hash: &Sha256Hex) -> Result<File> {
-        Ok(File::open(self.path_of(hash))?)
+    pub fn open(&self, hash: &Sha256Hex) -> io::Result<File> {
+        File::open(self.path_of(hash))
     }
 
     /// Removes one object; returns `false` when it was already gone.
-    pub fn remove(&self, hash: &Sha256Hex) -> Result<bool> {
+    pub fn remove(&self, hash: &Sha256Hex) -> io::Result<bool> {
         match fs::remove_file(self.path_of(hash)) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 
     /// Lists every stored object, ignoring temporary files.
-    pub fn list_objects(&self) -> Result<Vec<ObjectMeta>> {
+    pub fn list_objects(&self) -> io::Result<Vec<ObjectMeta>> {
         let mut objects = Vec::new();
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(objects),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         for entry in entries {
             let entry = entry?;
@@ -168,7 +167,7 @@ impl ObjectStore {
             .join(format!(".tmp-{}-{counter}", std::process::id()))
     }
 
-    fn commit_temp(&self, temp: &Path, hash: &Sha256Hex) -> Result<Sha256Hex> {
+    fn commit_temp(&self, temp: &Path, hash: &Sha256Hex) -> io::Result<Sha256Hex> {
         let destination = self.path_of(hash);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
@@ -177,7 +176,7 @@ impl ObjectStore {
             Ok(()) => Ok(hash.clone()),
             Err(error) => {
                 let _ = fs::remove_file(temp);
-                Err(error.into())
+                Err(error)
             }
         }
     }

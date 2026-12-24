@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tempfile::TempDir;
-use windagent_store::paths::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_workspace::{
     ReadResult, ResolvedPath, TextRead, Workspace, WorkspaceRegistry, read_text, resolve,
 };
@@ -25,7 +25,7 @@ pub fn fixture() -> Fixture {
     fixture_at(dir, root, profile, None)
 }
 
-pub fn fixture_with_audit(profile: ProfileRoot, audit: Arc<windagent_store::AuditLog>) -> Fixture {
+pub fn fixture_with_audit(profile: ProfileRoot, audit: Arc<windagent_audit::AuditLog>) -> Fixture {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().join("ws");
     fs::create_dir_all(&root).expect("workspace root");
@@ -36,7 +36,7 @@ fn fixture_at(
     dir: TempDir,
     root: PathBuf,
     profile: ProfileRoot,
-    audit: Option<Arc<windagent_store::AuditLog>>,
+    audit: Option<Arc<windagent_audit::AuditLog>>,
 ) -> Fixture {
     let registry = match audit {
         Some(audit) => WorkspaceRegistry::with_audit(profile.clone(), audit),

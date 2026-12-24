@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Read;
 
 use tempfile::tempdir;
-use windagent_store::{ObjectStore, ProfileRoot};
+use windagent_disk::{ObjectStore, ProfileRoot};
 
 #[test]
 fn put_get_and_open_round_trip_and_reuse_existing_objects() {
