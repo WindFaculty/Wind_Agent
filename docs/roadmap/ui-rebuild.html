@@ -377,7 +377,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Mỗi nút điều khiển có tác dụng lên worker thật, và chỉ hiện những nút host chấp nhận ở trạng thái hiện tại.</li>
   <li>Worker chưa có danh sách việc thì không hiện phần trăm.</li>
 </ul>
-<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giao việc từ khung trò chuyện, agent chia bước và mở worker, xem tiến trình, duyệt và từ chối yêu cầu của worker, trả lời câu hỏi chặn kế hoạch, tạm dừng, chạy tiếp, dừng, chạy lại, đổi model, mở tệp worker viết. Hội thoại mới chỉ chia việc khi <code>setting.orchestration.enabled</code> bật; công tắc nằm ở Cài đặt và ở trang Quản lý khi còn tắt. Trên host tại <code>4fca1237</code>: thứ tự bước, tiến độ chung, trạng thái chờ duyệt và tin của worker đã đúng. Trên host tại <code>1be2ef21</code>: worker thất bại thì tin báo ghi «bị lỗi». Chờ host sửa: tin đang hỏi và chờ duyệt cũng bị đánh dấu lỗi. Chưa thử: đổi nơi chạy, worker ngoài như Codex.</p>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giao việc từ khung trò chuyện, agent chia bước và mở worker, xem tiến trình, duyệt và từ chối yêu cầu của worker, trả lời câu hỏi chặn kế hoạch, tạm dừng, chạy tiếp, dừng, chạy lại, đổi model, mở tệp worker viết. Hội thoại mới chỉ chia việc khi <code>setting.orchestration.enabled</code> bật; công tắc nằm ở Cài đặt và ở trang Quản lý khi còn tắt. Trên host tại <code>4fca1237</code>: thứ tự bước, tiến độ chung, trạng thái chờ duyệt và tin của worker đã đúng. Trên host tại <code>963383ec</code>: worker thất bại thì tin báo ghi «bị lỗi», đang hỏi và chờ duyệt không bị đánh dấu lỗi. Chờ host sửa: khi nhiều tin đến cùng lúc, câu tóm tắt chỉ nêu tin đầu nên có thể che mất tin lỗi. Chưa thử: đổi nơi chạy, worker ngoài như Codex.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm C của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-004" class="entity" data-type="task" data-status="draft">
@@ -491,7 +491,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 </section>
 <section id="cau-hoi">
 <h2>Việc cần chủ dự án quyết</h2>
-<p>Đã quyết ngày 24/12/2026: ở mức «Chỉ hỏi việc rủi ro», lệnh chỉ đọc như <code>git status</code> được chạy mà không hỏi, theo một danh sách cố định. Host làm phần này từ <code>7494cc2b</code>. Đã thử 38 lệnh trên host thật: 37 lệnh đúng; <code>git log -p</code> chạy thẳng dù in ra nội dung tệp khóa đã commit, chờ host sửa.</p>
+<p>Đã quyết ngày 24/12/2026: ở mức «Chỉ hỏi việc rủi ro», lệnh chỉ đọc như <code>git status</code> được chạy mà không hỏi, theo một danh sách cố định. Host làm phần này từ <code>7494cc2b</code>. Đã thử 76 lệnh trên host thật tại <code>963383ec</code>, gồm các ca tệp khóa đã commit, vừa sửa, đã stage và đổi tên: tất cả đúng. Host nhận tệp khóa theo tên, nên khóa nằm trong tệp tên thường không được phát hiện.</p>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-5">
   <table>
     <caption id="bang-5">Câu hỏi mở</caption>
