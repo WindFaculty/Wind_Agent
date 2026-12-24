@@ -355,7 +355,6 @@
               <li><code>cargo test -p windagent-codegraph</code>; kèm <code>cargo clippy -p windagent-codegraph --all-targets -- -D warnings</code> và <code>cargo fmt --check</code>.</li>
               <li><code>cargo test -p windagent-runtime-host --test codegraph_index --test codegraph_rpc --test code_graph_tool_e2e</code> và <code>cargo test -p windagent-codegraph --test query_map_scale</code>.</li>
               <li>Đo trên repo thật (release, <code>--ignored</code>): <code>CODEGRAPH_REPO=&lt;repo&gt; CODEGRAPH_SCIP=&lt;index.scip&gt; CODEGRAPH_TS_TRUTH=&lt;out.tsv&gt; cargo test --release -p windagent-codegraph --test &lt;extract_scan|repo_truth|project_truth|query_real&gt; -- --ignored --nocapture</code>.</li>
-              <li>Giao diện thật (Chrome headless): <code>bun tools/bench/codegraph/ui_real/scenario.ts --host-bin &lt;exe&gt; --workspace &lt;repo&gt; --label run-1</code>; ảnh: <code>shots.ts</code> cùng thư mục với <code>--workspace</code>, <code>--size</code>, <code>--theme</code>, <code>--out</code>.</li>
               <li>Benchmark agent (chỉ đo hỏi đáp mã, chưa đo sửa mã; đặt <code>CG_HOME</code> riêng cho mỗi bản build): <code>python -I tools/bench/codegraph/cg.py run --model hy4-flash --split all --binary &lt;exe&gt; --repo &lt;checkout&gt;</code>, <code>report</code>, <code>plan</code>; <code>hy4-flash</code> là model trả phí, tự dừng khi vượt <code>--budget</code> (mặc định 5 USD); mặc định A/B, C cần cấu hình decision model.</li>
             </ul>
 
