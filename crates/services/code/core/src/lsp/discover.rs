@@ -2,12 +2,12 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use windagent_protocol::v3::{LspArtifact, LspCatalogEntry, LspLanguage};
-use windagent_workspace::registry::Workspace;
-
-use crate::supervisor::{
+use windagent_code_api::{LspArtifact, LspCatalogEntry, LspLanguage};
+use windagent_platform::supervisor::{
     ManagedEnv, ProcessKey, ProcessSupervisor, ShortLivedSpec, ShortLivedStatus,
 };
+
+use crate::host::WorkspaceRef;
 
 pub(super) fn language_name(language: LspLanguage) -> &'static str {
     match language {
@@ -154,7 +154,7 @@ pub(super) fn installed_launch(
 
 pub(super) async fn path_launch(
     language: LspLanguage,
-    workspace: Option<&Workspace>,
+    workspace: Option<&WorkspaceRef>,
     supervisor: &ProcessSupervisor,
 ) -> Result<Option<Launch>, String> {
     if language == LspLanguage::Rust {
@@ -207,7 +207,7 @@ fn windows_path_selects_npm_cmd_shim_over_posix_shim() {
 }
 
 async fn rust_on_path(
-    workspace: Option<&Workspace>,
+    workspace: Option<&WorkspaceRef>,
     supervisor: &ProcessSupervisor,
 ) -> Result<Option<Launch>, String> {
     let direct = executable_on_path("rust-analyzer");
@@ -224,7 +224,7 @@ async fn rust_on_path(
         return Ok(None);
     };
     let key = ProcessKey::Lsp {
-        workspace_id: workspace.map_or("", |w| w.id().as_str()).into(),
+        workspace_id: workspace.map_or("", |w| w.id.as_str()).into(),
         language: format!("rust-discovery-{}", uuid::Uuid::new_v4()),
     };
     let mut spec = ShortLivedSpec::lsp_probe(
@@ -235,7 +235,7 @@ async fn rust_on_path(
     )
     .with_env(ManagedEnv::new().plain("RUSTUP_AUTO_INSTALL", "0"));
     if let Some(workspace) = workspace {
-        spec = spec.with_cwd(workspace.display_root());
+        spec = spec.with_cwd(workspace.display_root.clone());
     }
     let output = supervisor
         .run_short_lived(spec)

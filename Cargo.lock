@@ -5993,6 +5993,7 @@ dependencies = [
  "url",
  "uuid",
  "windagent-browser",
+ "windagent-code-api",
  "windagent-gateway",
  "windagent-gateway-api",
  "windagent-platform",
@@ -6059,6 +6060,30 @@ dependencies = [
  "windagent-platform",
  "windagent-policy",
  "windagent-types",
+]
+
+[[package]]
+name = "windagent-code"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "lsp-types",
+ "percent-encoding",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "windagent-code-api",
+ "windagent-codegraph",
+ "windagent-platform",
+ "windagent-types",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6425,6 +6450,7 @@ dependencies = [
  "windagent-agent",
  "windagent-api-v4",
  "windagent-browser",
+ "windagent-code",
  "windagent-codegraph",
  "windagent-desktop-control",
  "windagent-gateway",

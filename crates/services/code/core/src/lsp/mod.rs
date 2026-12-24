@@ -2,44 +2,48 @@
 mod client;
 mod discover;
 mod install;
-#[cfg(all(test, windows))]
-mod tests;
+mod uri;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, Weak};
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
 use lsp_types::{Diagnostic, InitializeResult, PositionEncodingKind, WorkspaceEdit};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
-use windagent_agent::lsp::{LspRequest, LspService, file_uri, language_id, normalize_uri};
-use windagent_protocol::v3::{
-    ErrorCode, LspInstallResult, LspLanguage, LspServerState, LspSettings, LspStatusNotification,
-    WorkspaceId,
-};
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
-use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
+use windagent_code_api::{LspInstallResult, LspLanguage, LspServerState, LspSettings};
+use windagent_platform::supervisor::{LongLivedSpec, ProcessKey, ProcessSupervisor, RestartPolicy};
+use windagent_types::WorkspaceId;
 
-use crate::supervisor::{LongLivedSpec, ProcessKey, ProcessSupervisor, RestartPolicy};
+use crate::host::{CodeEvent, CodeHost, WorkspaceRef};
 use client::Rpc;
 use discover::{Launch, installed_launch, language_name, path_launch, server_id};
-pub(crate) use install::InstallError;
+use uri::{file_uri, language_id, normalize_uri};
+
+pub use install::{InstallError, InstallErrorCode};
+pub use uri::{LspRequest, uri_path};
 
 /// The rust-analyzer the user has, found the way the language server is.
 pub(crate) async fn rust_analyzer(
-    workspace: &windagent_workspace::registry::Workspace,
-    supervisor: &crate::supervisor::ProcessSupervisor,
+    workspace: &WorkspaceRef,
+    supervisor: &ProcessSupervisor,
 ) -> Result<Option<std::path::PathBuf>, String> {
-    let launch = discover::path_launch(
-        windagent_protocol::v3::LspLanguage::Rust,
-        Some(workspace),
-        supervisor,
-    )
-    .await?;
+    let launch = discover::path_launch(LspLanguage::Rust, Some(workspace), supervisor).await?;
     Ok(launch.map(|launch| launch.program))
+}
+
+/// Test helper: language display name for skipped-test diagnostics.
+#[doc(hidden)]
+pub fn language_name_for_test(language: LspLanguage) -> &'static str {
+    language_name(language)
+}
+
+/// Test helper: node executable on PATH.
+#[doc(hidden)]
+pub fn node_on_path_for_test() -> Option<PathBuf> {
+    discover::executable_on_path("node")
 }
 
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
@@ -79,11 +83,11 @@ struct Document {
 impl Server {
     async fn initialize(
         &self,
-        workspace: &Workspace,
+        workspace: &WorkspaceRef,
         language: LspLanguage,
         state: &mut ServerState,
     ) -> Result<Option<String>, String> {
-        let root = file_uri(workspace.display_root())?;
+        let root = file_uri(&workspace.display_root)?;
         let mut options = if language == LspLanguage::Typescript {
             json!({"disableAutomaticTypingAcquisition": true})
         } else {
@@ -95,7 +99,7 @@ impl Server {
         let response = self.rpc.request("initialize", json!({
             "processId": std::process::id(),
             "rootUri": root,
-            "workspaceFolders": [{"uri": root, "name": workspace.name()}],
+            "workspaceFolders": [{"uri": root, "name": workspace.name}],
             "capabilities": {
                 "general": {"positionEncodings": ["utf-16"]},
                 "workspace": {"workspaceFolders": true, "configuration": true, "workspaceEdit": {"documentChanges": true, "failureHandling": "transactional"}},
@@ -219,37 +223,46 @@ impl Server {
     }
 }
 
-pub(crate) struct LspManager {
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct TestLaunch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub path: PathBuf,
+}
+
+pub struct LspManager {
     weak: Weak<Self>,
+    host: Arc<dyn CodeHost>,
     supervisor: Arc<ProcessSupervisor>,
-    registry: Arc<WorkspaceRegistry>,
-    audit: Arc<AuditLog>,
     settings: RwLock<LspSettings>,
     slots: Mutex<HashMap<Key, Slot>>,
-    status: mpsc::UnboundedSender<LspStatusNotification>,
+    events: mpsc::UnboundedSender<CodeEvent>,
     install_lock: Mutex<()>,
-    #[cfg(test)]
-    test_launch: std::sync::OnceLock<Launch>,
+    test_launch: std::sync::OnceLock<TestLaunch>,
 }
 
 impl LspManager {
     pub fn new(
+        host: Arc<dyn CodeHost>,
         supervisor: Arc<ProcessSupervisor>,
-        registry: Arc<WorkspaceRegistry>,
-        audit: Arc<AuditLog>,
         settings: LspSettings,
-        status: mpsc::UnboundedSender<LspStatusNotification>,
     ) -> Arc<Self> {
+        let (events, mut pending) = mpsc::unbounded_channel::<CodeEvent>();
+        let event_host = Arc::clone(&host);
+        tokio::spawn(async move {
+            while let Some(event) = pending.recv().await {
+                event_host.publish(event);
+            }
+        });
         let manager = Arc::new_cyclic(|weak| Self {
             weak: weak.clone(),
+            host,
             supervisor,
-            registry,
-            audit,
             settings: RwLock::new(settings),
             slots: Mutex::new(HashMap::new()),
-            status,
+            events,
             install_lock: Mutex::new(()),
-            #[cfg(test)]
             test_launch: std::sync::OnceLock::new(),
         });
         let weak = Arc::downgrade(&manager);
@@ -292,7 +305,7 @@ impl LspManager {
         version: Option<String>,
         error: Option<String>,
     ) {
-        let _ = self.status.send(LspStatusNotification {
+        let _ = self.events.send(CodeEvent::LspStatus {
             workspace_id: key.0.clone(),
             language: key.1,
             state,
@@ -304,28 +317,51 @@ impl LspManager {
 
     async fn discover(
         &self,
-        workspace: Option<&Workspace>,
+        workspace: Option<&WorkspaceRef>,
         language: LspLanguage,
     ) -> Result<Option<Launch>, String> {
-        #[cfg(test)]
-        if let Some(launch) = self.test_launch.get() {
-            return Ok(Some(launch.clone()));
+        if let Some(test) = self.test_launch.get() {
+            return Ok(Some(Launch {
+                program: test.program.clone(),
+                args: test.args.clone(),
+                path: test.path.clone(),
+                version: None,
+                artifacts: Vec::new(),
+                tsserver: None,
+            }));
         }
         if let Some(launch) = path_launch(language, workspace, &self.supervisor).await? {
             return Ok(Some(launch));
         }
         match install::catalog(language) {
-            Some(entry) => installed_launch(self.registry.profile().root(), entry),
+            Some(entry) => installed_launch(&self.host.profile_root(), entry),
             None => Ok(None),
         }
     }
 
+    #[doc(hidden)]
+    pub fn set_test_launch(&self, launch: TestLaunch) -> bool {
+        self.test_launch.set(launch).is_ok()
+    }
+
+    #[doc(hidden)]
+    pub async fn discover_test_path(
+        &self,
+        workspace: Option<&WorkspaceRef>,
+        language: LspLanguage,
+    ) -> Result<Option<PathBuf>, String> {
+        Ok(self
+            .discover(workspace, language)
+            .await?
+            .map(|launch| launch.path))
+    }
+
     async fn get(
         &self,
-        workspace: &Workspace,
+        workspace: &WorkspaceRef,
         language: LspLanguage,
     ) -> Result<(Key, Arc<Server>), String> {
-        let key = (workspace.id().clone(), language);
+        let key = (workspace.id.clone(), language);
         {
             let mut slots = self.slots.lock().await;
             if let Some(server) = self.existing(&mut slots, &key, workspace)? {
@@ -380,7 +416,7 @@ impl LspManager {
             launch.program.to_string_lossy(),
             launch.args.clone(),
         )
-        .with_cwd(workspace.display_root())
+        .with_cwd(workspace.display_root.clone())
         .with_restart(RestartPolicy::never());
         let process = match self.supervisor.spawn_long_lived(spec) {
             Ok(process) => process,
@@ -398,10 +434,10 @@ impl LspManager {
                 return Err(error);
             }
         };
-        let _ = self.audit.append(AuditRecord::new(AuditKind::Process, json!({
+        self.host.record_process(json!({
             "kind": "lsp", "operation": "launch", "server_id": server_id(language),
             "workspace_id": key.0, "version": launch.version, "artifacts": launch.artifacts, "pid": pid,
-        })));
+        }));
         let server = Arc::new(Server {
             rpc,
             launch,
@@ -429,7 +465,7 @@ impl LspManager {
         });
         // Initialization outlives a timed-out diagnostics snapshot. Future
         // callers wait for the same initialization instead of sending it twice.
-        let Some(workspace) = self.registry.get(&key.0) else {
+        let Some(workspace) = self.host.workspace(&key.0) else {
             self.fail(
                 &mut slots,
                 &key,
@@ -489,7 +525,7 @@ impl LspManager {
         &self,
         slots: &mut HashMap<Key, Slot>,
         key: &Key,
-        workspace: &Workspace,
+        workspace: &WorkspaceRef,
     ) -> Result<Option<Arc<Server>>, String> {
         let settings = self.config();
         if !settings.enabled {
@@ -499,9 +535,9 @@ impl LspManager {
             return Err("LSP server limit is zero. Increase max_servers in Settings.".into());
         }
         if self
-            .registry
-            .get(&key.0)
-            .is_none_or(|open| !std::ptr::eq(open.as_ref(), workspace))
+            .host
+            .workspace(&key.0)
+            .is_none_or(|open| open.opening != workspace.opening)
         {
             return Err("Workspace is closed".into());
         }
@@ -619,28 +655,31 @@ impl LspManager {
         let mut downloaded = false;
         let result = async {
             if let Some(launch) =
-                found.map_err(|message| InstallError::new(ErrorCode::NotFound, message))?
+                found.map_err(|message| InstallError::new(InstallErrorCode::NotFound, message))?
             {
                 return Ok(launch);
             }
             let entry = install::catalog(language)
-                .ok_or_else(|| InstallError::new(ErrorCode::NotFound, missing(language)))?;
+                .ok_or_else(|| InstallError::new(InstallErrorCode::NotFound, missing(language)))?;
             self.install_status(language, LspServerState::Starting, None, None)
                 .await;
-            let profile = self.registry.profile().root();
-            install::install(profile, entry, &self.audit).await?;
+            let profile = self.host.profile_root();
+            install::install(&profile, entry, &self.host).await?;
             downloaded = true;
-            installed_launch(profile, entry)
-                .map_err(|error| InstallError::new(ErrorCode::NotFound, error))?
+            installed_launch(&profile, entry)
+                .map_err(|error| InstallError::new(InstallErrorCode::NotFound, error))?
                 .ok_or_else(|| {
-                    InstallError::new(ErrorCode::Internal, "Verified LSP entry point is missing")
+                    InstallError::new(
+                        InstallErrorCode::Internal,
+                        "Verified LSP entry point is missing",
+                    )
                 })
         }
         .await;
         let launch = match result {
             Ok(launch) => launch,
             Err(error) => {
-                let state = if *error.code == ErrorCode::NotFound {
+                let state = if error.code == InstallErrorCode::NotFound {
                     LspServerState::Missing
                 } else {
                     LspServerState::Failed
@@ -680,8 +719,8 @@ impl LspManager {
         // Installation is profile-wide. Only send workspace notifications
         // where there is no active server to report its own running state.
         let slots = self.slots.lock().await;
-        for workspace in self.registry.list() {
-            let key = (workspace.id().clone(), language);
+        for workspace in self.host.workspaces() {
+            let key = (workspace.id, language);
             if slots.get(&key).is_none_or(|slot| slot.active.is_none()) {
                 self.emit(&key, state, launch, None, error.clone());
             }
@@ -734,121 +773,113 @@ fn missing(language: LspLanguage) -> String {
     }
 }
 
-impl LspService for LspManager {
-    fn request<'a>(
-        &'a self,
-        workspace: &'a Workspace,
+impl LspManager {
+    pub async fn request(
+        &self,
+        workspace: &WorkspaceRef,
         request: LspRequest,
-    ) -> BoxFuture<'a, Result<Value, String>> {
-        Box::pin(async move {
-            tokio::time::timeout(QUERY_TIMEOUT, async {
-                let (_, server) = self.get(workspace, request.language).await?;
+    ) -> Result<Value, String> {
+        tokio::time::timeout(QUERY_TIMEOUT, async {
+            let (_, server) = self.get(workspace, request.language).await?;
+            let mut state = server.state.lock().await;
+            if !state.ready {
+                return Err("Language server initialization failed".into());
+            }
+            state.used = Instant::now();
+            if let Some((path, text)) = request.document {
+                server.sync_document(&mut state, &path, text).await?;
+            }
+            let result = server.rpc.request(request.method, request.params).await;
+            state.used = Instant::now();
+            let result = result?;
+            if request.method == "textDocument/rename" && !result.is_null() {
+                serde_json::from_value::<WorkspaceEdit>(result.clone())
+                    .map_err(|e| e.to_string())?;
+                Server::check_edit_versions(&state, &result)?;
+            }
+            Ok(result)
+        })
+        .await
+        .map_err(|_| "Language server request timed out".to_owned())?
+    }
+
+    pub async fn diagnostics(
+        &self,
+        workspace: &WorkspaceRef,
+        path: &Path,
+        text: String,
+    ) -> Result<Vec<Diagnostic>, String> {
+        tokio::time::timeout(QUERY_TIMEOUT, async {
+            let (language, _) = language_id(path).ok_or("Unsupported LSP language")?;
+            let (_, server) = self.get(workspace, language).await?;
+            let mut changed = server.rpc.publications.subscribe();
+            let (uri, version) = {
                 let mut state = server.state.lock().await;
                 if !state.ready {
                     return Err("Language server initialization failed".into());
                 }
                 state.used = Instant::now();
-                if let Some((path, text)) = request.document {
-                    server.sync_document(&mut state, &path, text).await?;
-                }
-                let result = server.rpc.request(request.method, request.params).await;
-                state.used = Instant::now();
-                let result = result?;
-                if request.method == "textDocument/rename" && !result.is_null() {
-                    // Reject malformed edits before handing them to the agent.
-                    serde_json::from_value::<WorkspaceEdit>(result.clone())
-                        .map_err(|e| e.to_string())?;
-                    Server::check_edit_versions(&state, &result)?;
-                }
-                Ok(result)
-            })
-            .await
-            .map_err(|_| "Language server request timed out".to_owned())?
-        })
-    }
-
-    fn diagnostics<'a>(
-        &'a self,
-        workspace: &'a Workspace,
-        path: &'a Path,
-        text: String,
-    ) -> BoxFuture<'a, Result<Vec<Diagnostic>, String>> {
-        Box::pin(async move {
-            tokio::time::timeout(QUERY_TIMEOUT, async {
-                let (language, _) = language_id(path).ok_or("Unsupported LSP language")?;
-                let (_, server) = self.get(workspace, language).await?;
-                let mut changed = server.rpc.publications.subscribe();
-                let (uri, version) = {
-                    let mut state = server.state.lock().await;
-                    if !state.ready {
-                        return Err("Language server initialization failed".into());
-                    }
-                    state.used = Instant::now();
-                    server.sync_document(&mut state, path, text).await?
-                };
-                let result = loop {
-                    match server.rpc.publications.get(&uri, version) {
-                        Some(report) if report.diagnostics.is_some() => break Ok(report.diagnostics.unwrap_or_default()),
-                        None => break Err("LSP document changed while waiting for diagnostics".into()),
-                        _ => {}
-                    }
-                    tokio::select! {
-                        () = server.rpc.closed.cancelled() => break Err("LSP connection closed".into()),
-                        result = changed.changed() => result.map_err(|_| "LSP connection closed")?,
-                    }
-                };
-                server.state.lock().await.used = Instant::now();
-                result
-            }).await.map_err(|_| "Language server diagnostics timed out".to_owned())?
-        })
-    }
-
-    fn close_document<'a>(&'a self, workspace: &'a Workspace, path: &'a Path) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            let Some((language, _)) = language_id(path) else {
-                return;
+                server.sync_document(&mut state, path, text).await?
             };
-            let Ok(uri) = file_uri(path) else { return };
-            let server = self
-                .slots
-                .lock()
-                .await
-                .get(&(workspace.id().clone(), language))
-                .and_then(|slot| slot.active.clone());
-            if let Some(server) = server {
-                let mut state = server.state.lock().await;
-                server.close_document(&mut state, &uri).await;
-            }
+            let result = loop {
+                match server.rpc.publications.get(&uri, version) {
+                    Some(report) if report.diagnostics.is_some() => {
+                        break Ok(report.diagnostics.unwrap_or_default());
+                    }
+                    None => {
+                        break Err("LSP document changed while waiting for diagnostics".into());
+                    }
+                    _ => {}
+                }
+                tokio::select! {
+                    () = server.rpc.closed.cancelled() => break Err("LSP connection closed".into()),
+                    result = changed.changed() => result.map_err(|_| "LSP connection closed")?,
+                }
+            };
+            server.state.lock().await.used = Instant::now();
+            result
         })
+        .await
+        .map_err(|_| "Language server diagnostics timed out".to_owned())?
     }
 
-    fn attach_diagnostics(&self) -> bool {
+    pub async fn close_document(&self, workspace: &WorkspaceRef, path: &Path) {
+        let Some((language, _)) = language_id(path) else {
+            return;
+        };
+        let Ok(uri) = file_uri(path) else { return };
+        let server = self
+            .slots
+            .lock()
+            .await
+            .get(&(workspace.id.clone(), language))
+            .and_then(|slot| slot.active.clone());
+        if let Some(server) = server {
+            let mut state = server.state.lock().await;
+            server.close_document(&mut state, &uri).await;
+        }
+    }
+
+    pub fn attach_diagnostics(&self) -> bool {
         let config = self.config();
         config.enabled && config.attach_diagnostics
     }
 
-    fn sync_existing<'a>(
-        &'a self,
-        workspace: &'a Workspace,
-        path: &'a Path,
-        text: String,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            let Some((language, _)) = language_id(path) else {
-                return;
-            };
-            let server = self
-                .slots
-                .lock()
-                .await
-                .get(&(workspace.id().clone(), language))
-                .and_then(|slot| slot.active.clone());
-            if let Some(server) = server {
-                let mut state = server.state.lock().await;
-                if state.ready {
-                    let _ = server.sync_document(&mut state, path, text).await;
-                }
+    pub async fn sync_existing(&self, workspace: &WorkspaceRef, path: &Path, text: String) {
+        let Some((language, _)) = language_id(path) else {
+            return;
+        };
+        let server = self
+            .slots
+            .lock()
+            .await
+            .get(&(workspace.id.clone(), language))
+            .and_then(|slot| slot.active.clone());
+        if let Some(server) = server {
+            let mut state = server.state.lock().await;
+            if state.ready {
+                let _ = server.sync_document(&mut state, path, text).await;
             }
-        })
+        }
     }
 }

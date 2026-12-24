@@ -23,13 +23,14 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use windagent_code_api::{GraphLanguage, GraphSemanticState, GraphSkippedFile, GraphState};
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::project::{ManifestFacts, is_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
-use windagent_protocol::v3::{GraphLanguage, GraphSemanticState, GraphSkippedFile, GraphState};
-use windagent_workspace::{Workspace, WorkspaceEvent};
+
+use crate::host::{CodeHost, WorkspaceChange, WorkspaceRef};
 
 use super::cache::{self, TypeCheck};
 
@@ -132,7 +133,7 @@ enum Command {
 
 /// Handle to the task that indexes one workspace. Dropping it stops the task.
 pub struct WorkspaceIndex {
-    workspace: Arc<Workspace>,
+    workspace: WorkspaceRef,
     cache_dir: PathBuf,
     view: Arc<RwLock<View>>,
     commands: mpsc::UnboundedSender<Command>,
@@ -149,7 +150,8 @@ impl Drop for WorkspaceIndex {
 impl WorkspaceIndex {
     /// Starts indexing `workspace`. Needs a Tokio runtime.
     pub fn open(
-        workspace: Arc<Workspace>,
+        host: Arc<dyn CodeHost>,
+        workspace: WorkspaceRef,
         cache_dir: PathBuf,
         pipeline: Pipeline,
         limits: Limits,
@@ -171,8 +173,9 @@ impl WorkspaceIndex {
         let semantic_generation = Arc::new(AtomicU64::new(0));
         let indexer = Indexer {
             // Subscribing before the first scan loses nothing in between.
-            events: workspace.subscribe(),
-            workspace: Arc::clone(&workspace),
+            events: host.subscribe(&workspace),
+            host: Arc::clone(&host),
+            workspace: workspace.clone(),
             cache_dir: cache_dir.clone(),
             pipeline,
             view: Arc::clone(&view),
@@ -206,10 +209,11 @@ impl WorkspaceIndex {
         tokio::spawn(indexer.run(receiver, cancel.clone()));
         // Setting up the watcher walks the whole tree, so the first scan does
         // not wait for it. Without one, queries still find changes.
-        let watched = Arc::clone(&workspace);
+        let watched_host = Arc::clone(&host);
+        let watched_workspace = workspace.clone();
         let started = commands.clone();
         tokio::task::spawn_blocking(move || {
-            if watched.start_watcher().is_ok() {
+            if watched_host.start_watcher(&watched_workspace).is_ok() {
                 let _ = started.send(Command::Watching);
             }
         });
@@ -223,7 +227,7 @@ impl WorkspaceIndex {
         })
     }
 
-    pub fn workspace(&self) -> &Arc<Workspace> {
+    pub fn workspace(&self) -> &WorkspaceRef {
         &self.workspace
     }
 
@@ -346,13 +350,14 @@ struct Build {
 }
 
 struct Indexer {
-    workspace: Arc<Workspace>,
+    host: Arc<dyn CodeHost>,
+    workspace: WorkspaceRef,
     cache_dir: PathBuf,
     pipeline: Pipeline,
     limits: Limits,
     view: Arc<RwLock<View>>,
     changes: mpsc::UnboundedSender<Change>,
-    events: broadcast::Receiver<WorkspaceEvent>,
+    events: broadcast::Receiver<WorkspaceChange>,
     files: BTreeMap<String, Entry>,
     semantic: Option<Arc<TypeCheck>>,
     semantic_state: GraphSemanticState,
@@ -531,14 +536,14 @@ impl Indexer {
         }
     }
 
-    fn note(&mut self, event: WorkspaceEvent) {
+    fn note(&mut self, event: WorkspaceChange) {
         match event {
-            WorkspaceEvent::FilesChanged { paths, .. } => {
+            WorkspaceChange::FilesChanged { paths } => {
                 for path in paths {
                     self.note_path(path);
                 }
             }
-            WorkspaceEvent::RescanNeeded => self.rescan(),
+            WorkspaceChange::RescanNeeded => self.rescan(),
         }
     }
 
@@ -561,7 +566,7 @@ impl Indexer {
                 .range(prefix.clone()..)
                 .next()
                 .is_some_and(|(file, _)| file.starts_with(&prefix));
-            if known == self.workspace.root().join(&path).is_dir() {
+            if known == self.workspace.root.join(&path).is_dir() {
                 return;
             }
             self.walk_needed = true;
@@ -591,11 +596,14 @@ impl Indexer {
         let started = Instant::now();
         self.due = None;
         let forced = std::mem::take(&mut self.forced);
-        let workspace = Arc::clone(&self.workspace);
+        let host = Arc::clone(&self.host);
+        let workspace = self.workspace.clone();
         let previous = self.files.clone();
         let (pipeline, limits) = (self.pipeline, self.limits);
         let scanned = tokio::task::spawn_blocking(move || {
-            scan(&workspace, previous, &forced, depth, pipeline, limits)
+            scan(
+                &host, &workspace, previous, &forced, depth, pipeline, limits,
+            )
         })
         .await;
         match scanned {
@@ -869,7 +877,8 @@ fn within_limits(mut listed: Vec<String>, limit: usize) -> (Vec<String>, usize) 
 }
 
 fn scan(
-    workspace: &Workspace,
+    host: &Arc<dyn CodeHost>,
+    workspace: &WorkspaceRef,
     mut previous: BTreeMap<String, Entry>,
     forced: &HashSet<String>,
     depth: Depth,
@@ -879,13 +888,12 @@ fn scan(
     let started = Instant::now();
     let mut left_out = None;
     let candidates: Vec<String> = match depth {
-        // Ignore rules, secret files and the workspace boundary.
+        // Ignore rules, secret files and the workspace boundary are applied by
+        // the host's single batch listing before the core reads anything.
         Depth::All => {
-            let listed = windagent_workspace::search::walk_files(workspace, false)
-                .map_err(|error| format!("listing the workspace failed: {error}"))?
-                .iter()
-                .map(|relative| windagent_workspace::paths::path_string(relative))
-                .collect();
+            let listed = host
+                .list_files(workspace)
+                .map_err(|error| format!("listing the workspace failed: {error}"))?;
             let (kept, over) = within_limits(listed, limits.files);
             left_out = Some(over);
             kept
@@ -903,7 +911,7 @@ fn scan(
             continue;
         };
         // A link may point outside the workspace.
-        let metadata = std::fs::symlink_metadata(workspace.root().join(&path))
+        let metadata = std::fs::symlink_metadata(workspace.root.join(&path))
             .ok()
             .filter(std::fs::Metadata::is_file);
         let Some(metadata) = metadata else {
@@ -930,7 +938,7 @@ fn scan(
     let looked = started.elapsed();
 
     let mut changed = Vec::new();
-    for (path, entry) in read_all(workspace.root(), &jobs, &previous, pipeline)? {
+    for (path, entry) in read_all(&workspace.root, &jobs, &previous, pipeline)? {
         if previous
             .remove(&path)
             .is_none_or(|old| old.hash != entry.hash)
@@ -1038,6 +1046,84 @@ fn read_one(root: &Path, job: &Job, old: Option<&Entry>, pipeline: Pipeline) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::{AuditHost, CodeEvent, EventHost, WorkspaceHost, WorkspaceWatch};
+    use futures_util::future::BoxFuture;
+    use serde_json::Value;
+
+    struct TestHost {
+        root: PathBuf,
+        files: Vec<String>,
+        events: broadcast::Sender<WorkspaceChange>,
+        list_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl TestHost {
+        fn new(root: PathBuf, files: Vec<String>) -> Arc<Self> {
+            let (events, _) = broadcast::channel(16);
+            Arc::new(Self {
+                root,
+                files,
+                events,
+                list_calls: std::sync::atomic::AtomicUsize::new(0),
+            })
+        }
+    }
+
+    impl WorkspaceHost for TestHost {
+        fn profile_root(&self) -> PathBuf {
+            self.root.join("profile")
+        }
+        fn workspace(&self, _id: &windagent_types::WorkspaceId) -> Option<WorkspaceRef> {
+            None
+        }
+        fn workspaces(&self) -> Vec<WorkspaceRef> {
+            Vec::new()
+        }
+        fn ensure_workspace<'a>(
+            &'a self,
+            _id: &'a windagent_types::WorkspaceId,
+        ) -> BoxFuture<'a, Option<WorkspaceRef>> {
+            Box::pin(async { None })
+        }
+        fn list_files(&self, _workspace: &WorkspaceRef) -> Result<Vec<String>, String> {
+            self.list_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.files.clone())
+        }
+        fn uncommitted_files<'a>(
+            &'a self,
+            _workspace: &'a WorkspaceRef,
+        ) -> BoxFuture<'a, Vec<String>> {
+            Box::pin(async { Vec::new() })
+        }
+    }
+
+    impl WorkspaceWatch for TestHost {
+        fn subscribe(&self, _workspace: &WorkspaceRef) -> broadcast::Receiver<WorkspaceChange> {
+            self.events.subscribe()
+        }
+        fn start_watcher(&self, _workspace: &WorkspaceRef) -> Result<(), String> {
+            Err("no watcher in test host".into())
+        }
+    }
+
+    impl AuditHost for TestHost {
+        fn record_process(&self, _data: Value) {}
+    }
+
+    impl EventHost for TestHost {
+        fn publish(&self, _event: CodeEvent) {}
+    }
+
+    fn ref_of(root: &Path) -> WorkspaceRef {
+        WorkspaceRef {
+            id: windagent_types::WorkspaceId::from("ws-test"),
+            root: root.to_path_buf(),
+            display_root: root.to_path_buf(),
+            name: "ws-test".into(),
+            opening: 1,
+        }
+    }
 
     #[test]
     fn build_output_folders_are_excluded_but_similar_names_are_not() {
@@ -1050,14 +1136,11 @@ mod tests {
 
     #[tokio::test]
     async fn publishing_keeps_a_semantic_state_set_during_the_build() {
-        use windagent_store::paths::ProfileRoot;
-        use windagent_workspace::WorkspaceRegistry;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().join("ws");
         std::fs::create_dir_all(&root).expect("root");
-        let registry = WorkspaceRegistry::new(ProfileRoot::new(dir.path().join("profile")));
-        let workspace = registry.open(&root).expect("open");
+        let host = TestHost::new(root.clone(), Vec::new());
+        let workspace = ref_of(&root);
         let view = Arc::new(RwLock::new(View {
             graph: Arc::new(Graph::default()),
             snapshot: 1,
@@ -1071,8 +1154,9 @@ mod tests {
         }));
         let (changes, _published) = mpsc::unbounded_channel();
         let mut indexer = Indexer {
-            events: workspace.subscribe(),
-            workspace: Arc::clone(&workspace),
+            events: host.subscribe(&workspace),
+            host: Arc::clone(&host) as Arc<dyn CodeHost>,
+            workspace,
             cache_dir: dir.path().join("cache"),
             pipeline: Pipeline::default(),
             limits: Limits::default(),
@@ -1139,5 +1223,44 @@ mod tests {
 
         assert_eq!(kept, ["a/b/Cargo.toml", "top.rs", "a/mid.rs"]);
         assert_eq!(left_out, 1);
+    }
+
+    #[tokio::test]
+    async fn events_inside_excluded_folders_do_not_relist_the_workspace() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(root.join("src")).expect("root");
+        std::fs::write(root.join("src/lib.rs"), "pub fn alpha() {}\n").expect("file");
+        let host = TestHost::new(root.clone(), vec!["src/lib.rs".into()]);
+        let workspace = ref_of(&root);
+        let (changes, _published) = mpsc::unbounded_channel();
+        let index = WorkspaceIndex::open(
+            Arc::clone(&host) as Arc<dyn CodeHost>,
+            workspace,
+            dir.path().join("cache"),
+            Pipeline::default(),
+            Limits::default(),
+            changes,
+        );
+        let view = index.sync().await;
+        assert_eq!(view.state, GraphState::Ready, "{:?}", view.message);
+        let initial = host.list_calls.load(Ordering::SeqCst);
+        assert_eq!(initial, 1, "first full scan lists once");
+        let _ = host.events.send(WorkspaceChange::FilesChanged {
+            paths: vec![
+                "target/debug/build/out.rs".into(),
+                "node_modules/pkg/index.js".into(),
+                "dist/app.js".into(),
+            ],
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let _ = index.sync().await;
+        assert_eq!(
+            host.list_calls.load(Ordering::SeqCst),
+            initial,
+            "events under excluded folders must not trigger a workspace relisting"
+        );
     }
 }

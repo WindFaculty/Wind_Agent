@@ -3,7 +3,6 @@ members = [
     "apps/desktop/src-tauri",
     "crates/agent",
     "crates/browser",
-    "crates/codegraph",
     "crates/desktop-control",
     "crates/domains/agent/api",
     "crates/domains/assistant/api",
@@ -38,6 +37,8 @@ members = [
     "crates/protocol",
     "crates/runtime-host",
     "crates/services/code/api",
+    "crates/services/code/codegraph",
+    "crates/services/code/core",
     "crates/services/desktop/api",
     "crates/services/gateway/api",
     "crates/services/gateway/routing",
@@ -102,7 +103,9 @@ url = "=2.5.9"
 windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
-windagent-codegraph = { path = "crates/codegraph" }
+windagent-code = { path = "crates/services/code/core" }
+windagent-code-api = { path = "crates/services/code/api" }
+windagent-codegraph = { path = "crates/services/code/codegraph" }
 windagent-db = { path = "crates/foundation/db" }
 windagent-desktop-control = { path = "crates/desktop-control" }
 windagent-ipc = { path = "crates/foundation/ipc" }
@@ -118,6 +121,7 @@ windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-store = { path = "crates/store" }
 windagent-testkit = { path = "crates/foundation/testkit" }
+windagent-types = { path = "crates/foundation/types" }
 windagent-voice-call = { path = "crates/domains/voice/core" }
 windagent-vm = { path = "crates/vm" }
 windagent-vm-activity = { path = "crates/services/vm/activity" }

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 windagent-gateway-api = { path = "../services/gateway/api" }
+windagent-code-api = { path = "../services/code/api" }
 futures-util.workspace = true
 lsp-types.workspace = true
 percent-encoding.workspace = true

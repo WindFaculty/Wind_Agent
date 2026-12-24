@@ -1,3 +1,8 @@
+mod lsp_host;
+pub mod ports;
+pub(crate) use lsp_host as lsp;
+pub(crate) use ports::code as code_graph_agent;
+
 pub mod acp;
 pub mod assistant;
 pub mod auto_routing;
@@ -5,8 +10,7 @@ pub mod base;
 mod boot;
 pub mod budget;
 pub mod checkpoints;
-mod code_graph_agent;
-pub mod codegraph;
+pub use windagent_code::codegraph;
 mod company_policy;
 pub mod cron;
 pub mod employee_docs;
@@ -17,7 +21,6 @@ pub mod guest_io;
 pub mod hooks;
 pub mod host;
 pub mod look_around;
-mod lsp;
 pub mod maintenance;
 pub mod mcp;
 pub mod memory;

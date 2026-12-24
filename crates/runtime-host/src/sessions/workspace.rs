@@ -9,7 +9,6 @@ use std::{
     },
 };
 
-use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
@@ -411,22 +410,4 @@ pub async fn commit_user_changeset(
         .await
         .map_err(|error| error.error_code())?;
     Ok(committed.id)
-}
-
-impl crate::codegraph::GraphOwner for WorkspaceActor {
-    fn workspace(&self) -> &Arc<Workspace> {
-        &self.workspace
-    }
-
-    fn cache_root(&self) -> &std::path::Path {
-        self.state.profile_root.root()
-    }
-
-    fn supervisor(&self) -> &Arc<crate::supervisor::ProcessSupervisor> {
-        &self.state.supervisor
-    }
-
-    fn publish(&self, update: WorkspaceUpdate) -> BoxFuture<'_, ()> {
-        Box::pin(async move { self.emit(update).await })
-    }
 }

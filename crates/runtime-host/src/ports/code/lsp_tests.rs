@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -10,10 +11,16 @@ use windagent_protocol::v3::{ModelRef, SafeU64, ToolCallId, TurnId};
 use windagent_store::{ProfileRoot, SessionKind};
 
 use super::*;
+use windagent_platform::supervisor::ProcessSupervisor;
+use windagent_protocol::v3::{LspLanguage, LspServerState, LspSettings, LspStatusNotification};
+use windagent_store::AuditLog;
+use windagent_workspace::WorkspaceRegistry;
+use windagent_workspace::registry::Workspace;
 
 struct Fixture {
     manager: Arc<LspManager>,
     workspace: Arc<Workspace>,
+    registry: Arc<WorkspaceRegistry>,
     status: mpsc::UnboundedReceiver<LspStatusNotification>,
     _temp: tempfile::TempDir,
 }
@@ -31,7 +38,7 @@ impl Fixture {
         let supervisor = Arc::new(ProcessSupervisor::with_audit(audit.clone()));
         let manager = LspManager::new(
             supervisor,
-            registry,
+            Arc::clone(&registry),
             audit,
             LspSettings {
                 idle_stop_s: SafeU64::new(if fake { 1 } else { 300 }),
@@ -40,26 +47,20 @@ impl Fixture {
             tx,
         );
         if fake {
-            let node = discover::executable_on_path("node")
+            let node = LspManager::node_on_path_for_test()
                 .expect("Node on PATH for network-free fake LSP");
-            let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lsp/fake_server.cjs");
-            assert!(
-                manager
-                    .test_launch
-                    .set(Launch {
-                        program: node,
-                        args: vec![script.to_string_lossy().into_owned()],
-                        path: script,
-                        version: None,
-                        artifacts: Vec::new(),
-                        tsserver: None,
-                    })
-                    .is_ok()
-            );
+            let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../services/code/core/src/lsp/fake_server.cjs");
+            assert!(manager.set_test_launch(
+                node,
+                vec![script.to_string_lossy().into_owned()],
+                script,
+            ));
         }
         Self {
             manager,
             workspace,
+            registry,
             status,
             _temp: temp,
         }
@@ -362,15 +363,15 @@ async fn real_lsp_diagnostics_timing_when_locally_available() {
         ),
     ] {
         let fixture = Fixture::new(false);
-        let Some(launch) = fixture
+        let Some(launch_path) = fixture
             .manager
-            .discover(Some(&fixture.workspace), language)
+            .discover_test_path(&fixture.workspace, language)
             .await
             .unwrap_or(None)
         else {
             println!(
                 "[NFR-M3A-003] SKIPPED {}: no local language server on PATH or in the test profile; P3 external installations are outside this worktree",
-                language_name(language)
+                LspManager::language_name_for_test(language)
             );
             continue;
         };
@@ -412,11 +413,26 @@ async fn real_lsp_diagnostics_timing_when_locally_available() {
         sorted.sort_by(f64::total_cmp);
         println!(
             "[NFR-M3A-003] {} ({}) ms: {measurements:.1?}; min={:.1} median={:.1} max={:.1}",
-            language_name(language),
-            launch.path.display(),
+            LspManager::language_name_for_test(language),
+            launch_path.display(),
             sorted[0],
             sorted[2],
             sorted[4]
         );
     }
+}
+
+#[tokio::test]
+async fn closed_workspace_is_rejected_by_language_server() {
+    let fixture = Fixture::new(true);
+    fixture.file("a.ts", "foo\n");
+    let session = fixture.session().await;
+    fixture.registry.close(fixture.workspace.id()).unwrap();
+    let outcome = hover(&session, "a.ts").await;
+    assert!(outcome.is_error, "{}", outcome.text);
+    assert!(
+        outcome.text.contains("Workspace is closed"),
+        "{}",
+        outcome.text
+    );
 }

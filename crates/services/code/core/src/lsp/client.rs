@@ -4,13 +4,13 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::uri::normalize_uri;
 use lsp_types::PublishDiagnosticsParams;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::lsp::normalize_uri;
 
-use crate::supervisor::ManagedProcess;
+use windagent_platform::supervisor::ManagedProcess;
 
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 const MAX_HEADER: usize = 8192;
