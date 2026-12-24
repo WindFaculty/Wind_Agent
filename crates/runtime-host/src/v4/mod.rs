@@ -170,6 +170,7 @@ impl Host {
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
+        state.kick_catalog_probe();
         vm::spawn(Arc::clone(&bridge));
         assistant::spawn(Arc::clone(&bridge));
         state.start_recovery();

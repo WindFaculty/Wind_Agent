@@ -417,6 +417,8 @@ pub struct HostState {
     pub(crate) schedule_lock: tokio::sync::Mutex<()>,
     /// True while a parallel pump task is scheduled/running (coalesces events).
     parallel_pump_queued: AtomicBool,
+    /// One background catalogue probe (Ollama discovery, Codex sign-in) runs at a time.
+    catalog_probe_running: AtomicBool,
     /// In-memory raw worker tokens for the MCP bridge (PH12); DB stores only
     /// sha256 hashes.
     pub orchestration_tokens: Arc<crate::orchestration::tokens::OrchTokens>,
@@ -847,6 +849,7 @@ impl HostState {
             triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
+            catalog_probe_running: AtomicBool::new(false),
             orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
             company_core_active: AtomicBool::new(company_core_active),
             company_lock: tokio::sync::Mutex::new(()),
@@ -1172,6 +1175,36 @@ impl HostState {
 
     pub fn notifier(&self) -> Option<crate::rpc::Notifier> {
         self.notifier.read().ok().and_then(|slot| slot.clone())
+    }
+
+    /// Starts one background catalogue probe when cached data is stale
+    /// (Ollama discovery, Codex sign-in check). When it finishes the host
+    /// reports `CatalogChanged`, so `model.list` can answer from cache at once
+    /// and clients still learn the new models through topic `model`.
+    pub fn kick_catalog_probe(self: &Arc<Self>) {
+        let ollama_stale = self.gateway.ollama_discovery_stale();
+        let codex_unknown = self.gateway.codex_status_cached().is_none();
+        if !ollama_stale && !codex_unknown {
+            return;
+        }
+        if self.catalog_probe_running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            if ollama_stale {
+                let _ = state.gateway.discover_ollama(false).await;
+            }
+            if codex_unknown {
+                let _ = state.gateway.codex_signed_in().await;
+            }
+            state.catalog_probe_running.store(false, Ordering::SeqCst);
+            if let Some(notifier) = state.notifier() {
+                notifier
+                    .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
+                    .await;
+            }
+        });
     }
 
     pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {

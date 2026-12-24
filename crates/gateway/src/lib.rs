@@ -31,8 +31,8 @@ pub use budget::{
     format_usd, parse_openrouter_models_prices, parse_usd_micros, usd_per_token_to_micros_per_mtok,
 };
 pub use catalog::{
-    CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry, infer_google_protocol,
-    infer_opencode_protocol, parse_protocol_hint,
+    CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry, ModelKind,
+    infer_google_protocol, infer_opencode_protocol, parse_protocol_hint,
 };
 pub use credentials::{
     CredentialSource, KeyError, MemoryCredentials, PlatformCredentials, normalise_key,

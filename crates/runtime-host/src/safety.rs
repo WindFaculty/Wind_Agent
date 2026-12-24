@@ -593,6 +593,7 @@ mod tests {
                     reasoning_replay: None,
                 },
                 windagent_gateway::CatalogModel {
+                    kind: None,
                     provider_id: windagent_protocol::v3::ProviderId::from("mock-api"),
                     model_id: windagent_protocol::v3::ModelId::from("test-model"),
                     display_name: "Test Model".into(),

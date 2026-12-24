@@ -60,6 +60,8 @@ pub struct OllamaModelInfo {
     pub supports_vision: bool,
     pub supports_thinking: bool,
     pub vram_mib: Option<u64>,
+    /// Capabilities named by `/api/show` (such as `completion`, `embedding`).
+    pub capabilities: Vec<String>,
 }
 
 /// Progress update emitted for each NDJSON frame of `POST /api/pull`.
@@ -606,6 +608,7 @@ pub async fn discover_models(
             supports_vision: details.supports_vision,
             supports_thinking: details.supports_thinking,
             vram_mib,
+            capabilities: details.capabilities,
         });
     }
     Ok(discovered)
@@ -617,6 +620,7 @@ struct ShowDetails {
     supports_tools: bool,
     supports_vision: bool,
     supports_thinking: bool,
+    capabilities: Vec<String>,
 }
 
 async fn fetch_show(client: &Client, base: &str, model: &str) -> Option<ShowDetails> {
@@ -644,6 +648,9 @@ fn parse_show_details(value: &Value) -> ShowDetails {
     let mut details = ShowDetails::default();
     if let Some(capabilities) = value.get("capabilities").and_then(Value::as_array) {
         for capability in capabilities.iter().filter_map(Value::as_str) {
+            if !capability.trim().is_empty() {
+                details.capabilities.push(capability.to_string());
+            }
             if capability.eq_ignore_ascii_case("tools") {
                 details.supports_tools = true;
             } else if capability.eq_ignore_ascii_case("vision") {

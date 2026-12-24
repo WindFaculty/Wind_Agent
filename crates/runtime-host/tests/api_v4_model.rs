@@ -385,3 +385,336 @@ fn a_model_turn_is_recorded_as_a_usage_event() {
     );
     client.close();
 }
+
+// ---------------------------------------------------------------------------
+// Slow local Ollama and catalogue refresh (round 3)
+// ---------------------------------------------------------------------------
+
+/// Holds every connection open without answering, like an Ollama that hangs.
+fn start_hanging_ollama() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind hanging ollama");
+    let port = listener.local_addr().expect("hanging address").port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => held.push(stream),
+                Err(_) => break,
+            }
+        }
+    });
+    port
+}
+
+/// Answers `/api/tags` and `/api/show` after `delay`, like a slow Ollama.
+fn start_delayed_ollama(delay: std::time::Duration) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind delayed ollama");
+    let port = listener.local_addr().expect("delayed address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            std::thread::spawn(move || {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&request).to_string();
+                let body = if head.starts_with("GET /api/tags") {
+                    std::thread::sleep(delay);
+                    json!({
+                        "models": [{
+                            "name": "qwen3:8b",
+                            "model": "qwen3:8b",
+                            "size": 5_000_000_000u64,
+                        }],
+                    })
+                    .to_string()
+                } else {
+                    json!({
+                        "capabilities": ["completion", "tools", "thinking"],
+                        "model_info": {
+                            "general.architecture": "qwen3",
+                            "qwen3.context_length": 40960,
+                        },
+                    })
+                    .to_string()
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            });
+        }
+    });
+    port
+}
+
+/// A custom provider whose `/v1/models` returns `models` with zero prices.
+fn start_catalog_server(models: Value) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind catalog server");
+    let port = listener.local_addr().expect("catalog address").port();
+    let body = json!({ "data": models }).to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let body = body.clone();
+            std::thread::spawn(move || {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            });
+        }
+    });
+    port
+}
+
+fn profile_with_provider(provider: &str, port: u16) -> ProfileFixture {
+    let profile = ProfileFixture::new();
+    std::fs::write(
+        profile.root().join("catalog").join("models.user.json"),
+        serde_json::to_vec(&json!({
+            "providers": [{
+                "id": provider,
+                "name": "Lab",
+                "protocol": "openai_chat",
+                "base_url": format!("http://127.0.0.1:{port}/v1"),
+                "auth": "none",
+                "include_usage": false,
+            }],
+            "models": [],
+        }))
+        .expect("encode catalog"),
+    )
+    .expect("write catalog");
+    profile
+}
+
+fn run_refresh(client: &mut Client, provider_id: &str) -> Value {
+    let started = client.call("model.refresh", json!({ "provider_id": provider_id }));
+    let job_id = started["job_id"].clone();
+    assert!(job_id.is_string(), "{started}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let job = client.call("job.get", json!({ "job_id": job_id }));
+        let state = job["state"].as_str().unwrap_or_default();
+        if state != "running" && state != "queued" {
+            assert_eq!(state, "succeeded", "{job}");
+            return job["result"].clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "refresh still running: {job}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn model_list_answers_from_cache_before_a_slow_ollama_answers() {
+    let hanging = start_hanging_ollama();
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), 1)]);
+    let (mut client, _) = Client::open_with_env(
+        &profile,
+        &[(
+            "WINDAGENT_TEST_OLLAMA_BASE",
+            format!("http://127.0.0.1:{hanging}"),
+        )],
+    );
+    let started = std::time::Instant::now();
+    let listed = client.call("model.list", json!({}));
+    let elapsed = started.elapsed();
+    assert!(
+        listed["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["model_id"] == "mock")),
+        "{listed}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(200),
+        "model.list waited {elapsed:?} on the hanging Ollama"
+    );
+
+    let delayed = start_delayed_ollama(std::time::Duration::from_millis(400));
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), 1)]);
+    let (mut client, _) = Client::open_with_env(
+        &profile,
+        &[(
+            "WINDAGENT_TEST_OLLAMA_BASE",
+            format!("http://127.0.0.1:{delayed}"),
+        )],
+    );
+    let first = client.call("model.list", json!({}));
+    assert!(
+        !first["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|item| item["provider_id"] == "ollama"),
+        "discovery cannot be done before it answered: {first}"
+    );
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "model", "since": first["watermark"] }] }),
+    );
+    let discovered = client.event_where("model", "model.updated", |data| {
+        data["provider_id"] == "ollama" && data["model_id"] == "qwen3:8b"
+    });
+    assert_eq!(discovered["protocol"], "ollama", "{discovered}");
+    assert_eq!(discovered["local"], true, "{discovered}");
+    assert_eq!(discovered["free"], true, "{discovered}");
+    assert_eq!(discovered["enabled"], true, "{discovered}");
+    assert_eq!(discovered["vram_mib"], 4769, "{discovered}");
+    let after = client.call("model.list", json!({}));
+    assert!(
+        after["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|item| item["provider_id"] == "ollama" && item["model_id"] == "qwen3:8b"),
+        "{after}"
+    );
+    client.close();
+}
+
+#[test]
+fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
+    let models = json!([
+        {
+            "id": "lab-chat:free",
+            "name": "Lab Chat",
+            "pricing": { "prompt": "0", "completion": "0" },
+            "architecture": { "modality": "text->text", "output_modalities": ["text"] },
+        },
+        {
+            "id": "looks-like-chat",
+            "name": "Looks Like Chat",
+            "pricing": { "prompt": "0", "completion": "0" },
+            "architecture": { "modality": "text->embedding", "output_modalities": ["embedding"] },
+        },
+        {
+            "id": "text-embedding-3-small:free",
+            "name": "Text Embedding 3 Small",
+            "pricing": { "prompt": "0", "completion": "0" },
+        },
+        {
+            "id": "omni-moderation-latest:free",
+            "name": "Omni Moderation Latest",
+            "pricing": { "prompt": "0", "completion": "0" },
+        },
+        {
+            "id": "rerank-v3:free",
+            "name": "Rerank v3",
+            "pricing": { "prompt": "0", "completion": "0" },
+        },
+        {
+            "id": "whisper-1:free",
+            "name": "Whisper",
+            "pricing": { "prompt": "0", "completion": "0" },
+        },
+    ]);
+    let port = start_catalog_server(models);
+    let profile = profile_with_provider("lab", port);
+    let (mut client, _) = Client::open(&profile);
+    run_refresh(&mut client, "lab");
+    let listed = client.call("model.list", json!({ "provider_id": "lab" }));
+    let enabled = |id: &str| -> Option<bool> {
+        listed["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|item| item["model_id"] == id)
+            .and_then(|item| item["enabled"].as_bool())
+    };
+    assert_eq!(enabled("lab-chat:free"), Some(true), "{listed}");
+    assert_eq!(enabled("looks-like-chat"), Some(false), "{listed}");
+    assert_eq!(
+        enabled("text-embedding-3-small:free"),
+        Some(false),
+        "{listed}"
+    );
+    assert_eq!(
+        enabled("omni-moderation-latest:free"),
+        Some(false),
+        "{listed}"
+    );
+    assert_eq!(enabled("rerank-v3:free"), Some(false), "{listed}");
+    assert_eq!(enabled("whisper-1:free"), Some(false), "{listed}");
+
+    let enabled_manual = client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": "lab",
+            "models": [{ "model_id": "text-embedding-3-small:free", "enabled": true }],
+        }),
+    );
+    assert_eq!(
+        enabled_manual["items"]
+            .as_array()
+            .and_then(|items| items
+                .iter()
+                .find(|item| item["model_id"] == "text-embedding-3-small:free"))
+            .and_then(|item| item["enabled"].as_bool()),
+        Some(true),
+        "{enabled_manual}"
+    );
+    let disabled_manual = client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": "lab",
+            "models": [{ "model_id": "lab-chat:free", "enabled": false }],
+        }),
+    );
+    assert_eq!(
+        disabled_manual["items"]
+            .as_array()
+            .and_then(|items| items
+                .iter()
+                .find(|item| item["model_id"] == "lab-chat:free"))
+            .and_then(|item| item["enabled"].as_bool()),
+        Some(false),
+        "{disabled_manual}"
+    );
+
+    run_refresh(&mut client, "lab");
+    let after = client.call("model.list", json!({ "provider_id": "lab" }));
+    let enabled_after = |id: &str| -> Option<bool> {
+        after["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .find(|item| item["model_id"] == id)
+            .and_then(|item| item["enabled"].as_bool())
+    };
+    assert_eq!(
+        enabled_after("text-embedding-3-small:free"),
+        Some(true),
+        "{after}"
+    );
+    assert_eq!(enabled_after("lab-chat:free"), Some(false), "{after}");
+    assert_eq!(enabled_after("looks-like-chat"), Some(false), "{after}");
+    assert_eq!(enabled_after("whisper-1:free"), Some(false), "{after}");
+    client.close();
+}

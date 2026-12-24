@@ -128,6 +128,7 @@ pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
     state
         .gateway
         .upsert_model(CatalogModel {
+            kind: None,
             provider_id: provider_id.clone(),
             model_id: ModelId::from(provider),
             display_name: format!("Mock {provider}"),

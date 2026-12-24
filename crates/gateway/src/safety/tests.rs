@@ -278,6 +278,7 @@ fn api_gateway(base_url: &str) -> Gateway {
         reasoning_replay: None,
     };
     let model = CatalogModel {
+        kind: None,
         provider_id: ProviderId::from("mock-api"),
         model_id: ModelId::from("test-model"),
         display_name: "Test Model".into(),

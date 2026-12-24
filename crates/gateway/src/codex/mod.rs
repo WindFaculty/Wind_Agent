@@ -273,6 +273,7 @@ impl Server {
                     continue;
                 };
                 models.push(CatalogModel {
+                    kind: None,
                     provider_id: ProviderId::from(CODEX_PROVIDER_ID),
                     model_id: ModelId::from(id),
                     display_name: format!("{} · Codex", m["displayName"].as_str().unwrap_or(id)),

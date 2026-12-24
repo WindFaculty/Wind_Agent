@@ -2093,6 +2093,7 @@ fn provider_text(id: &str, name: &str, base_url: &str) -> Provider {
 
 fn free_catalog_model(provider_id: &str, model_id: &str) -> CatalogModel {
     CatalogModel {
+        kind: None,
         provider_id: ProviderId::from(provider_id),
         model_id: ModelId::from(model_id),
         display_name: model_id.to_string(),

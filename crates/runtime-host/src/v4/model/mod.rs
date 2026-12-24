@@ -167,26 +167,23 @@ fn sync_locked(bridge: &Bridge, guard: &mut Option<view::Snapshot>) {
     }
 }
 
-/// `model.list` filters by provider when set.
-fn model_list_running(params: &ModelListParams) -> Option<String> {
-    params.provider_id.as_ref().map(|id| id.0.clone())
-}
-
+/// `model.list` answers from the cached catalogue at once (never waits on
+/// Ollama or a Codex sign-in check); the probe runs in the background and the
+/// new models arrive as `model.updated`. Filters by provider when set.
 async fn model_list(bridge: &Bridge, params: ModelListParams) -> Result<ModelListResult> {
+    bridge.state.kick_catalog_probe();
+    sync(bridge).await;
     let watermark = bridge.hub.watermark::<ModelTopic>(None);
-    let listed: v3::ModelsListResult = bridge.v3("models/list", &v3::ModelsListParams {}).await?;
-    let provider = model_list_running(&params);
-    let entries = listed
-        .models
+    let provider = params.provider_id.as_ref().map(|id| id.0.as_str());
+    let entries = bridge
+        .state
+        .gateway
+        .list_now()
         .into_iter()
-        .filter(|entry| {
-            provider
-                .as_deref()
-                .is_none_or(|id| entry.provider_id.as_str() == id)
-        })
+        .filter(|entry| provider.is_none_or(|id| entry.provider_id.as_str() == id))
         .collect();
     Ok(ModelListResult {
-        items: view::model_views(&bridge.state, entries),
+        items: view::gateway_model_views(&bridge.state, entries),
         watermark,
     })
 }
@@ -256,33 +253,45 @@ async fn enabled_set(
             )));
         }
     }
-    let changes = params.models.clone();
-    bridge
-        .state
-        .update_model_settings(|settings| {
-            for change in &changes {
-                let reference = v3::ModelRef {
-                    provider_id: v3::ProviderId::from(provider_id.as_str()),
-                    model_id: v3::ModelId::from(change.model_id.0.as_str()),
-                };
-                let paid = entries
+    let changes: Vec<(v3::ModelRef, bool)> = params
+        .models
+        .iter()
+        .map(|change| {
+            let reference = v3::ModelRef {
+                provider_id: v3::ProviderId::from(provider_id.as_str()),
+                model_id: v3::ModelId::from(change.model_id.0.as_str()),
+            };
+            let needs_opt_in = !bridge
+                .state
+                .gateway
+                .is_chat_model(&reference.provider_id, &reference.model_id)
+                || entries
                     .iter()
                     .find(|entry| {
                         entry.provider_id.as_str() == provider_id
                             && entry.model_id.as_str() == change.model_id.0
                     })
                     .is_some_and(|entry| !(entry.free || entry.local));
-                if change.enabled {
-                    settings.disabled_models.retain(|model| model != &reference);
-                    if paid && !settings.enabled_paid_models.contains(&reference) {
-                        settings.enabled_paid_models.push(reference);
+            (reference, needs_opt_in)
+        })
+        .collect();
+    bridge
+        .state
+        .update_model_settings(|settings| {
+            for (reference, needs_opt_in) in &changes {
+                if params.models.iter().any(|change| {
+                    reference.model_id.as_str() == change.model_id.0 && change.enabled
+                }) {
+                    settings.disabled_models.retain(|model| model != reference);
+                    if *needs_opt_in && !settings.enabled_paid_models.contains(reference) {
+                        settings.enabled_paid_models.push(reference.clone());
                     }
                 } else {
                     settings
                         .enabled_paid_models
-                        .retain(|model| model != &reference);
-                    if !settings.disabled_models.contains(&reference) {
-                        settings.disabled_models.push(reference);
+                        .retain(|model| model != reference);
+                    if !settings.disabled_models.contains(reference) {
+                        settings.disabled_models.push(reference.clone());
                     }
                 }
             }
