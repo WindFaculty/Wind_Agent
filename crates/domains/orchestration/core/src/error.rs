@@ -102,3 +102,9 @@ impl std::fmt::Display for LifecycleError {
 }
 
 impl std::error::Error for LifecycleError {}
+
+impl From<LifecycleError> for windagent_types::Failure {
+    fn from(error: LifecycleError) -> Self {
+        Self::new(*error.code, error.message)
+    }
+}

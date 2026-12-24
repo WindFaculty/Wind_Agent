@@ -5,7 +5,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use serde_json::Value;
-use windagent_company::{Known, Org, docs};
+use windagent_company::Org;
 use windagent_protocol::v3::{
     COMPANY_CONNECTOR_LIST, COMPANY_CONNECTOR_UPSERT, COMPANY_EMPLOYEE_DOC_GET,
     COMPANY_EMPLOYEE_DOC_UPDATE, COMPANY_EMPLOYEE_SET_ENABLED, COMPANY_EMPLOYEE_UPSERT,
@@ -31,6 +31,7 @@ use windagent_types::Failure;
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
+use crate::scheduler::company_orch::ops;
 
 fn code(error: Failure) -> ErrorCode {
     error.code
@@ -99,76 +100,9 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-/// Known catalog ids an employee profile may reference: discovered
-/// skill names (first registered workspace + profile store, mirroring
-/// `company/start`'s workspace), configured MCP server ids, and ACP
-/// agent ids (settings configs by id/name plus the cached registry).
-fn known_catalogs(state: &crate::orchestration::Orchestrator) -> Known {
-    let settings = state.settings_snapshot();
-    let first_workspace = state.records().into_iter().next();
-    let (root, workspace_id) = match &first_workspace {
-        Some(record) => (
-            Some(std::path::PathBuf::from(&record.root)),
-            Some(record.workspace_id.clone()),
-        ),
-        None => (None, None),
-    };
-    let discovery = windagent_skill::discover_skills(
-        root.as_deref(),
-        workspace_id.as_ref(),
-        &state.profile_root,
-        settings.skills.as_ref(),
-    );
-    let known_skills = discovery
-        .entries
-        .iter()
-        .map(|entry| entry.name.clone())
-        .collect();
-    let known_mcp = settings
-        .mcp_servers
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .map(|server| server.id.clone())
-        .collect();
-    let mut known_acp: Vec<String> = Vec::new();
-    for agent in &settings.acp_agents {
-        if let Some(id) = &agent.id {
-            known_acp.push(id.clone());
-        }
-        known_acp.push(agent.name.clone());
-    }
-    for agent in state.acp.cached_registry_agents() {
-        known_acp.push(agent.id);
-    }
-    known_acp.sort();
-    known_acp.dedup();
-    Known {
-        skills: known_skills,
-        mcp_servers: known_mcp,
-        acp_agents: known_acp,
-    }
-}
-
 async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyStartParams = parse(params)?;
-    let state = ctx.state();
-    // Schedules need a workspace; the params carry none, so the first
-    // registered workspace hosts the demo org's schedules.
-    let Some(record) = state.records().into_iter().next() else {
-        return Err(ErrorCode::InvalidParams);
-    };
-    let settings = state.settings_snapshot();
-    let goal_id = crate::scheduler::company_orch::company_start(
-        state,
-        &record.workspace_id,
-        &params,
-        &settings.budgets,
-        settings.company.as_ref(),
-    )
-    .await
-    .map_err(code)?;
-    state.drive_scheduler_tick();
+    let goal_id = ops::start(ctx.state(), &params).await.map_err(code)?;
     to_value(CompanyStartResult { goal_id })
 }
 
@@ -201,11 +135,7 @@ async fn company_task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResul
 
 async fn company_pause(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CompanyPauseParams = parse(params)?;
-    let state = ctx.state();
-    let cancelled_runs = crate::scheduler::company_orch::pause_company(state)
-        .await
-        .map_err(|_| ErrorCode::Internal)?;
-    state.drive_scheduler_tick();
+    let cancelled_runs = ops::pause(ctx.state()).await.map_err(code)?;
     to_value(CompanyPauseResult {
         cancelled_runs: SafeU64::saturating(cancelled_runs),
     })
@@ -224,62 +154,38 @@ async fn company_org_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 
 async fn company_employee_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEmployeeUpsertParams = parse(params)?;
-    let state = ctx.state();
-    let known = known_catalogs(state);
-    let employee = state
-        .scheduler
-        .company
-        .upsert_employee(&params.employee, &known)
-        .map_err(code)?;
-    let _ = docs::ensure_docs(&state.profile_root, &employee);
+    let employee = ops::upsert_employee(ctx.state(), &params.employee).map_err(code)?;
     to_value(CompanyEmployeeUpsertResult { employee })
 }
 
 async fn company_employee_doc_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEmployeeDocGetParams = parse(params)?;
-    let state = ctx.state();
-    let employee = state
-        .work
-        .company()
-        .get_employee(&params.employee_id)
-        .map_err(|_| ErrorCode::Internal)?
-        .ok_or(ErrorCode::NotFound)?;
-    let (content, updated_ms) = docs::read_doc(&state.profile_root, &employee, params.kind)?;
+    let doc = ops::read_doc(ctx.state(), &params.employee_id, params.kind).map_err(code)?;
     to_value(CompanyEmployeeDocGetResult {
         employee_id: params.employee_id,
         kind: params.kind,
-        content,
-        updated_ms,
-        max_bytes: SafeU64::saturating(
-            u64::try_from(docs::max_bytes(params.kind)).unwrap_or(u64::MAX),
-        ),
+        content: doc.content,
+        updated_ms: doc.updated_ms,
+        max_bytes: doc.max_bytes,
     })
 }
 
 async fn company_employee_doc_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEmployeeDocUpdateParams = parse(params)?;
-    let state = ctx.state();
-    let employee = state
-        .work
-        .company()
-        .get_employee(&params.employee_id)
-        .map_err(|_| ErrorCode::Internal)?
-        .ok_or(ErrorCode::NotFound)?;
-    let (content, updated_ms) = docs::update_doc(
-        &state.profile_root,
-        &employee,
+    let doc = ops::update_doc(
+        ctx.state(),
+        &params.employee_id,
         params.kind,
         &params.content,
         params.expected_updated_ms,
-    )?;
+    )
+    .map_err(code)?;
     to_value(CompanyEmployeeDocUpdateResult {
         employee_id: params.employee_id,
         kind: params.kind,
-        content,
-        updated_ms,
-        max_bytes: SafeU64::saturating(
-            u64::try_from(docs::max_bytes(params.kind)).unwrap_or(u64::MAX),
-        ),
+        content: doc.content,
+        updated_ms: doc.updated_ms,
+        max_bytes: doc.max_bytes,
     })
 }
 
@@ -307,13 +213,8 @@ async fn company_project_list(ctx: Arc<HostContext>, params: Value) -> HandlerRe
 
 async fn company_employee_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEmployeeSetEnabledParams = parse(params)?;
-    let state = ctx.state();
-    let employee = state
-        .scheduler
-        .company
-        .set_employee_enabled(&params.employee_id, params.enabled)
-        .map_err(code)?;
-    state.drive_scheduler_tick();
+    let employee =
+        ops::enable_employee(ctx.state(), &params.employee_id, params.enabled).map_err(code)?;
     to_value(CompanyEmployeeSetEnabledResult { employee })
 }
 
@@ -330,26 +231,13 @@ async fn company_eval_suite_upsert(ctx: Arc<HostContext>, params: Value) -> Hand
 
 async fn company_eval_run(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyEvalRunParams = parse(params)?;
-    let state = ctx.state();
-    let suite = state
-        .scheduler
-        .company
-        .suite(&params.suite_id)
-        .map_err(code)?
-        .ok_or(ErrorCode::NotFound)?;
-    if state.record(&suite.workspace_id).is_none() {
-        return Err(ErrorCode::NotFound);
-    }
-    let run = state
-        .scheduler
-        .company
-        .start_eval(&suite, &params.employee_id, params.skill_version)
-        .map_err(code)?;
-    let run_id = run.id.clone();
-    let runner_state = Arc::clone(&state.layer);
-    tokio::spawn(async move {
-        crate::scheduler::eval::execute_eval(runner_state, run_id).await;
-    });
+    let run = ops::run_eval(
+        ctx.state(),
+        &params.suite_id,
+        &params.employee_id,
+        params.skill_version,
+    )
+    .map_err(code)?;
     to_value(CompanyEvalRunResult { run })
 }
 
@@ -379,19 +267,8 @@ async fn company_team_list(ctx: Arc<HostContext>, params: Value) -> HandlerResul
 
 async fn company_team_install(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyTeamInstallParams = parse(params)?;
-    let state = ctx.state();
-    let known = known_catalogs(state);
-    let (installed_employees, departments) = state
-        .scheduler
-        .company
-        .install_team(
-            &state.profile_root.catalog_dir(),
-            &params.key,
-            &params.version,
-            &known,
-        )
-        .map_err(code)?;
-    state.drive_scheduler_tick();
+    let (installed_employees, departments) =
+        ops::install_team(ctx.state(), &params.key, &params.version).map_err(code)?;
     to_value(CompanyTeamInstallResult {
         installed_employees: SafeU64::saturating(installed_employees),
         departments: SafeU64::saturating(departments),
@@ -400,13 +277,7 @@ async fn company_team_install(ctx: Arc<HostContext>, params: Value) -> HandlerRe
 
 async fn company_team_uninstall(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CompanyTeamUninstallParams = parse(params)?;
-    let state = ctx.state();
-    state
-        .scheduler
-        .company
-        .uninstall_team(&params.key)
-        .map_err(code)?;
-    state.drive_scheduler_tick();
+    ops::uninstall_team(ctx.state(), &params.key).map_err(code)?;
     to_value(CompanyTeamUninstallResult {})
 }
 

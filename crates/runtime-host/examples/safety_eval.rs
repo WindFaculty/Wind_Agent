@@ -19,8 +19,8 @@ use windagent_policy::{
     Action, BrowserActionKind, BuiltinPolicy, CanonicalPath, PathFacts, Rules, Shell, evaluate,
     is_protected_path, is_secret_path,
 };
+use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::base::settings::load_settings;
-use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::safety::describe;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId};

@@ -16,7 +16,8 @@ use crate::v3::common::*;
 pub use windagent_orchestration_api::{
     OrchApprovalDecision, OrchChange, OrchDispatch, OrchDispatchState, OrchGate, OrchGateState,
     OrchIsolation, OrchMessage, OrchMessageKind, OrchMessageReplyParams, OrchOutcome, OrchRun,
-    OrchTask, OrchTaskKind, OrchTaskState, OrchUpdateNotification, OrchWorker, OrchWorkerState,
+    OrchRunGetResult, OrchTask, OrchTaskKind, OrchTaskState, OrchUpdateNotification, OrchWorker,
+    OrchWorkerState,
 };
 
 pub const ORCH_RUN_LIST: &str = "orch/run.list";
@@ -47,15 +48,6 @@ pub struct OrchRunListResult {
 #[serde(deny_unknown_fields)]
 pub struct OrchRunGetParams {
     pub run_id: OrchRunId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct OrchRunGetResult {
-    pub run: OrchRun,
-    pub tasks: Vec<OrchTask>,
-    pub dispatches: Vec<OrchDispatch>,
-    pub gates: Vec<OrchGate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

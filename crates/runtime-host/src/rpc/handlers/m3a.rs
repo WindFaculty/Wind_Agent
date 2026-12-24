@@ -14,10 +14,10 @@ use windagent_protocol::v3::{
     CheckpointDiffResult, CheckpointListParams, CheckpointListResult, CheckpointRestoreParams,
     CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST, HOOKS_SET_ENABLED,
     HooksApproveParams, HooksApproveResult, HooksListParams, HooksListResult,
-    HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams, LspInstalledEntry,
-    MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT,
-    MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
-    McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
+    HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams, MCP_IMPORT,
+    MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT, MEMORY_DELETE,
+    MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult, McpListParams,
+    McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
     McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpUpsertParams,
     McpUpsertResult, MemoryDeleteParams, MemoryDeleteResult, MemoryListParams, MemoryListResult,
     MemoryUndoParams, MemoryUndoResult, MemoryUpdateParams, MemoryUpdateResult, RewindScope,
@@ -299,31 +299,6 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 
 async fn lsp_install(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: LspInstallParams = parse(params).map_err(RpcError::from_code)?;
-    // This host-only RPC is the explicit installation action. Tools and
-    // discovery never invoke it or download artifacts.
-    let state = ctx.state();
-    let result = state.lsp.install(params.language).await.map_err(|error| {
-        let mut rpc = RpcError::from_code(*error.code);
-        rpc.message = error.message;
-        rpc
-    })?;
-    let _lock = state.settings_lock.lock().await;
-    let mut settings = state.settings_snapshot();
-    let lsp = settings.lsp.get_or_insert_with(Default::default);
-    lsp.installed
-        .retain(|entry| entry.language != result.language);
-    lsp.installed.push(LspInstalledEntry {
-        language: result.language,
-        path: result.path.clone(),
-        version: result.version.clone(),
-        artifacts: result.artifacts.clone(),
-    });
-    let mut saved = state
-        .settings
-        .write()
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    crate::base::settings::save_settings(&state.profile_root, &settings)
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    *saved = settings;
+    let result = crate::lsp::install(ctx.state(), &ctx.state().lsp, params.language).await?;
     to_value(result).map_err(RpcError::from_code)
 }

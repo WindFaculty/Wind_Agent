@@ -65,6 +65,13 @@ members = [
     "crates/services/vm/guestd-proto",
     "crates/foundation/log",
     "crates/foundation/platform",
+    "crates/host/base",
+    "crates/host/core",
+    "crates/host/machines",
+    "crates/host/orchestration",
+    "crates/host/schedules",
+    "crates/host/sessions",
+    "crates/host/v4",
     "crates/protocol",
     "crates/runtime-host",
     "crates/services/code/api",
@@ -94,6 +101,13 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+windagent-host-base = { path = "crates/host/base" }
+windagent-host-core = { path = "crates/host/core" }
+windagent-host-machines = { path = "crates/host/machines" }
+windagent-host-orchestration = { path = "crates/host/orchestration" }
+windagent-host-schedules = { path = "crates/host/schedules" }
+windagent-host-sessions = { path = "crates/host/sessions" }
+windagent-host-v4 = { path = "crates/host/v4" }
 windagent-session-store = { path = "crates/domains/session/store" }
 async-tungstenite = { version = "=0.32.1", features = ["tokio-runtime", "tokio-rustls-webpki-roots"] }
 axum = "=0.8.9"

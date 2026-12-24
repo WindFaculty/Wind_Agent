@@ -1,6 +1,7 @@
 use crate::{
+    base::paths::HostPaths,
     exec::{EventEmitter, ExecutionEngine},
-    memory::{HostPaths, SessionStore},
+    memory::SessionStore,
     model::{LocalDeterministicProvider, ModelBudget, ModelGateway, ModelProvider},
     state::HostState,
     tool::{ApprovalManager, ToolExecutor},

@@ -52,6 +52,17 @@ paths = ["crates/edge/*"]
 allow = ["crates/edge/*", "crates/domains/*/api", "crates/services/*/api", "crates/foundation/*"]
 forbid_external = ["rusqlite", "windows", "windows-sys"]
 
+# Phần lắp ráp của tiến trình host. Thứ tự từ dưới lên: base, sessions, machines,
+# orchestration, schedules, core, v4; Cargo cấm phụ thuộc vòng nên thứ tự này
+# không đảo được.
+[[layer]]
+name = "host"
+paths = ["crates/host/*"]
+allow = ["crates/host/*", "crates/domains/*/*", "crates/services/*/*", "crates/edge/*", "crates/foundation/*"]
+# Test chạy phiên trong máy ảo với bộ chạy thật.
+allow_dev = ["crates/apps/guest-runtime"]
+forbid_external = ["tauri"]
+
 [[layer]]
 name = "apps"
 paths = ["crates/apps/*", "apps/desktop/src-tauri"]
@@ -62,44 +73,26 @@ allow = ["crates/*/*", "crates/*/*/*"]
 [legacy]
 windagent-protocol = []
 windagent-runtime-host = [
-  "windagent-agent",
-  "windagent-agent-context",
-  "windagent-agent-external",
-  "windagent-exec",
-  "windagent-tools-gui",
-  "windagent-tools-verify",
-  "windagent-tools-web",
-  "windagent-toolset",
-  "windagent-browser",
-  "windagent-checkpoint",
-  "windagent-code",
-  "windagent-codegraph",
-  "windagent-desktop-control",
-  "windagent-gateway",
+  "windagent-host-base",
+  "windagent-host-core",
+  "windagent-host-machines",
+  "windagent-host-orchestration",
+  "windagent-host-schedules",
+  "windagent-host-sessions",
+  "windagent-host-v4",
   "windagent-api-v4",
-  "windagent-guestd-proto",
-  "windagent-extension",
-  "windagent-memory",
-  "windagent-note",
-  "windagent-notification",
+  "windagent-rpc",
+  "windagent-agent",
+  "windagent-code",
+  "windagent-gateway",
   "windagent-platform",
   "windagent-policy",
-  "windagent-preview",
   "windagent-protocol",
-  "windagent-rpc",
   "windagent-orchestration",
   "windagent-run",
-  "windagent-schedule",
   "windagent-scm",
-  "windagent-skill",
   "windagent-session-store",
   "windagent-assistant",
   "windagent-company",
-  "windagent-trigger",
-  "windagent-vm",
-  "windagent-vm-service",
-  "windagent-vm-activity",
-  "windagent-vm-metrics",
-  "windagent-voice-call",
   "windagent-workspace",
 ]

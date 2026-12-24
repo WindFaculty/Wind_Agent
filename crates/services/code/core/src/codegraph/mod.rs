@@ -1,5 +1,6 @@
 //! Code graph indexes, one per open workspace, created on first use.
 
+mod answers;
 mod cache;
 mod index;
 mod observed;
@@ -14,9 +15,11 @@ use windagent_platform::supervisor::ProcessSupervisor;
 use windagent_types::WorkspaceId;
 
 use crate::host::{CodeEvent, CodeHost, WorkspaceRef};
+pub use answers::{record_traces, traces};
 pub(crate) use index::is_excluded;
 pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
+pub use windagent_codegraph::query::QueryError;
 
 /// What the graph needs from the host of one workspace.
 pub trait GraphOwner: Send + Sync + 'static {

@@ -1330,7 +1330,8 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
 async fn rpc_import_creates_disabled_and_upsert_enables() {
     use windagent_protocol::v3::{read_frame, write_frame};
     use windagent_runtime_host::{
-        host::HostRuntime, memory::HostPaths, rpc, state::HostState, win32::InMemoryCredentialStore,
+        base::paths::HostPaths, host::HostRuntime, rpc, state::HostState,
+        win32::InMemoryCredentialStore,
     };
 
     // Enable memory credentials for the in-process HostState.
