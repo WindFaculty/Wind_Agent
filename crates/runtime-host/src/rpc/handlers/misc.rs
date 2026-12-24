@@ -495,9 +495,7 @@ async fn settings_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: SettingsUpdateParams = parse(params).map_err(RpcError::from_code)?;
-    let settings = crate::setting::ops::update(ctx.state(), params.settings)
-        .await
-        .map_err(crate::setting::ops::SettingError::into_rpc)?;
+    let settings = crate::setting::ops::update(ctx.state(), params.settings).await?;
     to_value(SettingsUpdateResult { settings }).map_err(RpcError::from_code)
 }
 
