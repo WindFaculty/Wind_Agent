@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AgentPage } from "@/pages/agent";
 import { MachinesPage } from "@/pages/machines";
 import { FilesPage } from "@/pages/files";
@@ -7,13 +7,16 @@ import { ManagePage } from "@/pages/manage";
 import { useCallAudio } from "@/entities/call";
 import { pickWorkspace, useWorkspaces } from "@/entities/workspace";
 import { AssistantDrawer } from "@/features/assistant";
+import { useClient, type Notification } from "@/shared/api";
 import { useNavigation, type PageId } from "@/shared/navigation";
+import { desktop } from "@/shared/platform/desktop";
 import { Button } from "@/shared/ui/Button";
 import { Empty, Pane } from "@/shared/ui/Pane";
 import { Rail } from "./Rail";
 import { Scene } from "./Scene";
 import css from "./Shell.module.css";
 import { StatusBar } from "./StatusBar";
+import { openNotification } from "./target";
 import { TopBar } from "./TopBar";
 
 const PAGES: Record<PageId, (workspaceId: string) => ReactNode> = {
@@ -25,6 +28,7 @@ const PAGES: Record<PageId, (workspaceId: string) => ReactNode> = {
 };
 
 export function Shell() {
+  const client = useClient();
   const page = useNavigation((navigation) => navigation.page);
   const picked = useNavigation((navigation) => navigation.workspaceId);
   const state = useWorkspaces();
@@ -32,6 +36,7 @@ export function Shell() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
   useCallAudio();
+  useEffect(() => desktop?.onOpenNotification((entry) => openNotification(client, entry as Notification)), [client]);
   return (
     <>
       <Scene />
