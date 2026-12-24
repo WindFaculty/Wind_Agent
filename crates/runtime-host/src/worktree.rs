@@ -25,9 +25,10 @@ use windagent_agent::exec::SandboxSpec;
 use windagent_agent::{RunSpec, RunStatus, Shell, run_command};
 use windagent_policy::{CanonicalPath, CommandContext};
 use windagent_policy_api::SandboxMode;
+use windagent_scm::{CommandResult as ScmCommandResult, RunStatus as ScmRunStatus};
 
 use crate::base::Base;
-use crate::git::repo::run_git;
+use windagent_scm::repo::run_git;
 
 /// Đường dẫn tệp cấu hình, tương đối so với gốc checkout chính.
 pub const WORKTREE_CONFIG_PATH: &str = ".windagent/worktree.toml";
@@ -441,7 +442,7 @@ fn read_config_file(main_root: &Path) -> Option<ParsedWorktreeConfig> {
     Some(parse_worktree_config(&text))
 }
 
-fn command_stdout(result: &windagent_agent::CommandResult) -> String {
+fn command_stdout(result: &ScmCommandResult) -> String {
     let mut text = result.head.clone();
     if result.truncated {
         text.push_str(&result.tail);
@@ -451,13 +452,13 @@ fn command_stdout(result: &windagent_agent::CommandResult) -> String {
 
 async fn git_stdout(root: &Path, args: &[&str], cancel: &CancellationToken) -> Option<String> {
     let result = run_git(root, args, cancel.child_token()).await.ok()?;
-    matches!(result.status, RunStatus::Exited { code: 0 }).then(|| command_stdout(&result))
+    matches!(result.status, ScmRunStatus::Exited { code: 0 }).then(|| command_stdout(&result))
 }
 
-fn git_exit_code(result: &Result<windagent_agent::CommandResult, String>) -> Option<i32> {
+fn git_exit_code(result: &Result<ScmCommandResult, String>) -> Option<i32> {
     match result {
         Ok(result) => match result.status {
-            RunStatus::Exited { code } => Some(code),
+            ScmRunStatus::Exited { code } => Some(code),
             _ => None,
         },
         Err(_) => None,
@@ -1293,12 +1294,12 @@ pub(crate) fn finish_removal(worktree_root: &Path) {
 /// Dọn worktree vừa tạo khi script setup thất bại: gỡ liên kết trước, rồi
 /// `git worktree remove --force`, rồi xóa phần còn sót.
 pub(crate) async fn cleanup_failed_create(
-    service: &crate::git::GitService,
+    service: &windagent_scm::Scm,
     main_root: &Path,
     worktree_root: &Path,
 ) -> Result<(), String> {
     unlink_manifest_links(worktree_root)?;
-    let _worktree_lock = crate::git::repo::lock_worktree_repo(service, main_root).await;
+    let _worktree_lock = windagent_scm::repo::lock_worktree_repo(service, main_root).await;
     let _ = run_git(
         worktree_root,
         &[
@@ -1491,7 +1492,7 @@ mod tests {
     use crate::state::HostState;
     use crate::subagents::{create_worktree_from_head, remove_worktree};
     use std::sync::Arc;
-    use windagent_protocol::Profile;
+    use windagent_types::Profile;
 
     fn warning_codes(warnings: &[WorktreeConfigWarning], field: &str, path: &str) -> Vec<String> {
         warnings
@@ -2246,10 +2247,10 @@ copy = [".env", "ghost2"]
         let probe = create_worktree_from_head(&state, &workspace, "wt-key-probe", &cancel)
             .await
             .expect("probe worktree");
-        let repo_key = crate::git::repo::worktree_repo_key(&repo).await;
+        let repo_key = windagent_scm::repo::worktree_repo_key(&repo).await;
         assert_eq!(
             repo_key,
-            crate::git::repo::worktree_repo_key(&probe.path).await
+            windagent_scm::repo::worktree_repo_key(&probe.path).await
         );
         // The worktree key is the common `.git` dir, distinct from the
         // workspace-root key used by commit/push: holding the root lock must

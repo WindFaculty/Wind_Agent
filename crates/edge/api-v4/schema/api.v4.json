@@ -11499,7 +11499,7 @@
         },
         "place": {
           "$ref": "#/$defs/WorkerPlace",
-          "description": "New place; omitted keeps the current place."
+          "description": "New place; omitted keeps the current place. In a VM only the shared one\nand the runner `internal` work; anything else is `unsupported`."
         },
         "runner": {
           "description": "New runner, such as `codex` or `acp:<name>`; omitted keeps the current one.",
@@ -16795,6 +16795,10 @@
         "holder": {
           "$ref": "#/$defs/VmDisplayHolder"
         },
+        "session_id": {
+          "description": "Needed for the shared machine.",
+          "type": "string"
+        },
         "vm_id": {
           "$ref": "#/$defs/VmId"
         }
@@ -16813,6 +16817,10 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "session_id": {
+          "description": "Needed for the shared machine.",
+          "type": "string"
         },
         "vm_id": {
           "$ref": "#/$defs/VmId"
@@ -16845,6 +16853,22 @@
       ],
       "type": "object"
     },
+    "VmDisplayParams": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "description": "Needed for the shared machine.",
+          "type": "string"
+        },
+        "vm_id": {
+          "$ref": "#/$defs/VmId"
+        }
+      },
+      "required": [
+        "vm_id"
+      ],
+      "type": "object"
+    },
     "VmDisplayStatus": {
       "additionalProperties": false,
       "properties": {
@@ -16854,6 +16878,10 @@
         },
         "holder": {
           "$ref": "#/$defs/VmDisplayHolder"
+        },
+        "session_id": {
+          "description": "Whose screen it is, in the shared machine.",
+          "type": "string"
         },
         "viewer_connected": {
           "type": "boolean"
@@ -20988,7 +21016,7 @@
       "timeout_ms": 30000
     },
     {
-      "doc": " Starts showing the screen and returns where to connect the viewer.",
+      "doc": " Starts showing the screen and returns where to connect the viewer. Fails at once with `invalid_state` while the shared machine still installs a desktop.",
       "group": "D",
       "kind": "command",
       "name": "vm.display.open",
@@ -21004,7 +21032,7 @@
       "group": "D",
       "kind": "command",
       "name": "vm.display.close",
-      "params": "VmIdParams",
+      "params": "VmDisplayParams",
       "replaces": [
         "vm/display_close"
       ],
@@ -21016,7 +21044,7 @@
       "group": "D",
       "kind": "query",
       "name": "vm.display.status",
-      "params": "VmIdParams",
+      "params": "VmDisplayParams",
       "replaces": [
         "vm/display_status"
       ],
@@ -21028,7 +21056,7 @@
       "group": "D",
       "kind": "command",
       "name": "vm.display.ticket",
-      "params": "VmIdParams",
+      "params": "VmDisplayParams",
       "replaces": [
         "vm/display_ticket"
       ],

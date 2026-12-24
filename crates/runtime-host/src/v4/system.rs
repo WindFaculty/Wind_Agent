@@ -10,12 +10,12 @@ use windagent_api_v4::ns::system::{
     SystemStatus, SystemStatusResult, SystemTopic,
 };
 use windagent_api_v4::value::{Empty, SafeU64};
-use windagent_protocol::v3::HostUpdate;
+use windagent_events::AnyEvent;
 use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, error};
-use crate::base::notify::{HostEvent, HostNoticeLevel};
+use crate::base::events::{self, IndexRebuild, Notice, RecoveryProgress};
 
 const MAX_BLOB_BYTES: u64 = 512 * 1024;
 /// Time for the reply of `system.shutdown` to reach the client.
@@ -54,32 +54,28 @@ pub fn register(router: &mut Router<Bridge>) {
         .handle::<BlobRead, _, _>(|bridge, params| async move { read_blob(&bridge, params).await });
 }
 
-pub fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Host(HostUpdate::RecoveryProgress { .. } | HostUpdate::IndexRebuild { .. }) => {
-            sync_services(bridge);
-            bridge
-                .hub
-                .publish::<SystemTopic>(None, &SystemEvent::StatusChanged(status(bridge)));
-        }
-        HostEvent::Notice { level, message } => {
-            bridge.hub.publish::<SystemTopic>(
-                None,
-                &SystemEvent::Notice {
-                    level: notice_level(*level),
-                    message: message.clone(),
-                },
-            );
-        }
-        _ => {}
+pub fn project(bridge: &Bridge, event: &AnyEvent) {
+    if event.get::<RecoveryProgress>().is_some() || event.get::<IndexRebuild>().is_some() {
+        sync_services(bridge);
+        bridge
+            .hub
+            .publish::<SystemTopic>(None, &SystemEvent::StatusChanged(status(bridge)));
+    } else if let Some(notice) = event.get::<Notice>() {
+        bridge.hub.publish::<SystemTopic>(
+            None,
+            &SystemEvent::Notice {
+                level: notice_level(notice.level),
+                message: notice.message.clone(),
+            },
+        );
     }
 }
 
-fn notice_level(level: HostNoticeLevel) -> NoticeLevel {
+fn notice_level(level: events::NoticeLevel) -> NoticeLevel {
     match level {
-        HostNoticeLevel::Info => NoticeLevel::Info,
-        HostNoticeLevel::Warning => NoticeLevel::Warning,
-        HostNoticeLevel::Error => NoticeLevel::Error,
+        events::NoticeLevel::Info => NoticeLevel::Info,
+        events::NoticeLevel::Warning => NoticeLevel::Warning,
+        events::NoticeLevel::Error => NoticeLevel::Error,
     }
 }
 

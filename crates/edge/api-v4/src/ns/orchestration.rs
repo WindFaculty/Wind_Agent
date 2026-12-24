@@ -230,7 +230,8 @@ pub struct OrchestrationWorkerReassignParams {
     pub runner: Option<String>,
     /// New model; omitted keeps the current one.
     pub model_ref: Option<ModelRef>,
-    /// New place; omitted keeps the current place.
+    /// New place; omitted keeps the current place. In a VM only the shared one
+    /// and the runner `internal` work; anything else is `unsupported`.
     pub place: Option<WorkerPlace>,
 }
 

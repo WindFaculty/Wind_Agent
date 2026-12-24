@@ -1187,6 +1187,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::base::clock::SystemClock::new()),
+            windagent_events::Events::default(),
         )
         .unwrap();
         let saved = scheduler.eval_upsert_suite(&spaced).unwrap();
@@ -1259,6 +1260,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&store_path).unwrap()),
             Arc::new(crate::base::clock::SystemClock::new()),
+            windagent_events::Events::default(),
         )
         .unwrap();
         let loaded = scheduler.eval_get_run("eval-left").unwrap().unwrap();
@@ -1328,7 +1330,7 @@ mod tests {
     async fn denied_must_pass_command_fails_and_never_executes() {
         let dir = tempfile::tempdir().unwrap();
         let paths = crate::memory::HostPaths::new(
-            windagent_protocol::Profile::Dev,
+            windagent_types::Profile::Dev,
             dir.path().join("config"),
             dir.path().join("data"),
             dir.path().join("logs"),

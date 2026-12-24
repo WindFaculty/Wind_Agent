@@ -20,10 +20,7 @@ async fn lease_cu_duoc_thu_hoi_khi_thay_the_va_cleanup() {
     std::fs::create_dir_all(&tmp).expect("mkdir");
     let gateway = Arc::new(
         Gateway::new(
-            GatewayConfig::new(
-                tmp.join("models.user.json"),
-                windagent_protocol::Profile::Dev,
-            ),
+            GatewayConfig::new(tmp.join("models.user.json"), windagent_types::Profile::Dev),
             Arc::new(MemoryCredentials::new()),
             Arc::new(NoopUsageSink),
         )

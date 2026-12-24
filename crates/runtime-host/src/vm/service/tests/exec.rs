@@ -613,3 +613,67 @@ async fn guestd_huy_exec_detached_gui_signal_term_roi_kill() {
     guest.await.expect("guest không panic");
     service.guestd.unregister_session(sid).await;
 }
+
+/// Giao diện mở output của lệnh đang chạy: lệnh đó luôn có handle của lượt
+/// chạy theo dõi, nên phải đọc phần cuối host đang giữ thay vì gắn lần nữa.
+#[tokio::test]
+async fn exec_output_doc_duoc_lenh_dang_co_nguoi_theo_doi() {
+    let service = Arc::new(test_service("guestd-output-followed"));
+    let sid = "s1";
+    let binding = service.guestd.bind_session(sid).await.expect("bind");
+    let (port, token) = (binding.port, binding.token.clone());
+    let guest = tokio::spawn(async move {
+        let mut wire = handshake_ok(port, sid, &token, "boot-1", 0).await;
+        let record = sample_record("e-run", "r-1", None, "sleep 9", 1, ExecState::Running, 9, 0);
+        for _ in 0..2 {
+            let (id, op, _) = wire.expect_request(WAIT).await;
+            match op {
+                Op::Attach { .. } => {
+                    let state = ExecState::Running;
+                    wire.reply_ok(
+                        id,
+                        Reply::Attached {
+                            state,
+                            dropped_stdout: 0,
+                            dropped_stderr: 0,
+                        },
+                    )
+                    .await;
+                    wire.send(
+                        Frame::Event(Event::Output {
+                            exec_id: "e-run".into(),
+                            stream: Stream::Stdout,
+                            offset: 0,
+                        }),
+                        b"dang chay",
+                    )
+                    .await;
+                }
+                Op::ListExecs => {
+                    let execs = vec![record.clone()];
+                    wire.reply_ok(id, Reply::Execs { execs }).await;
+                }
+                other => panic!("op bất ngờ: {other:?}"),
+            }
+        }
+    });
+    service
+        .guestd
+        .wait_connected(sid, WAIT)
+        .await
+        .expect("connected");
+    let mut follower = service.guestd.attach(sid, "e-run").await.expect("attach");
+    assert!(matches!(
+        follower.next_event().await,
+        Some(ExecEvent::Output { .. })
+    ));
+
+    let output = service.exec_output(sid, "e-run", 64).await.expect("output");
+    assert_eq!(output.text, "dang chay");
+    assert!(!output.truncated);
+    assert_eq!(output.state, VmExecState::Running);
+    let short = service.guestd.tail(sid, "e-run", 4).expect("tail");
+    assert_eq!(short, b"chay");
+    guest.await.expect("guest không panic");
+    service.guestd.unregister_session(sid).await;
+}

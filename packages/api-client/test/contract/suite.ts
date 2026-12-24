@@ -484,6 +484,15 @@ const SCENARIOS: Scenario[] = [
       await worker.resume({ worker_id });
       await until(() => screen.worker(worker_id).state !== "paused", "tiếp tục");
 
+      for (const refused of [
+        { place: { type: "vm", vm_id: "may-khac" } },
+        { runner: "codex", place: { type: "vm", vm_id: "default" } },
+      ] as const) {
+        await expect(
+          worker.reassign({ worker_id: second.worker_id, ...refused }),
+        ).rejects.toMatchObject({ code: "unsupported", details: { field: "place" } });
+      }
+
       const model_ref = { provider_id: first.model_ref.provider_id, model_id: "other-model" };
       const next = await worker.reassign({ worker_id: second.worker_id, model_ref });
       expect(next).toMatchObject({ task_id: second.task_id, runner: second.runner, model_ref });
@@ -604,6 +613,29 @@ const SCENARIOS: Scenario[] = [
       expect(mine[0]?.type).toBe("session.created");
       expect(mine.at(-1)?.type).toBe("session.deleted");
       expect(mine.some((event) => event.type === "session.updated")).toBe(true);
+    },
+  },
+  {
+    name: "tin đầu đặt tên cho phiên chưa có tên",
+    needs: ["session.create", "session.get", "session.rename", "turn.start"],
+    async run(context) {
+      const { api } = context;
+      const title = async (session_id: string) =>
+        (await api.session.get({ session_id })).session.title;
+
+      const unnamed = await newSession(context);
+      expect(await title(unnamed)).toBeUndefined();
+      const screen = await follow(context, unnamed);
+      const first = await say(api, unnamed, PROMPTS.chat);
+      expect(await title(unnamed)).toBe(PROMPTS.chat);
+      expect(await screen.ended(first.turn.turn_id)).toBe("completed");
+
+      const named = await newSession(context);
+      await api.session.rename({ session_id: named, title: "Tên đã đặt" });
+      const other = await follow(context, named);
+      const second = await say(api, named, PROMPTS.chat);
+      expect(await other.ended(second.turn.turn_id)).toBe("completed");
+      expect(await title(named)).toBe("Tên đã đặt");
     },
   },
   {

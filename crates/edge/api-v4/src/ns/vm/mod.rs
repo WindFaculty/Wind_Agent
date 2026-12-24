@@ -1,8 +1,10 @@
-//! Virtual machines: `vm.*` for any one machine, `vm.shared.*` for the one
-//! that sessions share.
+//! Virtual machines: `vm.*` for any one machine, `vm.shared.*` for what only
+//! the machine that sessions share can do.
 //!
 //! A [`VmId`] is the session id for the machine of a session, else the name of
 //! the machine; `host` is the computer itself. Topic `vm:<vm_id>` follows one.
+//! The shared machine is one item of `vm.list`, under its name; its sessions are
+//! not machines, and its activity says which of them did what.
 
 mod activity;
 mod display;

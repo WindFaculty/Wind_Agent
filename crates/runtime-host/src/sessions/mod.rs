@@ -79,7 +79,7 @@ pub struct Sessions {
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).
-    pub git: Arc<crate::git::GitService>,
+    pub git: Arc<windagent_scm::Scm>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,

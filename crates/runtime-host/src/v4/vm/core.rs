@@ -179,8 +179,7 @@ fn build_standalone_status(
     }
 }
 
-/// Trạng thái một máy theo `vm_id`; `host` và máy dùng chung không có trạng
-/// thái ở đây.
+/// Trạng thái một máy theo `vm_id`; `host` không có trạng thái ở đây.
 pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatus> {
     if vm_id == "host" {
         return Err(error::unsupported(
@@ -192,10 +191,7 @@ pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatu
         return Ok(standalone_status(bridge, &machine).await);
     }
     if shared::is_machine_name(&bridge.state, vm_id) {
-        return Err(error::unsupported(
-            "vm_id",
-            "Đây là máy ảo dùng chung; hãy xem trạng thái bằng `vm.shared.status`.",
-        ));
+        return shared::status(bridge, vm_id).await;
     }
     let status: p::VmStatusResult = bridge
         .v3("vm/status", &json!({ "session_id": vm_id }))
@@ -277,24 +273,37 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
         .map(|(id, _, _)| id)
         .collect();
     let manager = Arc::clone(bridge.state.vm.manager());
-    let filtered = tokio::task::spawn_blocking(move || {
+    let (filtered, shared_used) = tokio::task::spawn_blocking(move || {
         let mut kept = Vec::new();
+        let mut shared_used = None;
         for candidate in candidates {
-            let loaded_here = loaded.contains(&candidate.id);
-            let proxy = candidate
+            let in_shared = candidate
                 .log_path
                 .as_deref()
                 .is_some_and(|path| crate::vm::session::has_proxy_metadata(Path::new(path)));
-            let has_record =
-                !loaded_here && !proxy && manager.record(&candidate.id).ok().flatten().is_some();
-            if loaded_here || proxy || has_record {
+            if in_shared {
+                shared_used = shared_used.max(Some(candidate.updated));
+            } else if loaded.contains(&candidate.id)
+                || manager.record(&candidate.id).ok().flatten().is_some()
+            {
                 kept.push(candidate);
             }
         }
-        kept
+        (kept, shared_used)
     })
     .await
     .map_err(error::internal)?;
+    // Với một workspace thì chỉ khi có phiên của nó chạy trong máy dùng chung.
+    if params.workspace_id.is_none() || shared_used.is_some() {
+        let name = shared::name(bridge);
+        seen.insert(name.clone());
+        rows.push(ListRow {
+            vm_id: name,
+            title: Some(shared::TITLE.to_owned()),
+            updated_ms: shared_used.unwrap_or(0),
+            machine: None,
+        });
+    }
     for candidate in filtered {
         if !seen.insert(candidate.id.clone()) {
             continue;
@@ -448,6 +457,9 @@ async fn start(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatu
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         return start_standalone(bridge, machine).await;
     }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return shared::start(bridge, &vm_id).await;
+    }
     if vm_id == "host" {
         return Err(not_session());
     }
@@ -457,7 +469,7 @@ async fn start(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatu
     if crate::vm::session::has_proxy_metadata(actor.session.log_path()) {
         return Err(error::unsupported(
             "vm_id",
-            "Phiên này chạy trong máy ảo dùng chung; hãy khởi động máy ảo bằng `vm.shared.start`.",
+            "Phiên này chạy trong máy ảo dùng chung; hãy khởi động máy đó.",
         ));
     }
     let started = bridge
@@ -553,6 +565,9 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return shared::stop(bridge, &vm_id, false).await;
+    }
     if vm_id == "host" {
         return Err(not_session());
     }
@@ -578,6 +593,9 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
+    }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return shared::stop(bridge, &vm_id, true).await;
     }
     if vm_id == "host" {
         return Err(not_session());
@@ -609,6 +627,12 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
         bridge.vm.publish_deleted(bridge, &vm_id);
         let _ = machine;
         return Ok(Empty {});
+    }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return Err(error::unsupported(
+            "vm_id",
+            "Máy ảo dùng chung không xóa được; hãy tắt máy hoặc dọn thư mục của phiên cũ.",
+        ));
     }
     if vm_id == "host" {
         return Err(not_session());

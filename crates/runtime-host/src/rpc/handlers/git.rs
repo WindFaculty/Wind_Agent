@@ -18,10 +18,11 @@ use windagent_protocol::v3::{
 };
 
 use super::{HostContext, require_workspace};
-use crate::git::{GitError, ops};
 use crate::git_sessions;
+use crate::ports::scm::ops;
 use crate::rpc::Router;
 use crate::sessions::WorkspaceActor;
+use windagent_types::Failure;
 
 pub(crate) fn register(router: &mut Router) {
     router.register_detailed(GIT_STATUS, "workspace", |ctx, params| {
@@ -59,22 +60,26 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-fn to_rpc(error: GitError) -> RpcError {
+fn to_rpc(error: Failure) -> RpcError {
     let code = error.code;
     RpcError {
         code: code.rpc_code(),
-        message: error.message,
+        message: error.message.into(),
         data: code,
     }
 }
 
 fn parse_git<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
-    serde_json::from_value(params)
-        .map_err(|error| to_rpc(GitError::invalid(format!("Tham số không hợp lệ: {error}"))))
+    serde_json::from_value(params).map_err(|error| {
+        to_rpc(Failure::new(
+            ErrorCode::InvalidParams,
+            format!("Tham số không hợp lệ: {error}"),
+        ))
+    })
 }
 
 fn to_json<T: Serialize>(value: T) -> Result<Value, RpcError> {
-    serde_json::to_value(value).map_err(|_| to_rpc(GitError::from(ErrorCode::Internal)))
+    serde_json::to_value(value).map_err(|_| to_rpc(Failure::from(ErrorCode::Internal)))
 }
 
 async fn workspace(
@@ -83,7 +88,7 @@ async fn workspace(
 ) -> Result<Arc<WorkspaceActor>, RpcError> {
     require_workspace(state, workspace_id)
         .await
-        .map_err(|code| to_rpc(GitError::from(code)))
+        .map_err(|code| to_rpc(Failure::from(code)))
 }
 
 async fn status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -96,7 +101,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError>
         &workspace.workspace,
     )
     .await;
-    to_json(GitStatusResult::from(result))
+    to_json(GitStatusResult::from_scm(result))
 }
 
 async fn commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -111,7 +116,7 @@ async fn commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError>
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitCommitResult::from(result))
+    to_json(GitCommitResult::from_scm(result))
 }
 
 async fn push(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -127,7 +132,7 @@ async fn push(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitPushResult::from(result))
+    to_json(GitPushResult::from_scm(result))
 }
 
 async fn continue_operation(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -141,7 +146,7 @@ async fn continue_operation(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitContinueResult::from(result))
+    to_json(GitContinueResult::from_scm(result))
 }
 
 async fn generate_commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -156,7 +161,7 @@ async fn generate_commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitGenerateCommitResult::from(result))
+    to_json(GitGenerateCommitResult::from_scm(result))
 }
 
 async fn generate_pr(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -174,7 +179,7 @@ async fn generate_pr(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitGeneratePrResult::from(result))
+    to_json(GitGeneratePrResult::from_scm(result))
 }
 
 async fn fix_commit_failure(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -184,7 +189,7 @@ async fn fix_commit_failure(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     let result = git_sessions::open_hook_fix_session(state, &workspace, params.model_ref.as_ref())
         .await
         .map_err(to_rpc)?;
-    to_json(GitAiSessionResult::from(result))
+    to_json(GitAiSessionResult::from_scm(result))
 }
 
 async fn resolve_conflicts(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -200,7 +205,7 @@ async fn resolve_conflicts(ctx: Arc<HostContext>, params: Value) -> Result<Value
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitAiSessionResult::from(result))
+    to_json(GitAiSessionResult::from_scm(result))
 }
 
 async fn ci_failures(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -212,7 +217,7 @@ async fn ci_failures(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .map(|value| u32::try_from(value.get()).unwrap_or(u32::MAX));
     let result =
         ops::ci_failures(state.models().base().as_ref(), &workspace.workspace, limit).await;
-    to_json(GitCiFailuresResult::from(result))
+    to_json(GitCiFailuresResult::from_scm(result))
 }
 
 async fn ci_log(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -226,7 +231,7 @@ async fn ci_log(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError>
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitCiLogResult::from(result))
+    to_json(GitCiLogResult::from_scm(result))
 }
 
 async fn ci_fix_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
@@ -244,11 +249,16 @@ async fn ci_fix_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     )
     .await
     .map_err(to_rpc)?;
-    to_json(GitCiFixResult::from(result))
+    to_json(GitCiFixResult::from_scm(result))
 }
 
-impl From<crate::git::types::Status> for GitStatusResult {
-    fn from(value: crate::git::types::Status) -> Self {
+/// Explicit conversions from the domain results into protocol DTOs.
+trait FromScm<T> {
+    fn from_scm(value: T) -> Self;
+}
+
+impl FromScm<windagent_scm::types::Status> for GitStatusResult {
+    fn from_scm(value: windagent_scm::types::Status) -> Self {
         Self {
             workspace_id: value.workspace_id,
             is_repo: value.is_repo,
@@ -269,8 +279,8 @@ impl From<crate::git::types::Status> for GitStatusResult {
     }
 }
 
-impl From<crate::git::types::Commit> for GitCommitResult {
-    fn from(value: crate::git::types::Commit) -> Self {
+impl FromScm<windagent_scm::types::Commit> for GitCommitResult {
+    fn from_scm(value: windagent_scm::types::Commit) -> Self {
         Self {
             ok: value.ok,
             commit_sha: value.commit_sha,
@@ -284,8 +294,8 @@ impl From<crate::git::types::Commit> for GitCommitResult {
     }
 }
 
-impl From<crate::git::types::Push> for GitPushResult {
-    fn from(value: crate::git::types::Push) -> Self {
+impl FromScm<windagent_scm::types::Push> for GitPushResult {
+    fn from_scm(value: windagent_scm::types::Push) -> Self {
         Self {
             ok: value.ok,
             rejected: value.rejected,
@@ -296,8 +306,8 @@ impl From<crate::git::types::Push> for GitPushResult {
     }
 }
 
-impl From<crate::git::types::Continue> for GitContinueResult {
-    fn from(value: crate::git::types::Continue) -> Self {
+impl FromScm<windagent_scm::types::Continue> for GitContinueResult {
+    fn from_scm(value: windagent_scm::types::Continue) -> Self {
         Self {
             ok: value.ok,
             operation: value.operation,
@@ -309,8 +319,8 @@ impl From<crate::git::types::Continue> for GitContinueResult {
     }
 }
 
-impl From<crate::git::types::GeneratedCommit> for GitGenerateCommitResult {
-    fn from(value: crate::git::types::GeneratedCommit) -> Self {
+impl FromScm<windagent_scm::types::GeneratedCommit> for GitGenerateCommitResult {
+    fn from_scm(value: windagent_scm::types::GeneratedCommit) -> Self {
         Self {
             message: value.message,
             prompt: value.prompt,
@@ -320,8 +330,8 @@ impl From<crate::git::types::GeneratedCommit> for GitGenerateCommitResult {
     }
 }
 
-impl From<crate::git::types::GeneratedPr> for GitGeneratePrResult {
-    fn from(value: crate::git::types::GeneratedPr) -> Self {
+impl FromScm<windagent_scm::types::GeneratedPr> for GitGeneratePrResult {
+    fn from_scm(value: windagent_scm::types::GeneratedPr) -> Self {
         Self {
             title: value.title,
             body: value.body,
@@ -332,8 +342,8 @@ impl From<crate::git::types::GeneratedPr> for GitGeneratePrResult {
     }
 }
 
-impl From<crate::git::types::AiSession> for GitAiSessionResult {
-    fn from(value: crate::git::types::AiSession) -> Self {
+impl FromScm<windagent_scm::types::AiSession> for GitAiSessionResult {
+    fn from_scm(value: windagent_scm::types::AiSession) -> Self {
         Self {
             session_id: value.session_id,
             turn_id: value.turn_id,
@@ -344,8 +354,8 @@ impl From<crate::git::types::AiSession> for GitAiSessionResult {
     }
 }
 
-impl From<crate::git::types::CiFailures> for GitCiFailuresResult {
-    fn from(value: crate::git::types::CiFailures) -> Self {
+impl FromScm<windagent_scm::types::CiFailures> for GitCiFailuresResult {
+    fn from_scm(value: windagent_scm::types::CiFailures) -> Self {
         Self {
             available: value.available,
             error: value.error,
@@ -354,8 +364,8 @@ impl From<crate::git::types::CiFailures> for GitCiFailuresResult {
     }
 }
 
-impl From<crate::git::types::CiLog> for GitCiLogResult {
-    fn from(value: crate::git::types::CiLog) -> Self {
+impl FromScm<windagent_scm::types::CiLog> for GitCiLogResult {
+    fn from_scm(value: windagent_scm::types::CiLog) -> Self {
         Self {
             ok: value.ok,
             output: value.output,
@@ -364,8 +374,8 @@ impl From<crate::git::types::CiLog> for GitCiLogResult {
     }
 }
 
-impl From<crate::git::types::CiFixTask> for GitCiFixResult {
-    fn from(value: crate::git::types::CiFixTask) -> Self {
+impl FromScm<windagent_scm::types::CiFixTask> for GitCiFixResult {
+    fn from_scm(value: windagent_scm::types::CiFixTask) -> Self {
         Self {
             session_id: value.session_id,
             run_id: value.run_id,

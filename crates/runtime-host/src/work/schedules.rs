@@ -1,14 +1,13 @@
 //! Schedules: what runs when, and turning a due time into one queued run.
 
-use super::runs::{RunRow, active_run_in, insert_run_sql};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{
-        EmployeeId, ModelRef, RunId, RunIsolation, RunState, Schedule, ScheduleId, SchedulePolicy,
-        ScheduleTrigger, SessionMode, SessionReuse, TaskKind, WorkspaceId,
-    },
-};
+use windagent_company_api::TaskKind;
+use windagent_redaction::redact_secrets;
+use windagent_run::{InsertRunOutcome, RunRow, active_run, insert_run};
+use windagent_run_api::{MergeState, RunIsolation};
+use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
+use windagent_session_api::SessionMode;
+use windagent_types::{EmployeeId, ModelRef, RunId, RunState, ScheduleId, WorkspaceId};
 
 use super::*;
 
@@ -131,6 +130,53 @@ pub struct ScheduleRow {
 }
 
 impl ScheduleRow {
+    /// Snapshot of the schedule configuration at materialize time.
+    pub fn queued_run(
+        &self,
+        run_id: RunId,
+        due_at_ms: i64,
+        catch_up: bool,
+        queue_order_at_ms: i64,
+    ) -> RunRow {
+        RunRow {
+            id: run_id,
+            schedule_id: self.id.clone(),
+            workspace_id: self.workspace_id.clone(),
+            state: RunState::Queued,
+            due_at_ms,
+            catch_up,
+            session_id: None,
+            attempt: 1,
+            claim_token: None,
+            pending_approval: None,
+            preapproved_keys: Vec::new(),
+            queue_order_at_ms,
+            prompt: self.prompt.clone(),
+            model_ref: self.model_ref.clone(),
+            mode: self.mode,
+            isolation: self.isolation,
+            delegate_agents: self.delegate_agents.clone(),
+            mcp_servers: self.mcp_servers.clone(),
+            per_run_max_turns: self.per_run_max_turns,
+            per_run_max_tokens: self.per_run_max_tokens,
+            per_run_timeout_secs: self.per_run_timeout_secs,
+            lease_expires_at_ms: None,
+            heartbeat_at_ms: None,
+            checkpoint_id: None,
+            summary_item_id: None,
+            worktree_id: None,
+            changeset_id: None,
+            merge_state: MergeState::None,
+            turns_used: 0,
+            tokens_used: 0,
+            spent_usd: "0".to_string(),
+            stop_reason: None,
+            error: None,
+            started_at_ms: None,
+            finished_at_ms: None,
+        }
+    }
+
     /// Wire DTO; `warnings` is derived server-side from the prompt
     /// (DES-G5-302, SEC-G5-109) and never stored.
     pub fn to_dto(&self) -> Schedule {
@@ -303,6 +349,20 @@ pub(super) fn write_schedule(conn: &Connection, row: &ScheduleRow) -> StoreResul
 }
 
 impl WorkStore {
+    /// See [`RunLedger::insert_run_now`].
+    pub fn insert_run_now(&self, run: &RunRow) -> StoreResult<InsertRunOutcome> {
+        self.runs
+            .insert_run_now(run, |conn, id| Ok(schedule_by_id(conn, id)?.is_some()))
+    }
+
+    /// See [`RunLedger::eligible_queued`].
+    pub fn eligible_queued(&self) -> StoreResult<Vec<RunRow>> {
+        self.runs.eligible_queued(|conn, id| {
+            let schedule = schedule_by_id(conn, id)?;
+            Ok(schedule.is_some_and(|schedule| schedule.enabled && !schedule.paused))
+        })
+    }
+
     pub fn insert_schedule(&self, row: &ScheduleRow) -> StoreResult<()> {
         let conn = self.lock()?;
         write_schedule(&conn, row)
@@ -511,7 +571,7 @@ impl WorkStore {
             tx.commit()?;
             return Ok(Ok(MaterializeOutcome::Skipped));
         }
-        if active_run_in(&tx, schedule_id)?.is_some() {
+        if active_run(&tx, schedule_id)?.is_some() {
             let changed = tx.execute(
                 "UPDATE schedules SET next_run_at_ms=?2, skipped_count=?3, \
                  updated_at_ms=?4 WHERE id=?1 AND next_run_at_ms=?5",
@@ -529,7 +589,7 @@ impl WorkStore {
             tx.commit()?;
             return Ok(Ok(MaterializeOutcome::Skipped));
         }
-        let run = RunRow::from_schedule(&schedule, run_id, fired, catch_up, wall);
+        let run = schedule.queued_run(run_id, fired, catch_up, wall);
         let changed = tx.execute(
             "UPDATE schedules SET next_run_at_ms=?2, run_count=?3, \
              last_run_at_ms=?4, updated_at_ms=?4, runs_today=?6, runs_day_key=?7 \
@@ -547,7 +607,7 @@ impl WorkStore {
         if changed != 1 {
             return Ok(Ok(MaterializeOutcome::NotDue));
         }
-        insert_run_sql(&tx, &run)?;
+        insert_run(&tx, &run)?;
         tx.commit()?;
         Ok(Ok(MaterializeOutcome::Materialized(Box::new(run))))
     }

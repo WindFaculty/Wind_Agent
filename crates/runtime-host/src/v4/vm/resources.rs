@@ -11,7 +11,7 @@ use windagent_rpc::Router;
 use super::super::{Bridge, Result, error};
 use super::core::{invalid_state, standalone_status, status_of};
 use super::store::{StandaloneMachine, network_name, now};
-use super::{convert, not_session};
+use super::{convert, not_session, shared};
 
 pub fn register(router: &mut Router<Bridge>) {
     router
@@ -70,6 +70,16 @@ pub(super) async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> R
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
     }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        validate_values(params.vcpu, params.ram_mib.get(), None)?;
+        return shared::resize(
+            bridge,
+            &vm_id,
+            Some(params.vcpu),
+            Some(params.ram_mib.get()),
+        )
+        .await;
+    }
     if vm_id == "host" {
         return Err(not_session());
     }
@@ -118,6 +128,9 @@ pub(super) async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Resu
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         return Ok(standalone_resources(bridge, &machine).await);
     }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return shared::resources(bridge, &vm_id).await;
+    }
     if vm_id == "host" {
         return Err(not_session());
     }
@@ -155,6 +168,25 @@ pub(super) async fn resource_set(
     }
     if vm_id == "host" {
         return Err(not_session());
+    }
+    if params.session_id.is_none() && shared::is_machine_name(&bridge.state, &vm_id) {
+        crate::rpc::handlers::persist_shared_autoscale(
+            &bridge.state,
+            params.autoscale_cpu,
+            params.autoscale_memory,
+        )
+        .await
+        .map_err(error::from_code)?;
+        if params.vcpu.is_some() || params.memory_mib.is_some() {
+            let memory = params.memory_mib.map(|value| value.get());
+            shared::resize(bridge, &vm_id, params.vcpu, memory).await?;
+        }
+        let resources = shared::resources(bridge, &vm_id).await?;
+        bridge.hub.publish::<q::VmTopic>(
+            Some(&vm_id),
+            &q::VmEvent::ResourceUpdated(resources.clone()),
+        );
+        return Ok(resources);
     }
     let session_id = params
         .session_id
@@ -198,6 +230,12 @@ pub(super) async fn network_set(
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
+    }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        return Err(error::unsupported(
+            "preset",
+            "Máy ảo dùng chung luôn có Internet và chặn mạng nội bộ; hãy dùng máy riêng để đổi mạng.",
+        ));
     }
     if vm_id == "host" {
         return Err(not_session());

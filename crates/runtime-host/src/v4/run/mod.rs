@@ -14,7 +14,7 @@ use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
 use crate::scheduler::SchedulerError;
-use crate::work::runs::RunRow;
+use windagent_run::RunRow;
 
 pub use feed::RunFeed;
 

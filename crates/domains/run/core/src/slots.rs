@@ -7,7 +7,7 @@ use windagent_orchestration_api::OrchDispatch;
 use windagent_setting_api::HostSettings;
 use windagent_types::{OrchDispatchId, RunId};
 
-use crate::work::runs::RunRow;
+use crate::ledger::RunRow;
 
 /// Which queue owns a parallel slot (observability + tests).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -272,7 +272,11 @@ mod tests {
 
     #[test]
     fn effective_parallel_cap_applies_orchestration_cap_only_when_enabled() {
-        let mut settings = crate::base::settings::default_settings();
+        let mut settings: HostSettings = serde_json::from_value(serde_json::json!({
+            "max_steps": 100, "command_timeout_s": 120, "deny_path_globs": [],
+            "deny_command_prefixes": [], "external_agents": [], "acp_agents": [], "budgets": [], "rate_limits": []
+        }))
+        .expect("settings");
         settings.background = Some(BackgroundSettings {
             max_parallel_runs: SafeU64::new(4),
             ..Default::default()

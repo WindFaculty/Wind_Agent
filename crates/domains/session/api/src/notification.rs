@@ -11,8 +11,8 @@ use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy, VerdictKind,
 };
 use windagent_types::{
-    CallId, ChangeSetId, ContentRef, ItemId, ModelId, ModelRef, ProviderId, RequestId, SafeU64,
-    SessionId, ToolCallId, TurnId, optional,
+    CallId, ChangeSetId, ContentRef, Event, ItemId, ModelId, ModelRef, ProviderId, RequestId,
+    SafeU64, SessionId, ToolCallId, TurnId, optional,
 };
 use windagent_workspace_api::{ChangeSetFileChange, ChangeSource};
 
@@ -419,3 +419,5 @@ pub struct SessionUpdateNotification {
     pub seq: SafeU64,
     pub update: SessionUpdate,
 }
+
+impl Event for SessionUpdateNotification {}

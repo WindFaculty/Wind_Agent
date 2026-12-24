@@ -6157,7 +6157,10 @@ name = "windagent-db"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6205,6 +6208,14 @@ version = "0.1.0"
 dependencies = [
  "tempfile",
  "uuid",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-events"
+version = "0.1.0"
+dependencies = [
+ "tokio",
  "windagent-types",
 ]
 
@@ -6272,6 +6283,7 @@ dependencies = [
  "windagent-agent-api",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-orchestration-api",
  "windagent-policy",
  "windagent-redaction",
  "windagent-session-api",
@@ -6473,6 +6485,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-run"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windagent-db",
+ "windagent-orchestration-api",
+ "windagent-run-api",
+ "windagent-scm-api",
+ "windagent-session-api",
+ "windagent-setting-api",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-run-api"
 version = "0.1.0"
 dependencies = [
@@ -6522,9 +6550,11 @@ dependencies = [
  "windagent-code-api",
  "windagent-codegraph",
  "windagent-company-api",
+ "windagent-db",
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-disk",
+ "windagent-events",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
@@ -6542,9 +6572,11 @@ dependencies = [
  "windagent-protocol",
  "windagent-redaction",
  "windagent-rpc",
+ "windagent-run",
  "windagent-run-api",
  "windagent-runtime-host",
  "windagent-schedule-api",
+ "windagent-scm",
  "windagent-scm-api",
  "windagent-session-api",
  "windagent-setting-api",
@@ -6574,6 +6606,23 @@ dependencies = [
  "windagent-orchestration-api",
  "windagent-run-api",
  "windagent-session-api",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-scm"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-clock",
+ "windagent-platform",
+ "windagent-scm-api",
  "windagent-types",
 ]
 

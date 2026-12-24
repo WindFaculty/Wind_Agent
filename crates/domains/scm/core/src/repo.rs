@@ -1,33 +1,87 @@
 //! Git commands that administer the worktrees of a repository.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use windagent_agent::exec::{RunSpec, Shell, run_command};
+use windagent_platform::supervisor::{ProcessSupervisor, ShortLivedSpec, ShortLivedStatus};
 
-use super::GitService;
+use crate::service::Scm;
 
-pub(crate) async fn run_git(
+const HEAD_BYTES: usize = 32 * 1024;
+const TAIL_BYTES: usize = 32 * 1024;
+
+/// Status of a worktree-administration Git command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunStatus {
+    Exited { code: i32 },
+    TimedOut,
+    Cancelled,
+}
+
+/// Bounded stdout/stderr result of a worktree-administration Git command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandResult {
+    pub status: RunStatus,
+    pub exit_code: Option<i32>,
+    pub head: String,
+    pub tail: String,
+    pub truncated: bool,
+}
+
+/// Runs a worktree-administration Git command through the foundation process
+/// supervisor (Job Object, no window, timeout, cancellation).
+pub async fn run_git(
     root: &Path,
     args: &[&str],
     cancel: CancellationToken,
-) -> Result<windagent_agent::CommandResult, String> {
-    let quoted: Vec<String> = args
-        .iter()
-        .map(|arg| format!("'{}'", arg.replace('\'', "''")))
-        .collect();
-    let command = format!("git {}", quoted.join(" "));
-    let mut spec = RunSpec::new(command, Shell::Pwsh, root.to_path_buf());
-    spec.timeout = Duration::from_secs(120);
-    run_command(spec, None, cancel, |_| {})
+) -> Result<CommandResult, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let run_id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
+    let spec = ShortLivedSpec::hook(
+        "scm",
+        run_id,
+        "git",
+        args.iter().map(|arg| (*arg).to_string()).collect(),
+        Duration::from_secs(120),
+    )
+    .with_cwd(root.to_path_buf())
+    .with_cancel(cancel);
+    let output = ProcessSupervisor::new()
+        .run_short_lived(spec)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    let status = match output.status {
+        ShortLivedStatus::Exited { code } => RunStatus::Exited { code },
+        ShortLivedStatus::TimedOut => RunStatus::TimedOut,
+        ShortLivedStatus::Cancelled => RunStatus::Cancelled,
+    };
+    let mut text = output.stdout;
+    if !output.stderr_tail.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&output.stderr_tail);
+    }
+    let bytes = text.as_bytes();
+    let head_len = bytes.len().min(HEAD_BYTES);
+    let tail_len = bytes.len().saturating_sub(head_len).min(TAIL_BYTES);
+    let head = String::from_utf8_lossy(&bytes[..head_len]).into_owned();
+    let tail = String::from_utf8_lossy(&bytes[bytes.len() - tail_len..]).into_owned();
+    let truncated = bytes.len() > head_len + tail_len || output.stdout_truncated;
+    Ok(CommandResult {
+        status,
+        exit_code: output.exit_code,
+        head,
+        tail,
+        truncated,
+    })
 }
 
 /// Resolves the common git directory from the filesystem without spawning a
 /// shell: `.git` (directory or `gitdir:` file) + optional `commondir`.
-pub(crate) fn common_dir_from_fs(path: &Path) -> Option<PathBuf> {
+pub fn common_dir_from_fs(path: &Path) -> Option<PathBuf> {
     let dotgit = path.join(".git");
     let git_dir = if dotgit.is_dir() {
         dotgit
@@ -70,7 +124,7 @@ pub(crate) fn common_dir_from_fs(path: &Path) -> Option<PathBuf> {
 /// canonicalized `--git-common-dir` (the same path from the main checkout and
 /// from any linked worktree of it). Used to serialize git worktree admin
 /// mutations per repository.
-pub(crate) async fn worktree_repo_key(path: &Path) -> PathBuf {
+pub async fn worktree_repo_key(path: &Path) -> PathBuf {
     // Fast path avoids two extra PowerShell + git start-ups on every worktree
     // create/remove (and keeps the per-repo lock key stable under load).
     if let Some(key) = common_dir_from_fs(path) {
@@ -105,10 +159,7 @@ pub(crate) async fn worktree_repo_key(path: &Path) -> PathBuf {
 /// per repository. Git itself is not safe when several `git worktree add`
 /// run concurrently on one repository: one add can read another in-progress
 /// `.git/worktrees/<id>/commondir` and fail with `failed to read ... commondir`.
-pub(crate) async fn lock_worktree_repo(
-    service: &GitService,
-    path: &Path,
-) -> tokio::sync::OwnedMutexGuard<()> {
+pub async fn lock_worktree_repo(service: &Scm, path: &Path) -> tokio::sync::OwnedMutexGuard<()> {
     let key = worktree_repo_key(path).await;
     service.lock_root(&key).await
 }

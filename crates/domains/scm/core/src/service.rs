@@ -1,5 +1,4 @@
 //! Host-side Git operations and AI-assisted Git features (TASK-ORCH-019).
-#![allow(clippy::result_large_err)]
 //!
 //! The pure helpers (`exec`, `template`, `prompt`, `ai`, `ci`) live here so
 //! unit tests need no host; `rpc/handlers/git.rs` maps them to protocol v3
@@ -10,87 +9,62 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use serde_json::Value;
+use windagent_clock::now_ms;
 use windagent_scm_api::{
     GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry, GitOperationKind,
     GitPushMode,
 };
-use windagent_store::eventlog::now_ms;
-use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
+use windagent_types::{ErrorCode, Failure, SafeU64, WorkspaceId};
 
-use crate::base::Base;
+use crate::exec;
+use crate::host::ScmHost;
+use crate::types::{Commit, Continue, Push, Status};
 
-use self::types::{Commit, Continue, Push, Status};
-
-pub mod ai;
-pub mod ci;
-pub mod exec;
-pub(crate) mod ops;
-pub mod prompt;
-pub(crate) mod repo;
-pub mod template;
-pub(crate) mod types;
-
-/// Error carrying the protocol code and a user-facing message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitError {
-    pub code: ErrorCode,
-    pub message: String,
+pub(crate) fn invalid(message: impl Into<Box<str>>) -> Failure {
+    Failure::new(ErrorCode::InvalidParams, message)
 }
 
-impl GitError {
-    #[must_use]
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-
-    #[must_use]
-    pub fn invalid(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::InvalidParams, message)
-    }
-
-    #[must_use]
-    pub fn internal(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Internal, message)
-    }
-}
-
-impl From<ErrorCode> for GitError {
-    fn from(code: ErrorCode) -> Self {
-        let message = code.as_str().to_string();
-        Self::new(code, message)
-    }
-}
-
-impl From<windagent_agent::SessionError> for GitError {
-    fn from(error: windagent_agent::SessionError) -> Self {
-        Self::new(error.code(), error.to_string())
-    }
+pub(crate) fn internal(message: impl Into<Box<str>>) -> Failure {
+    Failure::new(ErrorCode::Internal, message)
 }
 
 /// Cached failure of the most recent commit attempt for one repository root.
 #[derive(Debug, Clone)]
-pub(crate) struct CachedCommitFailure {
-    pub(crate) message: String,
-    pub(crate) output: String,
-    pub(crate) staged_files: Vec<GitFileEntry>,
-    pub(crate) created_ms: SafeU64,
+pub struct CachedCommitFailure {
+    pub message: String,
+    pub output: String,
+    pub staged_files: Vec<GitFileEntry>,
+    pub created_ms: SafeU64,
 }
 
-/// Per-host Git coordination state: mutation locks per root and the last
-/// commit failure per root (used by "Fix with AI"). Ephemeral by design.
-#[derive(Default)]
-pub struct GitService {
+/// Per-host Git coordination state: mutation locks per root, the last commit
+/// failure per root (used by "Fix with AI") and the host answers the domain
+/// needs.
+pub struct Scm {
+    host: Arc<dyn ScmHost>,
     locks: StdMutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     failures: StdMutex<HashMap<PathBuf, CachedCommitFailure>>,
 }
 
-impl GitService {
+impl Scm {
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn open<H: ScmHost + 'static>(host: Arc<H>) -> Arc<Self> {
+        Arc::new(Self {
+            host: host as Arc<dyn ScmHost>,
+            locks: StdMutex::default(),
+            failures: StdMutex::default(),
+        })
+    }
+
+    #[must_use]
+    pub fn host(&self) -> &Arc<dyn ScmHost> {
+        &self.host
+    }
+
+    /// The Git command timeout from the host settings, clamped like before.
+    #[must_use]
+    pub fn timeout_s(&self) -> u64 {
+        self.host.config().command_timeout_s.clamp(1, 1800)
     }
 
     /// Serializes Git mutations per repository root.
@@ -123,7 +97,7 @@ impl GitService {
             .remove(root);
     }
 
-    pub(crate) fn cached_failure(&self, root: &Path) -> Option<CachedCommitFailure> {
+    pub fn cached_failure(&self, root: &Path) -> Option<CachedCommitFailure> {
         self.failures
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -139,21 +113,47 @@ impl GitService {
                 created_ms: failure.created_ms,
             })
     }
+
+    pub async fn status(&self, workspace_id: WorkspaceId, root: &Path) -> Status {
+        let timeout_s = self.timeout_s();
+        status(self, workspace_id, root, timeout_s).await
+    }
+
+    pub async fn commit(&self, root: &Path, message: &str) -> Result<Commit, Failure> {
+        let timeout_s = self.timeout_s();
+        commit(self, root, message, timeout_s).await
+    }
+
+    pub async fn push(
+        &self,
+        root: &Path,
+        mode: GitPushMode,
+        confirm: bool,
+    ) -> Result<Push, Failure> {
+        let timeout_s = self.timeout_s();
+        push(self, root, mode, confirm, timeout_s).await
+    }
+
+    pub async fn continue_operation(
+        &self,
+        workspace_id: WorkspaceId,
+        root: &Path,
+    ) -> Result<Continue, Failure> {
+        let timeout_s = self.timeout_s();
+        continue_operation(self, workspace_id, root, timeout_s).await
+    }
+
+    pub async fn uncommitted_files(&self, root: &Path) -> Vec<String> {
+        let timeout_s = self.timeout_s();
+        uncommitted_files(root, timeout_s).await
+    }
 }
 
 pub(crate) fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
 }
 
-pub(crate) fn git_timeout_s(state: &Base) -> u64 {
-    state
-        .settings_snapshot()
-        .command_timeout_s
-        .get()
-        .clamp(1, 1800)
-}
-
-pub(crate) fn operation_key(operation: GitOperationKind) -> &'static str {
+pub fn operation_key(operation: GitOperationKind) -> &'static str {
     match operation {
         GitOperationKind::Merge => "merge",
         GitOperationKind::Rebase => "rebase",
@@ -163,7 +163,7 @@ pub(crate) fn operation_key(operation: GitOperationKind) -> &'static str {
     }
 }
 
-pub(crate) fn conflict_kind_key(kind: GitConflictKind) -> &'static str {
+pub fn conflict_kind_key(kind: GitConflictKind) -> &'static str {
     match kind {
         GitConflictKind::BothModified => "both_modified",
         GitConflictKind::BothAdded => "both_added",
@@ -294,7 +294,7 @@ async fn rev_parse(root: &Path, args: &[&str], timeout_s: u64) -> Option<String>
 }
 
 /// Detects a paused merge/rebase/cherry-pick/revert/am from git-dir markers.
-pub(crate) async fn detect_operation(root: &Path, timeout_s: u64) -> Option<GitOperationKind> {
+pub async fn detect_operation(root: &Path, timeout_s: u64) -> Option<GitOperationKind> {
     let git_dir = rev_parse(root, &["rev-parse", "--git-dir"], timeout_s).await?;
     let git_dir = PathBuf::from(git_dir);
     let git_dir = if git_dir.is_absolute() {
@@ -323,13 +323,13 @@ pub(crate) async fn detect_operation(root: &Path, timeout_s: u64) -> Option<GitO
     None
 }
 
-pub(crate) async fn current_branch(root: &Path, timeout_s: u64) -> Option<String> {
+pub async fn current_branch(root: &Path, timeout_s: u64) -> Option<String> {
     rev_parse(root, &["branch", "--show-current"], timeout_s).await
 }
 
 /// Reads the full Git status of an open workspace root.
-pub(crate) async fn status(
-    service: &GitService,
+pub async fn status(
+    service: &Scm,
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
@@ -413,40 +413,37 @@ pub(crate) async fn status(
     }
 }
 
-pub(crate) async fn staged_entries(
-    root: &Path,
-    timeout_s: u64,
-) -> Result<Vec<GitFileEntry>, GitError> {
+pub async fn staged_entries(root: &Path, timeout_s: u64) -> Result<Vec<GitFileEntry>, Failure> {
     let output = exec::run_git(
         root,
         &["diff", "--cached", "--name-status", "-z"],
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     Ok(parse_name_status(&output.output))
 }
 
 /// Runs a real commit (hooks included) and caches failures for Fix with AI.
-pub(crate) async fn commit(
-    service: &GitService,
+pub async fn commit(
+    service: &Scm,
     root: &Path,
     message: &str,
     timeout_s: u64,
-) -> Result<Commit, GitError> {
+) -> Result<Commit, Failure> {
     let message = message.trim();
     if message.is_empty() {
-        return Err(GitError::invalid("Commit message không được rỗng."));
+        return Err(invalid("Commit message không được rỗng."));
     }
     if message.len() > 16 * 1024 {
-        return Err(GitError::invalid("Commit message tối đa 16 KiB."));
+        return Err(invalid("Commit message tối đa 16 KiB."));
     }
     let _guard = service.lock_root(root).await;
     service.clear_failure(root);
     let staged_files = staged_entries(root, timeout_s).await?;
     let output = exec::run_git(root, &["commit", "-m", message], timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     if output.ok {
         let commit_sha = rev_parse(root, &["rev-parse", "HEAD"], timeout_s).await;
         service.clear_failure(root);
@@ -486,12 +483,12 @@ pub(crate) async fn commit(
 }
 
 /// Pure argument builder for `git push`: never emits plain `--force`.
-pub(crate) fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static str>, GitError> {
+pub fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static str>, Failure> {
     match mode {
         GitPushMode::Normal => Ok(vec!["push"]),
         GitPushMode::ForceWithLease => {
             if !confirm {
-                return Err(GitError::invalid(
+                return Err(invalid(
                     "force_with_lease cần confirm=true (xác nhận riêng trong UI).",
                 ));
             }
@@ -500,18 +497,18 @@ pub(crate) fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static
     }
 }
 
-pub(crate) async fn push(
-    service: &GitService,
+pub async fn push(
+    service: &Scm,
     root: &Path,
     mode: GitPushMode,
     confirm: bool,
     timeout_s: u64,
-) -> Result<Push, GitError> {
+) -> Result<Push, Failure> {
     let args = push_args(mode, confirm)?;
     let _guard = service.lock_root(root).await;
     let output = exec::run_git(root, &args, timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     let lower = output.output.to_ascii_lowercase();
     let rejected = !output.ok
         && (lower.contains("[rejected]")
@@ -528,21 +525,21 @@ pub(crate) async fn push(
 }
 
 /// Finite-state Continue for a paused merge/rebase/cherry-pick/revert/am.
-pub(crate) async fn continue_operation(
-    service: &GitService,
+pub async fn continue_operation(
+    service: &Scm,
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
-) -> Result<Continue, GitError> {
+) -> Result<Continue, Failure> {
     let _guard = service.lock_root(root).await;
     let before = status(service, workspace_id.clone(), root, timeout_s).await;
     let Some(operation) = before.operation else {
-        return Err(GitError::invalid(
+        return Err(invalid(
             "Không có merge/rebase/cherry-pick/revert/am nào đang dừng.",
         ));
     };
     if !before.conflicts.is_empty() {
-        return Err(GitError::invalid("Còn tệp xung đột chưa giải quyết."));
+        return Err(invalid("Còn tệp xung đột chưa giải quyết."));
     }
     let args: &[&str] = match operation {
         GitOperationKind::Merge => &["commit", "--no-edit", "--cleanup=strip"],
@@ -553,7 +550,7 @@ pub(crate) async fn continue_operation(
     };
     let output = exec::run_git(root, args, timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     let after = status(service, workspace_id, root, timeout_s).await;
     Ok(Continue {
         ok: output.ok,
@@ -576,8 +573,7 @@ pub(crate) fn value_string(value: &Value, key: &str) -> Option<String> {
 
 /// Files Git reports as changed or new, relative to the workspace root, which
 /// may be a folder of the repository. Empty outside a repository.
-pub(crate) async fn uncommitted_files(state: &Base, root: &Path) -> Vec<String> {
-    let timeout_s = git_timeout_s(state);
+pub async fn uncommitted_files(root: &Path, timeout_s: u64) -> Vec<String> {
     // Only names are needed, so not the full status with its branch queries.
     let list = |args: &'static [&'static str]| async move {
         exec::run_git(root, args, timeout_s)

@@ -97,9 +97,9 @@ export interface MethodTypes {
   "vm.gui_template": { params: T.VmGuiTemplateParams; result: T.VmTemplate };
   "vm.activity.list": { params: T.VmActivityListParams; result: T.VmActivityListResult };
   "vm.display.open": { params: T.VmDisplayOpenParams; result: T.VmDisplayOpenResult };
-  "vm.display.close": { params: T.VmIdParams; result: T.Empty };
-  "vm.display.status": { params: T.VmIdParams; result: T.VmDisplayStatus };
-  "vm.display.ticket": { params: T.VmIdParams; result: T.StreamTicket };
+  "vm.display.close": { params: T.VmDisplayParams; result: T.Empty };
+  "vm.display.status": { params: T.VmDisplayParams; result: T.VmDisplayStatus };
+  "vm.display.ticket": { params: T.VmDisplayParams; result: T.StreamTicket };
   "vm.display.lease": { params: T.VmDisplayLeaseParams; result: T.VmDisplayStatus };
   "vm.exec.list": { params: T.VmIdParams; result: T.VmExecListResult };
   "vm.exec.output": { params: T.VmExecOutputParams; result: T.VmExecOutputResult };
@@ -944,14 +944,14 @@ export interface Api {
       list(params: T.VmActivityListParams, options?: CallOptions): Promise<T.VmActivityListResult>;
     };
     display: {
-      /** Starts showing the screen and returns where to connect the viewer. */
+      /** Starts showing the screen and returns where to connect the viewer. Fails at once with `invalid_state` while the shared machine still installs a desktop. */
       open(params: T.VmDisplayOpenParams, options?: CallOptions): Promise<T.VmDisplayOpenResult>;
       /** Stops showing the screen. */
-      close(params: T.VmIdParams, options?: CallOptions): Promise<T.Empty>;
+      close(params: T.VmDisplayParams, options?: CallOptions): Promise<T.Empty>;
       /** Who is connected and who holds control. */
-      status(params: T.VmIdParams, options?: CallOptions): Promise<T.VmDisplayStatus>;
+      status(params: T.VmDisplayParams, options?: CallOptions): Promise<T.VmDisplayStatus>;
       /** A new ticket to connect the viewer again. */
-      ticket(params: T.VmIdParams, options?: CallOptions): Promise<T.StreamTicket>;
+      ticket(params: T.VmDisplayParams, options?: CallOptions): Promise<T.StreamTicket>;
       /** Hands keyboard and mouse to the user or back to the agent. */
       lease(params: T.VmDisplayLeaseParams, options?: CallOptions): Promise<T.VmDisplayStatus>;
     };

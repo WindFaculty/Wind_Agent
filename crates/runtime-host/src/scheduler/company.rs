@@ -2175,7 +2175,6 @@ impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSou
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::work::runs::RunRow;
     use windagent_extension_api::{McpServerConfig, McpTransport};
     use windagent_gateway_api::BudgetPeriod;
     use windagent_types::{ModelId, ProviderId};
@@ -3056,6 +3055,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::base::clock::SystemClock::new()),
+            windagent_events::Events::default(),
         )
         .unwrap();
         let base = ConnectorAccount {
@@ -3108,6 +3108,7 @@ mod tests {
                     crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap(),
                 ),
                 Arc::new(crate::base::clock::SystemClock::new()),
+                windagent_events::Events::default(),
             )
             .unwrap(),
         );
@@ -3140,6 +3141,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::base::clock::SystemClock::new()),
+            windagent_events::Events::default(),
         )
         .unwrap();
         let mut enabled = demo_employees(0)[1].clone();
@@ -3193,15 +3195,15 @@ mod tests {
         let row = scheduler
             .schedule_row(&company_schedule.id.clone().expect("schedule id"))
             .unwrap();
-        let mut done = RunRow::from_schedule(&row, RunId::from("run-company"), 1_000, false, 1);
+        let mut done = row.queued_run(RunId::from("run-company"), 1_000, false, 1);
         done.state = RunState::Done;
         scheduler.store().insert_run(&done).unwrap();
-        let mut marker = RunRow::from_schedule(&row, RunId::from("run-marker"), 1_000, false, 2);
+        let mut marker = row.queued_run(RunId::from("run-marker"), 1_000, false, 2);
         marker.schedule_id = ScheduleId::from("sched-other");
         marker.prompt = "COMPANY_EMPLOYEE:eng-1\nlegacy".to_string();
         marker.state = RunState::Queued;
         scheduler.store().insert_run(&marker).unwrap();
-        let mut plain = RunRow::from_schedule(&row, RunId::from("run-plain"), 1_000, false, 3);
+        let mut plain = row.queued_run(RunId::from("run-plain"), 1_000, false, 3);
         plain.schedule_id = ScheduleId::from("sched-other");
         plain.prompt = "plain work".to_string();
         plain.state = RunState::Failed;

@@ -3,45 +3,16 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::RpcError;
 use windagent_setting_api::HostSettings;
-use windagent_types::ErrorCode;
+use windagent_types::{ErrorCode, Failure};
 
 use crate::models::Models;
 use crate::state::HostState;
 
-/// Lỗi cài đặt: mã lỗi kèm câu chữ riêng khi tầng dưới trả thông điệp cụ thể.
-pub(crate) enum SettingError {
-    Code(ErrorCode),
-    Message(ErrorCode, String),
-}
-
-impl SettingError {
-    pub(crate) fn into_rpc(self) -> RpcError {
-        match self {
-            Self::Code(code) => RpcError::from_code(code),
-            Self::Message(code, message) => {
-                let mut rpc = RpcError::from_code(code);
-                rpc.message = message;
-                rpc
-            }
-        }
-    }
-}
-
-impl From<ErrorCode> for SettingError {
-    fn from(code: ErrorCode) -> Self {
-        Self::Code(code)
-    }
-}
-
 /// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
-pub(crate) async fn check_settings(
-    state: &Models,
-    settings: &HostSettings,
-) -> Result<(), SettingError> {
+pub(crate) async fn check_settings(state: &Models, settings: &HostSettings) -> Result<(), Failure> {
     crate::settings_check::validate_settings(settings)
-        .map_err(|message| SettingError::Message(ErrorCode::InvalidParams, message))?;
+        .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
     for model in [
         settings.default_model.as_ref(),
         settings.summary_model.as_ref(),
@@ -77,9 +48,7 @@ pub(crate) async fn check_settings(
             .as_ref()
             .and_then(|value| value.upkeep.model.as_ref()),
     ) {
-        crate::models::validate_model(state, model)
-            .await
-            .map_err(SettingError::Code)?;
+        crate::models::validate_model(state, model).await?;
     }
     Ok(())
 }
@@ -89,7 +58,7 @@ pub(crate) async fn check_settings(
 pub(crate) async fn apply_settings(
     state: &Arc<HostState>,
     settings: HostSettings,
-) -> Result<(), SettingError> {
+) -> Result<(), Failure> {
     crate::models::apply_model_selection(&state.gateway, &settings);
     state
         .gateway
@@ -133,7 +102,7 @@ pub(crate) async fn apply_settings(
             )
         })
         .await
-        .map_err(|_| SettingError::Code(ErrorCode::Internal))?;
+        .map_err(|_| ErrorCode::Internal)?;
         match outcome {
             Ok(_) => state.set_company_core_active(true),
             Err(message) => {
@@ -144,7 +113,7 @@ pub(crate) async fn apply_settings(
                 } else {
                     ErrorCode::Internal
                 };
-                return Err(SettingError::Message(code, message));
+                return Err(Failure::new(code, message));
             }
         }
     } else {
@@ -221,11 +190,11 @@ pub(crate) async fn apply_settings(
 pub(crate) async fn update(
     state: &Arc<HostState>,
     settings: HostSettings,
-) -> Result<HostSettings, SettingError> {
+) -> Result<HostSettings, Failure> {
     let _guard = state.settings_lock.lock().await;
     check_settings(state.models(), &settings).await?;
     crate::base::settings::save_settings(&state.profile_root, &settings)
-        .map_err(|_| SettingError::Code(ErrorCode::Internal))?;
+        .map_err(|_| ErrorCode::Internal)?;
     apply_settings(state, settings.clone()).await?;
     Ok(settings)
 }

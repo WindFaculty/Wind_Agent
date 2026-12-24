@@ -236,6 +236,9 @@ pub struct VmService {
     gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
     /// Kênh daemon guestd theo phiên (listener loopback + kết nối ngược).
     guestd: GuestdHub,
+    /// Mỗi lúc một lượt `exec_output`: nó gắn handle tạm, lượt thứ hai chen
+    /// vào sẽ đọc phải phần cuối còn dở của lượt thứ nhất.
+    output_reads: Mutex<()>,
     /// Theo dõi thay đổi/trạng thái đồng bộ guestd theo phiên.
     guestd_sessions: StdMutex<HashMap<String, GuestdSessionState>>,
     /// Terminal PTY theo phiên (`session_id` → `terminal_id`); tối đa 4/phiên.
@@ -283,6 +286,7 @@ impl VmService {
             gui_template_ops: Arc::new(RealGuiTemplateOps),
             gui_sessions: StdMutex::new(HashMap::new()),
             guestd: GuestdHub::new(),
+            output_reads: Mutex::new(()),
             guestd_sessions: StdMutex::new(HashMap::new()),
             terminals: StdMutex::new(HashMap::new()),
             sync_states: Mutex::new(HashMap::new()),

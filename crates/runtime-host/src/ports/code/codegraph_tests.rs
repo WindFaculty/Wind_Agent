@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use windagent_agent::code_graph::{CodeGraphReply, CodeGraphRequest};
 use windagent_code_api::{CodegraphSearchParams, GraphState};
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 use crate::memory::HostPaths;
 use crate::state::HostState;

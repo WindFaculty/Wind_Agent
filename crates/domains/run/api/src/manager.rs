@@ -4,8 +4,8 @@ use windagent_policy_api::PermissionCategory;
 use windagent_scm_api::WorktreeRegistryEntry;
 use windagent_session_api::{SessionMode, TokenUsage};
 use windagent_types::{
-    ChangeSetId, CompanyTaskId, EmployeeId, ItemId, ModelRef, OrchDispatchId, RunId, SafeU64,
-    ScheduleId, SessionId, WorkspaceId, optional,
+    ChangeSetId, CompanyTaskId, EmployeeId, Event, ItemId, ModelRef, OrchDispatchId, RunId,
+    SafeU64, ScheduleId, SessionId, WorkspaceId, optional,
 };
 
 pub use windagent_types::RunState;
@@ -316,3 +316,25 @@ pub struct ApprovalsDecideResult {
     pub run_id: RunId,
     pub state: RunState,
 }
+
+/// Host-to-UI notification: a run changed state (DES-G5-314).
+/// Refresh via `run/list`, `run/get` or `manager/summary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunsChangedNotification {
+    pub run_id: RunId,
+    pub schedule_id: ScheduleId,
+    pub state: RunState,
+}
+
+impl Event for RunsChangedNotification {}
+
+/// Host-to-UI notification: the background approval inbox size changed
+/// (DES-G5-314). Refresh via `approvals/list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalsChangedNotification {
+    pub pending_count: SafeU64,
+}
+
+impl Event for ApprovalsChangedNotification {}

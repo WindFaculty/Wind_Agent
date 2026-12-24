@@ -25,7 +25,6 @@ use windagent_runtime_host::scheduler::company::{
 };
 use windagent_runtime_host::scheduler::{Scheduler, SchedulerError};
 use windagent_runtime_host::work::WorkStore;
-use windagent_runtime_host::work::runs::RunRow;
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
 use windagent_types::{
     ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelId, ModelRef, ProjectId,
@@ -98,6 +97,7 @@ fn company_start_refuses_without_background_budget() {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -193,6 +193,7 @@ fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -292,6 +293,7 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -397,6 +399,7 @@ fn started_scheduler() -> (Arc<Scheduler>, tempfile::TempDir, GoalId) {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let goal_id = scheduler
@@ -1163,13 +1166,7 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
         .expect("eng-1 company schedule")
         .clone();
 
-    let queued = RunRow::from_schedule(
-        &eng_schedule,
-        RunId::from("run-company-queued"),
-        1_000,
-        false,
-        1,
-    );
+    let queued = eng_schedule.queued_run(RunId::from("run-company-queued"), 1_000, false, 1);
     let mut running = queued.clone();
     running.id = RunId::from("run-company-running");
     running.state = RunState::Running;
@@ -1232,15 +1229,8 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
         .get_schedule(&other_schedule.id.expect("schedule id"))
         .unwrap()
         .expect("other schedule row");
-    let plain_run =
-        RunRow::from_schedule(&other_row, RunId::from("run-plain-queued"), 1_000, false, 2);
-    let mut marker_run = RunRow::from_schedule(
-        &other_row,
-        RunId::from("run-marker-queued"),
-        1_000,
-        false,
-        3,
-    );
+    let plain_run = other_row.queued_run(RunId::from("run-plain-queued"), 1_000, false, 2);
+    let mut marker_run = other_row.queued_run(RunId::from("run-marker-queued"), 1_000, false, 3);
     marker_run.prompt = "COMPANY_EMPLOYEE:eng-1
 legacy marker work"
         .to_string();
@@ -1290,13 +1280,7 @@ legacy marker work"
 
     // While paused, a fresh queued company run is not claimable; the plain
     // run on the unpaused schedule is.
-    let fresh = RunRow::from_schedule(
-        &eng_schedule,
-        RunId::from("run-company-fresh"),
-        2_000,
-        false,
-        4,
-    );
+    let fresh = eng_schedule.queued_run(RunId::from("run-company-fresh"), 2_000, false, 4);
     scheduler.store().insert_run(&fresh).unwrap();
     let eligible: Vec<String> = scheduler
         .store()

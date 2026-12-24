@@ -13,7 +13,7 @@ import { seedGit } from "./ns/git";
 import { seedModels } from "./ns/model";
 import { seedSetting } from "./ns/setting";
 import { seedUsage } from "./ns/usage";
-import { seedMachines } from "./ns/vm";
+import { seedMachines, SHARED_NAME } from "./ns/vm";
 import { seedWorkspaces } from "./ns/workspace";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
 import { textOf, type Script, type Step, type TurnRun } from "./turns";
@@ -104,7 +104,7 @@ interface SampleWorker {
   todos: string[];
 }
 
-const VM1: WorkerPlace = { type: "vm", vm_id: "Máy ảo 1" };
+const SHARED_VM: WorkerPlace = { type: "vm", vm_id: SHARED_NAME };
 const HOST: WorkerPlace = { type: "host" };
 
 // The plan of the design: four steps and six workers, seen at 09:42 of its day.
@@ -146,7 +146,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
         model: "GPT-6.3 Astra",
         state: "running",
         progress: 0.7,
-        place: VM1,
+        place: HOST,
         spec: "Dựng thanh trên cùng, thanh bên 5 trang và cơ chế chuyển trang. Không đụng tới phần chat.",
         startedAgo: 20,
         calls: 48,
@@ -164,11 +164,11 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
       {
         title: "Khung chat và giọng nói",
         sessionId: "ses_worker_c",
-        runner: "acp:opencode",
+        runner: "internal",
         model: "DeepSeek V4.1 Flash",
         state: "running",
         progress: 0.45,
-        place: VM1,
+        place: SHARED_VM,
         spec: "Dựng khung chat, ô nhập và thanh cuộc gọi liên tục có bản chữ song song.",
         startedAgo: 19,
         calls: 63,
@@ -215,7 +215,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
         model: "GPT-6.3 Astra",
         state: "queued",
         progress: 0,
-        place: VM1,
+        place: HOST,
         spec: "Thay dữ liệu mẫu bằng lệnh gọi API v4 thật cho cả 5 trang.",
         calls: 0,
         tokens: 0,
@@ -235,7 +235,7 @@ const PLAN: [step: string, workers: SampleWorker[]][] = [
         model: "GLM-5.3",
         state: "queued",
         progress: 0,
-        place: { type: "vm", vm_id: "Máy ảo 2" },
+        place: HOST,
         spec: "Chạy toàn bộ test, thử từng trang trên màn hình nhỏ và lớn, lập danh sách lỗi.",
         calls: 0,
         tokens: 0,

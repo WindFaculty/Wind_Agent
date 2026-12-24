@@ -186,6 +186,12 @@ impl GuestdHub {
         }
     }
 
+    /// Tối đa `max_bytes` byte output cuối của một lệnh đang được theo dõi;
+    /// `None` khi chưa ai gắn vào lệnh đó.
+    pub fn tail(&self, session_id: &str, exec_id: &str, max_bytes: usize) -> Option<Vec<u8>> {
+        self.session_opt(session_id)?.tail(exec_id, max_bytes)
+    }
+
     pub fn has_handle(&self, session_id: &str, exec_id: &str) -> bool {
         self.session_opt(session_id)
             .is_some_and(|session| session.has_handle(exec_id))

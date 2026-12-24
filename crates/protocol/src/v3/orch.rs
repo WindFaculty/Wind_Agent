@@ -16,7 +16,7 @@ use crate::v3::common::*;
 pub use windagent_orchestration_api::{
     OrchApprovalDecision, OrchChange, OrchDispatch, OrchDispatchState, OrchGate, OrchGateState,
     OrchIsolation, OrchMessage, OrchMessageKind, OrchMessageReplyParams, OrchOutcome, OrchRun,
-    OrchTask, OrchTaskKind, OrchTaskState, OrchWorker, OrchWorkerState,
+    OrchTask, OrchTaskKind, OrchTaskState, OrchUpdateNotification, OrchWorker, OrchWorkerState,
 };
 
 pub const ORCH_RUN_LIST: &str = "orch/run.list";
@@ -162,14 +162,6 @@ pub struct OrchMessageListParams {
 #[serde(deny_unknown_fields)]
 pub struct OrchMessageListResult {
     pub messages: Vec<OrchMessage>,
-}
-
-/// Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct OrchUpdateNotification {
-    pub run_id: OrchRunId,
-    pub change: OrchChange,
 }
 
 #[cfg(test)]

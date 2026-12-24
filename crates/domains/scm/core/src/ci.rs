@@ -1,6 +1,5 @@
 //! GitHub Actions CI failures via `gh` and CI-fix orchestration tasks
 //! (TASK-ORCH-019).
-#![allow(clippy::result_large_err)]
 
 use std::path::Path;
 
@@ -9,7 +8,8 @@ use windagent_scm_api::GitCiRun;
 use super::types::{CiFailures, CiLog};
 
 use super::exec;
-use super::{GitError, value_string};
+use super::service::{internal, invalid, value_string};
+use windagent_types::Failure;
 
 /// CI run ids are decimal digits (prevents flag injection into `gh`).
 #[must_use]
@@ -17,13 +17,11 @@ pub fn valid_ci_run_id(run_id: &str) -> bool {
     !run_id.is_empty() && run_id.len() <= 32 && run_id.chars().all(|ch| ch.is_ascii_digit())
 }
 
-pub(crate) fn require_run_id(run_id: &str) -> Result<(), GitError> {
+pub fn require_run_id(run_id: &str) -> Result<(), Failure> {
     if valid_ci_run_id(run_id) {
         Ok(())
     } else {
-        Err(GitError::invalid(
-            "run_id chỉ được gồm chữ số (1..32 ký tự).",
-        ))
+        Err(invalid("run_id chỉ được gồm chữ số (1..32 ký tự)."))
     }
 }
 
@@ -37,7 +35,7 @@ fn is_failed_conclusion(conclusion: Option<&str>) -> bool {
 }
 
 /// Parses `gh run list --json ...` output into failed runs.
-pub(crate) fn parse_ci_runs(raw: &str) -> Result<Vec<GitCiRun>, String> {
+pub fn parse_ci_runs(raw: &str) -> Result<Vec<GitCiRun>, String> {
     let value: serde_json::Value = serde_json::from_str(raw.trim())
         .map_err(|error| format!("JSON của gh không hợp lệ: {error}"))?;
     let Some(items) = value.as_array() else {
@@ -67,7 +65,7 @@ pub(crate) fn parse_ci_runs(raw: &str) -> Result<Vec<GitCiRun>, String> {
 }
 
 /// Lists failed runs of the current branch through `gh`.
-pub(crate) async fn ci_failures(
+pub async fn ci_failures(
     root: &Path,
     branch: Option<&str>,
     limit: u32,
@@ -120,11 +118,11 @@ pub(crate) async fn ci_failures(
 }
 
 /// Fetches `gh run view <run_id> --log-failed`.
-pub(crate) async fn ci_log(root: &Path, run_id: &str, timeout_s: u64) -> Result<CiLog, GitError> {
+pub async fn ci_log(root: &Path, run_id: &str, timeout_s: u64) -> Result<CiLog, Failure> {
     require_run_id(run_id)?;
     let output = exec::run_gh(root, &["run", "view", run_id, "--log-failed"], timeout_s)
         .await
-        .map_err(|error| GitError::internal(format!("Không chạy được gh: {error}")))?;
+        .map_err(|error| internal(format!("Không chạy được gh: {error}")))?;
     Ok(CiLog {
         ok: output.ok,
         output: output.output,

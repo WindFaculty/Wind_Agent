@@ -1302,6 +1302,11 @@ fn apply_retry_dispatch(
     insert_orch_dispatch_row(tx, &next)?;
     let parent = crate::work::orchestration::orch_dispatch_parent(tx, &previous.id)?;
     crate::work::orchestration::set_orch_dispatch_parent(tx, &next.id, parent.as_ref())?;
+    let place = crate::work::orchestration::fetch_orch_worker_meta(tx, &previous.id)?
+        .and_then(|meta| meta.vm_name);
+    if let Some(vm_name) = &place {
+        crate::work::orchestration::set_worker_vm(tx, &next.id, vm_name)?;
+    }
     let changed = tx.execute(
         "UPDATE orch_tasks SET state=?1, attempt=?2, updated_ms=?3 WHERE id=?4 AND state=?5",
         params![
@@ -2760,6 +2765,9 @@ mod ph05_tests {
             Some("wt-1"),
             1_000,
         );
+        store
+            .with_conn(|conn| crate::work::orchestration::set_worker_vm(conn, &first.id, "default"))
+            .unwrap();
 
         // Retry while the dispatch is still dispatched is a lifecycle conflict.
         let early = retry_dispatch(
@@ -2802,6 +2810,11 @@ mod ph05_tests {
         assert_eq!(second.state, OrchDispatchState::Pending);
         assert_eq!(second.worker.state, OrchWorkerState::Starting);
         assert_eq!(second.worker.worktree_id, Some("wt-1".to_string()));
+        let place = store
+            .with_conn(|conn| crate::work::orchestration::fetch_orch_worker_meta(conn, &second.id))
+            .unwrap()
+            .and_then(|meta| meta.vm_name);
+        assert_eq!(place.as_deref(), Some("default"), "thử lại ở đúng nơi cũ");
         assert_eq!(second.worker.agent, "internal");
         assert_eq!(second.worker.effort, Some("high".to_string()));
         assert_eq!(second.created_ms, SafeU64::new(3_000));
@@ -3741,6 +3754,7 @@ mod abandon_tests {
                 kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
+                vm_name: None,
             },
             1,
             None,
@@ -3877,6 +3891,7 @@ mod abandon_tests {
                 kind: None,
                 isolation: OrchIsolation::Shared,
                 worktree_id: None,
+                vm_name: None,
             },
             1,
             None,

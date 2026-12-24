@@ -7,10 +7,9 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use windagent_agent::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome};
 use windagent_policy::Action;
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{PermissionCategory, ToolKind},
-};
+use windagent_policy_api::PermissionCategory;
+use windagent_redaction::redact_secrets;
+use windagent_session_api::ToolKind;
 
 use super::McpManager;
 

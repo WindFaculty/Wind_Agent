@@ -2,6 +2,8 @@
 //! `gui_act` gọi daemon cua-driver qua socket trong guest, chỉ dùng cây
 //! accessibility (không bao giờ đưa ảnh chụp cho model).
 
+mod steps;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,10 +31,16 @@ const GUI_WINDOWS_LIMIT: usize = 8 * 1024;
 const GUI_DELIVERY_LIMIT: usize = 3 * 1024;
 const GUI_ERROR_LIMIT: usize = 1024;
 
+/// Một phiên GUI vừa bật cần vài giây để daemon nghe; chờ chừng ấy thay vì
+/// báo lỗi cho model.
+const GUI_START_WAIT: Duration = Duration::from_secs(15);
+const GUI_START_POLL: Duration = Duration::from_millis(500);
+
 const HOST_ONLY_MESSAGE: &str = "Công cụ GUI chỉ dùng được trong phiên máy ảo có GUI";
 
 /// Các tool cua-driver được phép gọi từ công cụ GUI.
-const DRIVER_TOOL_NAMES: [&str; 12] = [
+const DRIVER_TOOL_NAMES: [&str; 13] = [
+    "get_desktop_state",
     "list_windows",
     "get_window_state",
     "click",
@@ -156,6 +164,8 @@ fn driver_payload(tool: &str, args: &Value) -> String {
     serde_json::to_string(args).unwrap_or_else(|_| "{}".to_string())
 }
 
+const DRIVER_COMMAND_PREFIX: &str = "cua-driver call ";
+
 /// Dựng lệnh shell gọi một tool cua-driver. JSON truyền qua base64 để không
 /// phải trích dẫn shell thủ công; tên tool chỉ nhận từ danh sách cố định.
 #[must_use]
@@ -163,7 +173,7 @@ pub fn driver_call_command(tool: &str, args: &Value) -> String {
     let payload = driver_payload(tool, args);
     let encoded = base64_encode(payload.as_bytes());
     format!(
-        "cua-driver call {tool} \"$(printf %s '{encoded}' | base64 -d)\" --socket {GUI_DRIVER_SOCKET}"
+        "{DRIVER_COMMAND_PREFIX}{tool} \"$(printf %s '{encoded}' | base64 -d)\" --socket {GUI_DRIVER_SOCKET}"
     )
 }
 
@@ -233,43 +243,9 @@ pub struct GuiObserveParams {
     pub max_elements: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GuiActAction {
-    Click,
-    DoubleClick,
-    RightClick,
-    TypeText,
-    PressKey,
-    Hotkey,
-    Scroll,
-    SetValue,
-    LaunchApp,
-    BringToFront,
-}
+use windagent_agent_api::GuiAction as GuiActAction;
 
-impl GuiActAction {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Click => "click",
-            Self::DoubleClick => "double_click",
-            Self::RightClick => "right_click",
-            Self::TypeText => "type_text",
-            Self::PressKey => "press_key",
-            Self::Hotkey => "hotkey",
-            Self::Scroll => "scroll",
-            Self::SetValue => "set_value",
-            Self::LaunchApp => "launch_app",
-            Self::BringToFront => "bring_to_front",
-        }
-    }
-
-    fn driver_tool(self) -> &'static str {
-        self.as_str()
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuiActParams {
     /// Hành động cần thực hiện: click, double_click, right_click, type_text, press_key, hotkey, scroll, set_value, launch_app hoặc bring_to_front.
@@ -517,7 +493,41 @@ async fn run_driver_local(
     })
 }
 
+/// Lệnh này là lời gọi của công cụ GUI chứ không phải việc agent tự gõ.
+#[must_use]
+pub fn is_driver_command(command: &str) -> bool {
+    command.starts_with(DRIVER_COMMAND_PREFIX) && command.ends_with(GUI_DRIVER_SOCKET)
+}
+
 async fn run_driver(
+    ctx: &ToolContext,
+    vm: Option<&Arc<dyn VmExec>>,
+    tool: &str,
+    args: &Value,
+) -> Result<DriverRun, String> {
+    let deadline = tokio::time::Instant::now() + GUI_START_WAIT;
+    loop {
+        let run = run_driver_once(ctx, vm, tool, args).await?;
+        if !is_driver_starting(&run) || tokio::time::Instant::now() >= deadline {
+            return Ok(run);
+        }
+        tokio::select! {
+            () = ctx.cancel.cancelled() => return Ok(run),
+            () = tokio::time::sleep(GUI_START_POLL) => {}
+        }
+    }
+}
+
+/// Daemon chưa nghe nên lời gọi chắc chắn chưa làm gì, gọi lại được.
+fn is_driver_starting(run: &DriverRun) -> bool {
+    !driver_ok(run)
+        && run
+            .stderr
+            .to_ascii_lowercase()
+            .contains("daemon is not running")
+}
+
+async fn run_driver_once(
     ctx: &ToolContext,
     vm: Option<&Arc<dyn VmExec>>,
     tool: &str,
@@ -592,6 +602,7 @@ fn is_driver_not_ready(run: &DriverRun) -> bool {
         "connection refused",
         "no such file or directory",
         "failed to connect",
+        "daemon is not running",
         "command not found",
     ]
     .iter()
@@ -726,6 +737,14 @@ fn reduced_windows(windows: &Value) -> Vec<Value> {
         .collect()
 }
 
+fn learn(ctx: &ToolContext, state: &Value) {
+    ctx.session
+        .gui_screen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .learn(state);
+}
+
 async fn execute_observe(ctx: &ToolContext, args: Value) -> ToolOutcome {
     let params: GuiObserveParams = match serde_json::from_value(args) {
         Ok(params) => params,
@@ -809,6 +828,7 @@ async fn execute_observe(ctx: &ToolContext, args: Value) -> ToolOutcome {
         Ok(value) => value,
         Err(message) => return ToolOutcome::error(message),
     };
+    learn(ctx, &raw);
     let summary = summarize_window_state(raw);
     ToolOutcome::ok(summary.payload.to_string())
 }
@@ -1159,7 +1179,7 @@ fn build_act_call(params: GuiActParams) -> Result<ActCall, String> {
 
     Ok(ActCall {
         action,
-        tool: action.driver_tool(),
+        tool: action.as_str(),
         args: Value::Object(map),
         verify: verify.unwrap_or(true),
         pid,
@@ -1279,6 +1299,7 @@ async fn verify_act(
         Ok(value) => value,
         Err(message) => return verify_failed(message),
     };
+    learn(ctx, &raw);
     let summary = summarize_window_state(raw);
     let WindowStateSummary {
         payload,
@@ -1310,14 +1331,36 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
     if let Err(reason) = gui_input_allowed(ctx) {
         return ToolOutcome::error(reason);
     }
-    let call = match build_act_call(params) {
+    let call = match build_act_call(params.clone()) {
         Ok(call) => call,
         Err(message) => return ToolOutcome::error(message),
     };
-    let vm = ctx.vm.clone();
-    if vm.is_none() && !ctx.session.is_guest_mode() {
+    if ctx.vm.is_none() && !ctx.session.is_guest_mode() {
         return ToolOutcome::error(HOST_ONLY_MESSAGE);
     }
+    let step = steps::draft(ctx, &params);
+    let outcome = perform_act(ctx, &call).await;
+    steps::record(ctx, step, !outcome.is_error && !outcome.cancelled);
+    outcome
+}
+
+/// Lệnh chụp cửa sổ ở kích thước gốc khi driver từ chối một điểm x,y vì chưa
+/// có ảnh; kích thước gốc để x,y trùng với tọa độ mà `gui_observe` in ra.
+fn window_picture_args(args: &Value, stdout: &str) -> Option<Value> {
+    let refused = parse_driver_json(stdout).ok()?;
+    if refused.get("code")? != "screenshot_context_missing" {
+        return None;
+    }
+    Some(json!({
+        "pid": args.get("pid")?,
+        "window_id": args.get("window_id")?,
+        "include_accessibility_tree": false,
+        "max_image_dimension": 0,
+    }))
+}
+
+async fn perform_act(ctx: &ToolContext, call: &ActCall) -> ToolOutcome {
+    let vm = ctx.vm.clone();
 
     // Kiểm lại quyền điều khiển ngay trước mỗi lần gọi driver thực hiện hành
     // động (kể cả lần thử lại foreground): người dùng có thể giành quyền giữa chừng.
@@ -1330,6 +1373,25 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
     };
     if let Some(outcome) = driver_cancelled_or_timed_out(&run) {
         return outcome;
+    }
+    if !driver_ok(&run)
+        && let Some(args) = window_picture_args(&call.args, &run.stdout)
+    {
+        // Driver chỉ nhận điểm x,y trên một ảnh cửa sổ nó đã chụp, còn
+        // `gui_observe` không chụp ảnh. Lần gọi trên bị từ chối nên chưa bấm gì.
+        if let Err(message) = run_driver(ctx, vm.as_ref(), "get_window_state", &args).await {
+            return ToolOutcome::error(message);
+        }
+        if let Err(reason) = gui_input_allowed(ctx) {
+            return ToolOutcome::error(reason);
+        }
+        run = match run_driver(ctx, vm.as_ref(), call.tool, &call.args).await {
+            Ok(run) => run,
+            Err(message) => return ToolOutcome::error(message),
+        };
+        if let Some(outcome) = driver_cancelled_or_timed_out(&run) {
+            return outcome;
+        }
     }
     let mut foreground_retry = false;
     if !driver_ok(&run)
@@ -1388,7 +1450,7 @@ async fn execute_act(ctx: &ToolContext, args: Value) -> ToolOutcome {
         payload["delivery"]["mode"] = json!("foreground");
     }
     if call.verify {
-        match verify_act(ctx, vm.as_ref(), &call).await {
+        match verify_act(ctx, vm.as_ref(), call).await {
             VerifyOutcome::Cancelled => return ToolOutcome::cancelled(),
             VerifyOutcome::Done {
                 effect,
@@ -1829,6 +1891,141 @@ mod tests {
         let tree = payload["tree_markdown"].as_str().expect("tree");
         assert_eq!(tree.len(), GUI_TREE_LIMIT);
         assert!(outcome.text.len() < 16 * 1024);
+    }
+
+    struct StepsTo(tokio::sync::mpsc::UnboundedSender<windagent_agent_api::GuiStep>);
+
+    impl crate::tool_api::session::GuiRecorder for StepsTo {
+        fn record(&self, step: windagent_agent_api::GuiStep) {
+            let _ = self.0.send(step);
+        }
+    }
+
+    #[tokio::test]
+    async fn gui_act_ghi_nhat_ky_ten_phan_tu_toa_do_man_hinh_va_anh() {
+        let starting = FakeReply {
+            exit_code: Some(1),
+            stdout: Vec::new(),
+            stderr: b"Cua Driver daemon is not running".to_vec(),
+        };
+        let fake = FakeVm::with_replies(vec![
+            starting,
+            FakeReply::ok(sample_window_state()),
+            FakeReply::ok(json!({"effect": "delivered"})),
+            FakeReply::ok(json!({
+                "screen_width": 1280,
+                "screen_height": 720,
+                "screenshot_png_b64": "iVBORw0KGgo=",
+                "windows": [],
+            })),
+        ]);
+        let vm: Arc<dyn VmExec> = fake.clone();
+        let (_dir, session, ctx) = test_env(Some(vm)).await;
+        let (sent, mut steps) = tokio::sync::mpsc::unbounded_channel();
+        session.set_gui_recorder(Arc::new(StepsTo(sent)));
+
+        // Daemon chưa nghe ở lần gọi đầu: công cụ tự chờ rồi gọi lại.
+        let seen = GuiObserve.execute(&ctx, json!({"pid": 148})).await;
+        assert!(!seen.is_error, "{}", seen.text);
+        let acted = GuiAct
+            .execute(
+                &ctx,
+                json!({
+                    "action": "click",
+                    "pid": 148,
+                    "element_token": "s00000001:1",
+                    "verify": false
+                }),
+            )
+            .await;
+        assert!(!acted.is_error, "{}", acted.text);
+
+        let step = steps.recv().await.expect("một bước");
+        assert_eq!(step.summary, "Bấm “OK”");
+        // Tâm nút (126,22) trong cửa sổ đặt ở (485,243).
+        assert_eq!((step.x, step.y), (Some(611), Some(265)));
+        assert_eq!(
+            (step.screen_width, step.screen_height),
+            (Some(1280), Some(720))
+        );
+        assert_eq!(step.screen_png_b64.as_deref(), Some("iVBORw0KGgo="));
+        assert!(step.ok && !step.secret);
+        assert_eq!(step.tool_call_id, ctx.tool_call_id);
+        let tools: Vec<_> = fake
+            .commands()
+            .iter()
+            .map(|c| command_tool(c).to_owned())
+            .collect();
+        assert_eq!(
+            tools,
+            [
+                "get_window_state",
+                "get_window_state",
+                "click",
+                "get_desktop_state"
+            ]
+        );
+        assert!(
+            fake.commands()
+                .iter()
+                .all(|command| is_driver_command(command))
+        );
+        assert!(!is_driver_command("cua-driver --version"));
+    }
+
+    #[tokio::test]
+    async fn bam_theo_diem_tu_chup_cua_so_khi_driver_doi_anh() {
+        let refused = FakeReply {
+            exit_code: Some(1),
+            stdout: json!({"code": "screenshot_context_missing", "reason": "no_screenshot"})
+                .to_string()
+                .into_bytes(),
+            stderr: Vec::new(),
+        };
+        let fake = FakeVm::with_replies(vec![
+            refused,
+            FakeReply::ok(json!({"screenshot_png_b64": "iVBORw0KGgo="})),
+            FakeReply::ok(json!({"effect": "delivered"})),
+        ]);
+        let vm: Arc<dyn VmExec> = fake.clone();
+        let (_dir, _session, ctx) = test_env(Some(vm)).await;
+        let args = json!({
+            "action": "click", "pid": 1, "window_id": 7, "x": 20, "y": 30, "verify": false
+        });
+        let outcome = GuiAct.execute(&ctx, args).await;
+        assert!(!outcome.is_error, "{}", outcome.text);
+        let commands = fake.commands();
+        let tools: Vec<_> = commands
+            .iter()
+            .map(|c| command_tool(c).to_owned())
+            .collect();
+        assert_eq!(tools, ["click", "get_window_state", "click"]);
+        assert_eq!(command_args(&commands[1])["max_image_dimension"], json!(0));
+    }
+
+    #[tokio::test]
+    async fn chu_go_vao_o_mat_khau_khong_ra_khoi_cong_cu() {
+        let fake = FakeVm::with_replies(vec![FakeReply::ok(json!({
+            "snapshot_id": "s1",
+            "window_id": 7,
+            "tree_markdown": "- [0] dialog \"Đăng nhập\"\n  - [1] password text @(5,5) 9x9",
+        }))]);
+        let vm: Arc<dyn VmExec> = fake.clone();
+        let (_dir, session, ctx) = test_env(Some(vm)).await;
+        let (sent, mut steps) = tokio::sync::mpsc::unbounded_channel();
+        session.set_gui_recorder(Arc::new(StepsTo(sent)));
+        GuiObserve.execute(&ctx, json!({"pid": 1})).await;
+        for args in [
+            json!({"action": "type_text", "pid": 1, "element_token": "s1:1", "text": "bimat"}),
+            json!({"action": "type_text", "pid": 1, "window_id": 7, "text": "bimat"}),
+            json!({"action": "press_key", "pid": 1, "window_id": 7, "key": "b"}),
+        ] {
+            GuiAct.execute(&ctx, args).await;
+            let step = steps.recv().await.expect("một bước");
+            assert!(step.secret);
+            assert_eq!(step.text, None);
+            assert!(!step.summary.contains("bimat"), "{}", step.summary);
+        }
     }
 
     #[tokio::test]

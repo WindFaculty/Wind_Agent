@@ -5,3 +5,4 @@ pub mod journal;
 pub mod rpc;
 pub mod runtime;
 pub mod transport;
+pub mod worker;

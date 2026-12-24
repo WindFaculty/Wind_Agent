@@ -181,6 +181,7 @@ impl AgentVmService {
         self.drop_gateway_bridge(name);
         self.drop_display_inlet(name);
         self.clear_disk_cache(name);
+        self.forget_screens(name);
         let binding = self.guestd.bind_session(name).await.map_err(|error| {
             format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}")
         })?;

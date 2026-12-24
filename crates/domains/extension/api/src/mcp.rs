@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::{SafeU64, optional};
+use windagent_types::{Event, SafeU64, optional};
 
 /// Reference to a secret stored in Credential Manager; never holds raw secrets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -104,3 +104,33 @@ pub struct McpServerView {
     )]
     pub error: Option<String>,
 }
+
+/// Host-to-UI notification emitted when an MCP server changes state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpStatusNotification {
+    pub server_id: String,
+    pub state: McpServerState,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub protocol_version: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub tool_count: Option<u32>,
+    pub read_only_tools: u32,
+    pub ask_tools: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error: Option<String>,
+}
+
+impl Event for McpStatusNotification {}

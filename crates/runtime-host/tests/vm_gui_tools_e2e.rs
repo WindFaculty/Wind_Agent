@@ -8,23 +8,39 @@
 //!
 //! Chạy bằng:
 //! `WINDAGENT_CUA_DRIVER_TARBALL=<cua-driver-rs-0.76.7-linux-x86_64-binary.tar.gz> cargo test -p windagent-runtime-host --test vm_gui_tools_e2e -- --ignored --nocapture`
+//! `WINDAGENT_GUI_TEMPLATE_DIR` trỏ tới một thư mục template đã dựng
+//! thì bỏ qua bước dựng.
 //! (`WINDAGENT_VM_G6_PKG` mặc định `D:\data\agent-research\runtime-test\pkg-g8`;
 //! nên đặt `TMP=TEMP=D:\wt`).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use windagent_agent::Session;
+use windagent_agent::session::SessionParams;
+use windagent_agent::sink::{MemorySink, MemoryWorkspaceSink};
+use windagent_agent::tool_api::session::GuiRecorder;
+use windagent_agent::tool_api::{Tool, ToolContext};
 use windagent_agent::tools::gui::{
-    driver_call_command, driver_session_label, foreground_retry_args, sanitize_driver_output,
-    with_driver_session,
+    GuiAct, GuiObserve, driver_call_command, driver_session_label, foreground_retry_args,
+    sanitize_driver_output, with_driver_session,
 };
+use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+use windagent_agent_api::guest::decode_base64;
+use windagent_agent_api::{GuiAction, GuiStep};
+use windagent_store::{ProfileRoot, SessionKind};
+use windagent_types::ModelRef;
 use windagent_vm::build_template;
 use windagent_vm::gui_session::{
     GUI_ERROR_PREFIX, GUI_READY_LINE, GUI_SERVICE_NAME, gui_service_command, install_gui_script,
 };
-use windagent_vm::gui_template::template_ready;
+use windagent_vm::gui_template::{manifest_path, template_path, template_ready, templates_dir};
 use windagent_vm::{ShareSpec, VmManager, VmRoot, VmSpec};
+use windagent_workspace::WorkspaceRegistry;
 
 struct CleanupGuard {
     root: VmRoot,
@@ -118,9 +134,8 @@ fn entry_index(tree: &str) -> Option<u64> {
     })
 }
 
-#[test]
-#[ignore = "e2e WHP thật: cần Hypervisor Platform + gói nvx + tarball cua-driver — chạy với --ignored"]
-fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
+/// Máy ảo có màn hình đã sẵn sàng; `None` khi máy này không chạy được máy ảo.
+fn boot(sid: &str) -> Option<(VmManager, CleanupGuard)> {
     let tarball = std::env::var("WINDAGENT_CUA_DRIVER_TARBALL")
         .expect("đặt WINDAGENT_CUA_DRIVER_TARBALL tới tệp cua-driver-*.tar.gz");
     let tarball = Path::new(&tarball);
@@ -147,17 +162,26 @@ fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
         windagent_vm::runtime::ProbeResult::Available => {}
         windagent_vm::runtime::ProbeResult::Unavailable(reason) => {
             eprintln!("bỏ qua e2e WHP: {reason}");
-            return;
+            return None;
         }
     }
-    let sid = "g6guitools";
-    let _guard = CleanupGuard {
+    let guard = CleanupGuard {
         root: root.clone(),
         sid: sid.to_string(),
     };
 
-    build_template(&manager, tarball, &|message| eprintln!("[build] {message}"))
-        .expect("build template GUI");
+    if let Some(ready) = std::env::var_os("WINDAGENT_GUI_TEMPLATE_DIR") {
+        let ready = Path::new(&ready);
+        std::fs::create_dir_all(templates_dir(&root)).expect("mkdir templates");
+        for path in [template_path(&root), manifest_path(&root)] {
+            let name = path.file_name().expect("tên tệp");
+            windagent_vm::sparse::copy_sparse(&ready.join(name), &path)
+                .expect("chép template có sẵn");
+        }
+    } else {
+        build_template(&manager, tarball, &|message| eprintln!("[build] {message}"))
+            .expect("build template GUI");
+    }
     assert!(template_ready(&root), "template phải sẵn sàng sau build");
 
     let paths = manager.paths(sid).expect("paths");
@@ -191,6 +215,201 @@ fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
         assert!(Instant::now() < deadline, "quá hạn chờ @@gui-ready\n{text}");
         std::thread::sleep(Duration::from_millis(500));
     }
+    Some((manager, guard))
+}
+
+/// Chạy lệnh của công cụ trong máy ảo thật, không qua dịch vụ máy ảo của host.
+struct ManagerExec {
+    manager: Arc<VmManager>,
+    sid: String,
+}
+
+impl VmExec for ManagerExec {
+    fn exec<'a>(
+        &'a self,
+        request: VmExecRequest,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<VmExecOutcome, String>> {
+        let (manager, sid) = (Arc::clone(&self.manager), self.sid.clone());
+        Box::pin(async move {
+            let out = tokio::task::spawn_blocking(move || {
+                manager.exec(&sid, &request.command, "/", request.timeout, &|| false)
+            })
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+            Ok(VmExecOutcome {
+                sync_note: None,
+                exit_code: out.exit_code,
+                stdout: out.stdout,
+                stderr: out.stderr,
+                truncated: out.truncated,
+                timed_out: out.timed_out,
+                cancelled: out.cancelled,
+                user_cancelled: false,
+                rejected: false,
+                duration: Duration::ZERO,
+            })
+        })
+    }
+
+    fn guest_cwd(&self, _cwd_host: &Path) -> String {
+        "/".to_owned()
+    }
+}
+
+struct StepsTo(tokio::sync::mpsc::UnboundedSender<GuiStep>);
+
+impl GuiRecorder for StepsTo {
+    fn record(&self, step: GuiStep) {
+        let _ = self.0.send(step);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "e2e WHP thật: cần Hypervisor Platform + gói nvx + tarball cua-driver — chạy với --ignored"]
+async fn gui_act_that_ghi_du_nhat_ky_va_anh_man_hinh() {
+    let sid = "g6guilog";
+    let Some((manager, _guard)) = tokio::task::spawn_blocking(move || boot(sid))
+        .await
+        .expect("boot")
+    else {
+        return;
+    };
+    let tmp = tempfile::tempdir().expect("temp");
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(&repo).expect("mkdir repo");
+    let registry = WorkspaceRegistry::new(ProfileRoot::new(tmp.path().join("profile")));
+    let workspace = registry.open(&repo).expect("open workspace");
+    let session = Session::create(SessionParams {
+        workspace: workspace.clone(),
+        model_ref: ModelRef::auto(),
+        title: Some("Thử màn hình".to_owned()),
+        kind: SessionKind::Main,
+        parent_session_id: None,
+        sink: Arc::new(MemorySink::new()),
+        workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
+        log_path: Some(tmp.path().join("session.jsonl")),
+        log_dir: None,
+        record_workspace_id: None,
+        context_window: Some(128_000),
+        max_steps: None,
+        summary_model: None,
+        mode: None,
+        context: None,
+    })
+    .await
+    .expect("session");
+    let (sent, mut steps) = tokio::sync::mpsc::unbounded_channel();
+    session.set_gui_recorder(Arc::new(StepsTo(sent)));
+    let ctx = ToolContext {
+        session: session.clone(),
+        workspace,
+        turn_id: "turn-1".to_owned().into(),
+        tool_call_id: "call-1".to_owned().into(),
+        cancel: CancellationToken::new(),
+        outside_approved: None,
+        secret_approved: false,
+        network_approved: false,
+        bash_job_only_approved: false,
+        vm: Some(Arc::new(ManagerExec {
+            manager: Arc::new(manager),
+            sid: sid.to_owned(),
+        })),
+    };
+    let json_of = |text: &str| -> Value {
+        serde_json::from_str(text).unwrap_or_else(|_| panic!("không phải JSON: {text}"))
+    };
+
+    GuiAct
+        .execute(
+            &ctx,
+            json!({"action": "launch_app", "app": "zenity", "args": ["--entry", "--text=Nhập tên"]}),
+        )
+        .await;
+    let opened = steps.recv().await.expect("bước mở ứng dụng");
+    eprintln!("mở: {} ok={}", opened.summary, opened.ok);
+    assert_eq!(opened.action, GuiAction::LaunchApp);
+
+    let mut window = None;
+    for _ in 0..20 {
+        let list = GuiObserve.execute(&ctx, json!({})).await;
+        window = json_of(&list.text)["windows"].as_array().and_then(|all| {
+            all.iter()
+                .find(|w| w.to_string().contains("zenity"))
+                .cloned()
+        });
+        if window.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let window = window.expect("cửa sổ zenity");
+    let target = json!({"pid": window["pid"], "window_id": window["window_id"]});
+    let seen = json_of(&GuiObserve.execute(&ctx, target.clone()).await.text);
+    let tree = seen["tree_markdown"].as_str().unwrap_or_default();
+    eprintln!("cây:\n{tree}");
+    let entry = entry_index(tree).expect("ô nhập");
+    let mut args = target.clone();
+    args["action"] = json!("type_text");
+    args["element_token"] = json!(format!(
+        "{}:{entry}",
+        seen["snapshot_id"].as_str().expect("id")
+    ));
+    args["text"] = json!("Tiếng Việt");
+    let typed = GuiAct.execute(&ctx, args).await;
+    assert!(!typed.is_error, "{}", typed.text);
+
+    let step = steps.recv().await.expect("bước gõ chữ");
+    let picture = decode_base64(step.screen_png_b64.as_deref().expect("có ảnh")).expect("base64");
+    eprintln!(
+        "gõ: {} tại {:?},{:?} trên {:?}x{:?}, ảnh {} byte",
+        step.summary,
+        step.x,
+        step.y,
+        step.screen_width,
+        step.screen_height,
+        picture.len()
+    );
+    if let Some(out) = std::env::var_os("WINDAGENT_GUI_SHOT") {
+        std::fs::write(out, &picture).expect("ghi ảnh");
+    }
+    assert!(step.ok && !step.secret);
+    assert_eq!(step.text.as_deref(), Some("Tiếng Việt"));
+    assert_eq!(
+        (step.screen_width, step.screen_height),
+        (Some(1280), Some(720))
+    );
+    assert!(picture.starts_with(b"\x89PNG"));
+    // GTK4 không cho biết khung của ô nhập nên bước này không có tọa độ.
+    // Bấm theo điểm thì có: nút OK nằm ở góc dưới phải của hộp thoại.
+    let bound = |key: &str| window["bounds"][key].as_u64().expect("bounds");
+    let (x, y) = (bound("width") - 89, bound("height") - 52);
+    let mut args = target.clone();
+    args["action"] = json!("click");
+    args["x"] = json!(x);
+    args["y"] = json!(y);
+    let clicked = GuiAct.execute(&ctx, args).await;
+    assert!(!clicked.is_error, "{}", clicked.text);
+    let step = steps.recv().await.expect("bước bấm");
+    eprintln!("bấm: {} tại {:?},{:?}", step.summary, step.x, step.y);
+    assert_eq!(
+        (step.x.map(u64::from), step.y.map(u64::from)),
+        (Some(bound("x") + x), Some(bound("y") + y))
+    );
+    // Bấm trúng OK thì hộp thoại đóng.
+    let list = GuiObserve.execute(&ctx, json!({})).await;
+    assert!(!list.text.contains("zenity"), "{}", list.text);
+    eprintln!("GUI_LOG_E2E_OK");
+}
+
+#[test]
+#[ignore = "e2e WHP thật: cần Hypervisor Platform + gói nvx + tarball cua-driver — chạy với --ignored"]
+fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
+    let sid = "g6guitools";
+    let Some((manager, _guard)) = boot(sid) else {
+        return;
+    };
 
     // 1. launch_app với đối số (gui_act action=launch_app, args).
     let (launch_exit, launched) = driver_raw(
