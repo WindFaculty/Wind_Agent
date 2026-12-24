@@ -2,6 +2,7 @@
 
 mod voice;
 mod voice_audio;
+mod voice_live;
 
 use std::collections::VecDeque;
 use std::path::Path;
