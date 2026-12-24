@@ -10,23 +10,18 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use common::company::{GOAL, seed_goal};
 use common::{HostProcess, ProfileFixture, error_code};
 use serde_json::{Value, json};
 use windagent_clock::Clock;
-use windagent_company_api::{
-    CompanySettings, Project, ProjectState, ReviewVerdict, TaskKind, TaskReview,
-};
+use windagent_company::demo::{demo_departments, demo_employees};
+use windagent_company_api::{CompanySettings, TaskKind};
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::PendingApproval;
-use windagent_runtime_host::scheduler::company::{
-    demo_departments, demo_employees, resolve_review_for_run,
-};
-use windagent_runtime_host::scheduler::{Scheduler, SchedulerError};
+use windagent_runtime_host::scheduler::Scheduler;
 use windagent_runtime_host::work::WorkStore;
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
-use windagent_types::{EmployeeId, GoalId, ProjectId, RunId, RunState, SafeU64, WorkspaceId};
+use windagent_types::{EmployeeId, RunId, RunState, SafeU64, WorkspaceId};
 
 struct FakeClock {
     wall: AtomicI64,
@@ -87,11 +82,19 @@ fn org() -> (Arc<Scheduler>, tempfile::TempDir) {
     )
     .unwrap();
     for department in demo_departments() {
-        scheduler.store().upsert_department(&department).unwrap();
+        scheduler
+            .store()
+            .company()
+            .upsert_department(&department)
+            .unwrap();
     }
     for employee in demo_employees(0) {
         let id = employee.id.as_str();
-        scheduler.store().upsert_employee(&employee).unwrap();
+        scheduler
+            .store()
+            .company()
+            .upsert_employee(&employee)
+            .unwrap();
         scheduler.schedules.upsert(schedule(id, Some(id))).unwrap();
     }
     (scheduler, dir)
@@ -210,42 +213,6 @@ fn a_start_creates_the_org_its_project_the_plan_task_and_a_schedule_each() {
 }
 
 #[test]
-fn a_project_needs_a_name_and_a_known_goal() {
-    let (scheduler, _dir) = org();
-    seed_goal(scheduler.store());
-    let project = Project {
-        id: ProjectId::from("proj-1"),
-        goal_id: GoalId::from(GOAL),
-        name: "First".to_string(),
-        instructions_path: "AGENTS.md".to_string(),
-        state: ProjectState::Active,
-    };
-    for bad in [
-        Project {
-            goal_id: GoalId::from("goal-missing"),
-            ..project.clone()
-        },
-        Project {
-            name: "  ".to_string(),
-            ..project.clone()
-        },
-    ] {
-        assert!(matches!(
-            scheduler.company_upsert_project(&bad),
-            Err(SchedulerError::InvalidParams(_))
-        ));
-    }
-    assert_eq!(scheduler.company_upsert_project(&project).unwrap(), project);
-    let listed = |goal: &str| {
-        scheduler
-            .company_projects(Some(&GoalId::from(goal)))
-            .unwrap()
-    };
-    assert_eq!(listed(GOAL), vec![project]);
-    assert!(listed("goal-other").is_empty());
-}
-
-#[test]
 fn an_employee_switched_off_stops_its_schedules_and_queued_runs_only() {
     let (scheduler, _dir) = org();
     let eng_id = EmployeeId::from("eng-1");
@@ -271,7 +238,8 @@ fn an_employee_switched_off_stops_its_schedules_and_queued_runs_only() {
 
     assert!(
         !scheduler
-            .company_set_employee_enabled(&eng_id, false)
+            .company
+            .set_employee_enabled(&eng_id, false)
             .unwrap()
             .enabled
     );
@@ -288,7 +256,8 @@ fn an_employee_switched_off_stops_its_schedules_and_queued_runs_only() {
     // Back on: the owner decides when the schedules start again.
     assert!(
         scheduler
-            .company_set_employee_enabled(&eng_id, true)
+            .company
+            .set_employee_enabled(&eng_id, true)
             .unwrap()
             .enabled
     );
@@ -299,36 +268,6 @@ fn an_employee_switched_off_stops_its_schedules_and_queued_runs_only() {
         .unwrap()
         .unwrap();
     assert!(schedule.paused);
-}
-
-#[test]
-fn resolve_review_falls_back_to_json_only_when_tool_unused() {
-    let reviewer = EmployeeId::from("reviewer");
-    let approved = "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}";
-    let from_json = resolve_review_for_run(None, false, &reviewer, None, approved, 10);
-    assert_eq!(from_json.verdict, ReviewVerdict::Approved);
-
-    // Tool was called (even refused): valid JSON must not be trusted.
-    let tool_refused = resolve_review_for_run(None, true, &reviewer, None, approved, 10);
-    assert_eq!(tool_refused.verdict, ReviewVerdict::ChangesRequested);
-
-    // Malformed JSON still becomes changes_requested.
-    let malformed = resolve_review_for_run(None, false, &reviewer, None, "not json", 10);
-    assert_eq!(malformed.verdict, ReviewVerdict::ChangesRequested);
-
-    // Recorded tool verdict wins over the artifact.
-    let recorded = TaskReview {
-        reviewer: reviewer.clone(),
-        reviewer_model: None,
-        verdict: ReviewVerdict::Escalated,
-        criteria: Vec::new(),
-        blocking: vec!["stuck".to_string()],
-        non_blocking: Vec::new(),
-        decided_ms: SafeU64::new(55),
-    };
-    let from_tool =
-        resolve_review_for_run(Some(recorded.clone()), false, &reviewer, None, approved, 10);
-    assert_eq!(from_tool, recorded);
 }
 
 #[test]
@@ -391,7 +330,7 @@ fn pause_cancels_the_runs_of_the_company_and_nothing_else() {
     ));
     scheduler.store().runs().insert_run(&plain_run).unwrap();
 
-    let cancelled = scheduler.company_pause().unwrap();
+    let cancelled = scheduler.company.pause().unwrap();
     assert_eq!(cancelled, 3, "queued, running and needs_approval");
 
     for schedule in scheduler.store().schedules().list(None).unwrap() {

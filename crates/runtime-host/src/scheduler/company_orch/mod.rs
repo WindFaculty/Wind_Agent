@@ -3,9 +3,7 @@
 
 mod artifacts;
 pub(crate) mod flow;
-pub(crate) mod profile;
-pub(crate) mod projection;
-mod review;
+mod profile;
 mod worker_tasks;
 
 pub(crate) use worker_tasks::WorkerTasks;

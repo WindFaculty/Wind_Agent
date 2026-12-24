@@ -2080,7 +2080,7 @@ pub(crate) async fn done_binding(
     let is_worktree = binding.dispatch.worker.isolation == OrchIsolation::Worktree;
     let company_meta = state
         .work
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, binding.task.id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, binding.task.id.as_str()))
         .ok()
         .flatten();
     let (files_modified, changeset_id) = if is_worktree && company_meta.is_none() {
@@ -3155,7 +3155,9 @@ async fn finalize_stopped(
     limits::cleanup_worker_target(state, dispatch.id.as_str());
     let company_meta = state
         .work
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, dispatch.task_id.as_str()))
+        .with_conn(|conn| {
+            windagent_company::store::tasks::get_meta(conn, dispatch.task_id.as_str())
+        })
         .ok()
         .flatten();
     let company_task = state.work.get_orch_task(&dispatch.task_id).ok().flatten();

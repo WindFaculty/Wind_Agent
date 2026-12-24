@@ -633,11 +633,7 @@ async fn company_heartbeat(
     schedule: &ScheduleRow,
     employee_id: &EmployeeId,
 ) -> SettleFields {
-    let employee = state
-        .scheduler
-        .company_get_employee(employee_id)
-        .ok()
-        .flatten();
+    let employee = state.scheduler.company.employee(employee_id).ok().flatten();
     let outcome = match employee {
         Some(employee) => {
             company_orch::dispatch_from_heartbeat(

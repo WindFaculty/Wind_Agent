@@ -1,12 +1,12 @@
 //! Which teams were installed from the local catalog, and what they brought.
 
-use super::company::{write_connector, write_department, write_employee};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use super::org::{write_connector, write_department, write_employee};
 use windagent_company_api::{ConnectorAccount, Department, EmployeeProfile};
-use windagent_schedule::{ScheduleRow, insert_schedule};
+use windagent_db::rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_types::{EmployeeId, ScheduleId};
 
-use super::*;
+use super::CompanyStore;
+use windagent_db::DbResult;
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS catalog_teams (
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS catalog_schedules (
 );
 ";
 
-pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     Ok(())
 }
@@ -40,23 +40,25 @@ pub struct CatalogTeamRow {
     pub uninstalled_ms: Option<i64>,
 }
 
-/// Rows written in one catalog install transaction (Phase 8).
+/// Everything one team brings, stored in one transaction. Its schedules are
+/// rows of the schedule domain: only their ids are kept here.
 #[derive(Debug, Clone, Default)]
-pub struct CatalogInstallRows {
+pub struct TeamRows {
     pub departments: Vec<Department>,
     pub employees: Vec<EmployeeProfile>,
     pub connectors: Vec<ConnectorAccount>,
-    pub schedules: Vec<ScheduleRow>,
+    pub schedules: Vec<ScheduleId>,
 }
 
-impl WorkStore {
+impl CompanyStore {
     pub fn install_catalog(
         &self,
         team_key: &str,
         version: &str,
         installed_ms: i64,
-        rows: &CatalogInstallRows,
-    ) -> StoreResult<()> {
+        rows: &TeamRows,
+        insert_schedules: impl FnOnce(&Connection) -> DbResult<()>,
+    ) -> DbResult<()> {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for department in &rows.departments {
@@ -68,9 +70,7 @@ impl WorkStore {
         for account in &rows.connectors {
             write_connector(&tx, account, false)?;
         }
-        for schedule in &rows.schedules {
-            insert_schedule(&tx, schedule)?;
-        }
+        insert_schedules(&tx)?;
         tx.execute(
             "INSERT INTO catalog_teams (key, version, installed_ms, uninstalled_ms) \
              VALUES (?1,?2,?3,NULL) \
@@ -95,14 +95,14 @@ impl WorkStore {
         for schedule in &rows.schedules {
             tx.execute(
                 "INSERT OR IGNORE INTO catalog_schedules (team_key, schedule_id) VALUES (?1,?2)",
-                params![team_key, schedule.id.as_str()],
+                params![team_key, schedule.as_str()],
             )?;
         }
         tx.commit()?;
         Ok(())
     }
 
-    pub fn get_catalog_team(&self, key: &str) -> StoreResult<Option<CatalogTeamRow>> {
+    pub fn get_catalog_team(&self, key: &str) -> DbResult<Option<CatalogTeamRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT key, version, installed_ms, uninstalled_ms FROM catalog_teams WHERE key=?1",
@@ -119,7 +119,7 @@ impl WorkStore {
         .map_err(Into::into)
     }
 
-    pub fn catalog_members(&self, key: &str) -> StoreResult<Vec<EmployeeId>> {
+    pub fn catalog_members(&self, key: &str) -> DbResult<Vec<EmployeeId>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT employee_id FROM catalog_members WHERE team_key=?1 ORDER BY employee_id",
@@ -129,7 +129,7 @@ impl WorkStore {
         Ok(ids.into_iter().map(EmployeeId::new).collect())
     }
 
-    pub fn catalog_schedules(&self, key: &str) -> StoreResult<Vec<ScheduleId>> {
+    pub fn catalog_schedules(&self, key: &str) -> DbResult<Vec<ScheduleId>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT schedule_id FROM catalog_schedules WHERE team_key=?1 ORDER BY schedule_id",
@@ -139,7 +139,7 @@ impl WorkStore {
         Ok(ids.into_iter().map(ScheduleId::new).collect())
     }
 
-    pub fn mark_catalog_uninstalled(&self, key: &str, uninstalled_ms: i64) -> StoreResult<bool> {
+    pub fn mark_catalog_uninstalled(&self, key: &str, uninstalled_ms: i64) -> DbResult<bool> {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(

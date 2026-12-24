@@ -136,7 +136,7 @@ pub async fn pause_worker(
         )));
     }
     let company_task = store
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, current.task_id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, current.task_id.as_str()))
         .map_err(LifecycleError::from)?
         .is_some();
     if company_task {
@@ -574,7 +574,7 @@ fn worker_place(
     }
     let company = state
         .work
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, old.task_id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, old.task_id.as_str()))
         .map_err(LifecycleError::from)?;
     if company.is_some() {
         return Err(refused("Việc của công ty chưa chạy trong máy ảo được."));

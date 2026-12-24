@@ -1,15 +1,16 @@
 //! Records the verdict a reviewer hands in: who may decide, and only once.
 
-use rusqlite::Connection;
-use windagent_agent::company_review::{ReviewOutcome, SubmittedReview};
-use windagent_company_api::{CompanySettings, TaskKind, TaskReview, TaskState};
+use windagent_company_api::{
+    CompanySettings, ReviewOutcome, SubmittedReview, TaskKind, TaskReview, TaskState,
+};
+use windagent_db::DbResult;
+use windagent_db::rusqlite::Connection;
 use windagent_types::{CompanyTaskId, EmployeeId, ModelRef, SafeU64};
 
-use crate::work::StoreResult;
-use crate::work::company_runs::{self, CompanyTaskMeta};
+use crate::store::tasks::{self, CompanyTaskMeta};
 
 /// Who hands in the verdict, and for which attempt.
-pub(crate) struct Submitter {
+pub struct Submitter {
     pub review_task: CompanyTaskId,
     pub reviewer: EmployeeId,
     pub claim_token: String,
@@ -19,20 +20,17 @@ pub(crate) struct Submitter {
 
 /// Runs inside the caller's transaction. A refusal is an answer for the
 /// reviewer, not an error; nothing is written then.
-pub(crate) fn record(
+pub fn record(
     conn: &Connection,
     company: &CompanySettings,
     submitter: &Submitter,
     review: SubmittedReview,
     now: SafeU64,
-) -> StoreResult<ReviewOutcome> {
-    let task = company_runs::get_current_meta_by_company_id(conn, submitter.review_task.as_str())?
+) -> DbResult<ReviewOutcome> {
+    let task = tasks::get_current_meta_by_company_id(conn, submitter.review_task.as_str())?
         .filter(|task| task.kind == TaskKind::Review);
-    let work = match task
-        .as_ref()
-        .and_then(|task| task.review_of_company_task_id.as_deref())
-    {
-        Some(id) => company_runs::get_current_meta_by_company_id(conn, id)?,
+    let work = match &task {
+        Some(task) => tasks::reviewed_work(conn, task)?,
         None => None,
     };
     let (Some(mut task), Some(work)) = (task, work) else {
@@ -51,7 +49,7 @@ pub(crate) fn record(
         decided_ms: now,
     });
     task.updated_ms = i64::try_from(now.get()).unwrap_or(i64::MAX);
-    company_runs::update_meta(conn, &task)?;
+    tasks::update_meta(conn, &task)?;
     Ok(ReviewOutcome::applied("review recorded"))
 }
 
@@ -80,12 +78,7 @@ fn refusal(
     if !company.require_independent_reviewer {
         return None;
     }
-    let made_it = work.assignee.as_deref() == Some(submitter.reviewer.as_str())
-        || work
-            .checkout
-            .as_ref()
-            .is_some_and(|checkout| checkout.employee_id == submitter.reviewer);
-    if made_it {
+    if work.made_by(&submitter.reviewer) {
         return Some("maker cannot review own work");
     }
     let author_model = work
@@ -148,7 +141,7 @@ mod tests {
     fn tables(maker: &str, author_model: Option<ModelRef>) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", false).unwrap();
-        company_runs::ensure_schema(&conn).unwrap();
+        tasks::ensure_schema(&conn).unwrap();
         let mut work = row("work-1", TaskKind::Work, "review");
         work.assignee = Some(maker.to_string());
         work.resolved_model = author_model;
@@ -161,8 +154,8 @@ mod tests {
             claim_token: "tok".to_string(),
             lease_expires_at_ms: SafeU64::new(9_999),
         });
-        company_runs::insert_meta(&conn, &work).unwrap();
-        company_runs::insert_meta(&conn, &review).unwrap();
+        tasks::insert_meta(&conn, &work).unwrap();
+        tasks::insert_meta(&conn, &review).unwrap();
         conn
     }
 
@@ -192,7 +185,7 @@ mod tests {
             non_blocking: Vec::new(),
         };
         let outcome = record(conn, rules, by, review, SafeU64::new(2_000)).unwrap();
-        let recorded = company_runs::get_current_meta_by_company_id(conn, "review-1")
+        let recorded = tasks::get_current_meta_by_company_id(conn, "review-1")
             .unwrap()
             .unwrap()
             .review;

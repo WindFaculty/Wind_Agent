@@ -1,15 +1,13 @@
-//! PH21: per-employee `SOUL.md` / `MEMORY.md` documents for the company tier.
+//! The `SOUL.md` and `MEMORY.md` of each employee.
 //!
-//! Stored under `<profile>/company/employees/<storage_key>/` (never inside a
-//! workspace), created with defaults on employee seed/upsert, injected into
-//! the company context pack (MEMORY wrapped as untrusted) and editable only
-//! through `company/employee/doc/get|update`.
+//! They live under `<profile>/company/employees/<key>/`, never in a
+//! workspace. `MEMORY.md` reaches prompts as untrusted text.
 
 use std::path::{Path, PathBuf};
 
 use windagent_company_api::{EmployeeDocKind, EmployeeProfile};
+use windagent_disk::{ProfileRoot, write_atomic};
 use windagent_redaction::redact_secrets;
-use windagent_store::ProfileRoot;
 use windagent_types::{EmployeeId, ErrorCode, SafeU64};
 
 pub const MAX_SOUL_BYTES: usize = 2048;
@@ -61,12 +59,12 @@ pub fn ensure_docs(
     std::fs::create_dir_all(&dir).map_err(|_| ErrorCode::Internal)?;
     let soul_path = dir.join(doc_file_name(EmployeeDocKind::Soul));
     if !soul_path.exists() {
-        windagent_agent::plan::write_atomic(&soul_path, default_soul(employee).as_bytes())
+        write_atomic(&soul_path, default_soul(employee).as_bytes())
             .map_err(|_| ErrorCode::Internal)?;
     }
     let memory_path = dir.join(doc_file_name(EmployeeDocKind::Memory));
     if !memory_path.exists() {
-        windagent_agent::plan::write_atomic(&memory_path, b"").map_err(|_| ErrorCode::Internal)?;
+        write_atomic(&memory_path, b"").map_err(|_| ErrorCode::Internal)?;
     }
     Ok(())
 }
@@ -129,8 +127,7 @@ pub fn update_doc(
         }
     }
     let clean = sanitize_content(kind, content)?;
-    windagent_agent::plan::write_atomic(&path, clean.as_bytes())
-        .map_err(|_| ErrorCode::Internal)?;
+    write_atomic(&path, clean.as_bytes()).map_err(|_| ErrorCode::Internal)?;
     Ok((clean, file_updated_ms(&path)))
 }
 

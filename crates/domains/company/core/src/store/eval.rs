@@ -1,11 +1,12 @@
 //! Eval suites and their runs.
 
-use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
 use windagent_company_api::{EvalResult, EvalRun, EvalSuite};
-use windagent_types::{EmployeeId, RunState, WorkspaceId};
+use windagent_db::rusqlite::{Connection, OptionalExtension, params};
+use windagent_types::{EmployeeId, RunState, SafeU64, WorkspaceId};
 
-use super::*;
+use super::{CompanyStore, bare, json};
+use windagent_db::{DbResult, ensure_columns, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS eval_suites (
@@ -31,9 +32,9 @@ CREATE TABLE IF NOT EXISTS eval_runs (
 CREATE INDEX IF NOT EXISTS eval_runs_employee_state ON eval_runs(employee_id, state);
 ";
 
-pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
-    super::ensure_columns(
+    ensure_columns(
         conn,
         "eval_runs",
         &[
@@ -43,7 +44,7 @@ pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
     )
 }
 
-impl WorkStore {
+impl CompanyStore {
     /// Promotion gate: a completed (`done`) eval run for `(employee_id,
     /// skill_version)` whose snapshotted case ids are all covered exactly
     /// once by passed results. Runs without the snapshot (older rows) fail.
@@ -51,7 +52,7 @@ impl WorkStore {
         &self,
         employee_id: &EmployeeId,
         skill_version: &str,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         let done = bare(&RunState::Done);
         let mut stmt = conn.prepare(
@@ -95,7 +96,7 @@ impl WorkStore {
         Ok(false)
     }
 
-    pub fn upsert_eval_suite(&self, suite: &EvalSuite, created_ms: i64) -> StoreResult<()> {
+    pub fn upsert_eval_suite(&self, suite: &EvalSuite, created_ms: i64) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO eval_suites (id, name, workspace_id, cases_json, created_ms) \
@@ -106,14 +107,14 @@ impl WorkStore {
                 suite.id.as_str(),
                 suite.name.as_str(),
                 suite.workspace_id.as_str(),
-                json_text(&suite.cases),
+                json(&suite.cases),
                 created_ms,
             ],
         )?;
         Ok(())
     }
 
-    pub fn get_eval_suite(&self, id: &str) -> StoreResult<Option<EvalSuite>> {
+    pub fn get_eval_suite(&self, id: &str) -> DbResult<Option<EvalSuite>> {
         let conn = self.lock()?;
         conn.query_row(
             "SELECT id, name, workspace_id, cases_json FROM eval_suites WHERE id=?1",
@@ -123,7 +124,7 @@ impl WorkStore {
                     id: row.get("id")?,
                     name: row.get("name")?,
                     workspace_id: WorkspaceId::new(row.get::<_, String>("workspace_id")?),
-                    cases: parse_company_json(&row.get::<_, String>("cases_json")?)?,
+                    cases: parse_json(&row.get::<_, String>("cases_json")?)?,
                 })
             },
         )
@@ -131,7 +132,7 @@ impl WorkStore {
         .map_err(Into::into)
     }
 
-    pub fn insert_eval_run(&self, run: &EvalRun) -> StoreResult<()> {
+    pub fn insert_eval_run(&self, run: &EvalRun) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
@@ -142,10 +143,10 @@ impl WorkStore {
                 run.suite_id.as_str(),
                 run.skill_version.as_deref(),
                 run.employee_id.as_str(),
-                json_text(&run.model_ref),
+                json(&run.model_ref),
                 enum_text(&run.state)?,
-                json_text(&run.case_ids),
-                json_text(&run.results),
+                json(&run.case_ids),
+                json(&run.results),
                 run.spent_usd.as_str(),
                 run.notes.as_str(),
                 to_i64(run.created_ms.get()),
@@ -154,21 +155,21 @@ impl WorkStore {
         Ok(())
     }
 
-    pub fn save_eval_run(&self, run: &EvalRun) -> StoreResult<bool> {
+    pub fn save_eval_run(&self, run: &EvalRun) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE eval_runs SET state=?2, results_json=?3, spent_usd=?4, notes=?5 WHERE id=?1",
             params![
                 run.id.as_str(),
                 enum_text(&run.state)?,
-                json_text(&run.results),
+                json(&run.results),
                 run.spent_usd.as_str(),
                 run.notes.as_str(),
             ],
         )? == 1)
     }
 
-    pub fn get_eval_run(&self, id: &str) -> StoreResult<Option<EvalRun>> {
+    pub fn get_eval_run(&self, id: &str) -> DbResult<Option<EvalRun>> {
         let conn = self.lock()?;
         conn.query_row(
             "SELECT id, suite_id, skill_version, employee_id, model_ref, state, \
@@ -183,13 +184,13 @@ impl WorkStore {
                     suite_id: row.get("suite_id")?,
                     skill_version: row.get("skill_version")?,
                     employee_id: EmployeeId::new(row.get::<_, String>("employee_id")?),
-                    model_ref: parse_company_json(&model_text)?,
-                    state: parse_company_enum(&state_text)?,
-                    case_ids: parse_company_json(&row.get::<_, String>("case_ids_json")?)?,
-                    results: parse_company_json(&row.get::<_, String>("results_json")?)?,
+                    model_ref: parse_json(&model_text)?,
+                    state: parse_enum(&state_text)?,
+                    case_ids: parse_json(&row.get::<_, String>("case_ids_json")?)?,
+                    results: parse_json(&row.get::<_, String>("results_json")?)?,
                     spent_usd: row.get("spent_usd")?,
                     notes: row.get("notes")?,
-                    created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
+                    created_ms: SafeU64::saturating(to_u64(row.get::<_, i64>("created_ms")?)),
                 })
             },
         )
@@ -199,7 +200,7 @@ impl WorkStore {
 
     /// Host-start recovery: eval runs left `running` by a previous host
     /// become `failed` with `note`.
-    pub fn reconcile_eval_runs(&self, note: &str) -> StoreResult<u64> {
+    pub fn reconcile_eval_runs(&self, note: &str) -> DbResult<u64> {
         let conn = self.lock()?;
         let changed = conn.execute(
             "UPDATE eval_runs SET state=?1, notes=?2 WHERE state=?3",

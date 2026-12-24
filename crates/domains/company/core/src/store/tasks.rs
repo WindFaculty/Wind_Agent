@@ -3,27 +3,27 @@
 //! A company goal is one orchestration run, and a company task is one
 //! orchestration task plus the row kept here: who it belongs to, which
 //! review it waits for, and the state the company screens show. Employees,
-//! goals and projects have tables of their own in [`super::company`].
+//! goals and projects have tables of their own in [`super::org`].
 
-use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use windagent_company_api::{TaskCheckout, TaskKind, TaskReview, TaskState};
+use windagent_company_api::{EmployeeProfile, TaskCheckout, TaskKind, TaskReview, TaskState};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, params};
 use windagent_types::ModelRef;
 
-use crate::work::StoreResult;
+use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_company_runs (
     goal_id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL UNIQUE REFERENCES orch_runs(id),
+    run_id TEXT NOT NULL UNIQUE,
     workspace_id TEXT NOT NULL,
     project_id TEXT,
     created_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS orch_company_task_meta (
-    orch_task_id TEXT PRIMARY KEY REFERENCES orch_tasks(id),
+    orch_task_id TEXT PRIMARY KEY,
     company_task_id TEXT NOT NULL,
-    run_id TEXT NOT NULL REFERENCES orch_runs(id),
+    run_id TEXT NOT NULL,
     goal_id TEXT NOT NULL,
     project_id TEXT,
     parent_company_task_id TEXT,
@@ -55,31 +55,9 @@ CREATE INDEX IF NOT EXISTS orch_company_task_meta_run_state
 ";
 
 /// Creates the tables when missing; idempotent.
-pub fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+pub fn ensure_schema(conn: &Connection) -> DbResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     Ok(())
-}
-
-/// Wire text for a `TaskState`/`TaskKind` enum (`snake_case`).
-pub fn enum_wire<T: serde::Serialize>(value: &T) -> StoreResult<String> {
-    let value = serde_json::to_value(value)?;
-    Ok(value.as_str().unwrap_or_default().to_string())
-}
-
-fn parse_enum<T: serde::de::DeserializeOwned>(raw: &str) -> rusqlite::Result<T> {
-    serde_json::from_value(Value::String(raw.to_string())).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
-    })
-}
-
-fn parse_json<T: serde::de::DeserializeOwned>(raw: &str) -> rusqlite::Result<T> {
-    serde_json::from_str(raw).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
-    })
-}
-
-fn to_i64_u64(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +107,7 @@ impl CompanyTaskMeta {
     }
 
     pub fn set_state(&mut self, state: TaskState) {
-        if let Ok(text) = enum_wire(&state) {
+        if let Ok(text) = enum_text(&state) {
             self.company_state = text;
         }
     }
@@ -192,10 +170,7 @@ fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTaskMeta> {
 }
 
 // -- Runs -------------------------------------------------------------------
-pub fn get_company_run_by_run(
-    conn: &Connection,
-    run_id: &str,
-) -> StoreResult<Option<CompanyRunRow>> {
+pub fn get_company_run_by_run(conn: &Connection, run_id: &str) -> DbResult<Option<CompanyRunRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {RUN_COLUMNS} FROM orch_company_runs WHERE run_id=?1"
     ))?;
@@ -204,7 +179,7 @@ pub fn get_company_run_by_run(
         .map_err(Into::into)
 }
 
-pub fn list_company_runs(conn: &Connection) -> StoreResult<Vec<CompanyRunRow>> {
+pub fn list_company_runs(conn: &Connection) -> DbResult<Vec<CompanyRunRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {RUN_COLUMNS} FROM orch_company_runs ORDER BY created_ms, goal_id"
     ))?;
@@ -212,7 +187,7 @@ pub fn list_company_runs(conn: &Connection) -> StoreResult<Vec<CompanyRunRow>> {
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> StoreResult<()> {
+pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> DbResult<()> {
     conn.execute(
         "INSERT INTO orch_company_runs (goal_id, run_id, workspace_id, project_id, created_ms) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -229,7 +204,7 @@ pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> StoreResult
 
 // -- Task metadata ----------------------------------------------------------
 
-pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
+pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
     conn.execute(
         &format!(
             "INSERT INTO orch_company_task_meta ({META_COLUMNS}) \
@@ -243,7 +218,7 @@ pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
             meta.goal_id,
             meta.project_id,
             meta.parent_company_task_id,
-            enum_wire(&meta.kind)?,
+            enum_text(&meta.kind)?,
             meta.assignee,
             meta.department_id,
             meta.title,
@@ -266,7 +241,7 @@ pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
                 .as_ref()
                 .map(serde_json::to_string)
                 .transpose()?,
-            to_i64_u64(meta.attempt),
+            to_i64(meta.attempt),
             i64::from(meta.is_current),
             meta.created_ms,
             meta.updated_ms,
@@ -277,7 +252,7 @@ pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
 
 /// Updates the mutable fields of one metadata row (identity/creation fields
 /// stay fixed).
-pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()> {
+pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
     conn.execute(
         "UPDATE orch_company_task_meta SET parent_company_task_id=?2, kind=?3, assignee=?4, \
          department_id=?5, title=?6, brief=?7, acceptance_json=?8, company_deps_json=?9, \
@@ -287,7 +262,7 @@ pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
         params![
             meta.orch_task_id,
             meta.parent_company_task_id,
-            enum_wire(&meta.kind)?,
+            enum_text(&meta.kind)?,
             meta.assignee,
             meta.department_id,
             meta.title,
@@ -310,7 +285,7 @@ pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
                 .as_ref()
                 .map(serde_json::to_string)
                 .transpose()?,
-            to_i64_u64(meta.attempt),
+            to_i64(meta.attempt),
             i64::from(meta.is_current),
             meta.updated_ms,
         ],
@@ -318,7 +293,7 @@ pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> StoreResult<()>
     Ok(())
 }
 
-pub fn get_meta(conn: &Connection, orch_task_id: &str) -> StoreResult<Option<CompanyTaskMeta>> {
+pub fn get_meta(conn: &Connection, orch_task_id: &str) -> DbResult<Option<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {META_COLUMNS} FROM orch_company_task_meta WHERE orch_task_id=?1"
     ))?;
@@ -330,7 +305,7 @@ pub fn get_meta(conn: &Connection, orch_task_id: &str) -> StoreResult<Option<Com
 pub fn get_current_meta_by_company_id(
     conn: &Connection,
     company_task_id: &str,
-) -> StoreResult<Option<CompanyTaskMeta>> {
+) -> DbResult<Option<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {META_COLUMNS} FROM orch_company_task_meta \
          WHERE company_task_id=?1 AND is_current=1"
@@ -344,7 +319,7 @@ pub fn list_current_meta(
     conn: &Connection,
     goal_id: Option<&str>,
     state: Option<&str>,
-) -> StoreResult<Vec<CompanyTaskMeta>> {
+) -> DbResult<Vec<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {META_COLUMNS} FROM orch_company_task_meta \
          WHERE is_current=1 AND (?1 IS NULL OR goal_id=?1) \
@@ -358,45 +333,72 @@ pub fn list_current_meta(
 /// How many current tasks are in each state.
 pub fn count_current_by_state(
     conn: &Connection,
-) -> StoreResult<std::collections::BTreeMap<String, u64>> {
+) -> DbResult<std::collections::BTreeMap<String, u64>> {
     let mut stmt = conn.prepare(
         "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
          WHERE is_current=1 GROUP BY company_state",
     )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get(0)?, crate::work::to_u64(row.get::<_, i64>(1)?)))
-    })?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, to_u64(row.get::<_, i64>(1)?))))?;
     rows.collect::<Result<_, _>>().map_err(Into::into)
 }
 
-/// Counts active (non-terminal) dispatches of company tasks, grouped by
-/// assignee and by department, for the dispatcher caps.
-pub fn count_active_company_dispatches(
+/// Moves a task to `state` and stores the whole row. Only a task someone is
+/// working on stays checked out.
+pub fn set_state(
     conn: &Connection,
-    assignee: &str,
-    department_id: Option<&str>,
-) -> StoreResult<(u64, u64)> {
-    let by_assignee: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM orch_dispatches d \
-         JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id \
-         WHERE m.is_current=1 AND m.assignee=?1 \
-           AND d.state IN ('pending', 'dispatched')",
-        params![assignee],
-        |row| row.get(0),
+    meta: &mut CompanyTaskMeta,
+    state: TaskState,
+    now: i64,
+) -> DbResult<()> {
+    meta.set_state(state);
+    meta.updated_ms = now;
+    if !matches!(state, TaskState::Claimed | TaskState::InProgress) {
+        meta.checkout = None;
+    }
+    update_meta(conn, meta)
+}
+
+/// Makes room for the next attempt at a task: no stored row is current.
+pub fn retire(conn: &Connection, company_task_id: &str) -> DbResult<()> {
+    conn.execute(
+        "UPDATE orch_company_task_meta SET is_current=0 WHERE company_task_id=?1",
+        params![company_task_id],
     )?;
-    let by_department: i64 = match department_id {
-        Some(department) => conn.query_row(
-            "SELECT COUNT(*) FROM orch_dispatches d \
-             JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id \
-             WHERE m.is_current=1 AND m.department_id=?1 \
-               AND d.state IN ('pending', 'dispatched')",
-            params![department],
-            |row| row.get(0),
-        )?,
-        None => 0,
-    };
-    Ok((
-        u64::try_from(by_assignee.max(0)).unwrap_or(0),
-        u64::try_from(by_department.max(0)).unwrap_or(0),
-    ))
+    Ok(())
+}
+
+/// The work a review is about.
+pub fn reviewed_work(
+    conn: &Connection,
+    review: &CompanyTaskMeta,
+) -> DbResult<Option<CompanyTaskMeta>> {
+    match review.review_of_company_task_id.as_deref() {
+        Some(id) => get_current_meta_by_company_id(conn, id),
+        None => Ok(None),
+    }
+}
+
+/// The ready tasks this employee may take, oldest first: their own and the
+/// unassigned ones of their department. Reviewers only review and nobody else
+/// does; `kinds` narrows it further.
+pub fn ready_for(
+    conn: &Connection,
+    employee: &EmployeeProfile,
+    kinds: Option<&[TaskKind]>,
+) -> DbResult<Vec<CompanyTaskMeta>> {
+    let reviewer = employee.role_template == "reviewer";
+    let mut ready = list_current_meta(conn, None, Some("ready"))?;
+    ready.retain(|task| {
+        let theirs = match &task.assignee {
+            Some(assignee) => assignee == employee.id.as_str(),
+            None => task.department_id.as_deref() == Some(employee.department_id.as_str()),
+        };
+        theirs
+            && (task.kind == TaskKind::Review) == reviewer
+            && kinds.is_none_or(|kinds| kinds.contains(&task.kind))
+    });
+    ready.sort_by(|a, b| {
+        (a.created_ms, &a.company_task_id).cmp(&(b.created_ms, &b.company_task_id))
+    });
+    Ok(ready)
 }

@@ -6177,6 +6177,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-company"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "windagent-clock",
+ "windagent-company-api",
+ "windagent-db",
+ "windagent-disk",
+ "windagent-extension-api",
+ "windagent-gateway-api",
+ "windagent-orchestration-api",
+ "windagent-platform",
+ "windagent-policy-api",
+ "windagent-redaction",
+ "windagent-run-api",
+ "windagent-schedule-api",
+ "windagent-session-api",
+ "windagent-text",
+ "windagent-types",
+ "windagent-vm-api",
+]
+
+[[package]]
 name = "windagent-company-api"
 version = "0.1.0"
 dependencies = [
@@ -6662,11 +6688,11 @@ dependencies = [
  "windagent-code",
  "windagent-code-api",
  "windagent-codegraph",
+ "windagent-company",
  "windagent-company-api",
  "windagent-db",
  "windagent-desktop-api",
  "windagent-desktop-control",
- "windagent-disk",
  "windagent-events",
  "windagent-extension",
  "windagent-extension-api",

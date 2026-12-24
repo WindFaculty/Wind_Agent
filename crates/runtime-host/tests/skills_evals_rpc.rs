@@ -168,6 +168,7 @@ fn host_start_reconciles_running_eval_run_and_removes_leftover_case_dir() {
             WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
                 .expect("open scheduler store");
         store
+            .company()
             .insert_eval_run(&run)
             .expect("insert running eval run");
     }

@@ -1,13 +1,13 @@
 //! Company rows as the host writes them: a task is an orchestration task with
 //! its company row next to it.
 
+use windagent_company::store::tasks::{self, CompanyTaskMeta};
 use windagent_company_api::{Goal, GoalState, TaskKind, TaskState};
 use windagent_orchestration::store::{insert_company_review_approval_row, insert_orch_task_row};
 use windagent_orchestration_api::{OrchTask, OrchTaskKind, OrchTaskState};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::ApprovalEntry;
 use windagent_runtime_host::work::WorkStore;
-use windagent_runtime_host::work::company_runs::{self, CompanyTaskMeta};
 use windagent_types::{
     CompanyTaskId, EmployeeId, GoalId, OrchRunId, OrchTaskId, RunId, SafeU64, WorkspaceId,
 };
@@ -16,10 +16,11 @@ pub const GOAL: &str = "goal-1";
 
 pub fn seed_goal(store: &WorkStore) {
     let id = GoalId::from(GOAL);
-    if store.get_goal(&id).unwrap().is_some() {
+    if store.company().get_goal(&id).unwrap().is_some() {
         return;
     }
     store
+        .company()
         .insert_goal(&Goal {
             id,
             parent_id: None,
@@ -87,7 +88,7 @@ pub fn seed_task(store: &WorkStore, id: &str, state: TaskState, worktree_id: Opt
     store
         .with_conn(|conn| {
             insert_orch_task_row(conn, &task)?;
-            company_runs::insert_meta(conn, &meta)
+            tasks::insert_meta(conn, &meta)
         })
         .unwrap();
 }

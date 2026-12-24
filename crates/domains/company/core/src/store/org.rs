@@ -1,13 +1,13 @@
-//! Company tier: departments, employees, goals, projects, tasks, approvals and
-//! connector accounts.
+//! Departments, employees, goals, projects and connector accounts.
 
-use rusqlite::{Connection, OptionalExtension, params};
 use windagent_company_api::{
     ConnectorAccount, Department, EmployeeProfile, Goal, GoalState, Project,
 };
-use windagent_types::{DepartmentId, EmployeeId, GoalId, ProjectId, RunState};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, params};
+use windagent_types::{DepartmentId, EmployeeId, GoalId, ProjectId, SafeU64};
 
-use super::*;
+use super::{CompanyStore, json};
+use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS company_departments (
@@ -71,23 +71,21 @@ CREATE TABLE IF NOT EXISTS company_connectors (
 );
 ";
 
-pub(super) const DEPARTMENT_COLUMNS: &str = "id, name, parent_id, path, enabled";
-pub(super) const EMPLOYEE_COLUMNS: &str = "id, name, title, department_id, reports_to, role_template, \
+const DEPARTMENT_COLUMNS: &str = "id, name, parent_id, path, enabled";
+const EMPLOYEE_COLUMNS: &str = "id, name, title, department_id, reports_to, role_template, \
     harness, model_policy, skills, mcp_servers, acp_agents, connector_accounts, execution, vm, \
     max_parallel_runs, autonomy, enabled, created_ms, updated_ms";
-pub(crate) const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owner, state, \
+const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owner, state, \
     created_ms, updated_ms";
-pub(crate) const PROJECT_COLUMNS: &str =
-    "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
-pub(super) const CONNECTOR_COLUMNS: &str =
-    "id, label, kind, credential_target, owner_employee, enabled";
+const PROJECT_COLUMNS: &str = "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
+const CONNECTOR_COLUMNS: &str = "id, label, kind, credential_target, owner_employee, enabled";
 
-pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
+pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     Ok(())
 }
 
-pub(crate) fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
+fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
     Ok(Department {
         id: DepartmentId::new(row.get::<_, String>("id")?),
         name: row.get("name")?,
@@ -109,22 +107,22 @@ pub(crate) fn employee_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Emp
             .get::<_, Option<String>>("reports_to")?
             .map(EmployeeId::new),
         role_template: row.get("role_template")?,
-        harness: parse_company_json(&row.get::<_, String>("harness")?)?,
-        model_policy: parse_company_json(&row.get::<_, String>("model_policy")?)?,
-        skills: parse_company_json(&row.get::<_, String>("skills")?)?,
-        mcp_servers: parse_company_json(&row.get::<_, String>("mcp_servers")?)?,
-        acp_agents: parse_company_json(&row.get::<_, String>("acp_agents")?)?,
-        connector_accounts: parse_company_json(&row.get::<_, String>("connector_accounts")?)?,
-        execution: parse_company_enum(&row.get::<_, String>("execution")?)?,
+        harness: parse_json(&row.get::<_, String>("harness")?)?,
+        model_policy: parse_json(&row.get::<_, String>("model_policy")?)?,
+        skills: parse_json(&row.get::<_, String>("skills")?)?,
+        mcp_servers: parse_json(&row.get::<_, String>("mcp_servers")?)?,
+        acp_agents: parse_json(&row.get::<_, String>("acp_agents")?)?,
+        connector_accounts: parse_json(&row.get::<_, String>("connector_accounts")?)?,
+        execution: parse_enum(&row.get::<_, String>("execution")?)?,
         vm: match row.get::<_, Option<String>>("vm")? {
-            Some(text) => Some(parse_company_json(&text)?),
+            Some(text) => Some(parse_json(&text)?),
             None => None,
         },
-        max_parallel_runs: num(to_u64(row.get::<_, i64>("max_parallel_runs")?)),
-        autonomy: parse_company_enum(&row.get::<_, String>("autonomy")?)?,
+        max_parallel_runs: SafeU64::saturating(to_u64(row.get::<_, i64>("max_parallel_runs")?)),
+        autonomy: parse_enum(&row.get::<_, String>("autonomy")?)?,
         enabled: row.get::<_, i64>("enabled")? != 0,
-        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
-        updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
+        created_ms: SafeU64::saturating(to_u64(row.get::<_, i64>("created_ms")?)),
+        updated_ms: SafeU64::saturating(to_u64(row.get::<_, i64>("updated_ms")?)),
     })
 }
 
@@ -134,11 +132,11 @@ pub(crate) fn goal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Goal> {
         parent_id: row.get::<_, Option<String>>("parent_id")?.map(GoalId::new),
         title: row.get("title")?,
         statement: row.get("statement")?,
-        done_criteria: parse_company_json(&row.get::<_, String>("done_criteria")?)?,
+        done_criteria: parse_json(&row.get::<_, String>("done_criteria")?)?,
         owner: row.get("owner")?,
-        state: parse_company_enum(&row.get::<_, String>("state")?)?,
-        created_ms: num(to_u64(row.get::<_, i64>("created_ms")?)),
-        updated_ms: num(to_u64(row.get::<_, i64>("updated_ms")?)),
+        state: parse_enum(&row.get::<_, String>("state")?)?,
+        created_ms: SafeU64::saturating(to_u64(row.get::<_, i64>("created_ms")?)),
+        updated_ms: SafeU64::saturating(to_u64(row.get::<_, i64>("updated_ms")?)),
     })
 }
 
@@ -148,7 +146,7 @@ pub(crate) fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Proj
         goal_id: GoalId::new(row.get::<_, String>("goal_id")?),
         name: row.get("name")?,
         instructions_path: row.get("instructions_path")?,
-        state: parse_company_enum(&row.get::<_, String>("state")?)?,
+        state: parse_enum(&row.get::<_, String>("state")?)?,
     })
 }
 
@@ -165,11 +163,7 @@ pub(super) fn connector_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Co
     })
 }
 
-pub(super) fn write_department(
-    conn: &Connection,
-    dept: &Department,
-    upsert: bool,
-) -> StoreResult<()> {
+pub(crate) fn write_department(conn: &Connection, dept: &Department, upsert: bool) -> DbResult<()> {
     let sql = if upsert {
         "INSERT INTO company_departments (id, name, parent_id, path, enabled) \
          VALUES (?1,?2,?3,?4,?5) \
@@ -192,11 +186,11 @@ pub(super) fn write_department(
     Ok(())
 }
 
-pub(super) fn write_employee(
+pub(crate) fn write_employee(
     conn: &Connection,
     employee: &EmployeeProfile,
     upsert: bool,
-) -> StoreResult<()> {
+) -> DbResult<()> {
     let conflict = if upsert {
         " ON CONFLICT(id) DO UPDATE SET name=excluded.name, title=excluded.title, \
          department_id=excluded.department_id, reports_to=excluded.reports_to, \
@@ -223,14 +217,14 @@ pub(super) fn write_employee(
             employee.department_id.as_str(),
             employee.reports_to.as_ref().map(EmployeeId::as_str),
             employee.role_template.as_str(),
-            json_text(&employee.harness),
-            json_text(&employee.model_policy),
-            json_text(&employee.skills),
-            json_text(&employee.mcp_servers),
-            json_text(&employee.acp_agents),
-            json_text(&employee.connector_accounts),
+            json(&employee.harness),
+            json(&employee.model_policy),
+            json(&employee.skills),
+            json(&employee.mcp_servers),
+            json(&employee.acp_agents),
+            json(&employee.connector_accounts),
             enum_text(&employee.execution)?,
-            employee.vm.as_ref().map(json_text),
+            employee.vm.as_ref().map(json),
             to_i64(employee.max_parallel_runs.get()),
             enum_text(&employee.autonomy)?,
             i64::from(employee.enabled),
@@ -241,11 +235,11 @@ pub(super) fn write_employee(
     Ok(())
 }
 
-pub(super) fn write_connector(
+pub(crate) fn write_connector(
     conn: &Connection,
     account: &ConnectorAccount,
     upsert: bool,
-) -> StoreResult<()> {
+) -> DbResult<()> {
     let sql = if upsert {
         "INSERT INTO company_connectors \
          (id, label, kind, credential_target, owner_employee, enabled) \
@@ -272,13 +266,13 @@ pub(super) fn write_connector(
     Ok(())
 }
 
-impl WorkStore {
-    pub fn upsert_department(&self, dept: &Department) -> StoreResult<()> {
+impl CompanyStore {
+    pub fn upsert_department(&self, dept: &Department) -> DbResult<()> {
         let conn = self.lock()?;
         write_department(&conn, dept, true)
     }
 
-    pub fn get_department(&self, id: &DepartmentId) -> StoreResult<Option<Department>> {
+    pub fn get_department(&self, id: &DepartmentId) -> DbResult<Option<Department>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {DEPARTMENT_COLUMNS} FROM company_departments WHERE id=?1"
@@ -288,7 +282,7 @@ impl WorkStore {
             .map_err(Into::into)
     }
 
-    pub fn list_departments(&self) -> StoreResult<Vec<Department>> {
+    pub fn list_departments(&self) -> DbResult<Vec<Department>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {DEPARTMENT_COLUMNS} FROM company_departments ORDER BY path, id"
@@ -297,7 +291,7 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn upsert_employee(&self, employee: &EmployeeProfile) -> StoreResult<()> {
+    pub fn upsert_employee(&self, employee: &EmployeeProfile) -> DbResult<()> {
         let conn = self.lock()?;
         write_employee(&conn, employee, true)
     }
@@ -309,7 +303,7 @@ impl WorkStore {
         id: &EmployeeId,
         enabled: bool,
         updated_ms: i64,
-    ) -> StoreResult<bool> {
+    ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE company_employees SET enabled=?2, updated_ms=?3 WHERE id=?1",
@@ -317,7 +311,7 @@ impl WorkStore {
         )? == 1)
     }
 
-    pub fn get_employee(&self, id: &EmployeeId) -> StoreResult<Option<EmployeeProfile>> {
+    pub fn get_employee(&self, id: &EmployeeId) -> DbResult<Option<EmployeeProfile>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {EMPLOYEE_COLUMNS} FROM company_employees WHERE id=?1"
@@ -327,7 +321,7 @@ impl WorkStore {
             .map_err(Into::into)
     }
 
-    pub fn list_employees(&self) -> StoreResult<Vec<EmployeeProfile>> {
+    pub fn list_employees(&self) -> DbResult<Vec<EmployeeProfile>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {EMPLOYEE_COLUMNS} FROM company_employees ORDER BY created_ms, id"
@@ -336,12 +330,12 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn upsert_connector(&self, account: &ConnectorAccount) -> StoreResult<()> {
+    pub fn upsert_connector(&self, account: &ConnectorAccount) -> DbResult<()> {
         let conn = self.lock()?;
         write_connector(&conn, account, true)
     }
 
-    pub fn get_connector(&self, id: &str) -> StoreResult<Option<ConnectorAccount>> {
+    pub fn get_connector(&self, id: &str) -> DbResult<Option<ConnectorAccount>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {CONNECTOR_COLUMNS} FROM company_connectors WHERE id=?1"
@@ -351,7 +345,7 @@ impl WorkStore {
             .map_err(Into::into)
     }
 
-    pub fn list_connectors(&self) -> StoreResult<Vec<ConnectorAccount>> {
+    pub fn list_connectors(&self) -> DbResult<Vec<ConnectorAccount>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {CONNECTOR_COLUMNS} FROM company_connectors ORDER BY id"
@@ -360,31 +354,7 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn count_company_runs_by_state(
-        &self,
-    ) -> StoreResult<std::collections::BTreeMap<String, u64>> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare(
-            "SELECT state, COUNT(*) FROM runs \
-             WHERE schedule_id IN ( \
-                 SELECT id FROM schedules WHERE employee_id IS NOT NULL \
-             ) \
-             GROUP BY state ORDER BY state",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?;
-        let mut counts = std::collections::BTreeMap::new();
-        for row in rows {
-            let (state_text, count) = row?;
-            if serde_json::from_str::<RunState>(&format!("\"{state_text}\"")).is_ok() {
-                counts.insert(state_text, to_u64(count));
-            }
-        }
-        Ok(counts)
-    }
-
-    pub fn count_employees(&self) -> StoreResult<(u64, u64)> {
+    pub fn count_employees(&self) -> DbResult<(u64, u64)> {
         let conn = self.lock()?;
         let total: i64 = conn.query_row("SELECT COUNT(*) FROM company_employees", [], |row| {
             row.get(0)
@@ -397,7 +367,7 @@ impl WorkStore {
         Ok((to_u64(total), to_u64(enabled)))
     }
 
-    pub fn insert_goal(&self, goal: &Goal) -> StoreResult<()> {
+    pub fn insert_goal(&self, goal: &Goal) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
             &format!(
@@ -409,7 +379,7 @@ impl WorkStore {
                 goal.parent_id.as_ref().map(GoalId::as_str),
                 goal.title.as_str(),
                 goal.statement.as_str(),
-                json_text(&goal.done_criteria),
+                json(&goal.done_criteria),
                 goal.owner.as_str(),
                 enum_text(&goal.state)?,
                 to_i64(goal.created_ms.get()),
@@ -419,7 +389,7 @@ impl WorkStore {
         Ok(())
     }
 
-    pub fn get_goal(&self, id: &GoalId) -> StoreResult<Option<Goal>> {
+    pub fn get_goal(&self, id: &GoalId) -> DbResult<Option<Goal>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {GOAL_COLUMNS} FROM company_goals WHERE id=?1"
@@ -429,7 +399,7 @@ impl WorkStore {
             .map_err(Into::into)
     }
 
-    pub fn list_goals(&self) -> StoreResult<Vec<Goal>> {
+    pub fn list_goals(&self) -> DbResult<Vec<Goal>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {GOAL_COLUMNS} FROM company_goals ORDER BY created_ms, id"
@@ -438,7 +408,7 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn set_goal_state(&self, id: &GoalId, state: GoalState) -> StoreResult<bool> {
+    pub fn set_goal_state(&self, id: &GoalId, state: GoalState) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE company_goals SET state=?2 WHERE id=?1",
@@ -449,7 +419,7 @@ impl WorkStore {
     /// Upserts one project. The wire `Project` DTO carries no
     /// timestamps, so `created_ms`/`updated_ms` columns stay 0 and are
     /// preserved across updates.
-    pub fn upsert_project(&self, project: &Project) -> StoreResult<()> {
+    pub fn upsert_project(&self, project: &Project) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
             &format!(
@@ -470,7 +440,7 @@ impl WorkStore {
         Ok(())
     }
 
-    pub fn get_project(&self, id: &ProjectId) -> StoreResult<Option<Project>> {
+    pub fn get_project(&self, id: &ProjectId) -> DbResult<Option<Project>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {PROJECT_COLUMNS} FROM company_projects WHERE id=?1"
@@ -480,7 +450,7 @@ impl WorkStore {
             .map_err(Into::into)
     }
 
-    pub fn list_projects(&self, goal_id: Option<&GoalId>) -> StoreResult<Vec<Project>> {
+    pub fn list_projects(&self, goal_id: Option<&GoalId>) -> DbResult<Vec<Project>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {PROJECT_COLUMNS} FROM company_projects \

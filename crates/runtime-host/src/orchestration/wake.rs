@@ -245,7 +245,9 @@ async fn pump_run_mailbox(state: &Arc<Orchestrator>, run_id: &OrchRunId) -> Resu
     // Company Runs on the orchestration core (PH22) are host-driven too: no
     // coordinator LLM turn is woken by worker mail.
     if store
-        .with_conn(|conn| crate::work::company_runs::get_company_run_by_run(conn, run.id.as_str()))
+        .with_conn(|conn| {
+            windagent_company::store::tasks::get_company_run_by_run(conn, run.id.as_str())
+        })
         .ok()
         .flatten()
         .is_some()

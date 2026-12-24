@@ -218,6 +218,7 @@ impl ExtensionHost for ExtensionPort {
     fn employee_exists(&self, employee_id: &EmployeeId) -> Result<bool, ErrorCode> {
         self.require()?
             .work
+            .company()
             .get_employee(employee_id)
             .map(|employee| employee.is_some())
             .map_err(|_| ErrorCode::Internal)
@@ -230,6 +231,7 @@ impl ExtensionHost for ExtensionPort {
     ) -> Result<bool, ErrorCode> {
         self.require()?
             .work
+            .company()
             .has_passing_eval_run(employee_id, version)
             .map_err(|_| ErrorCode::Internal)
     }

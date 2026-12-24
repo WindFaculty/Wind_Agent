@@ -61,7 +61,7 @@ pub(super) async fn load(
     // PH22: company tasks carry metadata in orch_company_task_meta; their
     // workers use the employee profile, company context and company prompts.
     let company_meta = store
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     if resumed_session.is_some() && company_meta.is_some() {

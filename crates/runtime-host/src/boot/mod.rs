@@ -254,9 +254,7 @@ impl HostState {
             .hooks
             .set(Arc::new(crate::wiring::HostWiring(Arc::downgrade(&state))));
         state.extension.mcp().set_connector_account_source(Arc::new(
-            crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
-                &state.scheduler,
-            )),
+            crate::ports::company::ConnectorAccounts(Arc::clone(&state.scheduler.company)),
         ));
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
