@@ -3,15 +3,16 @@
 
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
 use windagent_memory_api::MemoryScope;
-use windagent_policy::{
-    Action, AgentKind, CanonicalPath, CommandContext, Decision, Shell, auto_mode_block, classify,
-    is_secret_path,
-};
 use windagent_policy_api::PermissionCategory;
 use windagent_redaction::redact_secrets;
 use windagent_run_api::PendingApproval;
+use windagent_text::sha256_hex;
+
+use crate::{
+    Action, AgentKind, CanonicalPath, CommandContext, Decision, Shell, auto_mode_block, classify,
+    is_secret_path,
+};
 
 // ---------------------------------------------------------------------------
 // Approval scope (DES-ORCH-015)
@@ -168,33 +169,16 @@ pub fn approval_scope(
     }
 }
 
-pub(crate) fn action_key(category: PermissionCategory, details: &[String]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(format!("{category:?}").as_bytes());
+pub fn action_key(category: PermissionCategory, details: &[String]) -> String {
+    let mut bytes = format!("{category:?}").into_bytes();
     for detail in details {
-        hasher.update((detail.len() as u64).to_le_bytes());
-        hasher.update(detail.as_bytes());
+        bytes.extend((detail.len() as u64).to_le_bytes());
+        bytes.extend(detail.as_bytes());
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    sha256_hex(&bytes)
 }
 
-pub(crate) fn sha256_hex(input: &str) -> String {
-    let digest = Sha256::digest(input.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
-}
-
-pub(crate) fn normalize_detail(detail: &str, root: &CanonicalPath) -> String {
+pub fn normalize_detail(detail: &str, root: &CanonicalPath) -> String {
     let canon = CanonicalPath::new(detail);
     if canon.is_within(root)
         && let Some(relative) = canon
@@ -208,7 +192,7 @@ pub(crate) fn normalize_detail(detail: &str, root: &CanonicalPath) -> String {
     detail.to_string()
 }
 
-pub(crate) fn redact_detail(detail: &str) -> String {
+pub fn redact_detail(detail: &str) -> String {
     if let Ok(mut url) = url::Url::parse(detail)
         && matches!(url.scheme(), "http" | "https")
     {
@@ -241,7 +225,7 @@ fn make_pending(
 /// reason, details, action key). Shared by the background-run evaluator and
 /// the orchestration worker approval guard (PH11) so both compute the same
 /// `action_key` for the same tool call.
-pub(crate) fn pending_for_action(
+pub fn pending_for_action(
     category: PermissionCategory,
     reason: &str,
     details: &[String],
@@ -291,8 +275,8 @@ pub(crate) fn pending_for_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_policy::BrowserTargetFacts;
-    use windagent_policy::PathFacts;
+    use crate::BrowserTargetFacts;
+    use crate::PathFacts;
 
     fn delete_action(path: &str, inside: bool, secret: bool) -> Action {
         Action::DeleteFile {
@@ -308,7 +292,7 @@ mod tests {
     fn run_action(command: &str, inside: bool) -> Action {
         Action::RunCommand {
             command_line: command.to_string(),
-            shell: windagent_policy::Shell::Bash,
+            shell: crate::Shell::Bash,
             cwd: PathFacts {
                 inside_workspace: inside,
                 is_secret: false,
@@ -410,7 +394,7 @@ mod tests {
             ApprovalScope::HumanOnly("external tool call".to_string())
         );
         let browser = Action::BrowserAction {
-            kind: windagent_policy::BrowserActionKind::Type { submit: false },
+            kind: crate::BrowserActionKind::Type { submit: false },
             target: BrowserTargetFacts {
                 origin: "https://example.com".into(),
                 is_password_or_otp: false,

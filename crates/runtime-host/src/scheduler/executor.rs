@@ -25,6 +25,7 @@ use windagent_agent::{
 use windagent_company_api::{CompanyTask, TaskKind, TaskState};
 use windagent_gateway_api::Budget;
 use windagent_net::{IpClass, classify_ip};
+use windagent_policy::ask::{normalize_detail, pending_for_action, redact_detail};
 use windagent_policy::{
     Action, AgentKind, CanonicalPath, CommandContext, Decision, Shell, classify, is_protected_path,
     is_secret_path,
@@ -35,6 +36,7 @@ use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 use windagent_store::{AuditKind, AuditRecord, now_ms};
+use windagent_text::sha256_hex;
 use windagent_types::{
     CompanyTaskId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId,
 };
@@ -42,7 +44,6 @@ use windagent_workspace::Workspace;
 use windagent_workspace_api::ChangeSource;
 
 use crate::{
-    asks::{normalize_detail, pending_for_action, redact_detail, sha256_hex},
     runs::{
         approvals::emit_approvals_changed,
         worktrees::{discard_worktree_by_id, is_reparse_point},
@@ -86,7 +87,7 @@ pub(crate) enum InternalVerdict {
 /// [`windagent_gateway::budget::budget_identity`] (budget id, scope,
 /// provider, and concrete period bucket).
 pub(crate) fn budget_action_key(budget: &Budget) -> String {
-    sha256_hex(&windagent_gateway::budget::budget_identity(budget))
+    sha256_hex(windagent_gateway::budget::budget_identity(budget).as_bytes())
 }
 
 pub(crate) fn budget_pending(budget: &Budget, reason: &str) -> PendingApproval {
@@ -444,7 +445,7 @@ impl HostBackgroundGuard {
             return BackgroundVerdict::Deny("internal: runtime host đã đóng".to_string());
         };
         let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
-        let ask = match crate::company_policy::company_pending_ask(
+        let ask = match windagent_policy::company::company_pending_ask(
             action,
             decision,
             &root,
@@ -466,22 +467,22 @@ impl HostBackgroundGuard {
         let coordinator_can_approve = state
             .settings_snapshot()
             .effective_coordinator_can_approve();
-        match crate::company_policy::autonomy_route(
+        match windagent_policy::company::autonomy_route(
             company.autonomy,
             &ask.scope,
             coordinator_can_approve,
         ) {
-            crate::company_policy::AutonomyRoute::HardDeny(reason) => {
+            windagent_policy::company::AutonomyRoute::HardDeny(reason) => {
                 BackgroundVerdict::Deny(reason)
             }
-            crate::company_policy::AutonomyRoute::HumanOnly { reason, converted } => {
+            windagent_policy::company::AutonomyRoute::HumanOnly { reason, converted } => {
                 if converted {
                     pending.reason = format!("{} ({reason})", pending.reason);
                 }
                 BackgroundVerdict::NeedsApproval(pending)
             }
-            crate::company_policy::AutonomyRoute::Judge => {
-                let (judge_action, judge_request) = crate::company_policy::prepare_judge(
+            windagent_policy::company::AutonomyRoute::Judge => {
+                let (judge_action, judge_request) = crate::safety::company::prepare_judge(
                     session,
                     action,
                     &ask.effective_decision,
@@ -493,7 +494,7 @@ impl HostBackgroundGuard {
                 let allowed = verdict.kind == windagent_gateway::safety::VerdictKind::Allow
                     && !verdict.fail_closed;
                 let note = if allowed {
-                    let base = crate::company_policy::AutoAllowAudit {
+                    let base = crate::safety::company::AutoAllowAudit {
                         run_id: self.run_id.as_str(),
                         task_id: Some(company.task_id.as_str()),
                         dispatch_id: None,
@@ -505,7 +506,7 @@ impl HostBackgroundGuard {
                         action_summary: &judge_action.summary,
                         details: &pending.details,
                     };
-                    if crate::company_policy::audit_company_auto_allow(
+                    if crate::safety::company::audit_company_auto_allow(
                         &state,
                         &base,
                         company.autonomy,
@@ -519,9 +520,9 @@ impl HostBackgroundGuard {
                                 "run_id": self.run_id.as_str(),
                                 "schedule_id": self.schedule_id.as_str(),
                                 "task_id": company.task_id,
-                                "autonomy": crate::company_policy::autonomy_label(company.autonomy),
+                                "autonomy": windagent_policy::company::autonomy_label(company.autonomy),
                                 "action_key": pending.action_key,
-                                "category": crate::company_policy::category_label(pending.category),
+                                "category": windagent_policy::company::category_label(pending.category),
                             }),
                         );
                         return BackgroundVerdict::AutoAllow;
@@ -2582,8 +2583,8 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::asks::action_key;
     use windagent_policy::PathFacts;
+    use windagent_policy::ask::action_key;
 
     fn ctx() -> GuardContext {
         GuardContext {

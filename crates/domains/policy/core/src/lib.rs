@@ -21,9 +21,11 @@
 //! the Job Object and the audit log are the backstop (SEC-G3-002).
 
 pub mod action;
+pub mod ask;
 pub mod auto_deny;
 pub use auto_deny::{AutoDeny, auto_mode_block, is_browser_submit, payment_keyword};
 pub mod command;
+pub mod company;
 pub mod decision;
 pub mod git_guard;
 pub mod secret;

@@ -6,11 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-company-api = { path = "../../company/api" }
 windagent-disk.workspace = true
 windagent-extension-api = { path = "../../extension/api" }
 windagent-memory-api = { path = "../../memory/api" }
 windagent-net.workspace = true
 windagent-policy-api = { path = "../api" }
+windagent-redaction.workspace = true
+windagent-run-api = { path = "../../run/api" }
+windagent-text.workspace = true
 getrandom.workspace = true
 regex.workspace = true
 serde_json.workspace = true

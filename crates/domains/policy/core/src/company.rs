@@ -1,29 +1,19 @@
-//! Company worker policy shared by the orchestration core guard
-//! (`WorkerApprovalGuard`) and the legacy company background guard
-//! (`HostBackgroundGuard`, DES-ORCH-020).
-//!
-//! Employee autonomy Q7: automatic approval always runs the G7 safety judge
-//! (fail-closed) and never widens hard policy denials or human-only asks;
-//! judge block/error/disabled falls back to a human decision, and every
-//! automatic approval is audited as `AuditKind::Permission`.
+//! What an approval ask of a company employee's worker means, from the
+//! employee's profile and autonomy. Hard denials and human-only asks are never
+//! widened; everything else is approved only through the safety judge.
 
 use std::path::Path;
 
-use serde_json::{Value, json};
-use windagent_agent::Session;
+use serde_json::Value;
 use windagent_company_api::AutonomyLevel;
-use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};
-use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::PendingApproval;
-use windagent_store::{AuditKind, AuditRecord};
 
-use crate::asks::{ApprovalScope, approval_scope, pending_for_action};
-use crate::base::Base;
-use crate::safety::describe;
+use crate::ask::{ApprovalScope, approval_scope, pending_for_action};
+use crate::{Action, AgentKind, AutoDeny, CanonicalPath, Decision, auto_mode_block};
 
 /// How employee autonomy resolves one pending approval ask.
-pub(crate) enum AutonomyRoute {
+pub enum AutonomyRoute {
     /// Hard policy denial; never approvable.
     HardDeny(String),
     /// Ask a human (no coordinator exists for company runs).
@@ -38,7 +28,7 @@ pub(crate) enum AutonomyRoute {
 }
 
 /// One company worker action that needs an approval decision.
-pub(crate) struct CompanyPendingAsk {
+pub struct CompanyPendingAsk {
     pub pending: PendingApproval,
     pub scope: ApprovalScope,
     /// Decision used for the G7 judge request (policy Ask, or an Ask promoted
@@ -46,7 +36,7 @@ pub(crate) struct CompanyPendingAsk {
     pub effective_decision: Decision,
 }
 
-pub(crate) fn autonomy_label(autonomy: AutonomyLevel) -> &'static str {
+pub fn autonomy_label(autonomy: AutonomyLevel) -> &'static str {
     match autonomy {
         AutonomyLevel::AskAlways => "ask_always",
         AutonomyLevel::AutoInsidePolicy => "auto_inside_policy",
@@ -54,7 +44,7 @@ pub(crate) fn autonomy_label(autonomy: AutonomyLevel) -> &'static str {
     }
 }
 
-pub(crate) fn category_label(category: PermissionCategory) -> String {
+pub fn category_label(category: PermissionCategory) -> String {
     serde_json::to_value(category)
         .ok()
         .and_then(|value| value.as_str().map(str::to_string))
@@ -63,7 +53,7 @@ pub(crate) fn category_label(category: PermissionCategory) -> String {
 
 /// True when `name` (e.g. `acp:opencode` or `codex`) is declared in an
 /// employee `acp_agents` list.
-pub(crate) fn agent_declared(list: &[String], name: &str) -> bool {
+pub fn agent_declared(list: &[String], name: &str) -> bool {
     let bare = name.strip_prefix("acp:").unwrap_or(name);
     list.iter().any(|entry| {
         entry == name || entry == bare || entry.strip_prefix("acp:").unwrap_or(entry) == bare
@@ -131,7 +121,7 @@ fn auto_block_details(action: &Action) -> Vec<String> {
     }
 }
 
-fn auto_block_category(rule: windagent_policy::AutoDeny) -> PermissionCategory {
+fn auto_block_category(rule: AutoDeny) -> PermissionCategory {
     match rule.category {
         "secret_read" => PermissionCategory::SecretFile,
         "payment_submit" => PermissionCategory::BrowserSubmit,
@@ -139,9 +129,9 @@ fn auto_block_category(rule: windagent_policy::AutoDeny) -> PermissionCategory {
     }
 }
 
-pub(crate) fn auto_block_pending(
+pub fn auto_block_pending(
     action: &Action,
-    rule: windagent_policy::AutoDeny,
+    rule: AutoDeny,
     root: &CanonicalPath,
     args: &Value,
     tool: &str,
@@ -167,7 +157,7 @@ pub(crate) fn auto_block_pending(
 /// (`Coordinator` scope); undeclared ones stay human-only. Auto-mode blocks
 /// and every other human-only category stay human-only for every autonomy
 /// level.
-pub(crate) fn company_pending_ask(
+pub fn company_pending_ask(
     action: &Action,
     decision: &Decision,
     root: &CanonicalPath,
@@ -244,7 +234,7 @@ pub(crate) fn company_pending_ask(
 /// `AutoInsidePolicy` and `Unsupervised` currently behave identically: both
 /// auto-approve Coordinator-scope asks through the G7 judge (DES-ORCH-020);
 /// there is no extra relaxation for `Unsupervised` yet.
-pub(crate) fn autonomy_route(
+pub fn autonomy_route(
     autonomy: AutonomyLevel,
     scope: &ApprovalScope,
     coordinator_can_approve: bool,
@@ -274,115 +264,12 @@ pub(crate) fn autonomy_route(
     }
 }
 
-/// Builds the G7 judge action and request for a worker approval (same shape
-/// as the coordinator-approval judge in PH11).
-pub(crate) fn prepare_judge(
-    session: &Session,
-    action: &Action,
-    decision: &Decision,
-    args: &Value,
-    tool: &str,
-) -> (JudgeAction, Option<JudgeRequest>) {
-    let resolved_cwd = args["cwd"]
-        .as_str()
-        .filter(|path| !path.is_empty() && *path != ".")
-        .map(
-            |path| match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
-                Err(_) => path.into(),
-            },
-        );
-    let judge_action = describe(action, decision, args, tool, resolved_cwd.as_deref());
-    let note = ["reason", "explanation", "justification"]
-        .iter()
-        .find_map(|field| args[*field].as_str())
-        .map(str::to_owned);
-    let request = session
-        .safety_request(judge_action.clone(), note)
-        .ok()
-        .map(|(_, request)| request);
-    (judge_action, request)
-}
-
-/// Audit fields shared by the core orchestration guard and the legacy
-/// background guard for one automatically approved worker action.
-pub(crate) struct AutoAllowAudit<'a> {
-    pub run_id: &'a str,
-    pub task_id: Option<&'a str>,
-    pub dispatch_id: Option<&'a str>,
-    pub schedule_id: Option<&'a str>,
-    pub session_id: &'a str,
-    pub tool: &'a str,
-    pub action_key: &'a str,
-    pub category: PermissionCategory,
-    pub action_summary: &'a str,
-    pub details: &'a str,
-}
-
-pub(crate) fn judge_audit_value(verdict: &SafetyVerdict) -> Value {
-    use windagent_gateway::safety::VerdictKind;
-    json!({
-        "verdict": match verdict.kind {
-            VerdictKind::Allow => "allow",
-            VerdictKind::Block => "block",
-        },
-        "category": verdict.category,
-        "reason": verdict.reason,
-        "backend": verdict.backend,
-        "model": verdict.model,
-        "prompt_version": verdict.prompt_version,
-        "latency_ms": verdict.latency_ms,
-        "fail_closed": verdict.fail_closed,
-        "p_block": verdict.p_block,
-    })
-}
-
-/// Writes and flushes the `AuditKind::Permission` record for an automatic
-/// approval. Returns `false` when the audit could not be persisted (the
-/// caller must fall back to a human decision).
-pub(crate) async fn audit_company_auto_allow(
-    state: &Base,
-    base: &AutoAllowAudit<'_>,
-    autonomy: AutonomyLevel,
-    verdict: &SafetyVerdict,
-) -> bool {
-    let label = autonomy_label(autonomy);
-    let mut data = json!({
-        "run_id": base.run_id,
-        "session_id": base.session_id,
-        "tool": base.tool,
-        "action_key": base.action_key,
-        "category": category_label(base.category),
-        "action": base.action_summary,
-        "details": base.details,
-        "scope": "coordinator",
-        "autonomy": label,
-        "approver": format!("policy:{label}"),
-        "decision": "allow",
-        "reason": "employee autonomy auto-approved after G7 safety judge",
-        "judge": judge_audit_value(verdict),
-    });
-    if let Some(task_id) = base.task_id {
-        data["task_id"] = json!(task_id);
-    }
-    if let Some(dispatch_id) = base.dispatch_id {
-        data["dispatch_id"] = json!(dispatch_id);
-    }
-    if let Some(schedule_id) = base.schedule_id {
-        data["schedule_id"] = json!(schedule_id);
-    }
-    state
-        .audit
-        .append(AuditRecord::new(AuditKind::Permission, data))
-        .is_ok()
-        && state.audit.flush().await.is_ok()
-}
-
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use windagent_policy::{PathFacts, Shell};
+    use crate::{PathFacts, Shell};
 
     fn root() -> CanonicalPath {
         CanonicalPath::new("/ws")

@@ -882,9 +882,9 @@ mod tests {
     use windagent_policy_api::PermissionCategory;
 
     use super::*;
-    use crate::asks::{ApprovalScope, approval_scope};
-    use crate::company_policy::{AutonomyRoute, autonomy_route, company_pending_ask};
     use crate::desktop::gate::asks_to_confirm;
+    use windagent_policy::ask::{ApprovalScope, approval_scope};
+    use windagent_policy::company::{AutonomyRoute, autonomy_route, company_pending_ask};
 
     const TITLE: &str = "BÍ-MẬT kế hoạch.txt - Notes";
     const BODY: &str = "BÍ-MẬT nội dung";

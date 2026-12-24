@@ -6453,11 +6453,15 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
+ "windagent-company-api",
  "windagent-disk",
  "windagent-extension-api",
  "windagent-memory-api",
  "windagent-net",
  "windagent-policy-api",
+ "windagent-redaction",
+ "windagent-run-api",
+ "windagent-text",
 ]
 
 [[package]]
