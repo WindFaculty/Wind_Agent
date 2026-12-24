@@ -13,7 +13,8 @@ use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
-use crate::scheduler::{RunRow, SchedulerError};
+use crate::scheduler::SchedulerError;
+use crate::work::runs::RunRow;
 
 pub use feed::RunFeed;
 
