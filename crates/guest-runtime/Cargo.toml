@@ -25,7 +25,10 @@ windagent-gateway.workspace = true
 windagent-memory.workspace = true
 windagent-policy.workspace = true
 windagent-skill.workspace = true
-windagent-store.workspace = true
+windagent-audit.workspace = true
+windagent-disk.workspace = true
+windagent-clock.workspace = true
+windagent-session-store.workspace = true
 windagent-text.workspace = true
 windagent-workspace.workspace = true
 windagent-redaction = { path = "../foundation/redaction" }

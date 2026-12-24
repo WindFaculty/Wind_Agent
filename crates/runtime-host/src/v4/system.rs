@@ -10,9 +10,9 @@ use windagent_api_v4::ns::system::{
     SystemStatus, SystemStatusResult, SystemTopic,
 };
 use windagent_api_v4::value::{Empty, SafeU64};
+use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_rpc::Router;
-use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, error};
 use crate::base::events::{self, IndexRebuild, Notice, RecoveryProgress};

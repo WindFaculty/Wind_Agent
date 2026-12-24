@@ -27,7 +27,8 @@ uuid.workspace = true
 unicode-normalization = "=0.1.26"
 url.workspace = true
 windagent-platform.workspace = true
-windagent-store.workspace = true
+windagent-audit.workspace = true
+windagent-session-store.workspace = true
 windagent-workspace.workspace = true
 windagent-redaction = { path = "../foundation/redaction" }
 windagent-agent-api = { path = "../domains/agent/api" }

@@ -1486,7 +1486,8 @@ mod tests {
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
     use crate::tool_api::Tool;
     use crate::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
-    use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_disk::ProfileRoot;
+    use windagent_session_api::log::SessionKind;
     use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 

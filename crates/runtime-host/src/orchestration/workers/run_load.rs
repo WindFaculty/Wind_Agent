@@ -254,7 +254,7 @@ async fn create_new_worktree(
             base_head_sha: String::new(),
             state: WorktreeState::Creating,
             changeset_id: None,
-            created_at_ms: windagent_store::eventlog::now_ms(),
+            created_at_ms: windagent_clock::now_ms(),
             finished_at_ms: None,
         })
         .map_err(|error| format!("worktree registry failed: {error}"))?;

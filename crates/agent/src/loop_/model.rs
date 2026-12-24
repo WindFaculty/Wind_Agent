@@ -75,7 +75,7 @@ where
 {
     let auto_input = AutoResolveInput {
         caller: match session.kind() {
-            Ok(windagent_store::SessionKind::Subagent) => CallerKind::Worker,
+            Ok(windagent_session_api::log::SessionKind::Subagent) => CallerKind::Worker,
             _ => CallerKind::Main,
         },
         user_prompt: latest_user_prompt(items),

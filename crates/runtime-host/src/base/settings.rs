@@ -8,9 +8,9 @@ use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{Budget, BudgetScope};
 use windagent_setting_api::HostSettings;
-use windagent_store::ProfileRoot;
 use windagent_types::{SafeU64, WorkspaceId};
 use windagent_workspace_api::StorageMode;
 

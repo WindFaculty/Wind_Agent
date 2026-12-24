@@ -51,12 +51,12 @@ use windagent_agent_api::guest::{
     NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
 use windagent_gateway_api::Protocol;
 use windagent_guestd_proto::{ExecState, Stream};
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_setting_api::HostSettings;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_vm::VmRoot;
 use windagent_vm_api::{VmFileChange, VmFileChangeKind, VmSettings};

@@ -91,7 +91,7 @@ impl FrameStore for NoopFrameStore {
 }
 
 /// Simple in-memory [`FrameStore`] for unit/integration tests that do not mount
-/// `windagent_store::ObjectStore`.
+/// `windagent_disk::ObjectStore`.
 #[derive(Default)]
 pub struct MemoryFrameStore {
     blobs: Mutex<HashMap<String, Vec<u8>>>,

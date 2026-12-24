@@ -20,7 +20,7 @@ async fn new_autonomous_session(
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("repo-map-test".to_string()),
-        kind: windagent_store::SessionKind::Main,
+        kind: windagent_session_api::log::SessionKind::Main,
         parent_session_id: None,
         sink: sink.clone(),
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),

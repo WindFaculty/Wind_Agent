@@ -177,7 +177,7 @@ impl Session {
     where
         G: ModelGateway + Send + Sync + 'static,
     {
-        let started = windagent_store::now_ms();
+        let started = windagent_clock::now_ms();
         let mut acc = StreamAcc::new(model, routing);
         // M4 P1.5: chụp kích thước request + số result đã che của call này
         // trước khi stream (projection state đã được cập nhật lúc dựng
@@ -297,7 +297,7 @@ async fn record_stream_event(
         ModelEvent::Started { .. } => {
             if acc.first_byte_ms.is_none() {
                 acc.first_byte_ms =
-                    Some(u64::try_from(windagent_store::now_ms() - started).unwrap_or(0));
+                    Some(u64::try_from(windagent_clock::now_ms() - started).unwrap_or(0));
             }
         }
         ModelEvent::TextDelta(delta) => {
@@ -458,7 +458,7 @@ async fn fail_stream_call(
                         .to_string(),
                 ),
                 started,
-                ended: windagent_store::now_ms(),
+                ended: windagent_clock::now_ms(),
                 first_byte_ms: acc.first_byte_ms,
                 context_tokens,
                 masked_results,
@@ -569,7 +569,7 @@ async fn finish_stream_call(
         error: None,
         error_code: None,
         started,
-        ended: windagent_store::now_ms(),
+        ended: windagent_clock::now_ms(),
         first_byte_ms: acc.first_byte_ms,
         context_tokens,
         masked_results,

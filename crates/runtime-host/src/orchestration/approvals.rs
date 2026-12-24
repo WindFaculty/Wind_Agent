@@ -18,6 +18,8 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
+use windagent_audit::{AuditKind, AuditRecord};
+use windagent_clock::now_ms;
 use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
 use windagent_orchestration_api::{
@@ -30,7 +32,6 @@ use windagent_redaction::redact_secrets;
 use windagent_run_api::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
-use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
 use windagent_types::{
     CompanyTaskId, EmployeeId, ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId,
     RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,

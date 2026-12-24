@@ -63,7 +63,7 @@ async fn session_with_mode(fixture: &Fixture, mode: Option<SessionMode>) -> Arc<
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("mock-1"),
         title: Some("edit guardrails".to_string()),
-        kind: windagent_store::SessionKind::Main,
+        kind: windagent_session_api::log::SessionKind::Main,
         parent_session_id: None,
         sink,
         workspace_sink: Arc::new(MemoryWorkspaceSink::new()),

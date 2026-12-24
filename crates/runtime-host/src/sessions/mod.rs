@@ -42,6 +42,7 @@ pub(crate) fn services() -> windagent_agent::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
     }
 }
 
@@ -186,7 +187,7 @@ impl Sessions {
             save_workspace_records(&self.profile_root, &records)?;
         }
         if let Some(access) = self.index.try_access().await {
-            let info = windagent_store::WorkspaceInfo {
+            let info = windagent_session_store::WorkspaceInfo {
                 id: record.workspace_id.clone(),
                 root: record.root.clone(),
                 name: record.name.clone(),

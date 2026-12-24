@@ -10,9 +10,11 @@ use windagent_agent::orchestration::{
 };
 use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{OrchDispatchState, OrchTask};
 use windagent_session_api::SessionUpdateNotification;
-use windagent_store::{ProfileRoot, SessionKind, read_log};
+use windagent_session_api::log::SessionKind;
+use windagent_session_store::read_log;
 use windagent_types::{ModelId, ProviderId};
 use windagent_workspace::WorkspaceRegistry;
 
@@ -378,7 +380,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     std::fs::write(guest_root.join("work").join("base.txt"), "ban goc\n").expect("copy base");
 
     let profile = ProfileRoot::new(profile_dir);
-    let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+    let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
     let (heard, mut commands) = mpsc::unbounded_channel();
     audit.add_sink(Arc::new(move |record| {
         let _ = heard.send(record);
@@ -589,7 +591,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         .filter(|rec| {
             matches!(
                 &rec.event,
-                windagent_store::eventlog::StoredEvent::TurnCompleted(done)
+                windagent_session_api::log::StoredEvent::TurnCompleted(done)
                     if done.turn_id == turn2 && done.state == TurnState::Completed
             )
         })

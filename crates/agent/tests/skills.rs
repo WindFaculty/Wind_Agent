@@ -15,6 +15,7 @@ use std::sync::Arc;
 use common::*;
 use serde_json::{Value, json};
 use windagent_agent::{Session, SessionParams};
+use windagent_disk::Sha256Hex;
 use windagent_extension_api::{SkillDiscovery, SkillEntry};
 use windagent_extension_api::{SkillSource, SkillStateEntry, SkillsSettings};
 use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
@@ -23,7 +24,6 @@ use windagent_skill::{
     MAX_CATALOG_TOKENS, SKILL_CHUNK_BYTES, build_skills_catalog, catalog_budget_tokens,
     discover_skills, parse_skill_markdown, render_skill_markdown,
 };
-use windagent_store::Sha256Hex;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -44,7 +44,7 @@ async fn new_session(
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("mock-1"),
         title: Some("skills-test".to_string()),
-        kind: windagent_store::SessionKind::Main,
+        kind: windagent_session_api::log::SessionKind::Main,
         parent_session_id: None,
         sink: sink.clone(),
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),

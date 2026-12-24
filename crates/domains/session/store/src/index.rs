@@ -17,10 +17,12 @@ use windagent_gateway_api::UsageGroupBy;
 use windagent_types::{ChangeSetId, ItemId, ReviewNoteId, SessionId, TurnId, WorkspaceId};
 use windagent_workspace_api::{ChangeSource, ReviewNote, ReviewNoteSide, StorageMode};
 
-use crate::eventlog::{
+use windagent_session_api::log::{
     EventRecord, ModelCallAttempt, ModelCallCaller, ModelCallRouting, SessionCreated, StoredEvent,
-    TurnCompleted, TurnStateChanged, read_log,
+    TurnCompleted, TurnStateChanged,
 };
+
+use crate::eventlog::read_log;
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
@@ -1991,7 +1993,7 @@ fn temporary_database_path(index_path: &Path) -> PathBuf {
     let unique = format!(
         ".{name}.rebuild-{}-{}.tmp",
         std::process::id(),
-        crate::eventlog::now_ms()
+        windagent_clock::now_ms()
     );
     index_path.with_file_name(unique)
 }

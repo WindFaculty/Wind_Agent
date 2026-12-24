@@ -27,7 +27,9 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
 };
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_company_api::ConnectorAccount;
+use windagent_disk::ProfileRoot;
 use windagent_extension::mcp::{
     McpAudit, McpManager,
     approvals::McpApprovalStore,
@@ -53,8 +55,8 @@ use windagent_runtime_host::{
     sessions::mcp as mcp_port,
     supervisor::{ProcessKey, ProcessSupervisor, RestartPolicy},
 };
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
-use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, eventlog::SessionKind};
 use windagent_types::Profile;
 use windagent_types::{EmployeeId, ModelId, ModelRef, ProviderId, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
@@ -2348,5 +2350,6 @@ fn services() -> windagent_agent::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
     }
 }

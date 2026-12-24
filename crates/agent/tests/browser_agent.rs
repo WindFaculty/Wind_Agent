@@ -22,6 +22,7 @@ use windagent_agent::browser_agent::{
 use windagent_browser::StoreFrameStore;
 use windagent_browser::{BrowserManager, BrowserUpdateSink, LaunchOptions, SnapEntry};
 use windagent_desktop_api::{BrowserRunState, BrowserSettings, BrowserUpdate};
+use windagent_disk::Sha256Hex;
 use windagent_gateway::decision::DecisionFuture;
 use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,
@@ -31,7 +32,6 @@ use windagent_gateway_api::DecisionBackend;
 use windagent_platform::edge::find_edge;
 use windagent_policy_api::PermissionDecision;
 use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind, TurnState};
-use windagent_store::Sha256Hex;
 use windagent_types::Profile;
 use windagent_types::{RequestId, SafeU64};
 

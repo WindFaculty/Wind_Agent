@@ -6,8 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use common::TS;
 use tempfile::tempdir;
-use windagent_store::eventlog::append_batch;
-use windagent_store::{IndexReader, IndexWriter, ObjectStore, ProfileRoot, delete_session, gc};
+use windagent_disk::{ObjectStore, ProfileRoot};
+use windagent_session_store::append_batch;
+use windagent_session_store::{IndexReader, IndexWriter, delete_session, gc};
 use windagent_types::{ItemId, SessionId, WorkspaceId};
 
 fn set_modified(path: &std::path::Path, when: SystemTime) {

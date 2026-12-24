@@ -24,10 +24,10 @@ use windagent_agent::{
     external::{self, AgentVersion},
     run_command,
 };
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_extension_api::AcpAgentConfig;
 use windagent_gateway::LoopbackRun;
 use windagent_session_api::{SessionMode, TurnState};
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ItemId, ModelRef, TurnId, WorkspaceId};
 use windagent_workspace::{
     ChangeSetDraft, FileChange, Snapshot, Workspace, WorkspaceError, diff, record_external_changes,
@@ -1030,10 +1030,7 @@ fn external_config(
 fn session_depth(state: &Sessions, session: &Arc<Session>) -> usize {
     let mut depth = 0usize;
     let mut current = Arc::clone(session);
-    loop {
-        let Ok(Some(parent)) = current.parent_session_id() else {
-            break;
-        };
+    while let Ok(Some(parent)) = current.parent_session_id() {
         depth += 1;
         if depth > 8 {
             break;
@@ -1210,7 +1207,7 @@ async fn keep_unmerged_worktree(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let now = windagent_store::eventlog::now_ms();
+    let now = windagent_clock::now_ms();
     let registered = state
         .work
         .runs()

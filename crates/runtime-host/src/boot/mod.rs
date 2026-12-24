@@ -14,12 +14,12 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use windagent_assistant::Assistant;
 use windagent_desktop_api::BrowserUpdate;
+use windagent_disk::ProfileRoot;
 use windagent_gateway::{
     MemoryCredentials, PlatformCredentials, credentials::CredentialSource,
     search::BrowserSearchBackend,
 };
-use windagent_store::ProfileRoot;
-use windagent_store::index::{IndexWriter, needs_rebuild};
+use windagent_session_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};

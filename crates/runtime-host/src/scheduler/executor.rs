@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
 };
+use windagent_audit::{AuditKind, AuditRecord};
+use windagent_clock::now_ms;
 use windagent_gateway_api::Budget;
 use windagent_net::{IpClass, classify_ip};
 use windagent_policy::ask::{normalize_detail, pending_for_action, redact_detail};
@@ -35,7 +37,6 @@ use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
 use windagent_schedule::ScheduleRow;
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::{ContentBlock, TurnState};
-use windagent_store::{AuditKind, AuditRecord, now_ms};
 use windagent_text::sha256_hex;
 use windagent_types::{EmployeeId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId};
 use windagent_workspace::Workspace;

@@ -160,7 +160,7 @@ fn running_sessions(state: &crate::sessions::Sessions) -> Vec<SessionId> {
         .filter(|actor| {
             let original = actor.session.parent_session_id().ok().flatten().is_none()
                 && !actor.session.is_background()
-                && actor.session.kind().ok() == Some(windagent_store::SessionKind::Main);
+                && actor.session.kind().ok() == Some(windagent_session_api::log::SessionKind::Main);
             original
                 && actor.session.turns().is_ok_and(|turns| {
                     turns.iter().any(|turn| {

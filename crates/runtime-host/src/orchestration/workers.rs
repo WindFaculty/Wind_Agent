@@ -32,6 +32,7 @@ use windagent_agent::orchestration::{
 };
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
+use windagent_clock::now_ms;
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome,
     OrchRun, OrchTask, OrchTaskState, OrchWorkerState,
@@ -39,7 +40,6 @@ use windagent_orchestration_api::{
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::TurnState;
 use windagent_setting_api::HostSettings;
-use windagent_store::eventlog::now_ms;
 use windagent_types::{
     ChangeSetId, ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, ToolCallId,
     TurnId,

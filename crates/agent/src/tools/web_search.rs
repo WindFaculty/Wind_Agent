@@ -90,8 +90,8 @@ impl Tool for WebSearch {
             match outcome {
                 Ok(output) => {
                     if let Some(audit) = ctx.workspace.audit() {
-                        let _ = audit.append(windagent_store::AuditRecord::new(
-                            windagent_store::AuditKind::WebSearch,
+                        let _ = audit.append(windagent_audit::AuditRecord::new(
+                            windagent_audit::AuditKind::WebSearch,
                             serde_json::json!({
                                 "query": safe_query,
                                 "backend": backend_name(output.backend),
@@ -109,8 +109,8 @@ impl Tool for WebSearch {
                 Err(SearchError::Cancelled) => ToolOutcome::cancelled(),
                 Err(error) => {
                     if let Some(audit) = ctx.workspace.audit() {
-                        let _ = audit.append(windagent_store::AuditRecord::new(
-                            windagent_store::AuditKind::WebSearch,
+                        let _ = audit.append(windagent_audit::AuditRecord::new(
+                            windagent_audit::AuditKind::WebSearch,
                             serde_json::json!({
                                 "query": safe_query,
                                 "ok": false,

@@ -6,14 +6,15 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::tool_api::{ToolContext, ToolOutcome};
 use windagent_agent::{MemoryWorkspaceSink, Session, SessionParams, sink::MemorySink};
+use windagent_disk::ProfileRoot;
 use windagent_platform::job::is_process_alive;
-use windagent_store::{ProfileRoot, SessionKind};
+use windagent_session_api::log::SessionKind;
 use windagent_types::{ModelRef, SafeU64, ToolCallId, TurnId};
 
 use super::*;
+use windagent_audit::AuditLog;
 use windagent_code_api::{LspLanguage, LspServerState, LspSettings, LspStatusNotification};
 use windagent_platform::supervisor::ProcessSupervisor;
-use windagent_store::AuditLog;
 use windagent_workspace::WorkspaceRegistry;
 use windagent_workspace::registry::Workspace;
 

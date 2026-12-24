@@ -21,7 +21,7 @@ use windagent_protocol::v3::{
     SessionSteerResult, SessionSummary, SpecGetParams, SpecGetResult, SpecTaskStatus,
     SpecUpdateTaskParams, SpecUpdateTaskResult, TurnState,
 };
-use windagent_store::index::IndexReader;
+use windagent_session_store::index::IndexReader;
 
 use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
@@ -583,7 +583,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     }
     actor.close().await;
     let access = state.index.access().await?;
-    windagent_store::retention::delete_session(&access.writer, &session_id)
+    windagent_session_store::retention::delete_session(&access.writer, &session_id)
         .map_err(|_| ErrorCode::Internal)?;
     state
         .work

@@ -14,12 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use windagent_agent_api::ContextProfile;
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{ImageSource, Message, ModelRequest, Part, Role, ToolChoice};
+use windagent_session_api::log::ContextMeasure;
+use windagent_session_api::log::{ContextBreakdown, EventRecord, ModelCallFinished, StoredEvent};
 use windagent_session_api::{ContentBlock, SessionMode};
-use windagent_store::eventlog::{
-    ContextBreakdown, EventRecord, ModelCallFinished, StoredEvent, read_log,
-};
-use windagent_store::{ContextMeasure, ProfileRoot};
+use windagent_session_store::read_log;
 use windagent_types::{CallId, ModelId, ModelRef, ProviderId, TurnId};
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
@@ -954,7 +954,7 @@ pub fn replay_log(
     path: &Path,
     config: &Config,
     workspace: &Workspace,
-) -> Result<SessionReport, windagent_store::StoreError> {
+) -> Result<SessionReport, windagent_session_store::StoreError> {
     let read = read_log(path)?;
     Ok(replay_events(
         &read.events,
@@ -1197,13 +1197,13 @@ mod tests {
     use std::sync::Arc;
 
     use tempfile::TempDir;
+    use windagent_disk::ProfileRoot;
     use windagent_gateway_api::Protocol;
     use windagent_session_api::RewindScope;
-    use windagent_store::ProfileRoot;
-    use windagent_store::eventlog::{
-        ItemCompleted, ModelCallStarted, Rewound as StoredRewound,
-        UserMessage as StoredUserMessage, append_batch,
+    use windagent_session_api::log::{
+        ItemCompleted, ModelCallStarted, Rewound as StoredRewound, UserMessage as StoredUserMessage,
     };
+    use windagent_session_store::append_batch;
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use crate::item::PersistedToolCall;

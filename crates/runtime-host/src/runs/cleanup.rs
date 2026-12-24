@@ -46,7 +46,7 @@ fn safe(value: u64) -> SafeU64 {
 }
 
 fn now_safe() -> SafeU64 {
-    safe(u64::try_from(windagent_store::eventlog::now_ms().max(0)).unwrap_or(0))
+    safe(u64::try_from(windagent_clock::now_ms().max(0)).unwrap_or(0))
 }
 
 fn now_u64() -> u64 {

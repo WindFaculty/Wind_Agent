@@ -8,9 +8,9 @@ use std::time::Duration;
 use common::TS;
 use serde_json::json;
 use tempfile::tempdir;
-use windagent_store::eventlog::{
-    BatchWriter, EventRecord, MAX_BATCH_EVENTS, SessionCreated, SessionKind, StoredEvent,
-    append_batch, coalesce_item_deltas, read_log, repair_tail,
+use windagent_session_api::log::{EventRecord, SessionCreated, SessionKind, StoredEvent};
+use windagent_session_store::{
+    BatchWriter, MAX_BATCH_EVENTS, append_batch, coalesce_item_deltas, read_log, repair_tail,
 };
 use windagent_types::{ModelId, ModelRef, ProviderId, SessionId, WorkspaceId};
 
@@ -144,7 +144,7 @@ fn append_batch_rejects_non_monotonic_sequences_without_writing() {
     let error = append_batch(&path, &[created(&session, 2), created(&session, 1)]).unwrap_err();
     assert!(matches!(
         error,
-        windagent_store::StoreError::InvalidBatch(_)
+        windagent_session_store::StoreError::InvalidBatch(_)
     ));
     assert!(!path.exists(), "a rejected batch must not create the file");
 }
@@ -290,13 +290,13 @@ async fn appending_after_a_torn_tail_keeps_every_later_batch_readable() {
 fn old_event_log_and_m3a_stored_events_round_trip() {
     use windagent_extension_api::{HookOutcome, SkillSource};
     use windagent_memory_api::{MemoryAction, MemoryScope};
+    use windagent_session_api::log::{
+        CheckpointCreated, HookRan, MemoryUpdated, ModeChanged, PlanExecuted, PlanProposed,
+        Rewound, SkillActivated, SpecUpdated,
+    };
     use windagent_session_api::{
         CheckpointKind, ModeSource, PlanExecutePlace, RewindScope, SessionMode, SpecTask,
         SpecTaskStatus,
-    };
-    use windagent_store::eventlog::{
-        CheckpointCreated, HookRan, MemoryUpdated, ModeChanged, PlanExecuted, PlanProposed,
-        Rewound, SkillActivated, SpecUpdated,
     };
     use windagent_types::TurnId;
 

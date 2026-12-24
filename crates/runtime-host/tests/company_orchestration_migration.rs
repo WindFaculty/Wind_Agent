@@ -9,6 +9,7 @@ use windagent_company_api::{
     CompanyTask, Department, Goal, GoalState, Project, ProjectState, ReviewVerdict,
     ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{OrchTaskKind, OrchTaskState};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::ApprovalEntry;
@@ -17,7 +18,6 @@ use windagent_runtime_host::scheduler::company_orch::{
     list_company_tasks,
 };
 use windagent_runtime_host::work::WorkStore;
-use windagent_store::ProfileRoot;
 use windagent_types::{
     ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelId, ModelRef, ProjectId,
     ProviderId, RunId, SafeU64, WorkspaceId,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use common::*;
 use windagent_agent::{Session, SessionLoadParams};
 use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
-use windagent_store::read_log;
+use windagent_session_store::read_log;
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -260,7 +260,7 @@ async fn interrupted_event_is_persisted_once() {
         .filter(|record| {
             matches!(
                 &record.event,
-                windagent_store::StoredEvent::TurnCompleted(payload)
+                windagent_session_api::log::StoredEvent::TurnCompleted(payload)
                     if payload.state == TurnState::Interrupted
             )
         })

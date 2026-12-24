@@ -20,7 +20,8 @@ use windagent_protocol::v3::{
     VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams, VmTerminalReadResult,
     VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams, VmTerminalWriteResult,
 };
-use windagent_store::eventlog::{StoredEvent, ToolCallRecorded, read_log};
+use windagent_session_api::log::{StoredEvent, ToolCallRecorded};
+use windagent_session_store::read_log;
 
 use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
 use crate::rpc::Router;

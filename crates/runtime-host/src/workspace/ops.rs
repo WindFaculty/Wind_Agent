@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use windagent_agent::wire::WireCode as _;
+use windagent_disk::ensure_workspace_gitignore;
 use windagent_policy_api::SandboxMode;
-use windagent_store::ensure_workspace_gitignore;
-use windagent_store::index::WorkspaceInfo;
+use windagent_session_store::index::WorkspaceInfo;
 use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
 use windagent_workspace_api::{StorageMode, WorkspaceSummary, WriteGrant};
 
@@ -92,7 +92,7 @@ pub(crate) async fn open(state: &Arc<Sessions>, path: &str) -> Result<OpenedWork
             root: root.clone(),
             name: name.clone(),
             storage_mode,
-            last_opened: windagent_store::now_ms(),
+            last_opened: windagent_clock::now_ms(),
         };
         state
             .upsert_workspace_record(record)
@@ -127,7 +127,7 @@ pub(crate) async fn open(state: &Arc<Sessions>, path: &str) -> Result<OpenedWork
         root: root.clone(),
         name: name.clone(),
         storage_mode,
-        last_opened: windagent_store::now_ms(),
+        last_opened: windagent_clock::now_ms(),
     };
     state
         .upsert_workspace_record(record)

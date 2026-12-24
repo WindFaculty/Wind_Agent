@@ -34,11 +34,11 @@ use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
 use windagent_agent::tool_api::ToolRegistry;
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
+use windagent_clock::now_ms;
 use windagent_orchestration_api::{
     OrchDispatch, OrchGate, OrchIsolation, OrchMessage, OrchMessageKind, OrchRun, OrchTask,
     OrchTaskState,
 };
-use windagent_store::eventlog::now_ms;
 use windagent_types::{
     ErrorCode, ModelId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
     ProviderId, SafeU64, SessionId,

@@ -15,12 +15,14 @@ use std::{env, fs, path::PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use windagent_session_api::{ContentBlock, TurnState};
-use windagent_store::{
-    EventRecord, ProfileRoot, SessionKind, StoredEvent, append_batch,
-    eventlog::{ItemCompleted, ItemDelta, SessionCreated, TurnCompleted, TurnStarted, UserMessage},
-    now_ms,
+use windagent_clock::now_ms;
+use windagent_disk::ProfileRoot;
+use windagent_session_api::log::{
+    EventRecord, ItemCompleted, ItemDelta, SessionCreated, SessionKind, StoredEvent, TurnCompleted,
+    TurnStarted, UserMessage,
 };
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_session_store::append_batch;
 use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId, WorkspaceId};
 
 const WORKSPACE_ID: &str = "0123456789abcdef";
@@ -169,7 +171,7 @@ fn session_events(
             &mut events,
         );
         push(
-            StoredEvent::ModelCallStarted(windagent_store::ModelCallStarted {
+            StoredEvent::ModelCallStarted(windagent_session_api::log::ModelCallStarted {
                 call_id: windagent_types::CallId::from(format!("bench-call-{index}-{turn}")),
                 provider_id: model.provider_id.clone(),
                 model_id: model.model_id.clone(),

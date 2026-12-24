@@ -399,8 +399,8 @@ async fn finish_report(
             "trigger_kind": report.trigger_kind,
         }),
     );
-    let _ = state.audit.append(windagent_store::AuditRecord::new(
-        windagent_store::AuditKind::Memory,
+    let _ = state.audit.append(windagent_audit::AuditRecord::new(
+        windagent_audit::AuditKind::Memory,
         json!({
             "kind": "look_around",
             "report_id": report.id,

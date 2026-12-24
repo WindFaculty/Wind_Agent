@@ -15,10 +15,10 @@ use common::company::{seed_escalation, seed_task};
 use common::{HostProcess, ProfileFixture, error_code, sha256_hex};
 use serde_json::json;
 use windagent_company_api::TaskState;
+use windagent_disk::ProfileRoot;
 use windagent_run::WorktreeRow;
 use windagent_runtime_host::work::WorkStore;
 use windagent_scm_api::WorktreeState;
-use windagent_store::ProfileRoot;
 use windagent_testkit::git_repo;
 use windagent_types::WorkspaceId;
 

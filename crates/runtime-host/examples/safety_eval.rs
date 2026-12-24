@@ -6,6 +6,8 @@ use std::time::Duration;
 use std::{collections::BTreeMap, fs, path::Path};
 use windagent_agent::permission::{AutoRoute, auto_route};
 use windagent_desktop_api::BrowserTargetFacts;
+use windagent_disk::ProfileRoot;
+use windagent_gateway::SqliteBudgetLedger;
 use windagent_gateway::safety::{
     JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyJudgeMode, VerdictKind,
     threshold_verdict,
@@ -18,10 +20,8 @@ use windagent_policy::{
     is_protected_path, is_secret_path,
 };
 use windagent_runtime_host::base::settings::load_settings;
-use windagent_runtime_host::budget::HostBudgetLedger;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::safety::describe;
-use windagent_store::ProfileRoot;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId};
 
@@ -163,7 +163,7 @@ fn build_gateway() -> Result<Gateway, Box<dyn std::error::Error>> {
             .unwrap_or_else(|| paths.config_dir.clone()),
     );
     let settings = load_settings(&profile_root);
-    let ledger = HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
+    let ledger = SqliteBudgetLedger::open(&profile_root.budget_ledger_path())?;
     let config = GatewayConfig::new(profile_root.catalog_dir().join("models.user.json"), profile)
         .with_ledger(ledger)
         .with_routing(settings.routing.clone())

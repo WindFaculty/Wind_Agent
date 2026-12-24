@@ -36,6 +36,8 @@ use windagent_agent_api::guest::{
 use windagent_agent_api::guest_worker::{
     GuestHostReplyParams, GuestHostReplyResult, GuestWorkerBindParams, GuestWorkerBindResult,
 };
+use windagent_audit::{AuditKind, AuditLog};
+use windagent_disk::ProfileRoot;
 use windagent_gateway::{
     CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
     ReasoningReplay,
@@ -43,8 +45,8 @@ use windagent_gateway::{
 use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_policy::Rules;
 use windagent_redaction::register_secret;
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, ModeSource, SessionUpdateNotification};
-use windagent_store::{AuditKind, AuditLog, ProfileRoot, SessionKind};
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
 use windagent_workspace_api::WorkspaceUpdate;

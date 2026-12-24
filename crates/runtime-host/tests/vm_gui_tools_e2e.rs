@@ -31,7 +31,8 @@ use windagent_agent::tools::gui::{
 };
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_agent_api::{GuiAction, GuiStep};
-use windagent_store::{ProfileRoot, SessionKind};
+use windagent_disk::ProfileRoot;
+use windagent_session_api::log::SessionKind;
 use windagent_text::decode_base64;
 use windagent_types::ModelRef;
 use windagent_vm::build_template;
@@ -532,5 +533,6 @@ fn services() -> windagent_agent::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
     }
 }

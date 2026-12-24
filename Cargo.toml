@@ -26,6 +26,7 @@ members = [
     "crates/domains/scm/api",
     "crates/domains/scm/core",
     "crates/domains/session/api",
+    "crates/domains/session/store",
     "crates/domains/setting/api",
     "crates/domains/voice/core",
     "crates/domains/workspace/api",
@@ -65,7 +66,6 @@ members = [
     "crates/services/vm/api",
     "crates/services/vm/core",
     "crates/services/vm/metrics",
-    "crates/store",
     "crates/services/vm/manager",
 ]
 resolver = "3"
@@ -80,6 +80,7 @@ rust-version = "1.97"
 publish = false
 
 [workspace.dependencies]
+windagent-session-store = { path = "crates/domains/session/store" }
 async-tungstenite = { version = "=0.32.1", features = ["tokio-runtime", "tokio-rustls-webpki-roots"] }
 axum = "=0.8.9"
 chromiumoxide = "=0.9.1"
@@ -156,7 +157,6 @@ windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-skill = { path = "crates/domains/extension/skill" }
 windagent-scm = { path = "crates/domains/scm/core" }
-windagent-store = { path = "crates/store" }
 windagent-testkit = { path = "crates/foundation/testkit" }
 windagent-types = { path = "crates/foundation/types" }
 windagent-voice-call = { path = "crates/domains/voice/core" }

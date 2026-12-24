@@ -13,6 +13,7 @@ use serde_json::json;
 use windagent_agent::company_review::{
     CompanyReviewService, ReviewOutcome as SubmissionOutcome, SubmittedReview,
 };
+use windagent_clock::now_ms;
 use windagent_company::review::ReviewDecision;
 use windagent_company::store::tasks::{self, CompanyRunRow, CompanyTaskMeta};
 use windagent_company::submission::{self, Submitter};
@@ -34,7 +35,6 @@ use windagent_schedule_api::Schedule;
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::SessionMode;
 use windagent_setting_api::HostSettings;
-use windagent_store::eventlog::now_ms;
 use windagent_types::{
     CompanyTaskId, EmployeeId, ErrorCode, Failure, GoalId, ModelRef, OrchDispatchId, OrchRunId,
     OrchTaskId, ProjectId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,

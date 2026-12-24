@@ -290,14 +290,14 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_store::ProfileRoot;
+    use windagent_disk::ProfileRoot;
     use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
     use crate::item::Item;
     use crate::session::{Session, SessionParams};
-    use windagent_store::SessionKind;
+    use windagent_session_api::log::SessionKind;
 
     #[derive(Debug)]
     struct Captured {

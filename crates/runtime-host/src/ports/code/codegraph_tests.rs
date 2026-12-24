@@ -148,8 +148,8 @@ async fn reopening_the_same_workspace_installs_a_new_index_and_sees_edits() {
     let root = temp.path().join("ws");
     std::fs::create_dir_all(&root).expect("root");
     std::fs::write(root.join("lib.rs"), "pub fn alpha() {}\n").expect("write");
-    let profile = windagent_store::ProfileRoot::new(temp.path().join("profile"));
-    let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+    let profile = windagent_disk::ProfileRoot::new(temp.path().join("profile"));
+    let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
     let registry = Arc::new(
         windagent_workspace::registry::WorkspaceRegistry::with_audit(profile, Arc::clone(&audit)),
     );

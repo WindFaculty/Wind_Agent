@@ -12,11 +12,11 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::sink::MemorySink;
 use windagent_agent::{Session, SessionParams};
+use windagent_disk::ProfileRoot;
 use windagent_gateway::{
     FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, Usage,
 };
 use windagent_session_api::{SessionUpdate, SessionUpdateNotification, TurnState};
-use windagent_store::ProfileRoot;
 use windagent_types::ModelRef;
 use windagent_workspace::registry::WorkspaceRegistry;
 use windagent_workspace_api::Workspace;
@@ -65,6 +65,7 @@ pub fn services() -> windagent_agent::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
     }
 }
 
@@ -82,7 +83,7 @@ pub async fn new_session(fixture: &Fixture, model: &str) -> (Arc<Session>, Arc<M
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("test".to_string()),
-        kind: windagent_store::SessionKind::Main,
+        kind: windagent_session_api::log::SessionKind::Main,
         parent_session_id: None,
         sink: sink.clone(),
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),

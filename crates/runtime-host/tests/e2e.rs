@@ -658,7 +658,7 @@ fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
         "changeset_id": "cs-crash",
         "workspace_id": workspace_id_value,
         "workspace_root": workspace.path().to_string_lossy(),
-        "created_ms": windagent_store::now_ms().max(0) as u64,
+        "created_ms": windagent_clock::now_ms().max(0) as u64,
         "source": "agent",
         "steps": [{
             "kind": "update",

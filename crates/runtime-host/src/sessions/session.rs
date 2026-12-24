@@ -15,11 +15,10 @@ use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::session::UNTITLED;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, SessionUpdateNotification};
-use windagent_store::{
-    eventlog::{SessionKind, read_log},
-    index::SessionRow,
-};
+use windagent_session_store::index::SessionRow;
+use windagent_session_store::read_log;
 use windagent_text::clip_chars;
 use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::Workspace;

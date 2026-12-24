@@ -13,9 +13,11 @@ use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, CompanyContext, Item, RunSpec,
     RunStatus, Session,
 };
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company::employee::effective_mcp_servers;
 use windagent_company::suite::validate_relative_path;
 use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite};
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, Decision, PathFacts, Rules, Shell, classify, evaluate,
@@ -25,7 +27,6 @@ use windagent_policy_api::SandboxMode;
 use windagent_run_api::PendingApproval;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 use windagent_setting_api::{BackgroundSettings, HostSettings};
-use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 use windagent_types::{RunState, WorkspaceId};
 use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,

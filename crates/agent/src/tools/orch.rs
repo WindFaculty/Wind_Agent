@@ -410,11 +410,12 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
+    use windagent_disk::ProfileRoot;
     use windagent_orchestration_api::{
         OrchDispatch, OrchDispatchState, OrchGate, OrchGateState, OrchIsolation, OrchMessage,
         OrchMessageKind, OrchOutcome, OrchTaskState, OrchWorker, OrchWorkerState,
     };
-    use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_session_api::log::SessionKind;
     use windagent_types::{
         ModelId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
         ProviderId, ToolCallId, TurnId,

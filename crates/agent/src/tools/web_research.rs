@@ -15,13 +15,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_desktop_api::{Browser, RequestGuard, ResearchTab};
 use windagent_gateway_api::{SearchBackend, SearchCitation};
 use windagent_net::{IpClass, classify_ip};
 use windagent_policy_api::Action;
 use windagent_redaction::redact_secrets;
 use windagent_session_api::ToolKind;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::SafeU64;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

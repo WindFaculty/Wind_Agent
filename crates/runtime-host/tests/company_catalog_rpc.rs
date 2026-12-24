@@ -15,9 +15,9 @@ use windagent_company_api::{
     AutonomyLevel, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile, ModelPolicy,
     TaskKind, TaskState,
 };
+use windagent_disk::ProfileRoot;
 use windagent_runtime_host::work::WorkStore;
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
-use windagent_store::ProfileRoot;
 use windagent_text::sha256_hex;
 use windagent_types::{
     DepartmentId, EmployeeId, RunId, RunState, SafeU64, ScheduleId, WorkspaceId,

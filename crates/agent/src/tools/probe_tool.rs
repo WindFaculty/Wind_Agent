@@ -23,8 +23,8 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use windagent_disk::Sha256Hex;
 use windagent_session_api::ToolKind;
-use windagent_store::Sha256Hex;
 use windagent_types::ContentRef;
 
 use crate::tool_api::{
@@ -1314,7 +1314,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_disk::ProfileRoot;
+    use windagent_session_api::log::SessionKind;
     use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 

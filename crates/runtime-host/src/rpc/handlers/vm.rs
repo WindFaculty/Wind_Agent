@@ -24,7 +24,7 @@ use super::{
 };
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use windagent_store::index::IndexReader;
+use windagent_session_store::index::IndexReader;
 use windagent_vm_service::service::{VmOperationError, protocol_preset, protocol_state};
 
 pub(crate) fn register(router: &mut Router) {

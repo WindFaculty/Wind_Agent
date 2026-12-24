@@ -190,8 +190,8 @@ impl Tool for WebFetch {
                 Ok(Err(FetchStop::Failed(message))) => ToolOutcome::error(message),
                 Ok(Ok(fetched)) => {
                     if let Some(audit) = ctx.workspace.audit() {
-                        let _ = audit.append(windagent_store::AuditRecord::new(
-                            windagent_store::AuditKind::WebFetch,
+                        let _ = audit.append(windagent_audit::AuditRecord::new(
+                            windagent_audit::AuditKind::WebFetch,
                             serde_json::json!({
                                 "url": params.url,
                                 "final_url": fetched.final_url,

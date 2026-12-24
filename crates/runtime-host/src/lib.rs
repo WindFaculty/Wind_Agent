@@ -3,7 +3,6 @@ pub mod auto_routing;
 pub mod base;
 mod boot;
 pub(crate) mod browser;
-pub mod budget;
 pub(crate) mod changeset;
 pub mod checkpoints;
 pub use windagent_code::codegraph;

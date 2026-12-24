@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use windagent_session_api::TurnState;
-use windagent_store::eventlog::{
+use windagent_session_api::log::{
     ChangeSetFileEntry, ChangeSetRecorded, ChangeSetReview, EventRecord, ItemCompleted,
     ModelCallFinished, SessionCreated, SessionKind, StoredEvent, TurnCompleted, TurnStarted,
     UserMessage,

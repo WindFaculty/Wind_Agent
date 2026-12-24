@@ -12,10 +12,10 @@ use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, NoopWorkspaceSink, Session,
     SessionParams, ToolRegistry,
 };
+use windagent_clock::now_ms;
 use windagent_policy::Decision;
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode};
-use windagent_store::SessionKind;
-use windagent_store::eventlog::now_ms;
 use windagent_types::{ErrorCode, ModelRef, SafeU64};
 use windagent_workspace::Workspace;
 

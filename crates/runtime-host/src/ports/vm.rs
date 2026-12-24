@@ -317,8 +317,8 @@ mod tests {
     fn open(dir: &Path) -> Arc<Workspace> {
         let root = dir.join("ws");
         std::fs::create_dir_all(&root).expect("mkdir");
-        let profile = windagent_store::ProfileRoot::new(dir.join("profile"));
-        let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+        let profile = windagent_disk::ProfileRoot::new(dir.join("profile"));
+        let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
         windagent_workspace::WorkspaceRegistry::with_audit(profile, audit)
             .open(&root)
             .expect("open workspace")

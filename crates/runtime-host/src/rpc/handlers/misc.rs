@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_disk::Sha256Hex;
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource, BLOB_READ,
     BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP, BROWSER_TAKEOVER,
@@ -22,7 +23,6 @@ use windagent_protocol::v3::{
     TurnId, USAGE_CALLS, USAGE_SUMMARY, UsageCallsParams, UsageCallsResult, UsageGroup,
     UsageSummaryParams, UsageSummaryResult,
 };
-use windagent_store::Sha256Hex;
 use windagent_text::encode_base64;
 
 use super::{HandlerResult, HostContext, parse, safe, to_value};
@@ -508,7 +508,7 @@ async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 }
 
 fn read_blob_slice(
-    objects: &windagent_store::ObjectStore,
+    objects: &windagent_disk::ObjectStore,
     hash: &Sha256Hex,
     offset: u64,
     len: u64,
@@ -550,8 +550,8 @@ async fn blob_read(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 mod tests {
     use serde_json::{Value, json};
     use tempfile::TempDir;
+    use windagent_disk::ObjectStore;
     use windagent_protocol::v3::{BlobEncoding, BlobReadParams, BlobReadResult, ContentRef};
-    use windagent_store::ObjectStore;
 
     use super::{read_blob_slice, safe};
     use windagent_text::decode_base64;
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn blob_read_base64_round_trips_jpeg_bytes_and_preserves_utf8_default() {
         let dir = TempDir::new().expect("temp dir");
-        let objects = ObjectStore::new(&windagent_store::ProfileRoot::new(dir.path()));
+        let objects = ObjectStore::new(&windagent_disk::ProfileRoot::new(dir.path()));
 
         // JPEG-like binary payload with invalid UTF-8 sequences (0xFF, 0xD8, 0xE0, 0x80..0xFE).
         let jpeg_like: Vec<u8> = vec![

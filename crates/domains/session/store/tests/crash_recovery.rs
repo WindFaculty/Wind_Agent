@@ -2,7 +2,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use tempfile::tempdir;
-use windagent_store::read_log;
+use windagent_session_store::read_log;
 
 #[test]
 fn a_process_killed_mid_append_leaves_only_complete_batches() {

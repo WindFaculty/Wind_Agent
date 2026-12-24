@@ -8,6 +8,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{Item, collect_summary};
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway::{
     AutoCaller, AutoResolveInput, Message, ModelRequest, Part, Role, ToolChoice,
 };
@@ -16,7 +17,6 @@ use windagent_memory::{
 };
 use windagent_memory_api::MemoryScope;
 use windagent_session_api::ContentBlock;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ErrorCode, ModelRef, SessionId, WorkspaceId};
 
 use crate::maintenance::{resolve_maintenance_model, run_tool_free_prompt};

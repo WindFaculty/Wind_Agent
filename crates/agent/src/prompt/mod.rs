@@ -800,7 +800,7 @@ mod tests {
 
     #[test]
     fn interactive_prompt_is_unchanged() {
-        use windagent_store::ProfileRoot;
+        use windagent_disk::ProfileRoot;
         use windagent_workspace::registry::WorkspaceRegistry;
 
         // Workspace thật với AGENTS.md để đối chiếu đường cũ (compose_system +

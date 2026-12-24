@@ -17,8 +17,8 @@ use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
+use windagent_disk::ProfileRoot;
 use windagent_runtime_host::codegraph::{Change, Limits, Pipeline, View, WorkspaceIndex};
-use windagent_store::paths::ProfileRoot;
 use windagent_workspace::{ChangeSetDraft, Edit, Workspace, WorkspaceRegistry, read_text, resolve};
 
 const SETTLE: Duration = Duration::from_secs(5);

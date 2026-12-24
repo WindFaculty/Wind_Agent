@@ -13,8 +13,8 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use windagent_disk::{ObjectStore, Sha256Hex};
 use windagent_session_api::ToolKind;
-use windagent_store::{ObjectStore, Sha256Hex};
 use windagent_types::ContentRef;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -268,7 +268,7 @@ fn clip_line(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_store::ProfileRoot;
+    use windagent_disk::ProfileRoot;
 
     fn store_with(content: &[u8]) -> (tempfile::TempDir, ObjectStore, Sha256Hex) {
         let dir = tempfile::tempdir().expect("tempdir");

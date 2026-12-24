@@ -32,7 +32,7 @@ async fn new_session_with_mode(
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("mode-test".to_string()),
-        kind: windagent_store::SessionKind::Main,
+        kind: windagent_session_api::log::SessionKind::Main,
         parent_session_id: None,
         sink: sink.clone(),
         workspace_sink: Arc::new(windagent_agent::MemoryWorkspaceSink::new()),

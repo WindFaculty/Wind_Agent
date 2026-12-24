@@ -15,10 +15,10 @@ use serde_json::json;
 use tokio::sync::Notify;
 use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
+use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
-use windagent_store::Sha256Hex;
 
 pub(super) use self::spoken::Spoken;
 use self::voice_live::merge_transcript;

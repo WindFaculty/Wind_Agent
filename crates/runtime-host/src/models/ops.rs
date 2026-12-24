@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use serde_json::json;
 use windagent_agent::wire::WireCode as _;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_gateway_api::{
     ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, CredentialChanged, CredentialStatus,
     ModelCatalogEntry, OllamaPull, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
 };
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{CallId, ErrorCode, ModelId, ProviderId};
 
 use super::Models;
@@ -80,9 +80,9 @@ pub(crate) async fn refresh(
     let refreshed_count = match provider_id {
         Some(provider_id) => {
             let protocol = provider_primary_protocol(models, provider_id);
-            let started_ms = windagent_store::now_ms().max(0) as u64;
+            let started_ms = windagent_clock::now_ms().max(0) as u64;
             let outcome = models.gateway.refresh(provider_id).await;
-            let ended_ms = windagent_store::now_ms().max(0) as u64;
+            let ended_ms = windagent_clock::now_ms().max(0) as u64;
             record_catalog_call(
                 models,
                 provider_id,
@@ -104,9 +104,9 @@ pub(crate) async fn refresh(
                 {
                     continue;
                 }
-                let started_ms = windagent_store::now_ms().max(0) as u64;
+                let started_ms = windagent_clock::now_ms().max(0) as u64;
                 let outcome = models.gateway.refresh(&provider.id).await;
-                let ended_ms = windagent_store::now_ms().max(0) as u64;
+                let ended_ms = windagent_clock::now_ms().max(0) as u64;
                 record_catalog_call(
                     models,
                     &provider.id,
@@ -310,11 +310,11 @@ pub(crate) async fn test_provider(
     if !credential_known(models, provider_id) {
         return Err(ErrorCode::NotFound);
     }
-    let started_ms = windagent_store::now_ms().max(0) as u64;
+    let started_ms = windagent_clock::now_ms().max(0) as u64;
     let protocol = provider_primary_protocol(models, provider_id);
     let (result, error_detail) = models.gateway.test_provider_detailed(provider_id).await;
     models.record_provider_probe(provider_id, &result, error_detail.as_deref());
-    let ended_ms = windagent_store::now_ms().max(0) as u64;
+    let ended_ms = windagent_clock::now_ms().max(0) as u64;
     let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
     let entry = ApiCallLogEntry {
         call_id: call_id.clone(),

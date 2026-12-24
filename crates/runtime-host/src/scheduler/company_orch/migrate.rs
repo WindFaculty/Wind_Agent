@@ -15,8 +15,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use windagent_company_api::{CompanyTask, Goal, Project, TaskKind, TaskState};
 use windagent_orchestration_api::{OrchRun, OrchTask, OrchTaskState};
-use windagent_store::ProfileRoot;
-use windagent_store::eventlog::now_ms;
+use windagent_disk::ProfileRoot;
+use windagent_clock::now_ms;
 use windagent_types::{CompanyTaskId, GoalId, OrchRunId, OrchTaskId, SafeU64, WorkspaceId};
 
 use super::projection::{company_task_from, task_kind_to_orch};

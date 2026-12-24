@@ -22,9 +22,9 @@ use windagent_gateway::{
 };
 use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, CatalogChanged, ProvidersTestResult};
 use windagent_redaction::register_secret;
+use windagent_session_api::log::{ModelCallAttempt, ModelCallCaller};
+use windagent_session_store::index::ModelCallRow;
 use windagent_setting_api::HostSettings;
-use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
-use windagent_store::index::ModelCallRow;
 use windagent_types::{CallId, ErrorCode, ModelRef, ProviderId, SafeU64, SessionId};
 
 use crate::base::Base;
@@ -119,7 +119,7 @@ impl Models {
         usage: Arc<dyn UsageSink>,
     ) -> io::Result<Arc<Self>> {
         let ledger =
-            crate::budget::HostBudgetLedger::open(&base.profile_root.budget_ledger_path())?;
+            windagent_gateway::SqliteBudgetLedger::open(&base.profile_root.budget_ledger_path())?;
         let mut gateway_config = GatewayConfig::new(
             base.profile_root.catalog_dir().join("models.user.json"),
             base.profile,
@@ -255,7 +255,7 @@ impl Models {
         if !index_path.exists() {
             return;
         }
-        let Ok(reader) = windagent_store::IndexReader::open(&index_path) else {
+        let Ok(reader) = windagent_session_store::IndexReader::open(&index_path) else {
             return;
         };
         let now_ms = std::time::SystemTime::now()
@@ -372,7 +372,7 @@ impl Models {
         result: &ProvidersTestResult,
         error: Option<&str>,
     ) {
-        let now = windagent_store::now_ms().max(0) as u64;
+        let now = windagent_clock::now_ms().max(0) as u64;
         let probe = crate::provider_probes::ProviderProbe {
             provider_id: provider_id.clone(),
             ok: result.ok,

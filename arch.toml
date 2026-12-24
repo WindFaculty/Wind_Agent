@@ -17,7 +17,7 @@ allow = ["crates/foundation/*"]
 [[layer]]
 name = "domain-api"
 paths = ["crates/domains/{x}/api"]
-allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/audit", "crates/foundation/disk", "crates/foundation/types"]
+allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/audit", "crates/foundation/clock", "crates/foundation/disk", "crates/foundation/types"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]
@@ -56,7 +56,7 @@ allow = ["crates/*/*", "crates/*/*/*"]
 [legacy]
 windagent-agent = [
   "windagent-platform",
-  "windagent-store",
+  "windagent-session-store",
   "windagent-workspace",
 ]
 windagent-desktop = ["windagent-platform", "windagent-protocol"]
@@ -66,7 +66,7 @@ windagent-guest-runtime = [
   "windagent-memory",
   "windagent-policy",
   "windagent-skill",
-  "windagent-store",
+  "windagent-session-store",
   "windagent-workspace",
 ]
 windagent-guestd = ["windagent-guestd-proto"]
@@ -95,7 +95,7 @@ windagent-runtime-host = [
   "windagent-schedule",
   "windagent-scm",
   "windagent-skill",
-  "windagent-store",
+  "windagent-session-store",
   "windagent-assistant",
   "windagent-company",
   "windagent-trigger",
@@ -106,4 +106,3 @@ windagent-runtime-host = [
   "windagent-voice-call",
   "windagent-workspace",
 ]
-windagent-store = []

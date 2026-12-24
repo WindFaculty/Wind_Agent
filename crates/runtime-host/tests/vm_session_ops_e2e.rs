@@ -33,7 +33,8 @@ use windagent_runtime_host::{
     state::HostState,
 };
 use windagent_session_api::TurnState;
-use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_session_api::log::StoredEvent;
+use windagent_session_store::read_log;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};

@@ -11,7 +11,7 @@ use std::{
 
 use tokio::task::JoinHandle;
 use windagent_agent::wire::WireCode as _;
-use windagent_store::{ProfileRoot, ensure_workspace_gitignore};
+use windagent_disk::{ProfileRoot, ensure_workspace_gitignore};
 use windagent_types::{ChangeSetId, ErrorCode, TurnId};
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
 use windagent_workspace_api::{
@@ -329,7 +329,7 @@ async fn restore_changesets(state: &Base, workspace: &Arc<Workspace>) {
     let workspace_id = workspace.id().clone();
     let workspace_for_blocking = Arc::clone(workspace);
     let restored = tokio::task::spawn_blocking(move || {
-        use windagent_store::index::IndexReader;
+        use windagent_session_store::index::IndexReader;
         let reader = IndexReader::open(&path)?;
         let mut records = Vec::new();
         for changeset in reader.changesets_for_workspace(&workspace_id)? {
@@ -364,7 +364,7 @@ async fn restore_changesets(state: &Base, workspace: &Arc<Workspace>) {
                 files,
             });
         }
-        Ok::<_, windagent_store::StoreError>((records, workspace_for_blocking))
+        Ok::<_, windagent_session_store::StoreError>((records, workspace_for_blocking))
     })
     .await;
     let Ok(Ok((records, workspace))) = restored else {

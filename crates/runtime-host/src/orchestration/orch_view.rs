@@ -14,7 +14,8 @@ use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchTaskKind, OrchTaskState, OrchWorkerState,
 };
 use windagent_session_api::SessionUpdate;
-use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_session_api::log::StoredEvent;
+use windagent_session_store::read_log;
 use windagent_types::{
     ModelId, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, ProviderId, SafeU64, SessionId,
     WorkspaceId,

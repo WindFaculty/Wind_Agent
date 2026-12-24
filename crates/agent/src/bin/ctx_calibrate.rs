@@ -19,7 +19,8 @@ use serde_json::Value;
 use windagent_agent::context::estimate_tokens;
 use windagent_gateway_api::Protocol;
 use windagent_session_api::ContentBlock;
-use windagent_store::eventlog::{EventRecord, ItemCompleted, StoredEvent, read_log};
+use windagent_session_api::log::{EventRecord, ItemCompleted, StoredEvent};
+use windagent_session_store::read_log;
 use windagent_types::{CallId, ModelId, ProviderId, SessionId};
 
 /// Công thức tổng prompt token thật của một call, theo protocol.
@@ -539,7 +540,7 @@ impl Calibration {
         }
     }
 
-    fn handle_model_call_finished(&mut self, call: &windagent_store::eventlog::ModelCallFinished) {
+    fn handle_model_call_finished(&mut self, call: &windagent_session_api::log::ModelCallFinished) {
         // Call của external coding agent qua loopback gateway là luồng context
         // riêng, không ghép vào chuỗi prompt của phiên chính.
         if call.source.as_deref() == Some("external_agent") {
@@ -943,9 +944,10 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
-    use windagent_store::eventlog::{
-        ItemCompleted, ModelCallFinished, ModelCallStarted, UserMessage, append_batch,
+    use windagent_session_api::log::{
+        ItemCompleted, ModelCallFinished, ModelCallStarted, UserMessage,
     };
+    use windagent_session_store::append_batch;
     use windagent_types::TurnId;
 
     #[test]

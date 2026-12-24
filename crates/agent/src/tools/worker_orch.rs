@@ -218,8 +218,9 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
+    use windagent_disk::ProfileRoot;
     use windagent_orchestration_api::{OrchOutcome, OrchTask, OrchTaskState};
-    use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_session_api::log::SessionKind;
     use windagent_types::{
         ModelId, ModelRef, OrchMessageId, OrchRunId, OrchTaskId, ProviderId, SafeU64, SessionId,
         ToolCallId, TurnId,

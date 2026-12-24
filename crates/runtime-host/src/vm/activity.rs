@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_agent_api::{GuiAction, GuiStep};
+use windagent_audit::{AuditKind, AuditRecord, AuditSink};
+use windagent_disk::{ObjectStore, Sha256Hex};
 use windagent_redaction::redact_secrets;
-use windagent_store::{AuditKind, AuditRecord, AuditSink, ObjectStore, Sha256Hex};
 use windagent_text::decode_base64;
 use windagent_vm_activity::{ActivityStore, FrameStore, Kind, NewActivity};
 
@@ -298,7 +299,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().expect("temp");
         let objects =
-            windagent_store::ObjectStore::new(&windagent_store::ProfileRoot::new(tmp.path()));
+            windagent_disk::ObjectStore::new(&windagent_disk::ProfileRoot::new(tmp.path()));
         let store = open(tmp.path(), objects).expect("activity store");
         let origins = Arc::new(Known(AtomicUsize::new(0)));
         let sink = sink(Arc::clone(&store), Arc::clone(&origins) as Arc<dyn Origins>);

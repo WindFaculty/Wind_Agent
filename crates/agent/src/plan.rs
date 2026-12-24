@@ -347,7 +347,7 @@ pub fn write_plan_file(
         ));
     }
 
-    windagent_store::ensure_workspace_gitignore(workspace.root())
+    windagent_disk::ensure_workspace_gitignore(workspace.root())
         .map_err(|error| format!("Không tạo được .windagent/.gitignore: {error}"))?;
     let plan_id = new_ulid();
     let file_name = format!("{plan_id}.md");
@@ -395,7 +395,7 @@ pub fn write_spec_file(
         }
     };
 
-    windagent_store::ensure_workspace_gitignore(workspace.root())
+    windagent_disk::ensure_workspace_gitignore(workspace.root())
         .map_err(|error| format!("Không tạo được .windagent/.gitignore: {error}"))?;
     let (absolute, display) = resolve_spec_target(workspace, &resolved_spec_id, file)?;
     write_atomic(&absolute, content.as_bytes())?;
@@ -901,7 +901,7 @@ fn render_tasks_markdown(tasks: &[SpecTask]) -> String {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use windagent_store::ProfileRoot;
+    use windagent_disk::ProfileRoot;
     use windagent_workspace::registry::WorkspaceRegistry;
 
     fn test_workspace() -> (tempfile::TempDir, Arc<dyn Workspace>) {

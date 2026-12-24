@@ -1874,7 +1874,7 @@ async fn run_client(
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use windagent_store::ProfileRoot;
+    use windagent_disk::ProfileRoot;
     use windagent_workspace::registry::WorkspaceRegistry;
 
     fn test_workspace() -> (tempfile::TempDir, Arc<dyn Workspace>) {

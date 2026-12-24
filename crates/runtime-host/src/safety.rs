@@ -7,6 +7,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_gateway::Gateway;
 use windagent_gateway::safety::{
     JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyVerdict,
@@ -17,7 +18,6 @@ use windagent_policy::{Action, CommandContext, Decision, classify};
 use windagent_redaction::redact_secrets;
 use windagent_session_api::SessionUpdate;
 use windagent_setting_api::HostPermissionMode;
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use windagent_types::{SafeU64, ToolCallId, TurnId};
 
 use crate::models::Models;
@@ -531,8 +531,9 @@ mod tests {
             routing::{get, post},
         };
         use windagent_agent::{MemorySink, MemoryWorkspaceSink, SessionParams};
+        use windagent_disk::ProfileRoot;
         use windagent_session_api::ContentBlock;
-        use windagent_store::{ProfileRoot, SessionKind};
+        use windagent_session_api::log::SessionKind;
         use windagent_types::ModelRef;
         use windagent_workspace::registry::WorkspaceRegistry;
 

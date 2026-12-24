@@ -6,10 +6,10 @@ use std::time::Duration;
 use common::{TS, WORKSPACE, session_events};
 use rusqlite::Connection;
 use tempfile::tempdir;
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::UsageGroupBy;
-use windagent_store::ProfileRoot;
-use windagent_store::eventlog::append_batch;
-use windagent_store::index::{
+use windagent_session_store::append_batch;
+use windagent_session_store::index::{
     ChangeSetFileRow, ChangeSetRow, IndexReader, IndexWriter, ItemRow, SCHEMA_VERSION, SearchHit,
     SessionRow, TurnRow, UsageRow, WorkspaceInfo, needs_rebuild, rebuild,
 };
@@ -56,7 +56,10 @@ fn write_logs(
     profile: &ProfileRoot,
     s1: &SessionId,
     s2: &SessionId,
-) -> Vec<(std::path::PathBuf, Vec<windagent_store::EventRecord>)> {
+) -> Vec<(
+    std::path::PathBuf,
+    Vec<windagent_session_api::log::EventRecord>,
+)> {
     let workspace = WorkspaceId::from(WORKSPACE);
     let mut logs = Vec::new();
     for session in [s1, s2] {
@@ -311,7 +314,7 @@ CREATE TABLE model_calls (
 
 #[test]
 fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
-    use windagent_store::index::ModelCallFilter;
+    use windagent_session_store::index::ModelCallFilter;
 
     let dir = tempdir().unwrap();
     let path = dir.path().join("windagent.sqlite");

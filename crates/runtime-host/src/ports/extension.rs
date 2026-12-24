@@ -6,13 +6,13 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_extension::{ExtensionAudit, ExtensionHost, McpServersChange, SkillSettingChange};
 use windagent_extension_api::{
     HooksSettings, McpServerConfig, SkillSource, SkillStateEntry, SkillsChangedNotification,
     SkillsSettings,
 };
 use windagent_setting_api::HostSettings;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
 use crate::sessions::Sessions;

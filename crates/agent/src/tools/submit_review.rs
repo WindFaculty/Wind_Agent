@@ -111,7 +111,8 @@ mod tests {
     use serde_json::json;
     use tokio_util::sync::CancellationToken;
     use windagent_company_api::ReviewVerdict;
-    use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_disk::ProfileRoot;
+    use windagent_session_api::log::SessionKind;
     use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 

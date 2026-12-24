@@ -1,5 +1,5 @@
 //! MOD-MEM-001 · Session storage: append-only JSONL event log, rebuildable
-//! SQLite index, audit log, content-addressed store and retention.
+//! SQLite index and retention.
 //!
 //! # Disk layout (DES-G3-006)
 //!
@@ -30,7 +30,7 @@
 //! most one batch of text and the next batch still continues the session seq.
 //!
 //! The projection understands these event types (payload fields in braces;
-//! unknown types are kept as [`eventlog::StoredEvent::Raw`] and ignored by the
+//! unknown types are kept as `StoredEvent::Raw` and ignored by the
 //! index):
 //!
 //! - `session_created{workspace_id, kind, parent_session_id?, title, model_ref}`
@@ -65,30 +65,22 @@
 //! dedicated thread owns the write connection; readers use separate read-only
 //! connections. Rebuilds go to a temporary database and are swapped in.
 
-pub mod budget;
 pub mod eventlog;
 pub mod index;
+mod log_files;
 pub mod retention;
 
-pub use budget::BudgetLedger;
 pub use eventlog::{
-    BatchWriter, Compaction, CompactionStarted, ContextBreakdown, ContextMeasure, EventRecord,
-    ItemCompleted, ItemDelta, LogRead, ModelCallStarted, ModelChanged, PermissionRequested,
-    PermissionResolved, RawEvent, SessionKind, StoredEvent, TodoUpdated, ToolCallRecorded,
-    ToolCallUpdated, ToolMeasure, UserMessage, append_batch, coalesce_item_deltas, now_ms,
-    read_log, repair_tail,
+    BatchWriter, FLUSH_INTERVAL, MAX_BATCH_EVENTS, append_batch, coalesce_item_deltas, read_log,
+    repair_tail,
 };
 pub use index::{
     ChangeSetRow, IndexReader, IndexWriter, ItemRow, ModelCallRow, RebuildJob, RebuildProgress,
     SCHEMA_VERSION, SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo,
     needs_rebuild, rebuild,
 };
+pub use log_files::LogFiles;
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};
-pub use windagent_audit::{self as audit, AuditKind, AuditLog, AuditRecord, AuditSink};
-pub use windagent_disk::{self as cas, self as paths};
-pub use windagent_disk::{
-    InvalidHash, ObjectMeta, ObjectStore, ProfileRoot, Sha256Hex, ensure_workspace_gitignore,
-};
 
 use std::fmt;
 
@@ -144,8 +136,8 @@ impl std::error::Error for StoreError {
     }
 }
 
-impl From<InvalidHash> for StoreError {
-    fn from(InvalidHash(value): InvalidHash) -> Self {
+impl From<windagent_disk::InvalidHash> for StoreError {
+    fn from(windagent_disk::InvalidHash(value): windagent_disk::InvalidHash) -> Self {
         Self::InvalidHash(value)
     }
 }

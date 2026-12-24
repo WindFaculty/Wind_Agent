@@ -3,12 +3,12 @@
 
 use serde_json::{Value, json};
 use windagent_agent::Session;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};
 use windagent_policy::company::{autonomy_label, category_label};
 use windagent_policy::{Action, Decision};
 use windagent_policy_api::PermissionCategory;
-use windagent_store::{AuditKind, AuditRecord};
 
 use super::describe;
 use crate::base::Base;

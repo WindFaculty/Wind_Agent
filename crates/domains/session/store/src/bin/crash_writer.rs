@@ -8,7 +8,8 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use windagent_store::eventlog::{EventRecord, append_batch};
+use windagent_session_api::log::EventRecord;
+use windagent_session_store::append_batch;
 use windagent_types::SessionId;
 
 fn main() -> io::Result<()> {

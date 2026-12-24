@@ -1,6 +1,6 @@
 //! Session operation errors shared by the session state and its tool contract.
 
-use windagent_store::StoreError;
+use windagent_session_api::log::LogError;
 use windagent_types::{ErrorCode, TurnId};
 use windagent_workspace_api::WorkspaceError;
 
@@ -11,7 +11,7 @@ use crate::wire::WireCode as _;
 pub enum SessionError {
     Code(ErrorCode),
     Busy(TurnId),
-    Store(StoreError),
+    Log(LogError),
     Workspace(WorkspaceError),
     Io(std::io::Error),
     Json(serde_json::Error),
@@ -28,7 +28,7 @@ impl SessionError {
             Self::Busy(turn_id) => ErrorCode::WorkspaceBusy {
                 turn_id: turn_id.clone(),
             },
-            Self::Store(_) | Self::Io(_) | Self::Json(_) | Self::Closed | Self::Internal(_) => {
+            Self::Log(_) | Self::Io(_) | Self::Json(_) | Self::Closed | Self::Internal(_) => {
                 ErrorCode::Internal
             }
             Self::Workspace(error) => error.error_code(),
@@ -42,7 +42,7 @@ impl std::fmt::Display for SessionError {
         match self {
             Self::Code(code) => write!(formatter, "{}", code.as_str()),
             Self::Busy(turn_id) => write!(formatter, "session busy with turn {turn_id}"),
-            Self::Store(error) => write!(formatter, "store error: {error}"),
+            Self::Log(error) => write!(formatter, "session log error: {error}"),
             Self::Workspace(error) => write!(formatter, "workspace error: {error}"),
             Self::Io(error) => write!(formatter, "i/o error: {error}"),
             Self::Json(error) => write!(formatter, "json error: {error}"),
@@ -55,9 +55,9 @@ impl std::fmt::Display for SessionError {
 }
 
 impl std::error::Error for SessionError {}
-impl From<StoreError> for SessionError {
-    fn from(error: StoreError) -> Self {
-        Self::Store(error)
+impl From<LogError> for SessionError {
+    fn from(error: LogError) -> Self {
+        Self::Log(error)
     }
 }
 impl From<WorkspaceError> for SessionError {

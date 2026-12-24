@@ -19,11 +19,11 @@ use tempfile::tempdir;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::tools::browser::BROWSER_TOOL_NAMES;
 use windagent_browser::{BrowserManager, LaunchOptions};
+use windagent_disk::Sha256Hex;
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_platform::edge::find_edge;
 use windagent_policy_api::PermissionDecision;
 use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind, TurnState};
-use windagent_store::Sha256Hex;
 use windagent_types::RequestId;
 
 type StepFn = Box<dyn FnOnce(&ModelRequest) -> Vec<Result<ModelEvent, GatewayError>> + Send>;

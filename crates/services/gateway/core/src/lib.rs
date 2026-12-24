@@ -12,6 +12,7 @@ mod codex;
 pub mod credentials;
 pub mod decision;
 pub mod error;
+mod ledger;
 mod live;
 pub mod loopback;
 pub mod ollama;
@@ -50,6 +51,7 @@ pub use decision::{
     DecisionResult, HttpDecisionClient,
 };
 pub use error::{GatewayError, parse_retry_after};
+pub use ledger::SqliteBudgetLedger;
 pub use loopback::{
     LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
 };

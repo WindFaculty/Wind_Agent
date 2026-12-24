@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessageKind, OrchRun, OrchTask,
@@ -21,7 +22,6 @@ use windagent_runtime_host::orchestration::mailbox::{
     SendMessage, SendOptions, ack_batch, receive_batch, run_mailbox, send_message,
 };
 use windagent_runtime_host::work::WorkStore;
-use windagent_store::ProfileRoot;
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
 use windagent_types::SafeU64;

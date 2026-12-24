@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use serde_json::json;
 use tokio::sync::Notify;
+use windagent_clock::now_ms;
 use windagent_orchestration::attention;
 use windagent_orchestration_api::{OrchDispatch, OrchMessage, OrchMessageKind, OrchRun};
 use windagent_session_api::ContentBlock;
-use windagent_store::eventlog::now_ms;
 use windagent_types::{OrchDispatchId, OrchRunId, SafeU64, SessionId};
 
 use super::events::flush_orch_updates;

@@ -5,8 +5,8 @@ use crate::review_marker::parse_review_marker;
 use crate::text_segments::{cap_head_tail_bytes, wrap_untrusted_segment};
 use windagent_agent_api::ContextSettings;
 use windagent_gateway_api::{Message, ModelRequest, Part, Role, ToolChoice};
+use windagent_session_api::log::{ContextBreakdown, ContextMeasure, ToolMeasure};
 use windagent_session_api::{ContentBlock, SessionMode};
-use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
 pub use windagent_text::estimate_tokens;
 use windagent_types::{CallId, ContentRef, ModelRef, SafeU64, TurnId};
 
@@ -4240,7 +4240,7 @@ mod spec_tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
-        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let profile = windagent_disk::ProfileRoot::new(dir.path().join("profile"));
         let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
         let workspace = registry.open(&repo).expect("open workspace");
 
@@ -4375,7 +4375,7 @@ mod spec_tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
-        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let profile = windagent_disk::ProfileRoot::new(dir.path().join("profile"));
         let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
         let workspace = registry.open(&repo).expect("open workspace");
         (dir, workspace)
@@ -4863,7 +4863,7 @@ mod projection_tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
-        let profile = windagent_store::ProfileRoot::new(dir.path().join("profile"));
+        let profile = windagent_disk::ProfileRoot::new(dir.path().join("profile"));
         let registry = windagent_workspace::registry::WorkspaceRegistry::new(profile);
         let workspace = registry.open(&repo).expect("open workspace");
         (dir, workspace)
@@ -5340,7 +5340,7 @@ mod projection_tests {
         let ref_at = text.find("ref=").expect("ref") + "ref=".len();
         let hash: String = text[ref_at..].chars().take(64).collect();
         assert_eq!(hash.len(), 64);
-        let parsed = windagent_store::Sha256Hex::parse(&hash).expect("hash hợp lệ");
+        let parsed = windagent_disk::Sha256Hex::parse(&hash).expect("hash hợp lệ");
         let stored = workspace.objects().get(&parsed).expect("CAS có nội dung");
         assert_eq!(String::from_utf8(stored).expect("utf8"), full_rendered);
         // Token ước lượng giảm.

@@ -4,6 +4,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use windagent_disk::ObjectStore;
 use windagent_policy_api::SandboxMode;
 use windagent_policy_api::{
     Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
@@ -11,7 +12,6 @@ use windagent_policy_api::{
 };
 use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_setting_api::HostSettings;
-use windagent_store::ObjectStore;
 use windagent_types::ContentRef;
 use windagent_workspace_api::PathError;
 use windagent_workspace_api::WorkspaceError;
@@ -462,8 +462,8 @@ pub(super) async fn run_and_report(
         if !skill_env.is_empty() {
             record["skill_env"] = serde_json::json!(skill_env);
         }
-        let _ = audit.append(windagent_store::AuditRecord::new(
-            windagent_store::AuditKind::Command,
+        let _ = audit.append(windagent_audit::AuditRecord::new(
+            windagent_audit::AuditKind::Command,
             record,
         ));
     }
@@ -718,8 +718,8 @@ async fn execute_in_vm(
             Some(o) => (o.exit_code, "exited"),
             None => (None, "spawn_failed"),
         };
-        let _ = audit.append(windagent_store::AuditRecord::new(
-            windagent_store::AuditKind::Command,
+        let _ = audit.append(windagent_audit::AuditRecord::new(
+            windagent_audit::AuditKind::Command,
             serde_json::json!({
                 "command": command_line,
                 "shell": "sh",
@@ -967,7 +967,7 @@ fn cas_full_output(ctx: &ToolContext, result: &exec::CommandResult) -> Option<Ve
         return None;
     }
     let reference = result.content_ref.as_ref()?;
-    let hash = windagent_store::Sha256Hex::parse(reference.as_str()).ok()?;
+    let hash = windagent_disk::Sha256Hex::parse(reference.as_str()).ok()?;
     let raw = ctx.workspace.objects().get(&hash).ok()?;
     (raw.len() as u64 == result.total_bytes).then_some(raw)
 }

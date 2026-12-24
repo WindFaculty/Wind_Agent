@@ -9,8 +9,9 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::context::{estimate_tokens, tool_specs_bytes};
 use windagent_agent_api::{ContextProfile, ContextSettings};
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest, Part, Usage};
+use windagent_session_api::log::{ContextBreakdown, StoredEvent};
 use windagent_session_api::{ContentBlock, TurnState};
-use windagent_store::eventlog::{ContextBreakdown, StoredEvent, read_log};
+use windagent_session_store::read_log;
 use windagent_types::SafeU64;
 
 const TEXT_MARKER: &str = "MARKER_CT01_SECRET_TEXT";
@@ -125,7 +126,7 @@ async fn context_breakdown_records_each_model_call_without_content() {
 
     let read = read_log(&fixture.log_path).expect("read log");
     let mut breakdowns: BTreeMap<String, ContextBreakdown> = BTreeMap::new();
-    let mut finished: BTreeMap<String, windagent_store::eventlog::ModelCallFinished> =
+    let mut finished: BTreeMap<String, windagent_session_api::log::ModelCallFinished> =
         BTreeMap::new();
     for record in &read.events {
         match &record.event {

@@ -12,8 +12,8 @@ use windagent_agent::external::{
 use windagent_agent::{Session, SessionParams};
 use windagent_extension_api::AcpAgentConfig;
 use windagent_policy_api::PermissionDecision;
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate};
-use windagent_store::SessionKind;
 use windagent_types::{RequestId, TurnId};
 
 fn allow(session: &Session, event: &PermissionEvent) {

@@ -23,11 +23,8 @@ use windagent_policy_api::{Decision, Policy, Rules, action_hash};
 use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
 };
-use windagent_session_api::{
-    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SessionItem,
-    SessionMode, SessionUpdate, SessionUpdateNotification, TurnState,
-};
-use windagent_store::eventlog::{
+use windagent_session_api::log::ContextBreakdown;
+use windagent_session_api::log::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
     CheckpointCreated as StoredCheckpointCreated, Compaction as StoredCompaction,
     CompactionStarted as StoredCompactionStarted, EventRecord, HookRan as StoredHookRan,
@@ -43,7 +40,11 @@ use windagent_store::eventlog::{
     TodoUpdated as StoredTodoUpdated, ToolCallRecorded, ToolCallUpdated as StoredToolCallUpdated,
     TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
-use windagent_store::{BatchWriter, ContextBreakdown, read_log};
+use windagent_session_api::log::{EventLog, EventLogs};
+use windagent_session_api::{
+    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SessionItem,
+    SessionMode, SessionUpdate, SessionUpdateNotification, TurnState,
+};
 use windagent_types::{
     CallId, ErrorCode, HunkId, ItemId, ModelRef, RequestId, SafeU64, SessionId, ToolCallId, TurnId,
     VersionToken, WorkspaceId,
@@ -209,6 +210,7 @@ pub struct SessionServices {
     pub policy: Arc<dyn Policy>,
     pub skills: Arc<dyn Skills>,
     pub memories: Arc<dyn Memories>,
+    pub logs: Arc<dyn EventLogs>,
 }
 
 /// Parameters for [`Session::load`].
@@ -347,7 +349,7 @@ pub struct Session {
     services: SessionServices,
     workspace: Arc<dyn Workspace>,
     log_path: PathBuf,
-    writer: tokio::sync::Mutex<Option<BatchWriter>>,
+    writer: tokio::sync::Mutex<Option<Box<dyn EventLog>>>,
     sink: Arc<dyn UpdateSink>,
     workspace_sink: Arc<dyn WorkspaceSink>,
     seq: AtomicU64,
@@ -505,7 +507,7 @@ impl Session {
             Some(dir) => dir.join(format!("{id}.jsonl")),
             None => params.workspace.profile().session_log(current_year(), &id),
         });
-        let writer = BatchWriter::open(&log_path)?;
+        let writer = params.services.logs.open(&log_path)?;
         let title = params.title.unwrap_or_else(|| UNTITLED.to_string());
         let initial_mode = params.mode.unwrap_or_default();
         let context_window = params
@@ -673,7 +675,7 @@ impl Session {
         preserve_running_turns: bool,
         recorded_workspace: Option<WorkspaceId>,
     ) -> Result<Arc<Self>, SessionError> {
-        let read = read_log(&params.log_path)?;
+        let read = params.services.logs.read(&params.log_path)?;
         let first = read
             .events
             .first()
@@ -833,7 +835,7 @@ impl Session {
             &*params.workspace,
             &context_policy,
         );
-        let writer = BatchWriter::open(&params.log_path)?;
+        let writer = params.services.logs.open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
             services: params.services,
@@ -1936,7 +1938,10 @@ impl Session {
         };
         let skills_catalog = self.skills_catalog()?;
         let is_reviewer = mode == SessionMode::Plan
-            && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
+            && matches!(
+                self.kind(),
+                Ok(windagent_session_api::log::SessionKind::Subagent)
+            )
             && matches!(self.parent_session_id(), Ok(Some(_)));
         let repo_map = if policy.profile == crate::context::ContextProfile::Autonomous
             && policy.repo_map_tokens > 0
@@ -2365,8 +2370,8 @@ impl Session {
     /// ChangeSet attribution: a sub-agent's edits carry `subagent`.
     pub fn change_source(&self) -> Result<ChangeSource, SessionError> {
         Ok(match self.kind()? {
-            windagent_store::eventlog::SessionKind::Subagent => ChangeSource::Subagent,
-            windagent_store::eventlog::SessionKind::Main => ChangeSource::Agent,
+            windagent_session_api::log::SessionKind::Subagent => ChangeSource::Subagent,
+            windagent_session_api::log::SessionKind::Main => ChangeSource::Agent,
         })
     }
 
@@ -3038,7 +3043,7 @@ impl Session {
                 task: task.to_string(),
                 version: version.map(str::to_string),
                 started_ms: Some(SafeU64::saturating(
-                    u64::try_from(windagent_store::now_ms()).unwrap_or(0),
+                    u64::try_from(windagent_clock::now_ms()).unwrap_or(0),
                 )),
             },
             Some(turn_id),
@@ -3061,7 +3066,7 @@ impl Session {
                 status: status.to_string(),
                 summary_item_id,
                 finished_ms: Some(SafeU64::saturating(
-                    u64::try_from(windagent_store::now_ms()).unwrap_or(0),
+                    u64::try_from(windagent_clock::now_ms()).unwrap_or(0),
                 )),
             },
             Some(turn_id),
@@ -4247,7 +4252,7 @@ impl Session {
                 changeset_id,
                 source,
                 files,
-            } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+            } => StoredEvent::Raw(windagent_session_api::log::RawEvent {
                 type_name: "guest_changeset_applied".to_string(),
                 payload: serde_json::json!({
                     "changeset_id": changeset_id,
@@ -4613,7 +4618,7 @@ impl Session {
                 removed: SafeU64::saturating(op.removed),
             })
             .collect();
-        let event = StoredEvent::ChangeSetRecorded(windagent_store::eventlog::ChangeSetRecorded {
+        let event = StoredEvent::ChangeSetRecorded(windagent_session_api::log::ChangeSetRecorded {
             changeset_id: changeset.id.clone(),
             workspace_id: changeset.workspace_id.clone(),
             turn_id: changeset.turn_id.clone(),
@@ -4655,7 +4660,7 @@ impl Session {
         hunk_id: Option<HunkId>,
         review_state: &str,
     ) -> Result<(), SessionError> {
-        let payload = windagent_store::eventlog::ChangeSetReview {
+        let payload = windagent_session_api::log::ChangeSetReview {
             changeset_id: changeset_id.clone(),
             path: path.clone(),
             hunk_id: hunk_id.clone(),
@@ -4678,7 +4683,7 @@ impl Session {
     /// rebuild it (TASK-ORCH-018).
     pub async fn record_review_note(
         &self,
-        event: windagent_store::eventlog::ReviewNoteEvent,
+        event: windagent_session_api::log::ReviewNoteEvent,
     ) -> Result<(), SessionError> {
         self.emit_only(StoredEvent::ReviewNote(event), None).await?;
         Ok(())
@@ -4924,7 +4929,7 @@ impl Session {
     /// session. Flush first; updates after the last returned `seq` follow on
     /// the sink.
     pub fn replay(&self) -> Result<Replay, SessionError> {
-        let read = read_log(&self.log_path)?;
+        let read = self.services.logs.read(&self.log_path)?;
         Ok(Replay {
             created_ms: read.events.first().map_or(0, |record| record.ts),
             updates: read
@@ -4948,7 +4953,7 @@ impl Session {
         before_seq: Option<u64>,
         limit: usize,
     ) -> Result<SnapshotPage, SessionError> {
-        let read = read_log(&self.log_path)?;
+        let read = self.services.logs.read(&self.log_path)?;
         let limit = limit.clamp(1, SNAPSHOT_PAGE_LIMIT);
         let earliest_seq = read.events.first().map(|record| record.seq);
         let events: Vec<(u64, SessionItem)> = read
@@ -5538,14 +5543,14 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             activity_ok: *activity_ok,
         }),
         SessionUpdate::AgentMessageChunk { item_id, text } => {
-            StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
+            StoredEvent::ItemDelta(windagent_session_api::log::ItemDelta {
                 item_id: item_id.clone(),
                 text: text.clone(),
                 kind: Some(crate::item::KIND_AGENT_MESSAGE.to_string()),
             })
         }
         SessionUpdate::AgentReasoningChunk { item_id, text } => {
-            StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
+            StoredEvent::ItemDelta(windagent_session_api::log::ItemDelta {
                 item_id: item_id.clone(),
                 text: text.clone(),
                 kind: Some(crate::item::KIND_AGENT_REASONING.to_string()),
@@ -5634,7 +5639,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             max_attempts,
             delay_ms,
             reason,
-        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+        } => StoredEvent::Raw(windagent_session_api::log::RawEvent {
             type_name: "model_call_retrying".to_string(),
             payload: serde_json::json!({
                 "call_id": call_id,
@@ -5657,9 +5662,9 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             provider_id: windagent_types::ProviderId::from("unknown"),
             model_id: windagent_types::ModelId::from("unknown"),
             protocol: windagent_gateway_api::Protocol::OpenaiChat,
-            started: windagent_store::now_ms(),
+            started: windagent_clock::now_ms(),
             first_byte_ms: None,
-            ended: windagent_store::now_ms(),
+            ended: windagent_clock::now_ms(),
             input_tokens: usage.as_ref().map(|usage| usage.input_tokens.get()),
             output_tokens: usage.as_ref().map(|usage| usage.output_tokens.get()),
             reasoning_tokens: usage.as_ref().map(|usage| usage.reasoning_tokens.get()),
@@ -5706,7 +5711,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             cached,
             fail_closed,
             p_block,
-        } => StoredEvent::SafetyVerdict(windagent_store::eventlog::SafetyVerdict {
+        } => StoredEvent::SafetyVerdict(windagent_session_api::log::SafetyVerdict {
             turn_id: turn_id.clone(),
             tool_call_id: tool_call_id.clone(),
             tool: tool.clone(),
@@ -5888,7 +5893,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             task,
             version,
             started_ms,
-        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+        } => StoredEvent::Raw(windagent_session_api::log::RawEvent {
             type_name: "subagent_started".to_string(),
             payload: serde_json::json!({
                 "child_session_id": child_session_id,
@@ -5903,7 +5908,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             status,
             summary_item_id,
             finished_ms,
-        } => StoredEvent::Raw(windagent_store::eventlog::RawEvent {
+        } => StoredEvent::Raw(windagent_session_api::log::RawEvent {
             type_name: "subagent_finished".to_string(),
             payload: serde_json::json!({
                 "child_session_id": child_session_id,
@@ -6392,8 +6397,8 @@ impl Session {
                 PermissionResolvedBy::User => "user",
                 PermissionResolvedBy::Cancel => "cancel",
             };
-            let _ = audit.append(windagent_store::AuditRecord::new(
-                windagent_store::AuditKind::Permission,
+            let _ = audit.append(windagent_audit::AuditRecord::new(
+                windagent_audit::AuditKind::Permission,
                 serde_json::json!({
                     "request_id": request_id.as_str(),
                     "turn_id": turn_id.as_str(),
@@ -6594,12 +6599,12 @@ mod tests {
     use crate::item::PersistedToolCall;
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
     use tempfile::TempDir;
+    use windagent_disk::ProfileRoot;
     use windagent_extension_api::{HookOutcome, SkillSource};
     use windagent_memory_api::{MemoryAction, MemoryScope};
     use windagent_session_api::{
         CheckpointKind, PlanExecutePlace, RewindScope, SpecTask, SpecTaskStatus,
     };
-    use windagent_store::ProfileRoot;
     use windagent_types::{ModelId, ProviderId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
@@ -7235,7 +7240,7 @@ mod tests {
 
         // Persisted JSONL log has typed StoredEvents (never Raw) and
         // `snapshot_update` reproduces each update verbatim.
-        let read = read_log(&log_path).expect("read persisted log");
+        let read = windagent_session_store::read_log(&log_path).expect("read persisted log");
         assert!(read.warning.is_none(), "{:?}", read.warning);
         for (expected_type, seq, expected_update) in &emitted {
             let record = read

@@ -15,10 +15,13 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::io::BufReader;
 use windagent_agent::{NoopSink, NoopWorkspaceSink, Session, SessionParams, ToolRegistry};
+use windagent_clock::now_ms;
+use windagent_disk::ProfileRoot;
 use windagent_guest_runtime::rpc;
 use windagent_guest_runtime::runtime::GuestRuntime;
 use windagent_guest_runtime::transport::RpcWriter;
-use windagent_store::{IndexReader, IndexWriter, ProfileRoot, SessionKind, WorkspaceInfo, now_ms};
+use windagent_session_api::log::SessionKind;
+use windagent_session_store::{IndexReader, IndexWriter, WorkspaceInfo};
 use windagent_types::{ModelId, ModelRef, ProviderId, SessionId, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
 use windagent_workspace_api::StorageMode;
@@ -202,7 +205,7 @@ fn step_sqlite(profile: &ProfileRoot) -> StepResult {
             format!(
                 "đã mở và đọc/ghi SQLite index tại {} (schema v{}, workspaces={})",
                 index_path.display(),
-                windagent_store::SCHEMA_VERSION,
+                windagent_session_store::SCHEMA_VERSION,
                 rows.len()
             ),
         ),

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool, wait_until};
 use serde_json::{Value, json};
-use windagent_store::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_testkit::git_repo;
 
 // ---------------------------------------------------------------------------
