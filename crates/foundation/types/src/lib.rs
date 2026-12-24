@@ -2,6 +2,7 @@
 //! model. No behaviour, no I/O, and no type that belongs to one domain.
 
 mod error;
+mod event;
 mod id;
 mod model;
 mod number;
@@ -11,6 +12,7 @@ mod run;
 mod version;
 
 pub use error::{ErrorCode, PlanNotExecutableReason};
+pub use event::Event;
 pub use id::*;
 pub use model::ModelRef;
 pub use number::SafeU64;

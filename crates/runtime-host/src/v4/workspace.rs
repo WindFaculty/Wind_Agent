@@ -16,12 +16,12 @@ use windagent_api_v4::ns::workspace::{
     WorkspaceStorageSet, WorkspaceStorageSetParams, WorkspaceTopic, WorkspaceWriteGrant,
     WorkspaceWriteRevoke, WorkspaceWriteRevokeResult, WorkspacesEvent, WorkspacesTopic,
 };
+use windagent_events::AnyEvent;
 use windagent_protocol::v3::{self, GraphSemanticState, GraphState, RunState};
 use windagent_rpc::Router;
 use windagent_store::index::{IndexReader, SessionRow};
 
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 use crate::base::settings::WorkspaceRecord;
 use crate::workspace::ops;
 
@@ -83,13 +83,13 @@ pub fn start(bridge: &Arc<Bridge>) {
     });
 }
 
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Workspace(notification) => project_workspace(bridge, notification).await,
-        HostEvent::Orchestration(_) | HostEvent::Runs(_) => {
-            bridge.workspaces.stale.store(true, Ordering::Release);
-        }
-        _ => {}
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if let Some(notification) = event.get::<v3::WorkspaceUpdateNotification>() {
+        project_workspace(bridge, notification).await;
+    } else if event.get::<v3::OrchUpdateNotification>().is_some()
+        || event.get::<v3::RunsChangedNotification>().is_some()
+    {
+        bridge.workspaces.stale.store(true, Ordering::Release);
     }
 }
 

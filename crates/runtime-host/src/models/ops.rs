@@ -7,8 +7,8 @@ use serde_json::json;
 use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_gateway_api::{
-    ApiCallLogEntry, ApiCallSource, AuthKind, CredentialStatus, ModelCatalogEntry, Protocol,
-    ProviderInfo, ProvidersTestResult,
+    ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, CredentialChanged, CredentialStatus,
+    ModelCatalogEntry, OllamaPull, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
 };
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{CallId, ErrorCode, ModelId, ProviderId};
@@ -129,11 +129,7 @@ pub(crate) async fn refresh(
             total
         }
     };
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    models.events.emit(CatalogChanged).await;
     Ok(refreshed_count)
 }
 
@@ -192,11 +188,13 @@ async fn record_catalog_call(
     };
     models.record_api_call(entry.clone());
     models.persist_host_call(&entry).await;
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
-            .await;
-    }
+    models
+        .events
+        .emit(UsageRecorded {
+            call_id,
+            is_final: true,
+        })
+        .await;
 }
 
 pub(crate) fn providers_list(models: &Models) -> Vec<ProviderInfo> {
@@ -247,11 +245,7 @@ pub(crate) async fn upsert_provider(
             reasoning_replay: None,
         })
         .map_err(catalog_error)?;
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    models.events.emit(CatalogChanged).await;
     Ok(())
 }
 
@@ -302,19 +296,10 @@ pub(crate) async fn remove_provider(
             }),
         ));
     }
-    if let Some(notifier) = models.notifier() {
-        if key_cleaned {
-            notifier
-                .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                    provider_id: provider_id.clone(),
-                    has_key: false,
-                })
-                .await;
-        }
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
+    if key_cleaned {
+        notify_credential(models, provider_id, false).await;
     }
+    models.events.emit(CatalogChanged).await;
     Ok(())
 }
 
@@ -356,11 +341,13 @@ pub(crate) async fn test_provider(
     };
     models.record_api_call(entry.clone());
     models.persist_host_call(&entry).await;
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
-            .await;
-    }
+    models
+        .events
+        .emit(UsageRecorded {
+            call_id,
+            is_final: true,
+        })
+        .await;
     Ok(result)
 }
 
@@ -369,31 +356,26 @@ pub(crate) async fn pull_ollama(models: &Models, model: &str) -> Result<(), Erro
     if model.is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    let notifier = models.notifier();
     models
         .gateway
-        .ollama_pull(model, models.shutdown.child_token(), |progress| {
-            let notifier = notifier.clone();
-            async move {
-                if let Some(notifier) = notifier {
-                    notifier
-                        .notify_host(windagent_protocol::v3::HostUpdate::OllamaPull {
-                            model: progress.model,
-                            completed: safe(progress.completed),
-                            total: safe(progress.total),
-                            status: progress.status,
-                        })
-                        .await;
-                }
-            }
-        })
+        .ollama_pull(
+            model,
+            models.shutdown.child_token(),
+            |progress| async move {
+                models
+                    .events
+                    .emit(OllamaPull {
+                        model: progress.model,
+                        completed: progress.completed,
+                        total: progress.total,
+                        status: progress.status,
+                    })
+                    .await;
+            },
+        )
         .await
         .map_err(|error| error.error_code())?;
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    models.events.emit(CatalogChanged).await;
     Ok(())
 }
 
@@ -451,14 +433,13 @@ fn audit_credential_prompt(
 }
 
 async fn notify_credential(models: &Models, provider_id: &ProviderId, has_key: bool) {
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: provider_id.clone(),
-                has_key,
-            })
-            .await;
-    }
+    models
+        .events
+        .emit(CredentialChanged {
+            provider_id: provider_id.clone(),
+            has_key,
+        })
+        .await;
 }
 
 pub(crate) async fn prompt_credential(
@@ -493,11 +474,7 @@ pub(crate) async fn prompt_credential(
         )?;
         if stored {
             notify_credential(models, provider_id, true).await;
-            if let Some(notifier) = models.notifier() {
-                notifier
-                    .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-                    .await;
-            }
+            models.events.emit(CatalogChanged).await;
         }
         return Ok(PromptOutcome {
             stored,
@@ -581,11 +558,7 @@ pub(crate) async fn delete_credential(
 ) -> Result<(), ErrorCode> {
     if provider_id.as_str() == CODEX_PROVIDER_ID {
         models.gateway.codex_logout().await.map_err(catalog_error)?;
-        if let Some(notifier) = models.notifier() {
-            notifier
-                .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-                .await;
-        }
+        models.events.emit(CatalogChanged).await;
     } else if let Some(memory) = &models.test_credentials {
         memory.remove(provider_id);
     } else {
@@ -607,14 +580,13 @@ pub(crate) async fn delete_credential(
             }),
         ))
         .map_err(|_| ErrorCode::Internal)?;
-    if let Some(notifier) = models.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: provider_id.clone(),
-                has_key: false,
-            })
-            .await;
-    }
+    models
+        .events
+        .emit(CredentialChanged {
+            provider_id: provider_id.clone(),
+            has_key: false,
+        })
+        .await;
     Ok(())
 }
 

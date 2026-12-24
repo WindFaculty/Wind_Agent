@@ -61,8 +61,9 @@ impl LiveTail {
 
 impl VmService {
     /// Đuôi output của một lệnh guestd (stdout + stderr theo thứ tự tới),
-    /// tối đa `max_bytes` byte. Dùng `Attach` từ offset gần cuối của mỗi
-    /// luồng để không phát lại cả ring.
+    /// tối đa `max_bytes` byte. Lệnh đang có người theo dõi thì đọc phần cuối
+    /// host đã giữ; còn lại dùng `Attach` từ offset gần cuối của mỗi luồng để
+    /// không phát lại cả ring.
     pub async fn exec_output(
         &self,
         owner_session_id: &str,
@@ -97,6 +98,17 @@ impl VmService {
         let max_bytes_u64 = u64::try_from(max_bytes).unwrap_or(u64::MAX);
         let stdout_start = record.stdout_len.saturating_sub(max_bytes_u64);
         let stderr_start = record.stderr_len.saturating_sub(max_bytes_u64);
+        let whole = record.stdout_len.saturating_add(record.stderr_len);
+        let from_tail = |bytes: Vec<u8>| VmExecOutputResult {
+            truncated: whole > bytes.len() as u64,
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+            state,
+            exit_code,
+        };
+        let _turn = self.output_reads.lock().await;
+        if let Some(bytes) = self.guestd.tail(owner_session_id, exec_id, max_bytes) {
+            return Ok(from_tail(bytes));
+        }
         let mut handle = self
             .guestd
             .attach_from(owner_session_id, exec_id, stdout_start, stderr_start)
@@ -132,8 +144,7 @@ impl VmService {
         }
         let (bytes, _) = ring.read(0, max_bytes);
         let text = String::from_utf8_lossy(&bytes).into_owned();
-        let truncated =
-            record.stdout_len.saturating_add(record.stderr_len) > max_bytes_u64 || ring.start > 0;
+        let truncated = whole > max_bytes_u64 || ring.start > 0;
         Ok(VmExecOutputResult {
             text,
             truncated,

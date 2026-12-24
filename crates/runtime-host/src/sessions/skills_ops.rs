@@ -9,8 +9,9 @@ use serde_json::json;
 use windagent_agent::skills::{SKILL_FILE_NAME, discover_skills, validate_skill_name};
 use windagent_extension_api::{
     SkillBinding, SkillInstallPreview, SkillSource, SkillStateEntry, SkillSummary, SkillVersion,
+    SkillsChangedNotification,
 };
-use windagent_protocol::v3::{RpcError, SkillsChangedNotification};
+use windagent_protocol::v3::RpcError;
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
@@ -542,12 +543,10 @@ fn invalidate_all_session_skills(state: &Sessions) {
 
 pub(crate) async fn notify_skills_changed_for(state: &Sessions, workspace_ids: &[WorkspaceId]) {
     invalidate_all_session_skills(state);
-    let Some(notifier) = state.notifier() else {
-        return;
-    };
     for workspace_id in workspace_ids {
-        notifier
-            .notify_skills_changed(SkillsChangedNotification {
+        state
+            .events
+            .emit(SkillsChangedNotification {
                 workspace_id: workspace_id.clone(),
             })
             .await;

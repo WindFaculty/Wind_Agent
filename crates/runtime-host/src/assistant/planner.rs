@@ -152,9 +152,7 @@ fn stop_message(service: &AssistantService, watcher_reason: &Arc<Mutex<Option<St
 }
 
 async fn emit_update(state: &Base, update: AssistantUpdate) {
-    if let Some(notifier) = state.notifier() {
-        notifier.notify_assistant(update).await;
-    }
+    state.events.emit(update).await;
 }
 
 async fn emit_command_activity(
@@ -188,9 +186,7 @@ async fn emit_preview(state: &Base, frame: &CapturedFrame) {
     else {
         return;
     };
-    if let Some(notifier) = state.notifier() {
-        notifier.notify_assistant(update).await;
-    }
+    state.events.emit(update).await;
 }
 
 async fn encode_frame_png(frame: &CapturedFrame) -> Result<String, String> {

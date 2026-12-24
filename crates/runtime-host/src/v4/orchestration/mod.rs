@@ -30,18 +30,19 @@ use windagent_api_v4::ns::orchestration::{
 };
 use windagent_api_v4::ns::overview::OrchestrationOverview;
 use windagent_api_v4::value::Cursor;
+use windagent_events::AnyEvent;
 use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{self, OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
-use crate::base::notify::HostEvent;
 use crate::orchestration::control::{self, ReassignWorkerInput};
 use crate::orchestration::lifecycle::LifecycleError;
 use crate::orchestration::orch_view::{
     self, OrchRunViewState, OrchWorkerPlace, OrchWorkerViewState, SessionFacts,
 };
 use crate::orchestration::worker_log;
+use crate::work::orchestration::WorkerLogNotice;
 
 /// State of the namespace: last published forms (to send only changes) and the
 /// per-session facts cache. Lives in the bridge, never in a static.
@@ -108,21 +109,20 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// Projects host events into the topic `orchestration:<run_id>`.
-pub async fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
-    match event {
-        HostEvent::Orchestration(update) => refresh_run(bridge, &update.run_id).await,
-        HostEvent::WorkerLog(notice) => {
-            let _state = bridge.orchestration.inner.lock().await;
-            let logged = OrchestrationEvent::WorkerLogged {
-                worker_id: notice.worker_id.as_str().into(),
-                entry: view::log_entry(notice.entry.clone()),
-            };
-            bridge
-                .hub
-                .publish::<OrchestrationTopic>(Some(notice.run_id.as_str()), &logged);
-        }
-        HostEvent::Session(notification) => session_update(bridge, notification).await,
-        _ => {}
+pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
+    if let Some(update) = event.get::<v3::OrchUpdateNotification>() {
+        refresh_run(bridge, &update.run_id).await;
+    } else if let Some(notice) = event.get::<WorkerLogNotice>() {
+        let _state = bridge.orchestration.inner.lock().await;
+        let logged = OrchestrationEvent::WorkerLogged {
+            worker_id: notice.worker_id.as_str().into(),
+            entry: view::log_entry(notice.entry.clone()),
+        };
+        bridge
+            .hub
+            .publish::<OrchestrationTopic>(Some(notice.run_id.as_str()), &logged);
+    } else if let Some(notification) = event.get::<v3::SessionUpdateNotification>() {
+        session_update(bridge, notification).await;
     }
 }
 

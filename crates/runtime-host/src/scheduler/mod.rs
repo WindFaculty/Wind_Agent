@@ -28,8 +28,10 @@ use std::{
     time::Duration,
 };
 
-use windagent_protocol::v3::{RunsChangedNotification, SchedulesChangedNotification};
+use windagent_events::Events;
+use windagent_run_api::RunsChangedNotification;
 use windagent_run_api::{PendingApproval, RunDetail, RunIsolation};
+use windagent_schedule_api::SchedulesChangedNotification;
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
 use windagent_setting_api::{BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS};
 use windagent_types::{RunId, RunState, ScheduleId, SessionId, WorkspaceId};
@@ -243,7 +245,7 @@ pub struct Scheduler {
     /// live entry drops so reclaim can still judge expiry monotonically.
     deadlines: Mutex<HashMap<RunId, (String, i64)>>,
     executor: RwLock<Option<Arc<dyn RunExecutor>>>,
-    notifier: RwLock<Option<crate::base::notify::Notifier>>,
+    events: Events,
     slots: Arc<ParallelSlots>,
 }
 
@@ -266,14 +268,18 @@ impl Drop for LiveGuard {
 impl Scheduler {
     /// Opens the store and runs crash recovery: rows left `running` by a
     /// previous host become `interrupted`; `queued` rows stay queued.
-    pub fn open(store: Arc<WorkStore>, clock: Arc<dyn Clock>) -> Result<Arc<Self>, SchedulerError> {
+    pub fn open(
+        store: Arc<WorkStore>,
+        clock: Arc<dyn Clock>,
+        events: Events,
+    ) -> Result<Arc<Self>, SchedulerError> {
         let scheduler = Arc::new(Self {
             store,
             clock,
             live: Mutex::new(HashMap::new()),
             deadlines: Mutex::new(HashMap::new()),
             executor: RwLock::new(None),
-            notifier: RwLock::new(None),
+            events,
             slots: ParallelSlots::new(),
         });
         let wall = scheduler.clock.wall_ms();
@@ -325,44 +331,26 @@ impl Scheduler {
             .and_then(|slot| slot.as_ref().map(Arc::clone))
     }
 
-    pub fn attach_notifier(&self, notifier: crate::base::notify::Notifier) {
-        if let Ok(mut slot) = self.notifier.write() {
-            *slot = Some(notifier);
+    fn emit(&self, event: impl windagent_types::Event) {
+        if self.events.has_listener()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let events = self.events.clone();
+            runtime.spawn(async move { events.emit(event).await });
         }
     }
 
     fn emit_schedule_changed(&self, schedule_id: &ScheduleId) {
-        let Some(notifier) = self.notifier.read().ok().and_then(|slot| slot.clone()) else {
-            return;
-        };
-        if tokio::runtime::Handle::try_current().is_err() {
-            return;
-        }
-        let schedule_id = schedule_id.clone();
-        tokio::spawn(async move {
-            notifier
-                .notify_schedules_changed(SchedulesChangedNotification { schedule_id })
-                .await;
+        self.emit(SchedulesChangedNotification {
+            schedule_id: schedule_id.clone(),
         });
     }
 
     fn emit_run_changed(&self, run_id: &RunId, schedule_id: &ScheduleId, state: RunState) {
-        let Some(notifier) = self.notifier.read().ok().and_then(|slot| slot.clone()) else {
-            return;
-        };
-        if tokio::runtime::Handle::try_current().is_err() {
-            return;
-        }
-        let run_id = run_id.clone();
-        let schedule_id = schedule_id.clone();
-        tokio::spawn(async move {
-            notifier
-                .notify_runs_changed(RunsChangedNotification {
-                    run_id,
-                    schedule_id,
-                    state,
-                })
-                .await;
+        self.emit(RunsChangedNotification {
+            run_id: run_id.clone(),
+            schedule_id: schedule_id.clone(),
+            state,
         });
     }
 
@@ -1260,6 +1248,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&path).unwrap()),
             clock.clone(),
+            windagent_events::Events::default(),
         )
         .unwrap();
         (scheduler, clock, dir, path)
@@ -1710,6 +1699,7 @@ mod tests {
         let reopened = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&path).unwrap()),
             clock.clone(),
+            windagent_events::Events::default(),
         )
         .unwrap();
         let runs = reopened.list_runs(None, None, None, 10).unwrap();

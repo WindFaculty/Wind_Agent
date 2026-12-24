@@ -2,7 +2,7 @@ use crate::ChangeSource;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use windagent_code_api::{GraphSemanticState, GraphState};
-use windagent_types::{ChangeSetId, SafeU64, TurnId, WorkspaceId, optional};
+use windagent_types::{ChangeSetId, Event, SafeU64, TurnId, WorkspaceId, optional};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -43,3 +43,5 @@ pub struct WorkspaceUpdateNotification {
     pub seq: SafeU64,
     pub update: WorkspaceUpdate,
 }
+
+impl Event for WorkspaceUpdateNotification {}

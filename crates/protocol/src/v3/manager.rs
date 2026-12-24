@@ -10,11 +10,13 @@ use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
 pub use windagent_extension_api::{AcpAgentInfo, AcpAgentsProbeResult, RegistryAgent};
 pub use windagent_run_api::{
-    AcpActivity, AcpDiffEntry, ActivityPhase, ApprovalEntry, ApprovalsDecideParams,
-    ApprovalsDecideResult, MergeState, PendingApproval, RunApprovalDecision, RunDetail,
-    RunIsolation, RunState, RunSummary,
+    AcpActivity, AcpDiffEntry, ActivityPhase, ApprovalEntry, ApprovalsChangedNotification,
+    ApprovalsDecideParams, ApprovalsDecideResult, MergeState, PendingApproval, RunApprovalDecision,
+    RunDetail, RunIsolation, RunState, RunSummary, RunsChangedNotification,
 };
-pub use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
+pub use windagent_schedule_api::{
+    Schedule, SchedulePolicy, ScheduleTrigger, SchedulesChangedNotification, SessionReuse,
+};
 pub use windagent_scm_api::{WorktreeRegistryEntry, WorktreeState};
 
 pub const SCHEDULE_LIST: &str = "schedule/list";
@@ -268,30 +270,4 @@ pub struct AcpAgentsListResult {
 #[serde(deny_unknown_fields)]
 pub struct AcpAgentsProbeParams {
     pub agent_id: String,
-}
-
-/// Host-to-UI notification: a schedule was created/edited/removed/paused
-/// or its next due time changed (DES-G5-314). Refresh via `schedule/list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SchedulesChangedNotification {
-    pub schedule_id: ScheduleId,
-}
-
-/// Host-to-UI notification: a run changed state (DES-G5-314).
-/// Refresh via `run/list`, `run/get` or `manager/summary`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RunsChangedNotification {
-    pub run_id: RunId,
-    pub schedule_id: ScheduleId,
-    pub state: RunState,
-}
-
-/// Host-to-UI notification: the background approval inbox size changed
-/// (DES-G5-314). Refresh via `approvals/list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ApprovalsChangedNotification {
-    pub pending_count: SafeU64,
 }

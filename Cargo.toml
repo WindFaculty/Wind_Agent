@@ -28,6 +28,7 @@ members = [
     "crates/foundation/clock",
     "crates/foundation/db",
     "crates/foundation/disk",
+    "crates/foundation/events",
     "crates/foundation/ipc",
     "crates/foundation/redaction",
     "crates/foundation/testkit",
@@ -36,7 +37,7 @@ members = [
     "crates/gateway",
     "crates/guest-runtime",
     "crates/guestd",
-    "crates/guestd-proto",
+    "crates/services/vm/guestd-proto",
     "crates/foundation/platform",
     "crates/policy",
     "crates/protocol",
@@ -51,7 +52,7 @@ members = [
     "crates/services/vm/api",
     "crates/services/vm/metrics",
     "crates/store",
-    "crates/vm",
+    "crates/services/vm/manager",
     "crates/workspace",
 ]
 resolver = "3"
@@ -115,6 +116,7 @@ windagent-codegraph = { path = "crates/services/code/codegraph" }
 windagent-db = { path = "crates/foundation/db" }
 windagent-disk = { path = "crates/foundation/disk" }
 windagent-desktop-control = { path = "crates/desktop-control" }
+windagent-events = { path = "crates/foundation/events" }
 windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-memory = { path = "crates/domains/memory/core" }
@@ -132,7 +134,7 @@ windagent-store = { path = "crates/store" }
 windagent-testkit = { path = "crates/foundation/testkit" }
 windagent-types = { path = "crates/foundation/types" }
 windagent-voice-call = { path = "crates/domains/voice/core" }
-windagent-vm = { path = "crates/vm" }
+windagent-vm = { path = "crates/services/vm/manager" }
 windagent-vm-activity = { path = "crates/services/vm/activity" }
 windagent-vm-metrics = { path = "crates/services/vm/metrics" }
 windagent-workspace = { path = "crates/workspace" }

@@ -14,11 +14,10 @@ use windagent_store::{
     index::{IndexReader, IndexWriter, needs_rebuild, rebuild},
     retention,
 };
-use windagent_types::SafeU64;
 use windagent_workspace::changeset::cleanup_terminal_journals;
 use windagent_workspace_api::StorageMode;
 
-use crate::base::notify::HostNoticeLevel;
+use crate::base::events::{IndexRebuild, Notice, NoticeLevel, RecoveryProgress};
 use crate::state::{HostState, RecoveryView};
 use crate::{base::index::IndexAccess, models::test_credentials_enabled, sessions::SessionActor};
 
@@ -90,12 +89,23 @@ impl HostState {
 
     pub(crate) async fn notify_recovery(&self, phase: &str, done: u64, total: u64) {
         self.set_recovery(phase, done, total);
-        self.notify_host_update(windagent_protocol::v3::HostUpdate::RecoveryProgress {
-            phase: phase.to_string(),
-            done: SafeU64::saturating(done),
-            total: SafeU64::saturating(total),
-        })
-        .await;
+        self.events
+            .emit(RecoveryProgress {
+                phase: phase.to_string(),
+                done,
+                total,
+            })
+            .await;
+    }
+
+    /// Tells the user about a failure that recovery cannot get past.
+    async fn report_failure(&self, message: &str) {
+        self.events
+            .emit(Notice {
+                level: NoticeLevel::Error,
+                message: message.to_owned(),
+            })
+            .await;
     }
 
     pub(crate) async fn run_recovery(self: Arc<Self>) {
@@ -122,8 +132,7 @@ impl HostState {
                     "recovery_journals_failed",
                     json!({ "error": error.to_string() }),
                 );
-                self.notify_notice(
-                    HostNoticeLevel::Error,
+                self.report_failure(
                     "Không khôi phục được nhật ký thay đổi; hãy kiểm tra dung lượng đĩa rồi khởi động lại.",
                 )
                 .await;
@@ -133,8 +142,7 @@ impl HostState {
                     "recovery_journals_failed",
                     json!({ "error": error.to_string() }),
                 );
-                self.notify_notice(
-                    HostNoticeLevel::Error,
+                self.report_failure(
                     "Không khôi phục được nhật ký thay đổi; hãy kiểm tra dung lượng đĩa rồi khởi động lại.",
                 )
                 .await;
@@ -151,11 +159,12 @@ impl HostState {
         #[cfg(debug_assertions)]
         if let Some(delay_ms) = test_index_delay_ms() {
             self.index.set_state("rebuilding", 0);
-            self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
-                state: "running".to_string(),
-                progress: SafeU64::new(0),
-            })
-            .await;
+            self.events
+                .emit(IndexRebuild {
+                    ready: false,
+                    percent: 0,
+                })
+                .await;
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
         let index_path = self.profile_root.index_path();
@@ -164,11 +173,12 @@ impl HostState {
         let log_dirs = self.log_dirs();
         if needs {
             self.index.set_state("rebuilding", 0);
-            self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
-                state: "running".to_string(),
-                progress: SafeU64::new(0),
-            })
-            .await;
+            self.events
+                .emit(IndexRebuild {
+                    ready: false,
+                    percent: 0,
+                })
+                .await;
             let (progress_tx, mut progress_rx) =
                 mpsc::unbounded_channel::<windagent_store::index::RebuildProgress>();
             let forward_state = Arc::clone(&self);
@@ -186,9 +196,10 @@ impl HostState {
                     };
                     forward_state.index.set_state("rebuilding", percent);
                     forward_state
-                        .notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
-                            state: "running".to_string(),
-                            progress: SafeU64::saturating(percent),
+                        .events
+                        .emit(IndexRebuild {
+                            ready: false,
+                            percent,
                         })
                         .await;
                 }
@@ -216,8 +227,7 @@ impl HostState {
                         json!({ "error": error.to_string() }),
                     );
                     self.index.set_failed(error.to_string());
-                    self.notify_notice(
-                        HostNoticeLevel::Error,
+                    self.report_failure(
                         "Không dựng lại được chỉ mục tìm kiếm; lịch sử và nội dung tìm kiếm có thể chưa sẵn sàng.",
                     )
                     .await;
@@ -228,8 +238,7 @@ impl HostState {
                         json!({ "error": error.to_string() }),
                     );
                     self.index.set_failed(error.to_string());
-                    self.notify_notice(
-                        HostNoticeLevel::Error,
+                    self.report_failure(
                         "Không dựng lại được chỉ mục tìm kiếm; lịch sử và nội dung tìm kiếm có thể chưa sẵn sàng.",
                     )
                     .await;
@@ -270,11 +279,12 @@ impl HostState {
             }
             let _ = access.writer.flush();
         }
-        self.notify_host_update(windagent_protocol::v3::HostUpdate::IndexRebuild {
-            state: "ready".to_string(),
-            progress: SafeU64::new(100),
-        })
-        .await;
+        self.events
+            .emit(IndexRebuild {
+                ready: true,
+                percent: 100,
+            })
+            .await;
 
         // (d) CAS garbage collection, pinned by unreviewed ChangeSets.
         self.collect_garbage().await;

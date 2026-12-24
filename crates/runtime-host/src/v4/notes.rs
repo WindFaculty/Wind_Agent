@@ -19,6 +19,7 @@ use windagent_api_v4::ns::change::{
 };
 use windagent_api_v4::ns::workspace::{WorkspaceEvent, WorkspaceTopic};
 use windagent_api_v4::value::{ChangeNoteId, Empty, LineRange, SafeU64, TextQuote};
+use windagent_events::AnyEvent;
 use windagent_note::{
     Anchor, Error as StoreError, FileMark, LineAnchor, ListQuery, NewNote, Note, NoteStore,
     TextQuote as StoredQuote,
@@ -28,7 +29,6 @@ use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 
 /// The note store of a host; one file of the profile. A change is published
 /// while the store is locked, so events leave in the order of the writes.
@@ -72,8 +72,8 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// After the workspace projection: follows notes of files that changed.
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    let HostEvent::Workspace(notification) = event else {
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    let Some(notification) = event.get::<v3::WorkspaceUpdateNotification>() else {
         return;
     };
     let paths: &[String] = match &notification.update {
