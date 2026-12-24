@@ -8,7 +8,6 @@ export type LivePhase = "connecting" | "connected" | "reconnecting" | "error" | 
 
 export interface LiveState {
   phase: LivePhase;
-  guestConnected: boolean;
   error?: string;
 }
 
@@ -29,7 +28,7 @@ export type RfbLoader = () => Promise<{ default: RfbConstructor }>;
 export type Schedule = (run: () => void, delayMs: number) => () => void;
 
 export interface DisplayApi {
-  open(): Promise<{ status: { guest_connected: boolean }; stream: { url: string } }>;
+  open(): Promise<{ stream: { url: string } }>;
   ticket(): Promise<{ url: string }>;
   close(): Promise<unknown>;
 }
@@ -107,7 +106,6 @@ export class LiveDisplay {
   private opened = false;
   private closeSent = false;
   private attempt = 0;
-  private guestConnected = false;
 
   constructor(options: LiveDisplayOptions) {
     this.target = options.target;
@@ -132,7 +130,6 @@ export class LiveDisplay {
         this.closeHost();
         return;
       }
-      this.guestConnected = opened.status.guest_connected;
       url = opened.stream.url;
     } catch (error) {
       if (this.stopped) return;
@@ -267,7 +264,6 @@ export class LiveDisplay {
   private emit(phase: LivePhase, error?: string): void {
     this.onState({
       phase,
-      guestConnected: this.guestConnected,
       ...(error !== undefined && { error }),
     });
   }

@@ -118,7 +118,7 @@ function harness(overrides: Partial<DisplayApi> = {}) {
   const api: DisplayApi = {
     open: () => {
       opens += 1;
-      return Promise.resolve({ status: { guest_connected: true }, stream: { url: `ws://127.0.0.1:4100/?token=open-${opens}` } });
+      return Promise.resolve({ stream: { url: `ws://127.0.0.1:4100/?token=open-${opens}` } });
     },
     ticket: () => {
       tickets += 1;
@@ -153,7 +153,7 @@ test("connects, reconnects with backoff using a new ticket, and resets delay aft
   expect(instances[0]?.url).toBe("ws://127.0.0.1:4100/?token=open-1");
 
   instances[0]?.emit("connect");
-  expect(states.at(-1)).toEqual({ phase: "connected", guestConnected: true });
+  expect(states.at(-1)).toEqual({ phase: "connected" });
 
   instances[0]?.emit("disconnect");
   expect(states.at(-1)?.phase).toBe("reconnecting");
@@ -196,7 +196,7 @@ test("stopping while waiting to reconnect cancels the timer and never opens anot
 });
 
 test("compensates with close when open resolves after stop", async () => {
-  const openGate = deferred<{ status: { guest_connected: boolean }; stream: { url: string } }>();
+  const openGate = deferred<{ stream: { url: string } }>();
   let closes = 0;
   const { display, instances, counts } = harness({
     open: () => openGate.promise,
@@ -210,7 +210,7 @@ test("compensates with close when open resolves after stop", async () => {
   display.stop();
   expect(closes).toBe(0);
 
-  openGate.resolve({ status: { guest_connected: true }, stream: { url: "ws://127.0.0.1:4100/?token=late" } });
+  openGate.resolve({ stream: { url: "ws://127.0.0.1:4100/?token=late" } });
   await starting;
   expect(closes).toBe(1);
   expect(instances).toHaveLength(0);
@@ -247,8 +247,8 @@ test("reports the failure reason when open rejects", async () => {
   });
   await display.start();
   expect(states).toEqual([
-    { phase: "connecting", guestConnected: false },
-    { phase: "error", guestConnected: false, error: "Máy ảo chưa bật chế độ đồ họa." },
+    { phase: "connecting" },
+    { phase: "error", error: "Máy ảo chưa bật chế độ đồ họa." },
   ]);
   expect(instances).toHaveLength(0);
   expect(counts().closes).toBe(0);
@@ -261,14 +261,14 @@ test("stops retrying and closes host on ticket failure, security failure, or sto
   failedTicket.instances[0]?.emit("disconnect");
   failedTicket.clock.advance(1000);
   await flush();
-  expect(failedTicket.states.at(-1)).toEqual({ phase: "error", guestConnected: true, error: "Phiên màn hình đã đóng." });
+  expect(failedTicket.states.at(-1)).toEqual({ phase: "error", error: "Phiên màn hình đã đóng." });
   expect(failedTicket.clock.pending).toBe(0);
   expect(failedTicket.counts().closes).toBe(1);
 
   const failedSecurity = harness();
   await failedSecurity.display.start();
   failedSecurity.instances[0]?.emit("securityfailure", { detail: { reason: "Vé đã hết hạn." } });
-  expect(failedSecurity.states.at(-1)).toEqual({ phase: "error", guestConnected: true, error: "Vé đã hết hạn." });
+  expect(failedSecurity.states.at(-1)).toEqual({ phase: "error", error: "Vé đã hết hạn." });
   expect(failedSecurity.instances[0]?.disconnected).toBe(true);
   expect(failedSecurity.counts().closes).toBe(1);
 

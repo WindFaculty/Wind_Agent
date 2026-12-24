@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { noteDisplayStatus, useDisplayStatus } from "@/entities/machine";
 import { useClient, type Client } from "@/shared/api";
 import { Button } from "@/shared/ui/Button";
 import { State, type Tone } from "@/shared/ui/State";
 import { DisplayClaims, LiveDisplay, type LiveState } from "./liveDisplay";
 import css from "./MachineActivity.module.css";
 
-function captionOf(state: LiveState, guestConnected: boolean): readonly [Tone, string] {
-  if (state.phase === "connected") {
-    return guestConnected ? ["run", "Trực tiếp"] : ["idle", "Đang chờ máy ảo gửi hình…"];
-  }
+function captionOf(state: LiveState): readonly [Tone, string] {
+  if (state.phase === "connected") return ["run", "Trực tiếp"];
   if (state.phase === "reconnecting") return ["need", "Đang nối lại"];
   if (state.phase === "error") return ["stop", "Không mở được màn hình"];
   return ["idle", "Đang nối"];
@@ -29,10 +26,9 @@ function claimsOf(client: Client): DisplayClaims {
 /** View-only live stream of a running VM screen via noVNC. */
 export function LiveScreen({ vmId }: { vmId: string }) {
   const client = useClient();
-  const displayStatus = useDisplayStatus(vmId);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<LiveState>({ phase: "connecting", guestConnected: false });
+  const [state, setState] = useState<LiveState>({ phase: "connecting" });
 
   useEffect(() => {
     const target = viewportRef.current;
@@ -44,11 +40,7 @@ export function LiveScreen({ vmId }: { vmId: string }) {
     const connection = new LiveDisplay({
       target,
       api: {
-        open: async () => {
-          const result = await client.vm.display.open({ vm_id: vmId });
-          if (alive) noteDisplayStatus(client, vmId, result.status);
-          return result;
-        },
+        open: () => client.vm.display.open({ vm_id: vmId }),
         ticket: () => client.vm.display.ticket({ vm_id: vmId }),
         close: () => {
           // Do not close a relay that a newer mount for the same VM just opened.
@@ -74,8 +66,7 @@ export function LiveScreen({ vmId }: { vmId: string }) {
     };
   }, [client, vmId, attempt]);
 
-  const guestConnected = displayStatus?.guest_connected ?? state.guestConnected;
-  const [captionTone, captionText] = captionOf(state, guestConnected);
+  const [captionTone, captionText] = captionOf(state);
 
   return (
     <div className={css.live}>
@@ -105,7 +96,7 @@ export function LiveScreen({ vmId }: { vmId: string }) {
             </p>
             <Button
               onClick={() => {
-                setState({ phase: "connecting", guestConnected: false });
+                setState({ phase: "connecting" });
                 setAttempt((count) => count + 1);
               }}
             >
