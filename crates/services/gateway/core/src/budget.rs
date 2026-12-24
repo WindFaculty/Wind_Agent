@@ -21,7 +21,7 @@ use serde_json::Value;
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope, BudgetState, BudgetStatus};
 use windagent_types::{ProviderId, SafeU64};
 
-use crate::error::GatewayError;
+use crate::error::{GatewayError, from_reqwest, from_response};
 
 const BUNDLED_PRICES: &str = include_str!("prices.json");
 /// Amounts are tracked in micro-USD so no float ever touches money.
@@ -411,20 +411,20 @@ impl OpenRouterPriceCache {
             tokio::time::timeout(PRICE_FETCH_TIMEOUT, client.get(&self.models_url).send())
                 .await
                 .map_err(|_| GatewayError::Timeout)?
-                .map_err(|error| GatewayError::from_reqwest(&error))?;
+                .map_err(|error| from_reqwest(&error))?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         let body = tokio::time::timeout(PRICE_FETCH_TIMEOUT, response.bytes())
             .await
             .map_err(|_| GatewayError::Timeout)?
-            .map_err(|error| GatewayError::from_reqwest(&error))?;
+            .map_err(|error| from_reqwest(&error))?;
         if body.len() > MAX_PRICES_RESPONSE_BYTES {
             return Err(GatewayError::Network(
                 "OpenRouter pricing response is too large".to_string(),
             ));
         }
         if !(200..300).contains(&status) {
-            return Err(GatewayError::from_response(
+            return Err(from_response(
                 status,
                 &headers,
                 &String::from_utf8_lossy(&body),

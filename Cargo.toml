@@ -4,6 +4,7 @@ members = [
     "crates/agent",
     "crates/domains/agent/api",
     "crates/domains/assistant/api",
+    "crates/domains/assistant/core",
     "crates/domains/company/api",
     "crates/domains/company/core",
     "crates/domains/extension/api",
@@ -147,6 +148,7 @@ windagent-net = { path = "crates/foundation/net" }
 windagent-policy = { path = "crates/domains/policy/core" }
 windagent-preview = { path = "crates/edge/preview" }
 windagent-protocol = { path = "crates/protocol" }
+windagent-assistant = { path = "crates/domains/assistant/core" }
 windagent-company = { path = "crates/domains/company/core" }
 windagent-trigger = { path = "crates/domains/schedule/trigger" }
 windagent-text = { path = "crates/foundation/text" }

@@ -623,7 +623,7 @@ fn stop_active_assistant(machine: &mut CallMachine, reason: &str) -> Outcome {
 /// Trợ lý tự dừng hoặc lỗi khi đang gọi: kết thúc cuộc gọi đang nói kèm lý do.
 async fn auto_end(bridge: Arc<Bridge>, reason: String) {
     let _ops = bridge.voice.ops.lock().await;
-    let status = bridge.state.assistant.status(&bridge.state);
+    let status = bridge.state.assistant.status();
     if !matches!(
         status.state,
         windagent_protocol::v3::AssistantState::Idle

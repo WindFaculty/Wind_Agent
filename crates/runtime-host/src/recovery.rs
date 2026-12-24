@@ -366,7 +366,7 @@ impl HostState {
         self.shutdown.cancel();
         self.orchestration_tokens.clear();
         self.triggers.stop().await;
-        self.assistant.stop(None).await;
+        self.assistant.hang_up().await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions

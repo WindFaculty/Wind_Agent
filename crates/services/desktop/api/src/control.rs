@@ -1,4 +1,6 @@
-//! Plain data types shared by the Windows implementation and its callers.
+//! Seeing and driving the desktop of the person at the machine.
+
+use tokio::sync::mpsc::UnboundedSender;
 
 /// Screen-space rectangle (physical pixels unless noted otherwise).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -198,28 +200,43 @@ pub enum InputEvent {
     EmergencyStop,
 }
 
-/// Handle that keeps the low-level input hooks alive until dropped.
-pub struct InputMonitor {
-    #[cfg(windows)]
-    pub(crate) inner: crate::monitor::MonitorHandle,
-    #[cfg(not(windows))]
-    pub(crate) _private: (),
-}
+/// The desktop of the machine. Every call blocks and may take a while, so async
+/// code that can wait makes it on a blocking thread. Errors are sentences for
+/// people.
+pub trait DesktopControl: Send + Sync {
+    /// Makes this process measure the screen in physical pixels.
+    fn prepare(&self);
 
-impl InputMonitor {
-    /// Stops the monitor synchronously.
-    pub fn stop(mut self) {
-        #[cfg(windows)]
-        self.inner.stop();
-        #[cfg(not(windows))]
-        let _ = &mut self._private;
-        std::mem::forget(self);
-    }
-}
+    fn capture(&self, target: &CaptureTarget, max_width: u32) -> Result<CapturedFrame, String>;
+    fn cursor(&self) -> Option<(i32, i32)>;
+    fn foreground_window(&self) -> Option<WindowInfo>;
+    fn windows(&self) -> Vec<WindowInfo>;
+    fn window(&self, window_id: &str) -> Result<WindowInfo, String>;
+    fn focus_window(&self, window_id: &str) -> Result<(), String>;
 
-impl Drop for InputMonitor {
-    fn drop(&mut self) {
-        #[cfg(windows)]
-        self.inner.stop();
-    }
+    /// The accessibility tree of a window. The next three calls act on an
+    /// element of a tree read before.
+    fn read_ax(&self, window_id: &str, max_elements: usize) -> Result<AxSnapshot, String>;
+    fn invoke(&self, snapshot_id: &str, index: u32) -> Result<String, String>;
+    fn set_value(&self, snapshot_id: &str, index: u32, text: &str) -> Result<String, String>;
+    fn focus_element(&self, snapshot_id: &str, index: u32) -> Result<String, String>;
+
+    fn move_to(&self, x: i32, y: i32) -> Result<(), String>;
+    fn click(&self, x: i32, y: i32, button: MouseButton, count: u32) -> Result<(), String>;
+    fn drag(&self, from: (i32, i32), to: (i32, i32), button: MouseButton) -> Result<(), String>;
+    fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String>;
+    fn type_text(&self, text: &str) -> Result<(), String>;
+    /// Presses keys together, such as `ctrl+s`.
+    fn press(&self, chord: &str) -> Result<(), String>;
+    fn key_down(&self, key: &str) -> Result<(), String>;
+    fn key_up(&self, key: &str) -> Result<(), String>;
+    fn mouse_down(&self, button: MouseButton) -> Result<(), String>;
+    fn mouse_up(&self, button: MouseButton) -> Result<(), String>;
+
+    /// Opens an app, a file or an address.
+    fn open(&self, target: &str) -> Result<String, String>;
+
+    /// Reports what the person does with the keyboard and the mouse until the
+    /// answer is dropped.
+    fn watch_input(&self, events: UnboundedSender<InputEvent>) -> Result<Box<dyn Send>, String>;
 }

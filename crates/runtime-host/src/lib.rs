@@ -1,5 +1,4 @@
 pub mod acp;
-pub mod assistant;
 pub mod auto_routing;
 pub mod base;
 mod boot;

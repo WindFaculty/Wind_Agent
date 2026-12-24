@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 windagent-redaction.workspace = true
+windagent-text.workspace = true
 windagent-types.workspace = true
 windagent-gateway-api = { path = "../api" }
 async-tungstenite.workspace = true

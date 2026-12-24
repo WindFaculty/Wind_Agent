@@ -8,5 +8,6 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+tokio = { version = "1", default-features = false, features = ["sync"] }
 windagent-gateway-api = { path = "../../gateway/api" }
 windagent-types = { path = "../../../foundation/types" }

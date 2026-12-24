@@ -13,25 +13,25 @@ use windagent_assistant_api::{
     AssistantCaptureMode, AssistantMode, AssistantPlannerState, AssistantTaskStatus,
     AssistantUpdate,
 };
-use windagent_desktop_control as dc;
-use windagent_desktop_control::{CaptureTarget, CapturedFrame, InputEvent, WindowInfo};
-use windagent_gateway::{
-    AutoResolveInput, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice,
+use windagent_desktop_api::{
+    ActivityKind, AxSnapshot, CaptureTarget, CapturedFrame, DesktopControl, InputEvent, WindowInfo,
+};
+use windagent_gateway_api::{
+    AutoResolveInput, CallerKind, ImageSource, Message, ModelEvent, ModelRequest, Part, Role,
+    ToolChoice,
 };
 use windagent_platform::screen_capture::RawRgbImage;
+use windagent_text::clip_chars;
 use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
-use crate::base::Base;
-use crate::models::Models;
-use crate::orchestration::Orchestrator;
-
-use super::AssistantService;
-use super::executor::{self, ExecContext, HeldState};
-use super::instant;
-use super::prompt::{self, ContextInput};
-use crate::desktop::commands::{Command, MAX_COMMANDS_PER_TURN};
-use crate::desktop::decide::{DecisionEngine, DecisionImages};
-use crate::desktop::gate::{self, GateContext, Verdict};
+use crate::capture::{encode_png_rgb, encode_preview_frame};
+use crate::commands::{Command, MAX_COMMANDS_PER_TURN, parse_reply, render_line};
+use crate::decide::{DecisionEngine, DecisionImages};
+use crate::executor::{self, ExecContext, HeldState};
+use crate::gate::{self, GateContext, Verdict};
+use crate::instant;
+use crate::prompt::{self, ContextInput};
+use crate::state::{CaptureConfig, Shared};
 
 const MAX_TURNS: u32 = 8;
 const PLANNER_MODEL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -60,21 +60,19 @@ struct PlannerRun {
     typed_line: String,
     extra_image: Option<String>,
     recent_target: Option<WindowInfo>,
-    snapshot: Option<dc::AxSnapshot>,
+    snapshot: Option<AxSnapshot>,
     frame: Option<CapturedFrame>,
 }
 
 impl PlannerRun {
-    fn new(service: &AssistantService, state: &Models, task_text: &str) -> Self {
-        let config = service.config_snapshot();
-        let engine = DecisionEngine::from_state(state, Some(&config.decision_model));
+    fn new(shared: &Shared, task_text: &str) -> Self {
+        let config = shared.config_snapshot();
+        let engine = DecisionEngine::named(&*shared.deps.models, &config.decision_model);
         if let Some(note) = engine.fallback_note() {
-            state
-                .log
-                .log("assistant_decision_fallback", json!({ "reason": note }));
+            shared.log("assistant_decision_fallback", json!({ "reason": note }));
         }
         Self {
-            mode: service.current_mode(),
+            mode: shared.current_mode(),
             confirmations: config.confirmations,
             engine,
             planner_model: config.planner_model,
@@ -141,52 +139,45 @@ fn is_browser(target: Option<&WindowInfo>) -> bool {
     .any(|browser| name == *browser)
 }
 
-fn stop_message(service: &AssistantService, watcher_reason: &Arc<Mutex<Option<String>>>) -> String {
+fn stop_message(shared: &Shared, watcher_reason: &Arc<Mutex<Option<String>>>) -> String {
     if let Some(reason) = watcher_reason.lock().ok().and_then(|slot| slot.clone()) {
         return reason;
     }
-    if let Some(reason) = service.take_stop_reason() {
+    if let Some(reason) = shared.take_stop_reason() {
         return reason;
     }
     "Đã dừng tác vụ.".to_string()
 }
 
-async fn emit_update(state: &Base, update: AssistantUpdate) {
-    state.events.emit(update).await;
-}
-
 async fn emit_command_activity(
-    state: &Base,
+    shared: &Shared,
     call_id: &str,
     line: &str,
     status: windagent_assistant_api::AssistantToolStatus,
     summary: String,
 ) {
-    emit_update(
-        state,
-        AssistantUpdate::CommandActivity {
+    shared
+        .emit(AssistantUpdate::CommandActivity {
             call_id: call_id.to_string(),
             line: line.to_string(),
             status,
             summary,
-        },
-    )
-    .await;
+        })
+        .await;
 }
 
-async fn emit_preview(state: &Base, frame: &CapturedFrame) {
+async fn emit_preview(shared: &Shared, frame: &CapturedFrame) {
     let raw = RawRgbImage {
         width: frame.width,
         height: frame.height,
         rgb: frame.rgb.clone(),
         source_title: frame.source_title.clone(),
     };
-    let Ok(Some(update)) =
-        tokio::task::spawn_blocking(move || super::encode_preview_frame(&raw)).await
+    let Ok(Some(update)) = tokio::task::spawn_blocking(move || encode_preview_frame(&raw)).await
     else {
         return;
     };
-    state.events.emit(update).await;
+    shared.emit(update).await;
 }
 
 async fn encode_frame_png(frame: &CapturedFrame) -> Result<String, String> {
@@ -194,14 +185,14 @@ async fn encode_frame_png(frame: &CapturedFrame) -> Result<String, String> {
     let height = frame.height;
     let rgb = frame.rgb.clone();
     tokio::task::spawn_blocking(move || {
-        let png = super::encode_png_rgb(width, height, &rgb);
+        let png = encode_png_rgb(width, height, &rgb);
         windagent_text::encode_base64(&png)
     })
     .await
     .map_err(|error| format!("không mã hóa được ảnh chụp: {error}"))
 }
 
-fn capture_target(capture: &super::CaptureConfig) -> CaptureTarget {
+fn capture_target(capture: &CaptureConfig) -> CaptureTarget {
     match capture.mode {
         AssistantCaptureMode::Screen => CaptureTarget::Screen(capture.target_id.clone()),
         AssistantCaptureMode::Window => match &capture.target_id {
@@ -212,47 +203,50 @@ fn capture_target(capture: &super::CaptureConfig) -> CaptureTarget {
     }
 }
 
-async fn capture_now(target: CaptureTarget) -> Result<CapturedFrame, String> {
-    tokio::task::spawn_blocking(move || dc::capture_frame(&target, MAX_FRAME_WIDTH))
+async fn capture_now(shared: &Shared, target: CaptureTarget) -> Result<CapturedFrame, String> {
+    let desktop = Arc::clone(&shared.deps.desktop);
+    tokio::task::spawn_blocking(move || desktop.capture(&target, MAX_FRAME_WIDTH))
         .await
         .map_err(|error| format!("tác vụ chụp màn hình lỗi: {error}"))?
 }
 
 fn resolve_target(
+    desktop: &dyn DesktopControl,
     recent: Option<&WindowInfo>,
     capture_mode: AssistantCaptureMode,
     capture_target_id: Option<&str>,
 ) -> Option<WindowInfo> {
     if capture_mode == AssistantCaptureMode::Window
         && let Some(id) = capture_target_id
-        && let Ok(info) = dc::window_info(id)
+        && let Ok(info) = desktop.window(id)
     {
         return Some(info);
     }
-    if let Some(foreground) = dc::foreground_window()
+    if let Some(foreground) = desktop.foreground_window()
         && !is_own_app(&foreground)
         && !foreground.title.trim().is_empty()
     {
         return Some(foreground);
     }
     if let Some(previous) = recent
-        && let Ok(info) = dc::window_info(&previous.id)
+        && let Ok(info) = desktop.window(&previous.id)
     {
         return Some(info);
     }
-    dc::list_windows_info()
+    desktop
+        .windows()
         .into_iter()
         .find(|window| !is_own_app(window) && !window.title.trim().is_empty())
 }
 
 async fn resolve_planner_model(
-    state: &Models,
+    shared: &Shared,
     spec: Option<&str>,
     task_text: &str,
 ) -> Result<ModelRef, String> {
     if let Some(raw) = spec.map(str::trim).filter(|value| !value.is_empty()) {
         if raw.eq_ignore_ascii_case("auto") {
-            return resolve_auto_model(state, task_text).await;
+            return resolve_auto_model(shared, task_text).await;
         }
         let Some((provider, model)) = raw.split_once(':') else {
             return Err(format!(
@@ -269,20 +263,18 @@ async fn resolve_planner_model(
             model_id: ModelId::from(model),
         });
     }
-    let settings = state.settings_snapshot();
-    if let Some(default_model) = settings.default_model
-        && !default_model.is_auto()
-    {
-        return Ok(default_model);
+    if let Some(model) = shared.deps.host.default_model() {
+        return Ok(model);
     }
-    resolve_auto_model(state, task_text).await
+    resolve_auto_model(shared, task_text).await
 }
 
-async fn resolve_auto_model(state: &Models, task_text: &str) -> Result<ModelRef, String> {
-    let resolved = state
-        .gateway
-        .resolve_auto(AutoResolveInput {
-            caller: windagent_gateway::AutoCaller::Assistant,
+async fn resolve_auto_model(shared: &Shared, task_text: &str) -> Result<ModelRef, String> {
+    let resolved = shared
+        .deps
+        .models
+        .choose(AutoResolveInput {
+            caller: CallerKind::Assistant,
             user_prompt: task_text.to_string(),
             context_summary: String::new(),
             has_tools: false,
@@ -294,7 +286,7 @@ async fn resolve_auto_model(state: &Models, task_text: &str) -> Result<ModelRef,
 }
 
 async fn call_model_text(
-    state: &Models,
+    shared: &Shared,
     model: ModelRef,
     system: String,
     parts: Vec<Part>,
@@ -320,7 +312,7 @@ async fn call_model_text(
         budget_exemptions: Vec::new(),
     };
     let call_cancel = cancel.child_token();
-    let mut stream = state.gateway.stream(request, call_cancel.clone());
+    let mut stream = shared.deps.models.call(request, call_cancel.clone());
     let deadline = tokio::time::sleep(PLANNER_MODEL_TIMEOUT);
     tokio::pin!(deadline);
     let mut text = String::new();
@@ -330,7 +322,7 @@ async fn call_model_text(
                 call_cancel.cancel();
                 return Err("Đã dừng.".to_string());
             }
-            () = state.shutdown.cancelled() => {
+            () = shared.deps.shutdown.cancelled() => {
                 call_cancel.cancel();
                 return Err("Host đang tắt.".to_string());
             }
@@ -356,59 +348,53 @@ async fn call_model_text(
 }
 
 async fn request_confirm(
-    service: &Arc<AssistantService>,
-    state: &Base,
+    shared: &Shared,
     line: &str,
     reason: &str,
     risk: u32,
     cancel: &CancellationToken,
 ) -> Result<bool, String> {
-    let confirm_id = service.next_confirm_id();
+    let confirm_id = shared.next_confirm_id();
     let (tx, rx) = oneshot::channel::<bool>();
     {
-        let Ok(mut pending) = service.pending_confirms.lock() else {
+        let Ok(mut pending) = shared.pending_confirms.lock() else {
             return Err("Không quản lý được hàng đợi xác nhận.".to_string());
         };
         pending.insert(confirm_id.clone(), tx);
     }
-    service
+    shared
         .set_planner_status(
-            state,
             AssistantPlannerState::AwaitingConfirm,
             Some(format!("Chờ xác nhận: {line} — {reason}")),
         )
         .await;
-    emit_update(
-        state,
-        AssistantUpdate::ConfirmRequest {
+    shared
+        .emit(AssistantUpdate::ConfirmRequest {
             confirm_id: confirm_id.clone(),
             line: line.to_string(),
             reason: reason.to_string(),
             risk: SafeU64::saturating(u64::from(risk)),
-        },
-    )
-    .await;
+        })
+        .await;
 
     let answer = tokio::select! {
         result = rx => Ok(result.unwrap_or(false)),
         () = cancel.cancelled() => Err("Đã dừng.".to_string()),
         () = tokio::time::sleep(CONFIRM_TIMEOUT) => {
-            state.log.log("assistant_confirm_timeout", json!({ "confirm_id": confirm_id }));
+            shared.log("assistant_confirm_timeout", json!({ "confirm_id": confirm_id }));
             Ok(false)
         }
     };
-    if let Ok(mut pending) = service.pending_confirms.lock() {
+    if let Ok(mut pending) = shared.pending_confirms.lock() {
         pending.remove(&confirm_id);
     }
     let approved = matches!(answer, Ok(true));
-    emit_update(
-        state,
-        AssistantUpdate::ConfirmResolved {
+    shared
+        .emit(AssistantUpdate::ConfirmResolved {
             confirm_id,
             approved,
-        },
-    )
-    .await;
+        })
+        .await;
     match answer {
         Ok(approved) => Ok(approved),
         Err(message) => Err(message),
@@ -417,8 +403,7 @@ async fn request_confirm(
 
 #[allow(clippy::too_many_arguments)]
 async fn process_batch(
-    service: &Arc<AssistantService>,
-    state: &Base,
+    shared: &Arc<Shared>,
     run: &mut PlannerRun,
     cancel: &CancellationToken,
     commands: &[(String, Command)],
@@ -435,7 +420,7 @@ async fn process_batch(
     };
     for (index, (raw, command)) in commands.iter().enumerate() {
         if cancel.is_cancelled() {
-            outcome.stopped = Some(stop_message(service, watcher_reason));
+            outcome.stopped = Some(stop_message(shared, watcher_reason));
             return outcome;
         }
         let call_id = format!("cmd-{turn}-{index}");
@@ -444,7 +429,7 @@ async fn process_batch(
             run.feedback.push(message.clone());
             outcome.had_error = true;
             emit_command_activity(
-                state,
+                shared,
                 &call_id,
                 raw,
                 windagent_assistant_api::AssistantToolStatus::Failed,
@@ -470,12 +455,12 @@ async fn process_batch(
                 let message = format!("Lệnh bị chặn: '{raw}' — {reason}");
                 run.feedback.push(message.clone());
                 outcome.had_error = true;
-                state.log.log(
+                shared.log(
                     "assistant_gate_denied",
                     json!({ "line": raw, "reason": reason }),
                 );
                 emit_command_activity(
-                    state,
+                    shared,
                     &call_id,
                     raw,
                     windagent_assistant_api::AssistantToolStatus::Failed,
@@ -491,14 +476,14 @@ async fn process_batch(
                         "DRY-RUN: lệnh '{raw}' sẽ cần xác nhận ({reason}, rủi ro {risk})."
                     ));
                 } else {
-                    match request_confirm(service, state, raw, &reason, risk, cancel).await {
+                    match request_confirm(shared, raw, &reason, risk, cancel).await {
                         Ok(true) => {}
                         Ok(false) => {
                             let message = format!("Người dùng từ chối lệnh: '{raw}' ({reason})");
                             run.feedback.push(message.clone());
                             outcome.had_error = true;
                             emit_command_activity(
-                                state,
+                                shared,
                                 &call_id,
                                 raw,
                                 windagent_assistant_api::AssistantToolStatus::Failed,
@@ -523,7 +508,7 @@ async fn process_batch(
             run.confirmed.push(format!("[dry-run] {raw}"));
             trim_confirmed(run);
             emit_command_activity(
-                state,
+                shared,
                 &call_id,
                 raw,
                 windagent_assistant_api::AssistantToolStatus::Completed,
@@ -534,7 +519,7 @@ async fn process_batch(
         }
 
         emit_command_activity(
-            state,
+            shared,
             &call_id,
             raw,
             windagent_assistant_api::AssistantToolStatus::Running,
@@ -546,7 +531,7 @@ async fn process_batch(
             && let Some(target) = run.recent_target.as_ref()
         {
             // A confirmation card / chat click may have moved focus to WindAgent.
-            let _ = dc::focus_window(&target.id);
+            let _ = shared.deps.desktop.focus_window(&target.id);
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
         let exec_ctx = ExecContext {
@@ -554,10 +539,10 @@ async fn process_batch(
             frame,
             snapshot: run.snapshot.as_ref(),
         };
-        let result = executor::execute_command(service, state, &exec_ctx, command, held).await;
+        let result = executor::execute_command(shared, &exec_ctx, command, held).await;
         if result.ok {
             emit_command_activity(
-                state,
+                shared,
                 &call_id,
                 raw,
                 windagent_assistant_api::AssistantToolStatus::Completed,
@@ -568,14 +553,12 @@ async fn process_batch(
             trim_confirmed(run);
             run.feedback.push(result.feedback.clone());
             if let Some(spoke) = result.spoke {
-                emit_update(
-                    state,
-                    AssistantUpdate::OutputTranscript {
+                shared
+                    .emit(AssistantUpdate::OutputTranscript {
                         text: spoke,
                         finished: true,
-                    },
-                )
-                .await;
+                    })
+                    .await;
             }
             if let Some(image) = result.inspect_image {
                 run.extra_image = Some(image);
@@ -612,7 +595,7 @@ async fn process_batch(
         } else {
             outcome.had_error = true;
             emit_command_activity(
-                state,
+                shared,
                 &call_id,
                 raw,
                 windagent_assistant_api::AssistantToolStatus::Failed,
@@ -635,8 +618,7 @@ fn trim_confirmed(run: &mut PlannerRun) {
 }
 
 async fn run_inner(
-    service: &Arc<AssistantService>,
-    state: &Models,
+    shared: &Arc<Shared>,
     task_text: &str,
     cancel: &CancellationToken,
     run: &mut PlannerRun,
@@ -646,20 +628,17 @@ async fn run_inner(
     let mut instant_checked = false;
     for turn in 1..=MAX_TURNS {
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(service, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
         }
         // 1. Capture screen/window.
-        let capture = {
-            let snapshot = service.read_snapshot();
-            snapshot.capture
-        };
-        let frame = match capture_now(capture_target(&capture)).await {
+        let capture = shared.capture_config();
+        let frame = match capture_now(shared, capture_target(&capture)).await {
             Ok(frame) => frame,
             Err(error) => {
                 return PlannerOutcome::Error(format!("Không chụp được màn hình: {error}"));
             }
         };
-        emit_preview(state, &frame).await;
+        emit_preview(shared, &frame).await;
         let frame_png = match encode_frame_png(&frame).await {
             Ok(png) => png,
             Err(error) => return PlannerOutcome::Error(error),
@@ -668,6 +647,7 @@ async fn run_inner(
 
         // 2. Resolve target window + accessibility snapshot.
         let target = resolve_target(
+            &*shared.deps.desktop,
             run.recent_target.as_ref(),
             capture.mode,
             capture.target_id.as_deref(),
@@ -676,15 +656,15 @@ async fn run_inner(
         let ax_window_id = target.as_ref().map(|window| window.id.clone());
         let snapshot = match ax_window_id {
             Some(window_id) => {
-                let result =
-                    tokio::task::spawn_blocking(move || dc::read_ax(&window_id, MAX_AX_ELEMENTS))
-                        .await;
+                let desktop = Arc::clone(&shared.deps.desktop);
+                let result = tokio::task::spawn_blocking(move || {
+                    desktop.read_ax(&window_id, MAX_AX_ELEMENTS)
+                })
+                .await;
                 match result {
                     Ok(Ok(snapshot)) => Some(snapshot),
                     Ok(Err(error)) => {
-                        state
-                            .log
-                            .log("assistant_ax_unavailable", json!({ "error": error }));
+                        shared.log("assistant_ax_unavailable", json!({ "error": error }));
                         None
                     }
                     Err(_) => None,
@@ -693,7 +673,7 @@ async fn run_inner(
             None => None,
         };
         run.snapshot = snapshot;
-        let cursor_screen = dc::cursor_position();
+        let cursor_screen = shared.deps.desktop.cursor();
         let cursor_frame = cursor_screen.and_then(|(x, y)| {
             frame
                 .contains_screen(x, y)
@@ -711,15 +691,14 @@ async fn run_inner(
             ) {
                 let pairs: Vec<(String, Command)> = commands
                     .into_iter()
-                    .map(|command| (crate::desktop::commands::render_line(&command), command))
+                    .map(|command| (render_line(&command), command))
                     .collect();
-                state.log.log(
+                shared.log(
                     "assistant_instant_match",
                     json!({ "commands": pairs.iter().map(|(line, _)| line.clone()).collect::<Vec<_>>() }),
                 );
                 let outcome = process_batch(
-                    service,
-                    state,
+                    shared,
                     run,
                     cancel,
                     &pairs,
@@ -748,19 +727,18 @@ async fn run_inner(
         }
 
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(service, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
         }
-        service
+        shared
             .set_planner_status(
-                state,
                 AssistantPlannerState::Planning,
                 Some(format!("Đang lập kế hoạch (lượt {turn}/{MAX_TURNS})…")),
             )
             .await;
 
         // 4. Context + planner model call.
-        let tasks_summary = service.tasks_summary();
-        let notes = service.notes_snapshot();
+        let tasks_summary = shared.tasks_summary();
+        let notes = shared.notes_snapshot();
         let context = prompt::build_context(&ContextInput {
             task: task_text,
             user_said: &run.user_said,
@@ -789,12 +767,12 @@ async fn run_inner(
             });
         }
         let model =
-            match resolve_planner_model(state, run.planner_model.as_deref(), task_text).await {
+            match resolve_planner_model(shared, run.planner_model.as_deref(), task_text).await {
                 Ok(model) => model,
                 Err(error) => return PlannerOutcome::Error(error),
             };
         let reply = match call_model_text(
-            state,
+            shared,
             model.clone(),
             prompt::system_prompt(run.mode),
             parts,
@@ -805,12 +783,12 @@ async fn run_inner(
             Ok(reply) => reply,
             Err(error) => {
                 if cancel.is_cancelled() {
-                    return PlannerOutcome::Stopped(stop_message(service, watcher_reason));
+                    return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
                 }
                 return PlannerOutcome::Error(format!("Planner model lỗi: {error}"));
             }
         };
-        state.log.log(
+        shared.log(
             "assistant_planner_turn",
             json!({
                 "turn": turn,
@@ -820,7 +798,7 @@ async fn run_inner(
         );
 
         // 5. Parse reply lines.
-        let parsed = crate::desktop::commands::parse_reply(&reply);
+        let parsed = parse_reply(&reply);
         let mut valid: Vec<(String, Command)> = Vec::new();
         for entry in parsed {
             match entry.result {
@@ -837,7 +815,7 @@ async fn run_inner(
                 Err(reason) => {
                     run.feedback.push(format!(
                         "Dòng bị bỏ qua: '{raw}' — {reason}",
-                        raw = super::truncate_chars(&entry.raw, 120)
+                        raw = clip_chars(&entry.raw, 120)
                     ));
                 }
             }
@@ -851,16 +829,14 @@ async fn run_inner(
         }
 
         // 6. Gate + execute.
-        service
+        shared
             .set_planner_status(
-                state,
                 AssistantPlannerState::Acting,
                 Some(format!("Đang thực thi {} lệnh (lượt {turn}).", valid.len())),
             )
             .await;
         let outcome = process_batch(
-            service,
-            state,
+            shared,
             run,
             cancel,
             &valid,
@@ -877,13 +853,13 @@ async fn run_inner(
             return PlannerOutcome::Stopped(stopped);
         }
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(service, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
         }
 
         // 7. Optional remote decision-model completion check on a fresh frame.
         if outcome.acted && run.engine.is_remote() {
             let fresh_target = capture_target(&capture);
-            if let Ok(fresh) = capture_now(fresh_target).await {
+            if let Ok(fresh) = capture_now(shared, fresh_target).await {
                 let images = executor::decision_images(&fresh);
                 let state_text = format!(
                     "Task: {task_text}\nConfirmed commands:\n{}",
@@ -900,9 +876,7 @@ async fn run_inner(
                     && probability >= 0.85
                 {
                     let summary = "Tác vụ đã hoàn tất (xác minh bởi decision model).".to_string();
-                    emit_update(
-                        state,
-                        AssistantUpdate::OutputTranscript {
+                    shared.emit(AssistantUpdate::OutputTranscript {
                             text: summary.clone(),
                             finished: true,
                         },
@@ -918,9 +892,8 @@ async fn run_inner(
     ))
 }
 
-pub(super) async fn run_planner(
-    service: Arc<AssistantService>,
-    state: Arc<Orchestrator>,
+pub(crate) async fn run_planner(
+    shared: Arc<Shared>,
     task_id: u64,
     task_text: String,
     cancel: CancellationToken,
@@ -929,7 +902,7 @@ pub(super) async fn run_planner(
     let mut monitor = None;
     let mut watcher = None;
     let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<InputEvent>();
-    match dc::start_input_monitor(event_tx) {
+    match shared.deps.desktop.watch_input(event_tx) {
         Ok(handle) => {
             monitor = Some(handle);
             let reason = Arc::clone(&watcher_reason);
@@ -944,8 +917,8 @@ pub(super) async fn run_planner(
                         }
                         InputEvent::UserActivity { kind } => {
                             let what = match kind {
-                                windagent_desktop_control::ActivityKind::Keyboard => "bàn phím",
-                                windagent_desktop_control::ActivityKind::Mouse => "chuột",
+                                ActivityKind::Keyboard => "bàn phím",
+                                ActivityKind::Mouse => "chuột",
                             };
                             if let Ok(mut slot) = reason.lock() {
                                 *slot = Some(format!("Tạm dừng: người dùng vừa dùng {what}."));
@@ -957,15 +930,13 @@ pub(super) async fn run_planner(
             }));
         }
         Err(error) => {
-            state
-                .log
-                .log("assistant_input_monitor_failed", json!({ "error": error }));
+            shared.log("assistant_input_monitor_failed", json!({ "error": error }));
         }
     }
 
-    let mut run = PlannerRun::new(&service, &state, &task_text);
+    let mut run = PlannerRun::new(&shared, &task_text);
     let mut held = HeldState::default();
-    state.log.log(
+    shared.log(
         "assistant_planner_started",
         json!({
             "task_id": task_id,
@@ -974,8 +945,7 @@ pub(super) async fn run_planner(
         }),
     );
     let outcome = run_inner(
-        &service,
-        &state,
+        &shared,
         &task_text,
         &cancel,
         &mut run,
@@ -983,7 +953,7 @@ pub(super) async fn run_planner(
         &watcher_reason,
     )
     .await;
-    held.release_all();
+    held.release_all(&*shared.deps.desktop);
     if let Some(handle) = watcher {
         handle.abort();
     }
@@ -1006,13 +976,11 @@ pub(super) async fn run_planner(
             Some(message),
         ),
     };
-    service.task_finish(task_id, task_status, detail.clone());
-    let tasks = service.tasks_snapshot();
-    emit_update(&state, AssistantUpdate::TaskList { tasks }).await;
-    service
-        .set_planner_status(&state, final_state, detail.clone())
-        .await;
-    state.log.log(
+    shared.task_finish(task_id, task_status, detail.clone());
+    let tasks = shared.tasks_snapshot();
+    shared.emit(AssistantUpdate::TaskList { tasks }).await;
+    shared.set_planner_status(final_state, detail.clone()).await;
+    shared.log(
         "assistant_planner_finished",
         json!({
             "task_id": task_id,
@@ -1034,7 +1002,7 @@ mod tests {
             title: "T".to_string(),
             pid: 1,
             process_name: name.to_string(),
-            rect: dc::Rect::default(),
+            rect: windagent_desktop_api::Rect::default(),
             is_foreground: true,
         };
         assert!(is_browser(Some(&make("msedge.exe"))));

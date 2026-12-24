@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_assistant_api::AssistantMode;
-use windagent_desktop_control::{AxSnapshot, CapturedFrame};
+use windagent_desktop_api::{AxSnapshot, CapturedFrame};
 
 pub struct ContextInput<'a> {
     pub task: &'a str,
@@ -82,7 +82,7 @@ Working method:
 2. Emit the smallest batch of commands (usually 1-4 lines) toward the goal, then stop and let the next screenshot show the result.
 3. When the goal is visibly achieved, reply with `done "summary"`.
 {mode_block}"#,
-        max_lines = crate::desktop::commands::MAX_COMMANDS_PER_TURN,
+        max_lines = crate::commands::MAX_COMMANDS_PER_TURN,
     )
 }
 
@@ -241,7 +241,7 @@ pub fn build_context(input: &ContextInput<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_desktop_control::{ElementInfo, Rect};
+    use windagent_desktop_api::{ElementInfo, Rect};
 
     fn sample_frame() -> CapturedFrame {
         CapturedFrame {

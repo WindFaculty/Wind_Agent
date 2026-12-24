@@ -1,7 +1,7 @@
 //! Desktop control for orchestration workers: the host side of
 //! `desktop_observe` / `desktop_act`.
 //!
-//! - Every action goes through [`super::gate::assess_worker`].
+//! - Every action goes through [`assess_worker`].
 //! - Reading an application needs one human approval per Run and executable.
 //! - One holder at a time (a worker or the assistant); Esc twice revokes it.
 //! - Before acting, the window and the element are read again and compared
@@ -22,8 +22,8 @@ use windagent_desktop_control::{AxSnapshot, ElementInfo, WindowInfo};
 use windagent_policy::Action;
 use windagent_types::SessionId;
 
-use super::decide::DecisionEngine;
-use super::gate::{Verdict, WorkerOp, assess_worker, is_blocked_app};
+use windagent_assistant::decide::DecisionEngine;
+use windagent_assistant::gate::{Verdict, WorkerOp, assess_worker, is_blocked_app};
 
 const SNAPSHOT_TTL: Duration = Duration::from_secs(60);
 const MAX_ELEMENTS: usize = 400;
@@ -882,7 +882,7 @@ mod tests {
     use windagent_policy_api::PermissionCategory;
 
     use super::*;
-    use crate::desktop::gate::asks_to_confirm;
+    use windagent_assistant::gate::asks_to_confirm;
     use windagent_policy::ask::{ApprovalScope, approval_scope};
     use windagent_policy::company::{AutonomyRoute, autonomy_route, company_pending_ask};
 

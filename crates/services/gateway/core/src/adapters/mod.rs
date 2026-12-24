@@ -15,7 +15,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_redaction::redact_secrets;
 
-use crate::error::{GatewayError, classify_wrapped_provider_error};
+use crate::error::{GatewayError, classify_wrapped_provider_error, from_reqwest, from_response};
 use crate::sse::{SseEvent, SseParser};
 use crate::types::{FinishReason, ModelEvent};
 
@@ -65,7 +65,7 @@ pub(crate) async fn send(
         _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
         result = tokio::time::timeout_at(first_byte_deadline, builder.send()) => match result {
             Err(_) => return Err(GatewayError::Timeout),
-            Ok(Err(error)) => return Err(GatewayError::from_reqwest(&error)),
+            Ok(Err(error)) => return Err(from_reqwest(&error)),
             Ok(Ok(response)) => response,
         },
     };
@@ -83,7 +83,7 @@ pub(crate) async fn send(
             Ok(Err(_)) => String::new(),
         },
     };
-    Err(GatewayError::from_response(status, &headers, &body))
+    Err(from_response(status, &headers, &body))
 }
 
 pub(crate) async fn drive_sse(
@@ -108,7 +108,7 @@ pub(crate) async fn drive_sse(
                 result = tokio::time::timeout(idle, chunks.next()) => match result {
                     Err(_) => return Err(GatewayError::Timeout),
                     Ok(None) => break,
-                    Ok(Some(Err(error))) => return Err(GatewayError::from_reqwest(&error)),
+                    Ok(Some(Err(error))) => return Err(from_reqwest(&error)),
                     Ok(Some(Ok(chunk))) => chunk,
                 },
             }
@@ -119,7 +119,7 @@ pub(crate) async fn drive_sse(
                 result = tokio::time::timeout_at(first_byte_deadline, chunks.next()) => match result {
                     Err(_) => return Err(GatewayError::Timeout),
                     Ok(None) => break,
-                    Ok(Some(Err(error))) => return Err(GatewayError::from_reqwest(&error)),
+                    Ok(Some(Err(error))) => return Err(from_reqwest(&error)),
                     Ok(Some(Ok(chunk))) => chunk,
                 },
             }

@@ -7,8 +7,8 @@
 
 use windagent_assistant_api::AssistantMode;
 
-use super::commands::Command;
-use super::decide::{DecisionEngine, DecisionImages, is_risky_text, local_risk_level};
+use crate::commands::Command;
+use crate::decide::{DecisionEngine, DecisionImages, is_risky_text, local_risk_level};
 
 /// Risk level (0..=4) at or above which an action requires confirmation.
 pub const CONFIRM_RISK_LEVEL: u32 = 3;
@@ -530,7 +530,7 @@ const CONFIRM_PHRASES: &[&str] = &[
 
 /// Whole-word match of [`CONFIRM_PHRASES`], ignoring case and `&` mnemonics.
 /// Decomposed accents cannot be compared, so such names always ask.
-pub(crate) fn asks_to_confirm(name: &str) -> bool {
+pub fn asks_to_confirm(name: &str) -> bool {
     if name.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
         return true;
     }

@@ -2,9 +2,9 @@
 //! a planner model call. Results are ordinary command lines so they still pass
 //! through the safety gate and the active mode.
 
-use windagent_desktop_control::CapturedFrame;
+use windagent_desktop_api::CapturedFrame;
 
-use crate::desktop::commands::{Command, quoted_text};
+use crate::commands::{Command, quoted_text};
 
 const PAGE_FRACTION: f64 = 0.85;
 const NOTCH_PIXELS: i64 = 120;
@@ -161,7 +161,7 @@ pub fn match_instant(
             return Some(vec![Command::Click {
                 x: point.0,
                 y: point.1,
-                button: windagent_desktop_control::MouseButton::Left,
+                button: windagent_desktop_api::MouseButton::Left,
                 count: 1,
             }]);
         }
@@ -170,7 +170,7 @@ pub fn match_instant(
             return Some(vec![Command::Click {
                 x: point.0,
                 y: point.1,
-                button: windagent_desktop_control::MouseButton::Right,
+                button: windagent_desktop_api::MouseButton::Right,
                 count: 1,
             }]);
         }
@@ -473,7 +473,7 @@ mod tests {
         assert!(matches!(
             match_instant("right click", false, Some((10, 10)), &frame()).unwrap()[0],
             Command::Click {
-                button: windagent_desktop_control::MouseButton::Right,
+                button: windagent_desktop_api::MouseButton::Right,
                 ..
             }
         ));

@@ -43,7 +43,7 @@ pub struct HostState {
     pub(crate) recovery: RwLock<RecoveryView>,
     pub(crate) recovery_started: AtomicBool,
     /// Trợ lý ảo Gemini 4 Live.
-    pub assistant: Arc<crate::assistant::AssistantService>,
+    pub assistant: Arc<windagent_assistant::Assistant>,
 }
 
 // The target is the `Arc`, so a function that keeps the layer (`&Arc<Schedules>`)

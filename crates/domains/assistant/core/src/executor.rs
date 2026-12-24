@@ -5,14 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use windagent_assistant_api::{AssistantMode, AssistantTaskStatus};
-use windagent_desktop_control as dc;
-use windagent_desktop_control::{AxSnapshot, CapturedFrame, ElementInfo, MouseButton};
+use windagent_desktop_api::{AxSnapshot, CapturedFrame, DesktopControl, ElementInfo, MouseButton};
+use windagent_text::clip_chars;
 
-use crate::base::Base;
-
-use super::AssistantService;
-use crate::desktop::commands::Command;
-use crate::desktop::decide::DecisionImages;
+use crate::capture::encode_png_rgb;
+use crate::commands::Command;
+use crate::decide::DecisionImages;
+use crate::state::Shared;
 
 #[derive(Debug, Default)]
 pub struct HeldState {
@@ -21,12 +20,12 @@ pub struct HeldState {
 }
 
 impl HeldState {
-    pub fn release_all(&mut self) {
+    pub fn release_all(&mut self, desktop: &dyn DesktopControl) {
         for key in self.keys.drain(..) {
-            let _ = dc::drive_key_up(&key);
+            let _ = desktop.key_up(&key);
         }
         for button in self.mouse.drain(..) {
-            let _ = dc::drive_mouse_up(button);
+            let _ = desktop.mouse_up(button);
         }
     }
 }
@@ -114,30 +113,27 @@ fn background_unsupported(what: &str) -> Result<ExecOutcome, String> {
     ))
 }
 
-async fn emit_tasks(service: &AssistantService, state: &Base) {
-    let tasks = service.tasks_snapshot();
-    state
-        .events
+async fn emit_tasks(shared: &Shared) {
+    let tasks = shared.tasks_snapshot();
+    shared
         .emit(windagent_assistant_api::AssistantUpdate::TaskList { tasks })
         .await;
 }
 
 pub async fn execute_command(
-    service: &Arc<AssistantService>,
-    state: &Base,
+    shared: &Arc<Shared>,
     ctx: &ExecContext<'_>,
     command: &Command,
     held: &mut HeldState,
 ) -> ExecOutcome {
-    match execute_inner(service, state, ctx, command, held).await {
+    match execute_inner(shared, ctx, command, held).await {
         Ok(outcome) => outcome,
         Err(message) => ExecOutcome::err(message),
     }
 }
 
 async fn execute_inner(
-    service: &Arc<AssistantService>,
-    state: &Base,
+    shared: &Arc<Shared>,
     ctx: &ExecContext<'_>,
     command: &Command,
     held: &mut HeldState,
@@ -148,6 +144,7 @@ async fn execute_inner(
     if ctx.mode == AssistantMode::DryRun && command.is_acting() {
         return Err("Lệnh thao tác không được gửi trong chế độ dry-run.".to_string());
     }
+    let desktop = &*shared.deps.desktop;
     let to_screen = |x: i32, y: i32| ctx.frame.frame_to_screen(f64::from(x), f64::from(y));
     match command {
         Command::Move { x, y } => {
@@ -155,7 +152,7 @@ async fn execute_inner(
                 background_unsupported("move")?;
             }
             let (sx, sy) = to_screen(*x, *y);
-            dc::drive_move(sx, sy)?;
+            desktop.move_to(sx, sy)?;
             Ok(ExecOutcome::ok(
                 format!("Đã di chuyển con trỏ tới {sx},{sy}."),
                 format!("move {x} {y} -> màn hình {sx},{sy}"),
@@ -178,7 +175,7 @@ async fn execute_inner(
                         );
                     };
                     let snapshot = ctx.snapshot.expect("snapshot exists when element found");
-                    dc::uia_invoke(&snapshot.snapshot_id, target.index)?;
+                    desktop.invoke(&snapshot.snapshot_id, target.index)?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!(
@@ -190,7 +187,7 @@ async fn execute_inner(
                 }
                 AssistantMode::Drive => {
                     let total = (*count).clamp(1, 5);
-                    dc::drive_click(sx, sy, *button, total)?;
+                    desktop.click(sx, sy, *button, total)?;
                     Ok(ExecOutcome::ok(
                         format!("Đã click {button:?} tại {sx},{sy} ×{total}."),
                         format!("click {x} {y} {button:?} x{total}"),
@@ -211,7 +208,7 @@ async fn execute_inner(
                         );
                     };
                     let snapshot = ctx.snapshot.expect("snapshot exists when element found");
-                    dc::uia_invoke(&snapshot.snapshot_id, target.index)?;
+                    desktop.invoke(&snapshot.snapshot_id, target.index)?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!("double -> invoke nền #{}, {}", target.index, target.name),
@@ -219,7 +216,7 @@ async fn execute_inner(
                     ))
                 }
                 AssistantMode::Drive => {
-                    dc::drive_click(sx, sy, MouseButton::Left, 2)?;
+                    desktop.click(sx, sy, MouseButton::Left, 2)?;
                     Ok(ExecOutcome::ok(
                         format!("Đã double click tại {sx},{sy}."),
                         format!("double {x} {y}"),
@@ -235,7 +232,7 @@ async fn execute_inner(
             }
             let (sx1, sy1) = to_screen(*x1, *y1);
             let (sx2, sy2) = to_screen(*x2, *y2);
-            dc::drive_drag(sx1, sy1, sx2, sy2, MouseButton::Left)?;
+            desktop.drag((sx1, sy1), (sx2, sy2), MouseButton::Left)?;
             Ok(ExecOutcome::ok(
                 format!("Đã kéo từ {sx1},{sy1} tới {sx2},{sy2}."),
                 format!("drag {x1} {y1} -> {x2} {y2}"),
@@ -247,7 +244,7 @@ async fn execute_inner(
                 background_unsupported("scroll")?;
             }
             let (sx, sy) = to_screen(*x, *y);
-            dc::drive_scroll(sx, sy, *dx, *dy)?;
+            desktop.scroll(sx, sy, *dx, *dy)?;
             Ok(ExecOutcome::ok(
                 format!("Đã cuộn ({dx},{dy}) tại {sx},{sy}."),
                 format!("scroll {x} {y} {dx} {dy}"),
@@ -258,10 +255,10 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("type")?;
             }
-            dc::drive_type_text(text)?;
+            desktop.type_text(text)?;
             Ok(ExecOutcome::ok(
                 format!("Đã gõ {} ký tự.", text.chars().count()),
-                format!("type \"{}\"", super::truncate_chars(text, 60)),
+                format!("type \"{}\"", clip_chars(text, 60)),
                 true,
             ))
         }
@@ -269,7 +266,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("press")?;
             }
-            dc::drive_press_chord(chord)?;
+            desktop.press(chord)?;
             Ok(ExecOutcome::ok(
                 format!("Đã nhấn {chord}."),
                 format!("press {chord}"),
@@ -280,7 +277,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("hold")?;
             }
-            dc::drive_key_down(key)?;
+            desktop.key_down(key)?;
             if !held.keys.iter().any(|item| item.eq_ignore_ascii_case(key)) {
                 held.keys.push(key.to_ascii_lowercase());
             }
@@ -294,7 +291,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("release")?;
             }
-            dc::drive_key_up(key)?;
+            desktop.key_up(key)?;
             held.keys.retain(|item| !item.eq_ignore_ascii_case(key));
             Ok(ExecOutcome::ok(
                 format!("Đã nhả phím {key}."),
@@ -306,7 +303,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("hold mouse")?;
             }
-            dc::drive_mouse_down(*button)?;
+            desktop.mouse_down(*button)?;
             if !held.mouse.contains(button) {
                 held.mouse.push(*button);
             }
@@ -320,7 +317,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("release mouse")?;
             }
-            dc::drive_mouse_up(*button)?;
+            desktop.mouse_up(*button)?;
             held.mouse.retain(|item| item != button);
             Ok(ExecOutcome::ok(
                 format!("Đã nhả chuột {button:?}."),
@@ -349,7 +346,7 @@ async fn execute_inner(
         Command::Say { text } => {
             let mut outcome = ExecOutcome::ok(
                 format!("Đã nói: {text}"),
-                format!("say \"{}\"", super::truncate_chars(text, 80)),
+                format!("say \"{}\"", clip_chars(text, 80)),
                 false,
             );
             outcome.spoke = Some(text.clone());
@@ -358,7 +355,7 @@ async fn execute_inner(
         Command::Answer { text } => {
             let mut outcome = ExecOutcome::ok(
                 format!("Đã trả lời: {text}"),
-                format!("answer \"{}\"", super::truncate_chars(text, 80)),
+                format!("answer \"{}\"", clip_chars(text, 80)),
                 false,
             );
             outcome.spoke = Some(text.clone());
@@ -367,7 +364,7 @@ async fn execute_inner(
         Command::Done { summary } => {
             let mut outcome = ExecOutcome::ok(
                 format!("Hoàn thành: {summary}"),
-                format!("done \"{}\"", super::truncate_chars(summary, 80)),
+                format!("done \"{}\"", clip_chars(summary, 80)),
                 false,
             );
             if !summary.trim().is_empty() {
@@ -377,16 +374,16 @@ async fn execute_inner(
             Ok(outcome)
         }
         Command::Note { text } => {
-            service.add_note(text.clone());
+            shared.add_note(text.clone());
             Ok(ExecOutcome::ok(
                 "Đã ghi chú.".to_string(),
-                format!("note \"{}\"", super::truncate_chars(text, 80)),
+                format!("note \"{}\"", clip_chars(text, 80)),
                 false,
             ))
         }
         Command::TaskAdd { text } => {
-            let task = service.task_add(text.clone(), false);
-            emit_tasks(service, state).await;
+            let task = shared.task_add(text.clone(), false);
+            emit_tasks(shared).await;
             Ok(ExecOutcome::ok(
                 format!("Đã thêm tác vụ #{}: {text}", task.id.get()),
                 format!("task add #{}", task.id.get()),
@@ -395,8 +392,8 @@ async fn execute_inner(
         }
         Command::TaskActivate { id } => {
             let target = u64::from(*id);
-            if service.task_activate(target).is_some() {
-                emit_tasks(service, state).await;
+            if shared.task_activate(target).is_some() {
+                emit_tasks(shared).await;
                 Ok(ExecOutcome::ok(
                     format!("Đã kích hoạt tác vụ #{target}."),
                     format!("task activate {target}"),
@@ -408,11 +405,11 @@ async fn execute_inner(
         }
         Command::TaskDone { id } => {
             let target = u64::from(*id);
-            if service
+            if shared
                 .task_finish(target, AssistantTaskStatus::Done, None)
                 .is_some()
             {
-                emit_tasks(service, state).await;
+                emit_tasks(shared).await;
                 Ok(ExecOutcome::ok(
                     format!("Đã đánh dấu tác vụ #{target} hoàn tất."),
                     format!("task done {target}"),
@@ -426,7 +423,7 @@ async fn execute_inner(
             if ctx.mode == AssistantMode::Guide {
                 return Err("Chế độ Hướng dẫn không mở ứng dụng.".to_string());
             }
-            let summary = dc::open_target(target)?;
+            let summary = desktop.open(target)?;
             Ok(ExecOutcome::ok(
                 summary.clone(),
                 format!("open \"{target}\": {summary}"),
@@ -465,10 +462,10 @@ async fn execute_inner(
                 .snapshot
                 .ok_or_else(|| "Chưa có bảng phần tử accessibility.".to_string())?;
             let target = element(ctx.snapshot, *index)?;
-            if let Err(error) = dc::uia_focus(&snapshot.snapshot_id, *index) {
+            if let Err(error) = desktop.focus_element(&snapshot.snapshot_id, *index) {
                 if ctx.mode == AssistantMode::Drive {
                     let (cx, cy) = element_center(target);
-                    dc::drive_click(cx, cy, MouseButton::Left, 1)?;
+                    desktop.click(cx, cy, MouseButton::Left, 1)?;
                 } else {
                     return Err(error);
                 }
@@ -490,7 +487,7 @@ async fn execute_inner(
                         ));
                     }
                     let snapshot = ctx.snapshot.expect("snapshot exists");
-                    dc::uia_invoke(&snapshot.snapshot_id, *index)?;
+                    desktop.invoke(&snapshot.snapshot_id, *index)?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!("press #{} -> invoke nền", target.index),
@@ -499,7 +496,7 @@ async fn execute_inner(
                 }
                 AssistantMode::Drive => {
                     let (cx, cy) = element_center(target);
-                    dc::drive_click(cx, cy, MouseButton::Left, 1)?;
+                    desktop.click(cx, cy, MouseButton::Left, 1)?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã click #{} \"{}\" tại {cx},{cy}.",
@@ -523,7 +520,7 @@ async fn execute_inner(
                         ));
                     }
                     let snapshot = ctx.snapshot.expect("snapshot exists");
-                    dc::uia_set_value(&snapshot.snapshot_id, *index, text)?;
+                    desktop.set_value(&snapshot.snapshot_id, *index, text)?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã nhập nền {} ký tự vào #{} \"{}\".",
@@ -537,11 +534,14 @@ async fn execute_inner(
                 }
                 AssistantMode::Drive => {
                     let snapshot = ctx.snapshot.expect("snapshot exists");
-                    if dc::uia_focus(&snapshot.snapshot_id, *index).is_err() {
+                    if desktop
+                        .focus_element(&snapshot.snapshot_id, *index)
+                        .is_err()
+                    {
                         let (cx, cy) = element_center(target);
-                        dc::drive_click(cx, cy, MouseButton::Left, 1)?;
+                        desktop.click(cx, cy, MouseButton::Left, 1)?;
                     }
-                    dc::drive_type_text(text)?;
+                    desktop.type_text(text)?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã gõ {} ký tự vào #{} \"{}\".",
@@ -549,7 +549,7 @@ async fn execute_inner(
                             target.index,
                             target.name
                         ),
-                        format!("type #{} {}", target.index, super::truncate_chars(text, 40)),
+                        format!("type #{} {}", target.index, clip_chars(text, 40)),
                         true,
                     ))
                 }
@@ -581,14 +581,14 @@ fn crop_frame_png(frame: &CapturedFrame, x: i32, y: i32, w: u32, h: u32) -> Resu
             rgb.resize(rgb.len() + (crop_w as usize) * 3, 0);
         }
     }
-    let png = super::encode_png_rgb(crop_w, crop_h, &rgb);
+    let png = encode_png_rgb(crop_w, crop_h, &rgb);
     Ok(windagent_text::encode_base64(&png))
 }
 
 /// Builds decision images from the latest frame (single screenshot).
 #[must_use]
 pub fn decision_images(frame: &CapturedFrame) -> DecisionImages {
-    let png = super::encode_png_rgb(frame.width, frame.height, &frame.rgb);
+    let png = encode_png_rgb(frame.width, frame.height, &frame.rgb);
     DecisionImages {
         png_base64: vec![windagent_text::encode_base64(&png)],
     }

@@ -3,14 +3,10 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
 use windagent_assistant_api::DEFAULT_ASSISTANT_STT_MODEL;
-use windagent_gateway::providers::Provider;
-use windagent_gateway_api::{AuthKind, Protocol};
-use windagent_text::decode_base64;
+use windagent_gateway_api::ModelService;
+use windagent_text::{clip_chars, decode_base64};
 use windagent_types::ProviderId;
-
-use crate::models::Models;
 
 const MAX_CLIP_BYTES: usize = 60 * 16_000 * 2;
 const SAPI_SCRIPT: &str = r#"Add-Type -AssemblyName System.Speech
@@ -48,25 +44,11 @@ pub fn pcm16k_to_wav(pcm: &[u8]) -> Vec<u8> {
     wav
 }
 
-fn gemini_provider(state: &Models) -> Provider {
-    state
-        .gateway
-        .providers()
-        .into_iter()
-        .find(|provider| provider.id.as_str() == "gemini")
-        .or_else(|| {
-            Provider::builtins()
-                .into_iter()
-                .find(|provider| provider.id.as_str() == "gemini")
-        })
-        .expect("builtin gemini provider must exist")
-}
-
 /// Transcribes a base64 16 kHz PCM clip. Tries hosted Gemini transcription
 /// first when a Gemini key is configured, then falls back to Windows
 /// `System.Speech` dictation (offline, installed language pack only).
 pub async fn transcribe_pcm(
-    state: &Models,
+    models: &dyn ModelService,
     model: Option<&str>,
     pcm16k_base64: &str,
 ) -> Result<String, String> {
@@ -89,8 +71,11 @@ pub async fn transcribe_pcm(
         .unwrap_or(DEFAULT_ASSISTANT_STT_MODEL);
 
     let mut errors = Vec::new();
-    if state.credentials.exists(&ProviderId::from("gemini")) {
-        match transcribe_gemini(state, stt_model, &pcm).await {
+    if models.has_key(&ProviderId::from("gemini")) {
+        match models
+            .transcribe(stt_model.to_string(), pcm16k_to_wav(&pcm))
+            .await
+        {
             Ok(text) if !text.is_empty() => return Ok(text),
             Ok(_) => errors.push("Gemini trả về bản chép lời rỗng".to_string()),
             Err(error) => errors.push(format!("Gemini: {error}")),
@@ -107,91 +92,6 @@ pub async fn transcribe_pcm(
         "Không nhận dạng được giọng nói ({}).",
         errors.join("; ")
     ))
-}
-
-async fn transcribe_gemini(state: &Models, model: &str, pcm: &[u8]) -> Result<String, String> {
-    let key = state
-        .credentials
-        .read(&ProviderId::from("gemini"))
-        .map_err(|_| "Không đọc được Gemini API key.".to_string())?
-        .ok_or_else(|| "Chưa cấu hình Gemini API key.".to_string())?;
-    let provider = gemini_provider(state);
-    let (origin, version) = provider.google_genai_root().unwrap_or_else(|| {
-        (
-            provider.base_url.trim_end_matches('/').to_string(),
-            "v1beta",
-        )
-    });
-    let model_path = model.strip_prefix("models/").unwrap_or(model);
-    let url = format!("{origin}/{version}/models/{model_path}:generateContent");
-    let wav = pcm16k_to_wav(pcm);
-    let body = json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                { "text": "Transcribe the speech in this audio clip verbatim in its original language. Output only the transcript text, without quotes or commentary." },
-                { "inline_data": { "mime_type": "audio/wav", "data": windagent_text::encode_base64(&wav) } }
-            ]
-        }],
-        "generationConfig": { "temperature": 0 }
-    });
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| format!("Không tạo được HTTP client: {error}"))?;
-    let mut request = client.post(&url).json(&body);
-    let key_value = key.as_str();
-    match provider.auth_for(Protocol::GeminiGenerateContent) {
-        AuthKind::XGoogApiKey => request = request.header("x-goog-api-key", key_value),
-        AuthKind::Bearer => {
-            request = request.header("authorization", format!("Bearer {key_value}"));
-        }
-        AuthKind::XApiKey => request = request.header("x-api-key", key_value),
-        AuthKind::None => {}
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("lỗi mạng: {error}"))?;
-    let status = response.status();
-    let text = response.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(format!(
-            "HTTP {}: {}",
-            status.as_u16(),
-            super::truncate_for_error(&text)
-        ));
-    }
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("phản hồi không phải JSON: {error}"))?;
-    let transcript = extract_gemini_text(&value);
-    let trimmed = transcript.trim().to_string();
-    if trimmed.is_empty() {
-        return Err("phản hồi không có văn bản.".to_string());
-    }
-    Ok(trimmed)
-}
-
-fn extract_gemini_text(value: &Value) -> String {
-    let mut out = String::new();
-    if let Some(parts) = value
-        .get("candidates")
-        .and_then(Value::as_array)
-        .and_then(|candidates| candidates.first())
-        .and_then(|candidate| candidate.get("content"))
-        .and_then(|content| content.get("parts"))
-        .and_then(Value::as_array)
-    {
-        for part in parts {
-            if let Some(text) = part.get("text").and_then(Value::as_str) {
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(text);
-            }
-        }
-    }
-    out
 }
 
 #[cfg(windows)]
@@ -235,7 +135,7 @@ async fn transcribe_windows_sapi(pcm: &[u8]) -> Result<String, String> {
         return Err(format!(
             "mã thoát {:?}: {}",
             output.status.code(),
-            super::truncate_for_error(&stderr)
+            clip_chars(stderr.trim(), 240)
         ));
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -269,14 +169,5 @@ mod tests {
         assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
         assert_eq!(&wav[36..40], b"data");
         assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 320);
-    }
-
-    #[test]
-    fn extracts_text_from_gemini_candidates() {
-        let value = json!({
-            "candidates": [{ "content": { "parts": [{ "text": "xin chào" }, { "text": "bạn" }] } }]
-        });
-        assert_eq!(extract_gemini_text(&value), "xin chào bạn");
-        assert_eq!(extract_gemini_text(&json!({})), "");
     }
 }

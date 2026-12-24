@@ -1,7 +1,7 @@
 //! Freefall-style command language: one command per line, parsed from the
 //! planner model's plain-text reply.
 
-use windagent_desktop_control::MouseButton;
+use windagent_desktop_api::MouseButton;
 
 pub const MAX_COMMANDS_PER_TURN: usize = 6;
 pub const MAX_TYPE_CHARS: usize = 2_000;

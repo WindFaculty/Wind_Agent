@@ -6,12 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use windagent_gateway::{
-    DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest, HttpDecisionClient,
+use windagent_gateway_api::{
+    DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest, ModelService,
 };
-use windagent_types::ProviderId;
-
-use crate::models::Models;
 
 const RISK_TIMEOUT: Duration = Duration::from_millis(2_500);
 
@@ -370,88 +367,24 @@ impl DecisionEngine {
         }
     }
 
-    /// Builds an engine from a `"local"` / `"gemini:<model>"` /
-    /// `"openrouter:<model>"` / `"ollama:<model>"` spec. Any missing key or
-    /// parse problem silently falls back to the offline heuristic (recorded in
-    /// `fallback_note`).
+    /// An engine for `"local"` or the `backend:model` of a decision model. One
+    /// that cannot be used falls back to the offline heuristic, and
+    /// [`fallback_note`](Self::fallback_note) says why.
     #[must_use]
-    pub fn from_state(state: &Models, spec: Option<&str>) -> Self {
-        let raw = spec.unwrap_or("local").trim();
-        if raw.is_empty() || raw.eq_ignore_ascii_case("local") {
+    pub fn named(models: &dyn ModelService, spec: &str) -> Self {
+        let spec = spec.trim();
+        if spec.is_empty() || spec.eq_ignore_ascii_case("local") {
             return Self::local();
         }
-        let Some((backend, model)) = raw.split_once(':') else {
-            return Self {
-                client: None,
-                label: "local".to_string(),
-                fallback_note: Some(format!(
-                    "decision model '{raw}' không đúng định dạng backend:model; dùng heuristic cục bộ."
-                )),
-            };
-        };
-        let backend = backend.trim().to_ascii_lowercase();
-        let model = model.trim();
-        if model.is_empty() {
-            return Self {
-                client: None,
-                label: "local".to_string(),
-                fallback_note: Some(
-                    "decision model thiếu tên model; dùng heuristic cục bộ.".to_string(),
-                ),
-            };
-        }
-        let client: Result<Arc<dyn DecisionClient>, String> = match backend.as_str() {
-            "gemini" => {
-                if !state.credentials.exists(&ProviderId::from("gemini")) {
-                    Err(
-                        "chưa có Gemini API key cho decision model; dùng heuristic cục bộ."
-                            .to_string(),
-                    )
-                } else {
-                    HttpDecisionClient::gemini(model, Arc::clone(&state.credentials))
-                        .map(|client| Arc::new(client) as Arc<dyn DecisionClient>)
-                        .map_err(|error| format!("không tạo được Gemini decision client: {error}"))
-                }
-            }
-            "openrouter" => {
-                if !state.credentials.exists(&ProviderId::from("openrouter")) {
-                    Err(
-                        "chưa có OpenRouter API key cho decision model; dùng heuristic cục bộ."
-                            .to_string(),
-                    )
-                } else {
-                    HttpDecisionClient::openrouter(model, Arc::clone(&state.credentials))
-                        .map(|client| Arc::new(client) as Arc<dyn DecisionClient>)
-                        .map_err(|error| {
-                            format!("không tạo được OpenRouter decision client: {error}")
-                        })
-                }
-            }
-            "ollama" => {
-                let base = state
-                    .gateway
-                    .providers()
-                    .into_iter()
-                    .find(|provider| provider.id.as_str() == "ollama")
-                    .map(|provider| provider.base_url);
-                HttpDecisionClient::ollama(model, base.as_deref())
-                    .map(|client| Arc::new(client) as Arc<dyn DecisionClient>)
-                    .map_err(|error| format!("không tạo được Ollama decision client: {error}"))
-            }
-            other => Err(format!(
-                "decision backend không hỗ trợ '{other}'; dùng heuristic cục bộ."
-            )),
-        };
-        match client {
+        match models.decider(spec) {
             Ok(client) => Self {
                 client: Some(client),
-                label: raw.to_string(),
+                label: spec.to_string(),
                 fallback_note: None,
             },
-            Err(note) => Self {
-                client: None,
-                label: "local".to_string(),
-                fallback_note: Some(note),
+            Err(why) => Self {
+                fallback_note: Some(format!("{why}; dùng heuristic cục bộ.")),
+                ..Self::local()
             },
         }
     }

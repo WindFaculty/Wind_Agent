@@ -4,14 +4,14 @@
 //! so the agent loop never depends on a provider protocol.
 
 use std::future::Future;
+use std::pin::Pin;
 
-use futures_util::Stream;
+use futures_core::Stream;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway_api::{ModelTier, Protocol, RoutingSource};
 use windagent_types::{CallId, ModelRef, SessionId, TurnId};
 
-use crate::error::GatewayError;
+use crate::{CallerKind, Cause, GatewayError, ModelTier, Protocol, RoutingSource};
 
 /// Origin of a gateway call for usage accounting and audit (DES-G4-022).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -45,7 +45,7 @@ pub struct CallMeta {
 #[derive(Debug, Clone)]
 pub struct AutoResolveInput {
     /// Who is calling the model, for rule conditions.
-    pub caller: windagent_model_routing::CallerKind,
+    pub caller: CallerKind,
     pub user_prompt: String,
     pub context_summary: String,
     pub has_tools: bool,
@@ -69,7 +69,7 @@ pub struct AutoResolution {
     pub fallback_models: Vec<ModelRef>,
     /// Which routing rule, tier or fallback picked the first model; `None`
     /// when no routing config was saved (legacy path).
-    pub route: Option<windagent_model_routing::Cause>,
+    pub route: Option<Cause>,
 }
 
 /// Company/department/project/employee/task identity carried by a session's
@@ -332,3 +332,5 @@ pub trait ModelGateway {
         }))
     }
 }
+
+pub type ModelStream = Pin<Box<dyn Stream<Item = Result<ModelEvent, GatewayError>> + Send>>;

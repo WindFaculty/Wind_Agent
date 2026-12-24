@@ -512,7 +512,7 @@ fn publish_status(bridge: &Bridge, clear_pending: bool) {
         inner.pending = None;
     }
     let pending = inner.pending.clone();
-    let status = convert_status(bridge.state.assistant.status(&bridge.state), pending);
+    let status = convert_status(bridge.state.assistant.status(), pending);
     bridge
         .hub
         .publish::<q::AssistantTopic>(None, &q::AssistantEvent::StatusChanged(Box::new(status)));

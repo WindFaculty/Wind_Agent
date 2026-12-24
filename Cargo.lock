@@ -6057,6 +6057,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-assistant"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "futures-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "windagent-assistant-api",
+ "windagent-desktop-api",
+ "windagent-events",
+ "windagent-gateway-api",
+ "windagent-log",
+ "windagent-platform",
+ "windagent-testkit",
+ "windagent-text",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-assistant-api"
 version = "0.1.0"
 dependencies = [
@@ -6251,6 +6272,7 @@ version = "0.1.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
+ "tokio",
  "windagent-gateway-api",
  "windagent-types",
 ]
@@ -6260,6 +6282,7 @@ name = "windagent-desktop-control"
 version = "0.1.0"
 dependencies = [
  "tokio",
+ "windagent-desktop-api",
  "windagent-platform",
  "windows",
 ]
@@ -6342,6 +6365,7 @@ dependencies = [
  "windagent-platform",
  "windagent-redaction",
  "windagent-testkit",
+ "windagent-text",
  "windagent-types",
  "zeroize",
 ]
@@ -6350,8 +6374,13 @@ dependencies = [
 name = "windagent-gateway-api"
 version = "0.1.0"
 dependencies = [
+ "futures-core",
  "schemars 1.2.3",
  "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "windagent-redaction",
  "windagent-types",
 ]
 
@@ -6459,6 +6488,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "windagent-gateway-api",
 ]
 
 [[package]]
@@ -6654,9 +6684,7 @@ dependencies = [
 name = "windagent-runtime-host"
 version = "0.1.0"
 dependencies = [
- "async-tungstenite",
  "axum",
- "flate2",
  "futures-util",
  "getrandom 0.4.3",
  "ignore",
@@ -6664,7 +6692,6 @@ dependencies = [
  "lsp-types",
  "regex",
  "reqwest 0.12.28",
- "reqwest 0.13.5",
  "rmcp",
  "rusqlite",
  "rustls",
@@ -6681,6 +6708,7 @@ dependencies = [
  "windagent-agent",
  "windagent-agent-api",
  "windagent-api-v4",
+ "windagent-assistant",
  "windagent-assistant-api",
  "windagent-browser",
  "windagent-checkpoint",
@@ -6739,7 +6767,6 @@ dependencies = [
  "windagent-workspace",
  "windagent-workspace-api",
  "windows-sys 0.61.2",
- "zeroize",
 ]
 
 [[package]]
