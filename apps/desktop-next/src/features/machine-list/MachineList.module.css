@@ -79,3 +79,10 @@
   gap: 12px;
   padding: 8px;
 }
+
+.remove {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-left: 11px;
+  font-size: var(--text-sm);
+}

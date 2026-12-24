@@ -1,6 +1,6 @@
 import { Laptop, MonitorPlay, Plus } from "lucide-react";
 import { useState } from "react";
-import { HOST_ID, machineName, placeId, useMachines } from "@/entities/machine";
+import { HOST_ID, machineName, placeId, SHARED_ID, useMachines } from "@/entities/machine";
 import { workerState, type Job } from "@/entities/orchestration";
 import { useClient, useSupports, type HostMachine, type VmState, type VmStatus } from "@/shared/api";
 import { formatGb, formatGib } from "@/shared/lib/format";
@@ -69,6 +69,32 @@ function Power({ machine, busyJobs }: { machine: VmStatus; busyJobs: number }) {
   );
 }
 
+/** Only for a machine the user made, and only while it is off. */
+function Remove({ machine }: { machine: VmStatus }) {
+  const { vm } = useClient();
+  const { busy, problem, act } = useAction();
+  const [asking, setAsking] = useState(false);
+  const { vm_id } = machine;
+  if (!asking)
+    return (
+      <button type="button" data-link className={css.remove} onClick={() => setAsking(true)}>
+        Xóa máy
+      </button>
+    );
+  return (
+    <div className={css.ask}>
+      <p>Xóa {machineName(machine)}? Mọi file trong máy này sẽ mất, không lấy lại được.</p>
+      {problem && <p role="alert">{problem}</p>}
+      <Button tone="danger" disabled={busy} onClick={() => void act(() => vm.delete({ vm_id, delete_data: true }))}>
+        Xóa máy
+      </Button>
+      <Button onClick={() => setAsking(false)}>Giữ lại</Button>
+    </div>
+  );
+}
+
+const canRemove = ({ vm_id, state }: VmStatus): boolean => vm_id !== SHARED_ID && (state === "stopped" || state === "error");
+
 const BUSY = new Set(["starting", "running", "waiting_user", "pausing", "stopping"]);
 
 export function MachineList({ jobs, machineId, taskId, onMachine, onJob }: {
@@ -82,6 +108,7 @@ export function MachineList({ jobs, machineId, taskId, onMachine, onJob }: {
 }) {
   const state = useMachines();
   const canCreate = useSupports("vm.create");
+  const canDelete = useSupports("vm.delete");
   if (state.status !== "ready")
     return (
       <Pane side aria-label="Nơi chạy">
@@ -145,6 +172,7 @@ export function MachineList({ jobs, machineId, taskId, onMachine, onJob }: {
                     busyJobs={inside.filter(({ worker }) => worker && BUSY.has(worker.state)).length}
                   />
                 )}
+                {machine && canDelete && canRemove(machine) && <Remove machine={machine} />}
               </div>
               {inside.map((job) => {
                 const [stateName, tone] = workerState(job.worker);

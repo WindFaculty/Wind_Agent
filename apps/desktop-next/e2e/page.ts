@@ -45,6 +45,12 @@ const roleOf = (el) => {
   }
   return "";
 };
+// What a control holds is its value, not part of its name.
+const labelText = (label) => {
+  const copy = label.cloneNode(true);
+  for (const control of copy.querySelectorAll("input, select, textarea")) control.remove();
+  return copy.textContent || "";
+};
 const nameOf = (el) => {
   const aria = el.getAttribute("aria-label");
   if (aria) return norm(aria);
@@ -54,7 +60,7 @@ const nameOf = (el) => {
     if (joined) return joined;
   }
   if ("labels" in el && el.labels && el.labels.length > 0) {
-    const joined = norm([...el.labels].map((l) => l.textContent || "").join(" "));
+    const joined = norm([...el.labels].map(labelText).join(" "));
     if (joined) return joined;
   }
   if (el.tagName === "IMG" && el.getAttribute("alt")) return norm(el.getAttribute("alt"));

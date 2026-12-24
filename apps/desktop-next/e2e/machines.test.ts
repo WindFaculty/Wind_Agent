@@ -115,4 +115,32 @@ describe("Trang Máy ảo", () => {
         expect(interactiveInFigure).toBe(0);
       });
     }));
+
+  test("14. Chỉ xóa được máy đang tắt, và phải xác nhận", () =>
+    runCase("machines-delete", async (page) => {
+      const item: Query = { role: "listitem", textContains: "Máy ảo 1", within: PLACES };
+      const remove: Query = { role: "button", name: "Xóa máy", within: item };
+
+      await page.step("Máy đang chạy và máy dùng chung không có nút xóa", async () => {
+        await page.goPage("Máy ảo");
+        await page.waitElement(item);
+        expect(await page.queryOne(remove)).toBeNull();
+      });
+
+      await page.step("Tắt máy, bấm xóa rồi giữ lại", async () => {
+        await page.click({ role: "switch", name: "Tắt Máy ảo 1", within: item });
+        const stop: Query = { role: "button", name: "Tắt máy", within: item };
+        if (await page.queryOne(stop)) await page.click(stop);
+        await page.click(remove);
+        await page.waitText("không lấy lại được", item);
+        await page.click({ role: "button", name: "Giữ lại", within: item });
+        await page.waitElement(item);
+      });
+
+      await page.step("Xóa máy", async () => {
+        await page.click(remove);
+        await page.click(remove);
+        await page.waitGone(item);
+      });
+    }));
 });

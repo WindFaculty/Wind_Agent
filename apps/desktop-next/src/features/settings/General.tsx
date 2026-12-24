@@ -4,7 +4,7 @@ import { PERMISSIONS } from "@/entities/session";
 import { useSetting } from "@/entities/setting";
 import type { NotificationSetting, Permission } from "@/shared/api";
 import { SelectField } from "@/shared/ui/Field";
-import { Switch } from "@/shared/ui/Switch";
+import { Line } from "./Line";
 import css from "./Settings.module.css";
 
 const VOICES: readonly (readonly [string, string])[] = [
@@ -19,13 +19,6 @@ const NOTICES: readonly (readonly [keyof NotificationSetting, string])[] = [
 ];
 const PREFERRED = "";
 const WORKERS = [1, 2, 3, 4, 6, 8];
-
-const Line = ({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) => (
-  <div className={css.line}>
-    <span aria-hidden>{label}</span>
-    <Switch label={label} on={on} onChange={onChange} />
-  </div>
-);
 
 /** The names stay hidden until the user has let the app use a microphone once. */
 function useMicrophones(): (readonly [string, string])[] {

@@ -20,7 +20,7 @@ describe("Khung ứng dụng, Cài đặt và Trợ lý ảo", () => {
       });
     }));
 
-  test("11. Cài đặt có mục Skill và MCP, đổi công tắc rồi tải lại app vẫn mở được", () =>
+  test("11. Cài đặt có đủ các mục, đổi công tắc rồi tải lại app vẫn mở được", () =>
     runCase("settings-skills-mcp-reload", async (page) => {
       const dialog: Query = { role: "dialog", name: "Cài đặt" };
       const tabs: Query = { role: "navigation", name: "Mục cài đặt", within: dialog };
@@ -29,7 +29,7 @@ describe("Khung ứng dụng, Cài đặt và Trợ lý ảo", () => {
         await page.click({ role: "button", name: "Cài đặt" });
         await page.waitElement(dialog);
         const tabButtons = await page.queryAll({ role: "button", within: tabs });
-        expect(tabButtons.map((tab) => tab.name)).toEqual(["Chung", "Skill", "MCP"]);
+        expect(tabButtons.map((tab) => tab.name)).toEqual(["Chung", "Skill", "MCP", "Hook", "Bộ nhớ", "Lịch chạy"]);
       });
 
       await page.step("Kiểm tra mục Skill", async () => {
@@ -58,6 +58,63 @@ describe("Khung ứng dụng, Cài đặt và Trợ lý ảo", () => {
         const buttons = await page.queryAll({ role: "button", within: RAIL });
         expect(buttons).toHaveLength(5);
         expect(await page.queryOne({ role: "alert" })).toBeNull();
+      });
+    }));
+
+  test("13. Tạo, sửa, tạm dừng, xóa lịch; thêm và xóa ghi nhớ; xem hook", () =>
+    runCase("settings-schedule-memory-hook", async (page) => {
+      const dialog: Query = { role: "dialog", name: "Cài đặt" };
+      const tabs: Query = { role: "navigation", name: "Mục cài đặt", within: dialog };
+      const button = (name: string): Query => ({ role: "button", name, within: dialog });
+      const box = (name: string): Query => ({ role: "textbox", name, within: dialog });
+      const schedule: Query = { role: "listitem", textContains: "Kiểm tra", within: dialog };
+
+      await page.step("Tạo lịch chạy mỗi ngày", async () => {
+        await page.click({ role: "button", name: "Cài đặt" });
+        await page.click({ role: "button", name: "Lịch chạy", within: tabs });
+        await page.click(button("Tạo lịch"));
+        await page.fill(box("Tên lịch"), "Kiểm tra hằng ngày");
+        await page.fill(box("Việc giao cho agent"), "Chạy test rồi báo kết quả.");
+        await page.click(button("Tạo lịch"));
+        await page.waitText("Mỗi ngày lúc 08:00", dialog);
+      });
+
+      await page.step("Sửa tên lịch", async () => {
+        await page.click({ role: "button", name: "Sửa", within: schedule });
+        await page.fill(box("Tên lịch"), "Kiểm tra buổi sáng");
+        await page.click(button("Lưu lịch"));
+        await page.waitText("Kiểm tra buổi sáng", schedule);
+      });
+
+      await page.step("Chạy ngay thì thấy kết quả và lối vào hội thoại", async () => {
+        await page.click({ role: "button", name: "Chạy ngay", within: schedule });
+        await page.waitElement({ role: "button", name: "Xem hội thoại", within: schedule });
+        await page.waitText("Lần trước xong", schedule);
+      });
+
+      await page.step("Tạm dừng rồi xóa lịch", async () => {
+        await page.click({ role: "switch", name: "Tạm dừng lịch Kiểm tra buổi sáng", within: dialog });
+        await page.waitElement({ role: "switch", name: "Bật lịch Kiểm tra buổi sáng", within: dialog });
+        await page.click({ role: "button", name: "Xóa", within: schedule });
+        await page.click({ role: "button", name: "Xóa hẳn", within: schedule });
+        await page.waitGone(schedule);
+      });
+
+      await page.step("Thêm rồi xóa một ghi nhớ", async () => {
+        await page.click({ role: "button", name: "Bộ nhớ", within: tabs });
+        await page.fill(box("Điều agent cần nhớ"), "Luôn chạy test bằng bun.");
+        await page.click(button("Thêm ghi nhớ"));
+        const row: Query = { role: "listitem", textContains: "Luôn chạy test bằng bun.", within: dialog };
+        await page.waitElement(row);
+        await page.click({ role: "button", name: "Xóa", within: row });
+        await page.click({ role: "button", name: "Xóa hẳn", within: row });
+        await page.waitGone(row);
+      });
+
+      await page.step("Mục Hook liệt kê hook đang có", async () => {
+        await page.click({ role: "button", name: "Hook", within: tabs });
+        await page.waitText("Trước khi agent dùng công cụ", dialog);
+        expect(await page.queryOne({ role: "alert", within: dialog })).toBeNull();
       });
     }));
 
