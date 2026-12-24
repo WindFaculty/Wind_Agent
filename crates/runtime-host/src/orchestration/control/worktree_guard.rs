@@ -8,7 +8,6 @@ use windagent_protocol::v3::{ErrorCode, OrchDispatch, SessionId, WorkspaceId, Wo
 
 use super::super::lifecycle::LifecycleError;
 use crate::base::Base;
-use crate::orchestration::Orchestrator;
 
 /// Workspace the run's coordinator session is recorded in: the workspace id
 /// worker sessions of the run log as their owner (durable index row).
@@ -36,7 +35,7 @@ pub(super) async fn coordinator_workspace_id(
 /// Checks that the worker's own worktree checkout still exists and belongs to
 /// its run's workspace before a paused worktree worker continues.
 pub(super) fn validate_worktree_resume(
-    state: &Orchestrator,
+    state: &crate::vm::Machines,
     dispatch: &OrchDispatch,
     workspace_id: &WorkspaceId,
 ) -> Result<(), LifecycleError> {

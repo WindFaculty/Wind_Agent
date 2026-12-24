@@ -1825,7 +1825,7 @@ fn tool_running_summary(name: &str, args: &Value) -> String {
 
 async fn run_tool(
     service: &Arc<AssistantService>,
-    state: &Arc<Orchestrator>,
+    state: &crate::vm::Machines,
     cmd_tx: &mpsc::Sender<LiveCommand>,
     call: &IncomingToolCall,
 ) -> Result<(String, Value), String> {

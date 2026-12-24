@@ -300,7 +300,7 @@ fn active_state(row: &WorktreeRow) -> bool {
     matches!(row.state, WorktreeState::Creating | WorktreeState::Merging)
 }
 
-fn run_in_use(state: &Runs, row: &WorktreeRow) -> bool {
+fn run_in_use(state: &crate::vm::Machines, row: &WorktreeRow) -> bool {
     let Some(run_id) = &row.run_id else {
         return false;
     };
@@ -320,7 +320,7 @@ fn run_in_use(state: &Runs, row: &WorktreeRow) -> bool {
         })
 }
 
-fn is_in_use(state: &Runs, row: &WorktreeRow) -> bool {
+fn is_in_use(state: &crate::vm::Machines, row: &WorktreeRow) -> bool {
     active_state(row) || run_in_use(state, row) || orch_in_use(&state.work, &row.worktree_id)
 }
 
@@ -331,7 +331,11 @@ fn main_root(state: &crate::sessions::Sessions, row: &WorktreeRow) -> Option<Pat
     Some(PathBuf::from(record.root))
 }
 
-async fn inspect_row(state: &Runs, row: &WorktreeRow, now_ms: u64) -> WorktreeListEntry {
+async fn inspect_row(
+    state: &crate::vm::Machines,
+    row: &WorktreeRow,
+    now_ms: u64,
+) -> WorktreeListEntry {
     let path = PathBuf::from(&row.path);
     let exists = std::fs::symlink_metadata(&path).is_ok();
     let size = if exists {
@@ -460,7 +464,7 @@ fn prune_previews(previews: &mut HashMap<String, CleanupPreview>, now_ms: u64) {
 
 /// `worktree/list`: every registry row with age, size, Git state and source.
 pub async fn list_worktrees(
-    state: &Arc<Runs>,
+    state: &crate::vm::Machines,
     params: WorktreeListParams,
 ) -> Result<WorktreeListResult, ErrorCode> {
     let rows = state

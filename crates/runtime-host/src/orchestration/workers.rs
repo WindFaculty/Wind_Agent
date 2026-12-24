@@ -2976,7 +2976,7 @@ fn saved_worktree_snapshot(
 }
 
 async fn existing_worktree_to_reuse(
-    state: &Arc<Orchestrator>,
+    state: &crate::vm::Machines,
     worktree_id: Option<&str>,
     before_task_id: Option<&str>,
     accept_leftover: bool,

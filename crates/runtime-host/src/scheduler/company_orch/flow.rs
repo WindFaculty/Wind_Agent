@@ -820,7 +820,7 @@ pub(crate) async fn after_dispatch(
 }
 
 async fn handle_synthesis_done(
-    state: &Arc<Schedules>,
+    state: &crate::orchestration::Orchestrator,
     mut meta: CompanyTaskMeta,
     _dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1065,7 +1065,7 @@ async fn handle_synthesis_done(
 }
 
 async fn handle_work_done(
-    state: &Arc<Schedules>,
+    state: &crate::orchestration::Orchestrator,
     mut meta: CompanyTaskMeta,
     dispatch: &OrchDispatch,
     outcome: OrchOutcome,

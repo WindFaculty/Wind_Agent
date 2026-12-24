@@ -1,14 +1,12 @@
 //! Throwing away the worktree of a run or a worker.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::v3::{WorkspaceId, WorktreeState};
 use windagent_store::now_ms;
 
-use super::Runs;
 use crate::work::runs::RunRow;
 
 pub(crate) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
@@ -26,7 +24,7 @@ pub(crate) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
 /// Discards one registry worktree: git removal, directory deletion, and the
 /// registry row moves to `discarded` (DES-G5-307 deliberate path).
 pub(crate) async fn discard_worktree_by_id(
-    state: &Arc<Runs>,
+    state: &crate::vm::Machines,
     worktree_id: &str,
 ) -> Result<(), String> {
     let Some(row) = state
@@ -106,7 +104,10 @@ pub(crate) async fn discard_worktree_by_id(
 }
 
 /// Discards the worktree owned by a run row, if any (retry/decide paths).
-pub(crate) async fn discard_run_worktree(state: &Arc<Runs>, run: &RunRow) -> Result<(), String> {
+pub(crate) async fn discard_run_worktree(
+    state: &crate::vm::Machines,
+    run: &RunRow,
+) -> Result<(), String> {
     match &run.worktree_id {
         Some(worktree_id) => discard_worktree_by_id(state, worktree_id).await,
         None => Ok(()),

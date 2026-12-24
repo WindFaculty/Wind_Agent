@@ -68,7 +68,7 @@ pub struct ReassignOutcome {
     pub task: OrchTask,
 }
 
-fn runtime_enabled(state: &Orchestrator) -> Result<(), LifecycleError> {
+fn runtime_enabled(state: &crate::runs::Runs) -> Result<(), LifecycleError> {
     if state.orchestration_runtime_enabled() {
         Ok(())
     } else {
