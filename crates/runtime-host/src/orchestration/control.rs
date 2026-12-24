@@ -32,14 +32,17 @@ use super::tokens::{self, WorkerToken};
 use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
 use crate::orchestration::Orchestrator;
-use windagent_run::{ParallelSlots, SlotKey};
+use crate::vm::session::VmSessionManager;
 use crate::work::WorkStore;
 use crate::work::orchestration::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,
-    fetch_orch_task, orch_dispatch_parent, set_worker_activity, set_worker_paused, to_i64,
-    worker_is_paused,
+    fetch_orch_task, fetch_orch_worker_meta, orch_dispatch_parent, set_worker_activity,
+    set_worker_paused, to_i64, worker_is_paused,
 };
+use windagent_run::{ParallelSlots, SlotKey};
 
+/// Runner built into this program.
+const INTERNAL: &str = "internal";
 /// Activity line of a paused worker (same wording as the v4 mock).
 pub const PAUSED_ACTIVITY: &str = "Tạm dừng theo yêu cầu của bạn";
 /// Activity line right after resume, before the next turn starts.
@@ -398,11 +401,6 @@ pub async fn reassign_worker(
     {
         return Err(LifecycleError::invalid_params("runner must not be empty"));
     }
-    if let Some(OrchWorkerPlace::Vm { .. }) = &input.place {
-        return Err(LifecycleError::invalid_params(
-            "place vm is not supported: host workers only run on the host",
-        ));
-    }
     let store = &state.work;
     let old = store
         .get_orch_dispatch(&input.worker_id)
@@ -413,7 +411,7 @@ pub async fn reassign_worker(
     ensure_latest_dispatch(store, &old)?;
     let agent = match input.runner.as_deref().map(str::trim) {
         Some(runner) => {
-            if runner != "internal" {
+            if runner != INTERNAL {
                 if !super::service::valid_external_agent(runner) {
                     return Err(LifecycleError::invalid_params(format!(
                         "runner không hỗ trợ: {runner}; dùng internal, codex, claude_code hoặc acp:<name>"
@@ -429,10 +427,15 @@ pub async fn reassign_worker(
         }
         None => old.worker.agent.clone(),
     };
-    let model_ref = input
-        .model_ref
-        .clone()
-        .or_else(|| old.worker.model_ref.clone());
+    let vm_name = worker_place(state, &old, &agent, input.place.as_ref())?;
+    let next = NextWorker {
+        agent,
+        model_ref: input
+            .model_ref
+            .clone()
+            .or_else(|| old.worker.model_ref.clone()),
+        vm_name,
+    };
     let threshold = state
         .settings_snapshot()
         .effective_circuit_breaker_failures();
@@ -461,12 +464,12 @@ pub async fn reassign_worker(
                         old.id, settled.state, settled.worker.state
                     )));
                 }
-                finish_reassignment(state, settled, agent, model_ref, now).await
+                finish_reassignment(state, settled, next, now).await
             } else if store
                 .with_conn(|conn| worker_is_paused(conn, &old.id))
                 .map_err(LifecycleError::from)?
             {
-                finish_reassignment(state, old, agent, model_ref, now).await
+                finish_reassignment(state, old, next, now).await
             } else {
                 Err(LifecycleError::lifecycle_conflict(format!(
                     "worker {} has no live runner; its state is uncertain",
@@ -475,7 +478,7 @@ pub async fn reassign_worker(
             }
         }
         (OrchDispatchState::Pending, OrchWorkerState::Starting) => {
-            finish_reassignment(state, old, agent, model_ref, now).await
+            finish_reassignment(state, old, next, now).await
         }
         (OrchDispatchState::Failed, _) => {
             let task = store
@@ -490,13 +493,77 @@ pub async fn reassign_worker(
                     task.id, task.state
                 )));
             }
-            finish_reassignment(state, old, agent, model_ref, now).await
+            finish_reassignment(state, old, next, now).await
         }
         (state_now, worker_now) => Err(LifecycleError::lifecycle_conflict(format!(
             "worker {} is {state_now:?}/{worker_now:?} and cannot be reassigned",
             old.id
         ))),
     }
+}
+
+/// Who takes the task over, and where they run.
+struct NextWorker {
+    agent: String,
+    model_ref: Option<ModelRef>,
+    vm_name: Option<String>,
+}
+
+/// The shared VM the next worker runs in, `None` for the host. An omitted
+/// place keeps the old one unless the new runner cannot follow it there.
+fn worker_place(
+    state: &Orchestrator,
+    old: &OrchDispatch,
+    agent: &str,
+    asked: Option<&OrchWorkerPlace>,
+) -> Result<Option<String>, LifecycleError> {
+    let refused = |reason: &str| LifecycleError {
+        code: Box::new(ErrorCode::CapabilityNotNegotiated),
+        message: reason.to_owned(),
+    };
+    let vm_name = match asked {
+        Some(OrchWorkerPlace::Host) => return Ok(None),
+        Some(OrchWorkerPlace::Vm { vm_id }) => vm_id.clone(),
+        None => {
+            let kept = state
+                .work
+                .with_conn(|conn| fetch_orch_worker_meta(conn, &old.id))
+                .map_err(LifecycleError::from)?
+                .and_then(|meta| meta.vm_name);
+            match kept {
+                Some(vm_name) if agent == INTERNAL => vm_name,
+                _ => return Ok(None),
+            }
+        }
+    };
+    let settings = state.settings_snapshot();
+    if vm_name != VmSessionManager::default_vm_name(&settings) {
+        return Err(refused("Worker chỉ chạy được trong máy ảo dùng chung."));
+    }
+    if agent != INTERNAL {
+        return Err(refused(
+            "Trong máy ảo chỉ chạy được worker nội bộ; hãy chọn trình chạy nội bộ.",
+        ));
+    }
+    if old.worker.kind.as_deref() == Some("desktop") {
+        return Err(refused(
+            "Worker điều khiển màn hình của máy này không chạy trong máy ảo được.",
+        ));
+    }
+    let company = state
+        .work
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, old.task_id.as_str()))
+        .map_err(LifecycleError::from)?;
+    if company.is_some() {
+        return Err(refused("Việc của công ty chưa chạy trong máy ảo được."));
+    }
+    if !VmSessionManager::shared_sessions_enabled(&settings) {
+        return Err(refused("Máy ảo dùng chung đang tắt trong cài đặt."));
+    }
+    if let windagent_vm::runtime::ProbeResult::Unavailable(reason) = state.vm.probe() {
+        return Err(refused(&reason));
+    }
+    Ok(Some(vm_name))
 }
 
 /// Moves a `dispatched` worker to `stopping` (normal stop transition).
@@ -545,8 +612,7 @@ struct Replacement {
 async fn finish_reassignment(
     state: &Arc<Orchestrator>,
     old: OrchDispatch,
-    agent: String,
-    model_ref: Option<ModelRef>,
+    next: NextWorker,
     now: SafeU64,
 ) -> Result<ReassignOutcome, LifecycleError> {
     let takeover = match (old.state, old.worker.state) {
@@ -565,7 +631,7 @@ async fn finish_reassignment(
     let store = &state.work;
     let replacement = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        match finish_reassignment_tx(&tx, &old.id, takeover, agent, model_ref, now) {
+        match finish_reassignment_tx(&tx, &old.id, takeover, next, now) {
             Ok(replacement) => {
                 tx.commit()?;
                 Ok(Ok(replacement))
@@ -601,8 +667,7 @@ fn finish_reassignment_tx(
     tx: &Transaction<'_>,
     old_id: &OrchDispatchId,
     takeover: Takeover,
-    agent: String,
-    model_ref: Option<ModelRef>,
+    next: NextWorker,
     now: SafeU64,
 ) -> Result<Replacement, LifecycleError> {
     let previous = fetch_orch_dispatch(tx, old_id)?
@@ -686,12 +751,13 @@ fn finish_reassignment_tx(
     }
     let parent = orch_dispatch_parent(tx, &previous.id)?;
     let spec = WorkerSpec {
-        agent,
-        model_ref,
+        agent: next.agent,
+        model_ref: next.model_ref,
         effort: previous.worker.effort.clone(),
         kind: previous.worker.kind.clone(),
         isolation: previous.worker.isolation,
         worktree_id: previous.worker.worktree_id.clone(),
+        vm_name: next.vm_name,
     };
     let (mut dispatch, token) = commands::start_dispatch_tx(
         tx,

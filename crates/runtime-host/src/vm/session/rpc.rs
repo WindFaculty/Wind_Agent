@@ -28,6 +28,7 @@ impl ActiveRpcClient {
     pub(super) fn start(
         conn: GuestConnection,
         on_notify: Arc<dyn Fn(String, Value) -> BoxFuture<'static, ()> + Send + Sync>,
+        on_lost: BoxFuture<'static, ()>,
     ) -> Arc<Self> {
         let pending: Arc<PendingRpcMap> = Arc::new(StdMutex::new(HashMap::new()));
         let pending_bg = Arc::clone(&pending);
@@ -129,6 +130,7 @@ impl ActiveRpcClient {
                 }
             }
             fail_all_pending(&pending_bg, "Kênh đọc guest-runtime đã đóng");
+            on_lost.await;
         });
 
         Arc::new(Self {
@@ -198,6 +200,16 @@ impl ActiveRpcClient {
 
         serde_json::from_value(response)
             .map_err(|error| format!("Phản hồi RPC {method} sai định dạng: {error}"))
+    }
+
+    /// Tiến trình ở đầu kia không còn (máy ảo đã tắt, tiến trình đã thoát) và
+    /// phía host đã dọn xong phần của nó.
+    pub(super) fn is_gone(&self) -> bool {
+        self.reader_task
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_none_or(JoinHandle::is_finished)
     }
 
     pub(super) fn abort_reader(&self) {

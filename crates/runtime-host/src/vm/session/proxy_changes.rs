@@ -127,6 +127,13 @@ impl VmSessionProxy {
     /// (giữ thư mục `/agents/<sid>` để `cleanup_finished` dọn sau theo Q-G7-18)
     /// → thu hồi lease gateway.
     pub async fn close(&self, graceful: bool) -> Result<(), String> {
+        let stopped = self.stop(graceful).await;
+        let _ = self.update_meta(|meta| meta.closed = true);
+        stopped
+    }
+
+    /// Tắt tiến trình guest nhưng giữ phiên để chạy tiếp về sau.
+    pub async fn stop(&self, graceful: bool) -> Result<(), String> {
         let client = self.rpc.lock().await.take();
         if let Some(client) = client {
             let _ = client
@@ -138,6 +145,7 @@ impl VmSessionProxy {
                 .await;
             client.abort_reader();
         }
+        self.end_open_turns().await;
         let detach_res = self
             .transport
             .detach_session(self.session_id.as_str(), false)
@@ -145,10 +153,7 @@ impl VmSessionProxy {
         if let Some(lease) = self.lease.lock().await.take() {
             lease.release().await;
         }
-        let _ = self.update_meta(|meta| {
-            meta.closed = true;
-            meta.exec_id = None;
-        });
+        let _ = self.update_meta(|meta| meta.exec_id = None);
         detach_res
     }
 

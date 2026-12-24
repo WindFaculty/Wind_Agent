@@ -156,6 +156,7 @@ fn lifecycle_error(error: LifecycleError) -> ApiError {
             ErrorCode::InvalidState,
             "Worker không ở trạng thái cho phép việc này.",
         ),
+        v3::ErrorCode::CapabilityNotNegotiated => error::unsupported("place", &message),
         v3::ErrorCode::PolicyDenied => ApiError::new(
             ErrorCode::PolicyDenied,
             "Việc này đang bị tắt trong cài đặt.",
@@ -719,14 +720,6 @@ async fn worker_reassign(
     bridge: &Bridge,
     params: OrchestrationWorkerReassignParams,
 ) -> Result<OrchestrationWorker> {
-    if let Some(place) = &params.place
-        && !matches!(place, WorkerPlace::Host)
-    {
-        return Err(error::unsupported(
-            "place",
-            "Worker mới chỉ chạy trên máy này.",
-        ));
-    }
     if let Some(runner) = &params.runner
         && runner.trim().is_empty()
     {

@@ -15,6 +15,7 @@ use windagent_agent_api::guest::{
     METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
     METHOD_TURN_STEER,
 };
+use windagent_agent_api::guest_worker::{METHOD_HOST_REPLY, METHOD_WORKER_BIND};
 
 use crate::runtime::GuestRuntime;
 use crate::transport::{ERR_INVALID_REQUEST, ERR_METHOD_NOT_FOUND, ERR_PARSE, RpcError, RpcWriter};
@@ -117,6 +118,15 @@ async fn dispatch(
             let p = parse_params(params)?;
             let out = runtime.initialize(p).await?;
             to_value(serde_json::to_value(out))
+        }
+        METHOD_WORKER_BIND => {
+            let p = parse_params(params)?;
+            let out = runtime.worker_bind(p).await?;
+            to_value(serde_json::to_value(out))
+        }
+        METHOD_HOST_REPLY => {
+            let p = parse_params(params)?;
+            to_value(serde_json::to_value(runtime.host_reply(p)))
         }
         METHOD_TURN_START => {
             let p = parse_params(params)?;

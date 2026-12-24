@@ -11499,7 +11499,7 @@
         },
         "place": {
           "$ref": "#/$defs/WorkerPlace",
-          "description": "New place; omitted keeps the current place."
+          "description": "New place; omitted keeps the current place. In a VM only the shared one\nand the runner `internal` work; anything else is `unsupported`."
         },
         "runner": {
           "description": "New runner, such as `codex` or `acp:<name>`; omitted keeps the current one.",

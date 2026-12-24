@@ -112,6 +112,12 @@ pub(super) async fn load(
         .settings_snapshot()
         .effective_orchestration_max_depth();
     let depth = u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX);
+    let vm_name = store
+        .with_conn(|conn| crate::work::orchestration::fetch_orch_worker_meta(conn, &dispatch_id))
+        .map_err(store_msg)?
+        .and_then(|meta| meta.vm_name);
+    // Trong máy ảo worker không giao việc tiếp cho worker khác.
+    let max_depth = if vm_name.is_some() { depth } else { max_depth };
     let background_settings = state
         .settings_snapshot()
         .background
@@ -131,6 +137,7 @@ pub(super) async fn load(
     run.main_workspace = Some(main_workspace);
     run.main_workspace_id = Some(main_workspace_id);
     run.log_dir = log_dir;
+    run.vm_name = vm_name;
     run.depth = depth;
     run.max_depth = max_depth;
     run.cap_turns = cap_turns;

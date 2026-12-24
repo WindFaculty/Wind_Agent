@@ -484,6 +484,15 @@ const SCENARIOS: Scenario[] = [
       await worker.resume({ worker_id });
       await until(() => screen.worker(worker_id).state !== "paused", "tiếp tục");
 
+      for (const refused of [
+        { place: { type: "vm", vm_id: "may-khac" } },
+        { runner: "codex", place: { type: "vm", vm_id: "default" } },
+      ] as const) {
+        await expect(
+          worker.reassign({ worker_id: second.worker_id, ...refused }),
+        ).rejects.toMatchObject({ code: "unsupported", details: { field: "place" } });
+      }
+
       const model_ref = { provider_id: first.model_ref.provider_id, model_id: "other-model" };
       const next = await worker.reassign({ worker_id: second.worker_id, model_ref });
       expect(next).toMatchObject({ task_id: second.task_id, runner: second.runner, model_ref });

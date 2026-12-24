@@ -579,6 +579,7 @@ pub(crate) async fn dispatch_from_heartbeat(
                         kind: None,
                         isolation: profile.isolation,
                         worktree_id,
+                        vm_name: None,
                     };
                     let (dispatch, token) =
                         commands::start_dispatch_tx(&tx, &task.id, spec, 1, None, now_s)

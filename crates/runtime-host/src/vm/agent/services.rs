@@ -650,6 +650,10 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(session_id);
+        self.gui_waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
         self.display.unregister_session(session_id).await;
         self.clear_disk_cache(vm);
         Ok(())

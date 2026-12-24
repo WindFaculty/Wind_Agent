@@ -16,6 +16,7 @@ pub struct VmSessionProxyInit {
     pub pack_manifest: PackManifest,
     pub auto_import_on_turn_end: bool,
     pub gui_enabled: bool,
+    pub worker: bool,
 }
 
 /// Proxy phía host cho MỘT phiên chạy trong máy ảo dùng chung.
@@ -36,12 +37,26 @@ pub struct VmSessionProxy {
     pub(super) preview_cache: StdMutex<Option<(u64, std::time::Instant, Vec<VmFileChange>)>>,
     pub(super) import_lock: Mutex<()>,
     pub(super) auto_import_on_turn_end: bool,
+    pub(super) last_turn: LastTurn,
 }
 
 impl VmSessionProxy {
     /// Khởi tạo phiên mới trên `transport`: spawn `guest-runtime serve`, gọi
     /// `initialize { resume: false }` và lưu metadata bền.
     pub async fn start_new(
+        transport: Arc<dyn GuestRuntimeTransport>,
+        init: VmSessionProxyInit,
+    ) -> Result<Arc<Self>, String> {
+        let meta_path = metadata_path_for(init.session.log_path());
+        let started = Self::start_process(transport, init).await;
+        if started.is_err() {
+            // Phiên sẽ chạy nơi khác: đừng để lại dấu vết rằng nó thuộc máy ảo.
+            let _ = std::fs::remove_file(meta_path);
+        }
+        started
+    }
+
+    async fn start_process(
         transport: Arc<dyn GuestRuntimeTransport>,
         init: VmSessionProxyInit,
     ) -> Result<Arc<Self>, String> {
@@ -58,6 +73,7 @@ impl VmSessionProxy {
             pack_manifest: init.pack_manifest,
             closed: false,
             gui_enabled: init.gui_enabled,
+            worker: init.worker,
         };
         save_proxy_metadata(&meta_path, &initial_meta)?;
 
@@ -77,6 +93,7 @@ impl VmSessionProxy {
             preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
             auto_import_on_turn_end: init.auto_import_on_turn_end,
+            last_turn: LastTurn::default(),
         });
 
         let conn = proxy.transport.spawn_serve(session_id.as_str()).await?;
@@ -141,7 +158,6 @@ impl VmSessionProxy {
             return Err(format!("Phiên máy ảo dùng chung {session_id} đã đóng."));
         }
         let vm_name = saved.vm_name.clone();
-        let last_acked_seq = saved.last_acked_seq;
         let saved_exec_id = saved.exec_id.clone();
         let model_ref = saved.model_ref.clone();
 
@@ -161,9 +177,10 @@ impl VmSessionProxy {
             preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
             auto_import_on_turn_end,
+            last_turn: LastTurn::default(),
         });
 
-        let client = Self::connect_reattach_client(
+        let (client, respawned) = Self::connect_reattach_client(
             &proxy,
             &session,
             &session_id,
@@ -184,7 +201,7 @@ impl VmSessionProxy {
             .call(
                 METHOD_EVENTS_SINCE,
                 &GuestEventsSinceParams {
-                    seq: SafeU64::saturating(last_acked_seq),
+                    seq: SafeU64::saturating(proxy.last_acked_seq()),
                 },
                 RPC_CALL_TIMEOUT,
             )
@@ -205,6 +222,10 @@ impl VmSessionProxy {
                     completed_turns.push(turn_id);
                 }
             }
+        }
+
+        if respawned {
+            proxy.end_open_turns().await;
         }
 
         // Nếu trong lúc host đóng có lượt đã hoàn tất, tự kiểm tra và tạo ChangeSet chờ duyệt.
@@ -241,6 +262,14 @@ impl VmSessionProxy {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .gui_enabled
+    }
+
+    #[must_use]
+    pub(super) fn is_worker(&self) -> bool {
+        self.meta
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .worker
     }
 
     /// Bật/tắt công cụ GUI trong guest-runtime (`session/set_gui`).
@@ -365,11 +394,58 @@ impl VmSessionProxy {
                                 proxy.take_activity(activity);
                             }
                         }
+                        NOTIFY_HOST_CALL => {
+                            if let Ok(call) = serde_json::from_value(params) {
+                                proxy.answer_host_call(call);
+                            }
+                        }
                         _ => {}
                     }
                 })
             });
-        ActiveRpcClient::start(conn, on_notify)
+        let weak = Arc::downgrade(self);
+        let on_lost = Box::pin(async move {
+            if let Some(proxy) = weak.upgrade() {
+                proxy.end_open_turns().await;
+            }
+        });
+        ActiveRpcClient::start(conn, on_notify, on_lost)
+    }
+
+    /// Lượt đang chạy trong một tiến trình đã mất thì không bao giờ tự báo xong.
+    pub(super) async fn end_open_turns(&self) {
+        let ended = match self.session.interrupt_open_turns().await {
+            Ok(ended) => ended,
+            Err(error) => {
+                eprintln!(
+                    "windagent-runtime-host: không kết thúc được lượt dở của phiên {}: {error}",
+                    self.session_id
+                );
+                return;
+            }
+        };
+        if let Some(workspace) = &self.workspace_actor {
+            for turn_id in &ended {
+                workspace.end_turn(turn_id).await;
+            }
+        }
+        if let Some(turn_id) = ended.into_iter().next_back() {
+            self.turn_was_ended(TurnOutcome {
+                turn_id,
+                state: TurnState::Interrupted,
+                stop_reason: "interrupted".to_owned(),
+                error: Some("Máy ảo dùng chung đã tắt giữa lượt.".to_owned()),
+            });
+        }
+    }
+
+    /// Kết nối tới tiến trình trong máy ảo đã mất; phải gắn lại mới dùng tiếp được.
+    pub(crate) async fn is_gone(&self) -> bool {
+        self.rpc
+            .lock()
+            .await
+            .as_ref()
+            .is_none_or(|client| client.is_gone())
     }
 
     /// Ghi việc agent làm trong guest theo đúng đường của các phiên khác: thao
@@ -446,24 +522,41 @@ impl VmSessionProxy {
 
         let mut completed_turn: Option<TurnId> = None;
         let mut ended_any_turn: Option<TurnId> = None;
+        let mut outcome: Option<TurnOutcome> = None;
 
         match event {
             GuestJournalEvent::SessionUpdate(ev) => {
                 let mut update = ev.notification.update;
                 self.rewrite_guest_provider_in_update(&mut update);
                 if let SessionUpdate::TurnCompleted {
-                    ref turn_id, state, ..
+                    ref turn_id,
+                    state,
+                    ref stop_reason,
+                    ref error,
+                    ..
                 } = update
                 {
+                    outcome = Some(TurnOutcome {
+                        turn_id: turn_id.clone(),
+                        state,
+                        stop_reason: stop_reason.clone(),
+                        error: error.clone(),
+                    });
                     ended_any_turn = Some(turn_id.clone());
                     if state == TurnState::Completed {
                         completed_turn = Some(turn_id.clone());
                     }
                 }
-                self.session
-                    .ingest_external_update(update, None)
-                    .await
-                    .map_err(|error| format!("ingest_external_update lỗi: {error}"))?;
+                // Lượt host đã kết thúc khi mất kết nối thì không kết thúc lần nữa.
+                let already_ended = ended_any_turn.as_ref().is_some_and(|turn_id| {
+                    matches!(self.session.turn(turn_id), Ok(Some(turn)) if turn.is_terminal())
+                });
+                if !already_ended {
+                    self.session
+                        .ingest_external_update(update, None)
+                        .await
+                        .map_err(|error| format!("ingest_external_update lỗi: {error}"))?;
+                }
             }
             GuestJournalEvent::WorkspaceUpdate(_ev) => {
                 // Sự kiện workspace bên trong guest không ghi đè workspace host;
@@ -481,6 +574,9 @@ impl VmSessionProxy {
             && let Some(ws_actor) = &self.workspace_actor
         {
             ws_actor.end_turn(&turn_id).await;
+        }
+        if let Some(outcome) = outcome {
+            self.turn_was_ended(outcome);
         }
 
         Ok(completed_turn)
@@ -542,9 +638,10 @@ impl VmSessionProxy {
     }
 
     pub(super) async fn active_rpc(&self) -> Result<Arc<ActiveRpcClient>, String> {
-        self.rpc.lock().await.clone().ok_or_else(|| {
+        let client = self.rpc.lock().await.clone();
+        client.filter(|client| !client.is_gone()).ok_or_else(|| {
             format!(
-                "Phiên máy ảo dùng chung {} chưa kết nối RPC",
+                "Phiên {} chưa nối với máy ảo dùng chung (máy đã tắt hoặc tiến trình đã thoát)",
                 self.session_id
             )
         })
@@ -661,6 +758,8 @@ impl VmSessionProxy {
             .await?;
         Ok(res.mode)
     }
+
+    /// Trả kèm `true` khi tiến trình cũ đã mất và phải chạy tiến trình mới.
     async fn connect_reattach_client(
         proxy: &Arc<Self>,
         session: &Arc<Session>,
@@ -669,7 +768,7 @@ impl VmSessionProxy {
         model_ref: ModelRef,
         settings: GuestAgentSettings,
         new_gateway: GuestGatewayConfig,
-    ) -> Result<Arc<ActiveRpcClient>, String> {
+    ) -> Result<(Arc<ActiveRpcClient>, bool), String> {
         let mut reattached_client: Option<Arc<ActiveRpcClient>> = None;
         if let Some(conn) = proxy
             .transport
@@ -699,13 +798,13 @@ impl VmSessionProxy {
         }
 
         let client = match reattached_client {
-            Some(client) => client,
+            Some(client) => (client, false),
             None => {
                 // Tiến trình guest-runtime trước đã kết thúc: khởi động lại với `resume: true`.
                 let conn = proxy.transport.spawn_serve(session_id.as_str()).await?;
                 let client = proxy.attach_connection(conn);
                 let mode = session.mode().ok();
-                let _init: GuestInitializeResult = client
+                let init: GuestInitializeResult = client
                     .call(
                         METHOD_INITIALIZE,
                         &GuestInitializeParams {
@@ -722,7 +821,12 @@ impl VmSessionProxy {
                         RPC_INITIALIZE_TIMEOUT,
                     )
                     .await?;
-                client
+                // Máy tắt đột ngột có thể làm mất phần cuối nhật ký trong guest:
+                // các số thứ tự đó sẽ được dùng lại cho sự kiện mới.
+                proxy.update_meta(|meta| {
+                    meta.last_acked_seq = meta.last_acked_seq.min(init.seq_head.get());
+                })?;
+                (client, true)
             }
         };
         Ok(client)

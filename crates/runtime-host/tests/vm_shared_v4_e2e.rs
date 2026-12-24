@@ -16,6 +16,8 @@
 mod common;
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use common::v4::Client;
@@ -24,9 +26,15 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use windagent_agent_api::guest::decode_base64;
+use windagent_testkit::wait_until_or_panic;
 use windagent_vm::{VmManager, VmRoot};
 
 const VM: &str = "default";
+/// Để lại đúng những gì một lần ngắt đột ngột để lại: tệp đã cài mà rỗng, và
+/// chưa có dấu là mọi thứ đã xuống đĩa.
+const CUT_OFF: &str = "rm -f /opt/windagent/gui-installed; \
+    for f in /etc/xdg/openbox/rc.xml /opt/cua-driver/cua-driver; do rm -f $f; : > $f; done; \
+    chmod +x /opt/cua-driver/cua-driver; sync; echo wa-cut-off";
 /// Lần đầu máy phải tải và cài gói màn hình.
 const INSTALL: Duration = Duration::from_secs(1200);
 
@@ -128,37 +136,131 @@ fn first_bytes(url: &str) -> String {
         })
 }
 
+fn ask(client: &mut Client, session_id: &str, text: &str) {
+    until_ok(
+        client,
+        "turn.start",
+        &json!({
+            "session_id": session_id,
+            "content": [{ "type": "text", "text": text }],
+        }),
+        Duration::from_secs(120),
+    );
+}
+
+/// Nhật ký của phiên, mới nhất trước, ngay khi có dòng cần tìm.
+fn activities(
+    client: &mut Client,
+    session_id: &str,
+    wanted: impl Fn(&Value) -> bool,
+) -> Vec<Value> {
+    let deadline = Instant::now() + Duration::from_secs(180);
+    loop {
+        let listed = client.call(
+            "vm.activity.list",
+            json!({ "vm_id": VM, "session_id": session_id }),
+        );
+        let items = listed["items"].as_array().cloned().expect("items");
+        if items.iter().any(&wanted) {
+            return items;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "không thấy dòng cần tìm: {listed}"
+        );
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// Hồ sơ của một host có máy ảo dùng chung riêng, xóa cùng máy khi xong.
+struct SharedVm {
+    // Máy phải tắt trước khi thư mục hồ sơ chứa đĩa của nó bị xóa.
+    _machine: Machine,
+    profile: ProfileFixture,
+    env: [(&'static str, String); 2],
+}
+
+/// Test hỏng thì in phần cuối nhật ký các phiên trước khi hồ sơ bị xóa.
+impl Drop for SharedVm {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let years = std::fs::read_dir(self.profile.root().join("sessions"));
+        let logs = years
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|year| std::fs::read_dir(year.path()).ok())
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|end| end == "jsonl"));
+        for log in logs {
+            eprintln!("[E2E] {}", log.display());
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            let lines: Vec<&str> = text
+                .lines()
+                .filter(|line| {
+                    ["\"sync\"", "context_breakdown", "_delta\"", "checkpoint_"]
+                        .iter()
+                        .all(|noise| !line.contains(noise))
+                })
+                .collect();
+            for line in lines.iter().rev().take(16).rev() {
+                eprintln!("  {}", line.chars().take(900).collect::<String>());
+            }
+        }
+    }
+}
+
+impl SharedVm {
+    fn prepare(settings_on_top: Value) -> Self {
+        let env = ["WINDAGENT_GUESTD_BIN", "WINDAGENT_GUEST_RUNTIME_BIN"]
+            .map(|name| (name, binary(name)));
+        let pkg = std::env::var("WINDAGENT_VM_G6_PKG")
+            .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g8".to_owned());
+        let profile = ProfileFixture::new();
+        let data_root = profile.root().join("vm-data");
+        std::fs::create_dir_all(&data_root).expect("vm data");
+        let machine = Machine(VmRoot::with_runtime_root(
+            data_root.clone(),
+            PathBuf::from(&pkg),
+        ));
+        let mut settings =
+            serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
+                .expect("settings");
+        settings["vm"] = json!({
+            "processors": 2, "ram_mib": 4096, "scratch_gib": 8, "root_workload": true,
+            "network": "default", "gui": true,
+            "data_root": data_root, "runtime_root": pkg,
+        });
+        settings["agent_vm"] = json!({
+            "processors": 2, "memory_mib": 4096, "disk_gib": 8, "vm_name": VM,
+            "shared_sessions": true, "autoscale_cpu": false, "autoscale_memory": false,
+        });
+        for (name, value) in settings_on_top.as_object().expect("settings") {
+            settings[name] = value.clone();
+        }
+        let config = profile.root().join("config");
+        std::fs::create_dir_all(&config).expect("config");
+        std::fs::write(config.join("settings.json"), settings.to_string()).expect("settings.json");
+        Self {
+            _machine: machine,
+            profile,
+            env,
+        }
+    }
+
+    fn open(&self, log: &str) -> Client {
+        Client::open_logged(&self.profile, &self.env, &std::env::temp_dir().join(log)).0
+    }
+}
+
 #[test]
 #[ignore = "E2E WHP thật: cần Hypervisor Platform, gói pkg-g8, WINDAGENT_GUESTD_BIN và WINDAGENT_GUEST_RUNTIME_BIN"]
-fn may_dung_chung_co_nhat_ky_so_lieu_va_man_hinh_theo_phien() {
-    let env =
-        ["WINDAGENT_GUESTD_BIN", "WINDAGENT_GUEST_RUNTIME_BIN"].map(|name| (name, binary(name)));
-    let pkg = std::env::var("WINDAGENT_VM_G6_PKG")
-        .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g8".to_owned());
-
-    let profile = ProfileFixture::new();
-    let data_root = profile.root().join("vm-data");
-    std::fs::create_dir_all(&data_root).expect("vm data");
-    let _machine = Machine(VmRoot::with_runtime_root(
-        data_root.clone(),
-        PathBuf::from(&pkg),
-    ));
-    let mut settings =
-        serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
-            .expect("settings");
-    settings["vm"] = json!({
-        "processors": 2, "ram_mib": 4096, "scratch_gib": 8, "root_workload": true,
-        "network": "default", "gui": true,
-        "data_root": data_root, "runtime_root": pkg,
-    });
-    settings["agent_vm"] = json!({
-        "processors": 2, "memory_mib": 4096, "disk_gib": 8, "vm_name": VM,
-        "shared_sessions": true, "autoscale_cpu": false, "autoscale_memory": false,
-    });
-    let config = profile.root().join("config");
-    std::fs::create_dir_all(&config).expect("config");
-    std::fs::write(config.join("settings.json"), settings.to_string()).expect("settings.json");
-
+fn may_dung_chung_co_nhat_ky_so_lieu_man_hinh_va_tu_sua_goi_hong() {
+    let shared = SharedVm::prepare(json!({}));
     let mock = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "run_command",
@@ -169,11 +271,22 @@ fn may_dung_chung_co_nhat_ky_so_lieu_va_man_hinh_theo_phien() {
             json!({ "action": "launch_app", "app": "zenity", "args": ["--info", "--text=Xin chào"] }),
         )]),
         MockStep::Text("Đã xong.".to_owned()),
+        MockStep::ToolCalls(vec![tool("run_command", json!({ "command": CUT_OFF }))]),
+        MockStep::Text("Đã làm hỏng.".to_owned()),
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": "test -s /etc/xdg/openbox/rc.xml && cua-driver --version | grep ." }),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "gui_act",
+            json!({ "action": "launch_app", "app": "zenity", "args": ["--info", "--text=Sau khi sửa"] }),
+        )]),
+        MockStep::Text("Đã xong.".to_owned()),
     ]);
-    write_open_catalog(&profile, &[("mock", mock.port)]);
+    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let (mut client, _) = Client::open_with_env(&profile, &env);
+    let mut client = shared.open("windagent-vm-shared-v4-e2e.log");
     let opened = client.call("workspace.open", json!({ "path": workspace.path() }));
     let workspace_id = opened["workspace_id"].clone();
     let created = client.reply_within(
@@ -213,27 +326,10 @@ fn may_dung_chung_co_nhat_ky_so_lieu_va_man_hinh_theo_phien() {
     assert!(banner.starts_with("RFB 003.00"), "{banner:?}");
     eprintln!("[E2E] màn hình của phiên: {}", banner.trim_end());
 
-    client.call(
-        "turn.start",
-        json!({
-            "session_id": session_id,
-            "content": [{ "type": "text", "text": "Chạy lệnh rồi mở ứng dụng." }],
-        }),
-    );
-    let of_session = json!({ "vm_id": VM, "session_id": session_id });
-    let deadline = Instant::now() + Duration::from_secs(180);
-    let items = loop {
-        let listed = client.call("vm.activity.list", of_session.clone());
-        let items = listed["items"].as_array().cloned().expect("items");
-        if items.iter().any(|item| item["kind"] == "launch_app") {
-            break items;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "không có thao tác màn hình: {listed}"
-        );
-        std::thread::sleep(Duration::from_secs(1));
-    };
+    ask(&mut client, &session_id, "Chạy lệnh rồi mở ứng dụng.");
+    let items = activities(&mut client, &session_id, |item| {
+        item["kind"] == "launch_app"
+    });
     eprintln!(
         "[E2E] nhật ký: {}",
         serde_json::to_string_pretty(&items).expect("json")
@@ -277,7 +373,227 @@ fn may_dung_chung_co_nhat_ky_so_lieu_va_man_hinh_theo_phien() {
         assert!(Instant::now() < deadline, "máy dùng chung không có số liệu");
         std::thread::sleep(Duration::from_secs(2));
     }
+    // Tệp cài dở được cài lại thay vì coi là đã có.
+    ask(&mut client, &session_id, "Làm hỏng gói màn hình.");
+    activities(&mut client, &session_id, |item| {
+        item["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("wa-cut-off"))
+    });
+    client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
+    until_ok(&mut client, "vm.start", &json!({ "vm_id": VM }), INSTALL);
+    until_ok(&mut client, "vm.display.open", &screen, INSTALL);
+    ask(&mut client, &session_id, "Mở lại ứng dụng.");
+    let items = activities(&mut client, &session_id, |item| {
+        item["kind"] == "launch_app" && item["at_ms"].as_u64() > framed["at_ms"].as_u64()
+    });
+    eprintln!("[E2E] sau khi sửa: {} {}", items[0], items[1]);
+    for item in &items[..2] {
+        assert_eq!(item["ok"], true, "{item}");
+    }
+
     client.call("vm.display.close", screen);
+    client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
+    client.close();
+}
+
+fn say(client: &mut Client, session_id: &str, text: &str) {
+    ask(client, session_id, text);
+    turn_done(client, session_id);
+}
+
+fn turn_done(client: &mut Client, session_id: &str) {
+    wait_until_or_panic(Duration::from_secs(60), Duration::from_millis(100), || {
+        let whole = client.call("session.get", json!({ "session_id": session_id }));
+        whole["turns"]
+            .as_array()
+            .and_then(|turns| turns.last())
+            .is_some_and(|turn| turn["state"] == "completed")
+    });
+}
+
+/// Worker mới nhất của nhiệm vụ duy nhất trong lần điều phối.
+fn worker_when(
+    client: &mut Client,
+    run_id: &str,
+    limit: Duration,
+    wanted: impl Fn(&Value) -> bool,
+) -> Value {
+    let deadline = Instant::now() + limit;
+    let mut last = Value::Null;
+    loop {
+        let run = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        let worker = run["tasks"][0]["workers"]
+            .as_array()
+            .and_then(|workers| workers.last())
+            .cloned()
+            .unwrap_or_default();
+        if (&worker["state"], &worker["activity"]) != (&last["state"], &last["activity"]) {
+            eprintln!("[E2E] worker: {} · {}", worker["state"], worker["activity"]);
+        }
+        if wanted(&worker) {
+            return worker;
+        }
+        assert!(Instant::now() < deadline, "worker không tới: {run}");
+        last = worker;
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// Giao lại một worker vào máy ảo dùng chung, tạm dừng rồi cho chạy tiếp; tệp
+/// nó làm trong máy ảo phải được gộp vào workspace trên host.
+#[test]
+#[ignore = "E2E WHP thật: cần Hypervisor Platform, gói pkg-g8, WINDAGENT_GUESTD_BIN và WINDAGENT_GUEST_RUNTIME_BIN"]
+fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
+    let shared = SharedVm::prepare(json!({
+        "default_execution": "host",
+        "orchestration": {
+            "enabled": true, "circuit_breaker_failures": 3, "max_depth": 2,
+            "max_parallel_workers": 2, "min_free_disk_gb": 0, "coordinator_can_approve": true,
+            "triggers": {}, "external_workers_enabled": false, "worker_desktop": false,
+        },
+    }));
+    let coordinator = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "orch_plan",
+            json!({
+                "objective": "Thử máy ảo",
+                "tasks": [{ "key": "a", "title": "Ghi tên hệ điều hành", "spec": "Ghi uname vào may.txt" }],
+            }),
+        )]),
+        MockStep::Text("Đã lập kế hoạch.".to_owned()),
+    ]);
+    let old_reply = Arc::new(AtomicBool::new(false));
+    let go_on = Arc::new(AtomicBool::new(false));
+    let worker_model = MockProvider::start(vec![MockStep::WaitFor(
+        Arc::clone(&old_reply),
+        "worker cũ".to_owned(),
+    )]);
+    write_open_catalog(
+        &shared.profile,
+        &[("coord", coordinator.port), ("worker", worker_model.port)],
+    );
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
+    let mut client = shared.open("windagent-vm-worker-v4-e2e.log");
+    let opened = client.call(
+        "workspace.open",
+        json!({ "path": workspace.path().to_string_lossy() }),
+    );
+    let created = client.call(
+        "session.create",
+        json!({
+            "workspace_id": opened["workspace_id"],
+            "model_ref": { "provider_id": "coord", "model_id": "coord" },
+            "permission": "auto",
+            "mode": "orchestrate",
+        }),
+    );
+    let session_id = created["session"]["session_id"]
+        .as_str()
+        .expect("session")
+        .to_owned();
+    say(&mut client, &session_id, "Lập kế hoạch");
+    let runs = client.call(
+        "orchestration.run.list",
+        json!({ "workspace_id": opened["workspace_id"] }),
+    );
+    let run_id = runs["items"][0]["run_id"].as_str().expect("run").to_owned();
+    let run = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    coordinator.set_steps(vec![
+        MockStep::Text("không dùng".to_owned()),
+        MockStep::Text("không dùng".to_owned()),
+        MockStep::ToolCalls(vec![tool(
+            "orch_start",
+            json!({
+                "task_id": run["tasks"][0]["task_id"], "agent": "internal",
+                "model_ref": "worker/worker", "isolation": "worktree",
+            }),
+        )]),
+        MockStep::Text("Đã giao.".to_owned()),
+    ]);
+    say(&mut client, &session_id, "Bắt đầu");
+    let old = worker_when(&mut client, &run_id, Duration::from_secs(60), |worker| {
+        worker["state"] == "running" && !worker_model.requests().is_empty()
+    });
+    assert_eq!(old["place"], json!({ "type": "host" }), "{old}");
+
+    worker_model.set_steps(vec![
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": "uname -s > may.txt" }),
+        )]),
+        MockStep::WaitFor(Arc::clone(&go_on), "Đang làm dở.".to_owned()),
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": "cat may.txt > ban-sao.txt" }),
+        )]),
+        MockStep::ToolCalls(vec![tool(
+            "orch_done",
+            json!({ "outcome": "succeeded", "summary": "Đã ghi may.txt.", "files_modified": ["may.txt", "ban-sao.txt"] }),
+        )]),
+    ]);
+    let next = client.reply_within(
+        "orchestration.worker.reassign",
+        json!({ "worker_id": old["worker_id"], "place": { "type": "vm", "vm_id": VM } }),
+        Duration::from_secs(120),
+    );
+    assert!(next.get("error").is_none(), "{next}");
+    old_reply.store(true, Ordering::SeqCst);
+    let next = &next["result"];
+    assert_eq!(
+        next["place"],
+        json!({ "type": "vm", "vm_id": VM }),
+        "{next}"
+    );
+    let running = worker_when(&mut client, &run_id, Duration::from_secs(600), |worker| {
+        worker["state"] == "running" && worker_model.requests().len() >= 3
+    });
+    assert_eq!(running["worker_id"], next["worker_id"], "{running}");
+    let worker_session = running["session_id"]
+        .as_str()
+        .expect("phiên worker")
+        .to_owned();
+    let items = activities(&mut client, &worker_session, |item| {
+        item["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("uname"))
+    });
+    assert_eq!(items[0]["ok"], true, "{items:?}");
+
+    let worker = json!({ "worker_id": next["worker_id"] });
+    client.call("orchestration.worker.pause", worker.clone());
+    go_on.store(true, Ordering::SeqCst);
+    worker_when(&mut client, &run_id, Duration::from_secs(60), |worker| {
+        worker["state"] == "paused"
+    });
+    // Worker làm nốt lượt đang chạy rồi mới dừng hẳn; chạy tiếp trước lúc đó
+    // chỉ là rút lại lệnh tạm dừng.
+    turn_done(&mut client, &worker_session);
+    std::thread::sleep(Duration::from_secs(3));
+    // Tạm dừng xong thì tiến trình trong máy ảo đã tắt: chạy tiếp là nối lại phiên.
+    until_ok(
+        &mut client,
+        "orchestration.worker.resume",
+        &worker,
+        Duration::from_secs(60),
+    );
+    let done = worker_when(&mut client, &run_id, Duration::from_secs(300), |worker| {
+        !matches!(
+            worker["state"].as_str(),
+            Some("running" | "paused" | "queued" | "starting")
+        )
+    });
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(
+        done["place"],
+        json!({ "type": "vm", "vm_id": VM }),
+        "{done}"
+    );
+    for name in ["may.txt", "ban-sao.txt"] {
+        let merged = std::fs::read_to_string(workspace.path().join(name)).expect(name);
+        assert_eq!(merged.trim(), "Linux", "{name}");
+    }
+
     client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
     client.close();
 }

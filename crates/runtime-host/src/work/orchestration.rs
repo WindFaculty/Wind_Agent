@@ -306,6 +306,7 @@ fn ensure_orch_worker_columns(conn: &Connection) -> StoreResult<()> {
         ("finished_ms", "finished_ms INTEGER"),
         ("activity", "activity TEXT"),
         ("stop_cause", "stop_cause TEXT"),
+        ("vm_name", "vm_name TEXT"),
     ] {
         if !existing.iter().any(|column| column == name) {
             conn.execute(&format!("ALTER TABLE orch_workers ADD COLUMN {ddl}"), [])?;
@@ -380,6 +381,8 @@ pub struct OrchWorkerMeta {
     pub finished_ms: Option<SafeU64>,
     /// Current activity in Vietnamese, one line.
     pub activity: Option<String>,
+    /// Shared VM the worker runs in; `None` on the host.
+    pub vm_name: Option<String>,
 }
 
 pub(crate) fn fetch_orch_worker_meta(
@@ -387,7 +390,7 @@ pub(crate) fn fetch_orch_worker_meta(
     dispatch_id: &OrchDispatchId,
 ) -> StoreResult<Option<OrchWorkerMeta>> {
     conn.prepare(
-        "SELECT paused_ms, started_ms, finished_ms, activity FROM orch_workers \
+        "SELECT paused_ms, started_ms, finished_ms, activity, vm_name FROM orch_workers \
          WHERE dispatch_id=?1",
     )?
     .query_row(params![dispatch_id.as_str()], |row| {
@@ -396,10 +399,24 @@ pub(crate) fn fetch_orch_worker_meta(
             started_ms: opt_safe(row.get(1)?),
             finished_ms: opt_safe(row.get(2)?),
             activity: row.get(3)?,
+            vm_name: row.get(4)?,
         })
     })
     .optional()
     .map_err(Into::into)
+}
+
+/// Places a worker that has not started yet in a shared VM.
+pub(crate) fn set_worker_vm(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+    vm_name: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_workers SET vm_name=?2 WHERE dispatch_id=?1",
+        params![dispatch_id.as_str(), vm_name],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn worker_is_paused(

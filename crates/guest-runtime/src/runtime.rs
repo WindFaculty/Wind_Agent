@@ -32,6 +32,9 @@ use windagent_agent_api::guest::{
     GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_ACTIVITY,
     NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
+use windagent_agent_api::guest_worker::{
+    GuestHostReplyParams, GuestHostReplyResult, GuestWorkerBindParams, GuestWorkerBindResult,
+};
 use windagent_gateway::{
     CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
     ReasoningReplay,
@@ -49,6 +52,7 @@ use crate::journal::EventJournal;
 use crate::transport::{
     ERR_ALREADY_INITIALIZED, ERR_BUSY, ERR_NOT_FOUND, ERR_NOT_INITIALIZED, RpcError, RpcWriter,
 };
+use crate::worker::HostCalls;
 
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -175,6 +179,7 @@ pub struct GuestRuntime {
     cli_session_id: SessionId,
     root: PathBuf,
     writer: Arc<RpcWriter>,
+    host_calls: Arc<HostCalls>,
     state: Mutex<Option<ActiveSession>>,
 }
 
@@ -184,6 +189,7 @@ impl GuestRuntime {
         Arc::new(Self {
             cli_session_id,
             root,
+            host_calls: HostCalls::new(Arc::clone(&writer)),
             writer,
             state: Mutex::new(None),
         })
@@ -296,7 +302,7 @@ impl GuestRuntime {
             }
             loaded
         } else {
-            Session::create_with_id(
+            let created = Session::create_with_id(
                 params.session_id.clone(),
                 SessionParams {
                     workspace,
@@ -317,7 +323,10 @@ impl GuestRuntime {
                 },
             )
             .await
-            .map_err(map_session_error)?
+            .map_err(map_session_error)?;
+            // Máy ảo có thể tắt bất cứ lúc nào: phiên phải mở lại được từ đây.
+            created.flush().await.map_err(map_session_error)?;
+            created
         };
 
         session.set_gui_recorder(Arc::new(activity));
@@ -344,6 +353,23 @@ impl GuestRuntime {
         })
     }
 
+    pub async fn worker_bind(
+        &self,
+        params: GuestWorkerBindParams,
+    ) -> Result<GuestWorkerBindResult, RpcError> {
+        let guard = self.state.lock().await;
+        let active = guard
+            .as_ref()
+            .ok_or_else(|| RpcError::new(ERR_NOT_INITIALIZED, "Phiên chưa được khởi tạo."))?;
+        crate::worker::bind(&active.session, &self.host_calls, &params)?;
+        Ok(GuestWorkerBindResult {})
+    }
+
+    pub fn host_reply(&self, params: GuestHostReplyParams) -> GuestHostReplyResult {
+        self.host_calls.reply(params);
+        GuestHostReplyResult {}
+    }
+
     pub async fn turn_start(
         &self,
         params: GuestTurnStartParams,
@@ -361,6 +387,7 @@ impl GuestRuntime {
         }
         content.extend(params.attachments);
 
+        active.session.reset_worker_turn_flags();
         let turn_id = active
             .session
             .prompt(content, None)

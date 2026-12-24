@@ -221,6 +221,8 @@ pub struct AgentVmService {
     display_inlets: StdMutex<HashMap<String, Arc<DisplayInlet>>>,
     gui_displays: StdMutex<HashMap<String, GuiDisplayRegistry>>,
     gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
+    /// Kết nối mới nhất của phiên đang chờ được báo màn hình đã sẵn sàng.
+    gui_waiting: StdMutex<HashMap<String, Arc<crate::vm::session::VmSessionProxy>>>,
     gui_templates: StdMutex<HashMap<String, crate::vm::service::GuiTemplateState>>,
     gui_install_lock: tokio::sync::Mutex<()>,
     /// Các lần dừng máy ảo dùng chung có chủ đích (đổi đĩa/tài nguyên, lệnh dừng).
@@ -332,6 +334,7 @@ impl AgentVmService {
             display_inlets: StdMutex::new(HashMap::new()),
             gui_displays: StdMutex::new(HashMap::new()),
             gui_sessions: StdMutex::new(HashMap::new()),
+            gui_waiting: StdMutex::default(),
             gui_templates: StdMutex::new(HashMap::new()),
             gui_install_lock: tokio::sync::Mutex::new(()),
             intentional_stops: StdMutex::new(HashMap::new()),

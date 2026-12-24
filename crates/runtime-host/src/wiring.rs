@@ -43,7 +43,7 @@ impl SessionHooks for HostWiring {
     }
 
     fn runs_in_shared_vm(&self, log_path: &Path) -> bool {
-        crate::vm::session::has_proxy_metadata(log_path)
+        crate::vm::session::lives_in_shared_vm(log_path)
     }
 
     fn session_loaded<'a>(
@@ -57,7 +57,7 @@ impl SessionHooks for HostWiring {
             };
             if in_shared_vm {
                 // G7 P5: phiên máy ảo dùng chung — gắn lại proxy + bù sự kiện (không hủy lượt).
-                if let Err(error) = state.vm_sessions.reattach_session(&state, actor).await {
+                if let Err(error) = state.vm_sessions.connected(&state, actor).await {
                     eprintln!(
                         "windagent-runtime-host: gắn lại proxy máy ảo dùng chung cho phiên {} lỗi: {error}",
                         actor.session.id().as_str()

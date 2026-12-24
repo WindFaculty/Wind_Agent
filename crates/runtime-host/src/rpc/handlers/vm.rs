@@ -735,7 +735,12 @@ async fn import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmImportParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+    let shared = state
+        .vm_sessions
+        .connected(state, &actor)
+        .await
+        .map_err(|e| import_failed(&state.log, params.session_id.as_str(), &e))?;
+    if let Some(proxy) = shared {
         let report = proxy
             .import_changes(None)
             .await

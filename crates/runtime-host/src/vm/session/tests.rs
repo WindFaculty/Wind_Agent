@@ -4,7 +4,13 @@ use crate::state::HostState;
 use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
+use windagent_agent::orchestration::{
+    OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
+    OrchWorkerDoneOutcome, OrchestrationWorkerService,
+};
 use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
+use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_orchestration_api::{OrchDispatchState, OrchTask};
 use windagent_session_api::SessionUpdateNotification;
 use windagent_store::{ProfileRoot, SessionKind, read_log};
 use windagent_types::{ModelId, ProviderId};
@@ -188,6 +194,15 @@ impl LocalProcessTransport {
             let mut child = live.child.lock().await;
             let _ = child.kill().await;
             let _ = child.wait().await;
+            drop(child);
+            let subscriber = live
+                .subscriber
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(tx) = subscriber {
+                let _ = tx.send(TransportEvent::Lost("máy ảo đã tắt".into())).await;
+            }
         }
     }
 }
@@ -449,6 +464,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
             pack_manifest,
             auto_import_on_turn_end: false,
             gui_enabled: false,
+            worker: false,
         },
     )
     .await
@@ -606,6 +622,344 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     server_task.abort();
 }
 
+/// Máy ảo tắt giữa lượt: lượt kết thúc ngay phía host, gắn lại không báo xong
+/// lần hai, và lượt sau vẫn được ghi dù guest mất phần cuối nhật ký.
+#[tokio::test]
+async fn may_ao_tat_giua_luot_thi_luot_dung_va_phien_chay_tiep_duoc() {
+    let Some(bin) = local_guest_runtime_bin() else {
+        eprintln!("bỏ qua: chưa có target/debug/windagent-guest-runtime");
+        return;
+    };
+    let temp = tempfile::tempdir().expect("tempdir");
+    let host_dir = temp.path().join("host-ws");
+    let guest_root = temp.path().join("guest-root");
+    std::fs::create_dir_all(&host_dir).expect("host ws");
+    std::fs::create_dir_all(guest_root.join("work")).expect("guest work");
+    let workspace = WorkspaceRegistry::new(ProfileRoot::new(temp.path().join("profile")))
+        .open(&host_dir)
+        .expect("open ws");
+    let token = "test-lease";
+    let (base_url, provider, server) = windagent_testkit::start_scripted_provider(
+        token,
+        vec![
+            (Duration::from_secs(30), sse_text_reply("khong bao gio toi")),
+            (Duration::ZERO, sse_text_reply("Da chay tiep.")),
+        ],
+    )
+    .await;
+    let gateway = GuestGatewayConfig {
+        base_url,
+        token: token.to_string(),
+        protocol: GuestGatewayProtocol::OpenaiChat,
+    };
+    let model = ModelRef {
+        provider_id: ProviderId::from("openai"),
+        model_id: ModelId::from("mock-gpt"),
+    };
+    let sink = RecordingSink::new();
+    let session = Session::create(SessionParams {
+        workspace: Arc::clone(&workspace),
+        model_ref: model.clone(),
+        title: None,
+        kind: SessionKind::Main,
+        parent_session_id: None,
+        sink: Arc::clone(&sink) as Arc<dyn UpdateSink>,
+        workspace_sink: Arc::new(NoopWorkspaceSink),
+        log_path: None,
+        log_dir: None,
+        record_workspace_id: None,
+        context_window: Some(64_000),
+        max_steps: Some(4),
+        summary_model: None,
+        mode: Some(SessionMode::Normal),
+        context: None,
+    })
+    .await
+    .expect("create session");
+    let transport = LocalProcessTransport::new(bin, guest_root);
+    let proxy = VmSessionProxy::start_new(
+        Arc::clone(&transport) as Arc<dyn GuestRuntimeTransport>,
+        VmSessionProxyInit {
+            session: Arc::clone(&session),
+            workspace: Arc::clone(&workspace),
+            workspace_actor: None,
+            vm_name: "default".to_string(),
+            model_ref: model,
+            title: None,
+            mode: Some(SessionMode::Normal),
+            settings: GuestAgentSettings::default(),
+            gateway: gateway.clone(),
+            lease: None,
+            context_files: Vec::new(),
+            pack_manifest: PackManifest::default(),
+            auto_import_on_turn_end: false,
+            gui_enabled: false,
+            worker: false,
+        },
+    )
+    .await
+    .expect("start_new");
+    let cut = proxy
+        .turn_start("Lượt bị cắt".to_string(), Vec::new())
+        .await
+        .expect("turn_start");
+    wait_until("lượt đang gọi model", || {
+        matches!(session.turn(&cut), Ok(Some(_))) && provider.calls.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    assert!(!proxy.is_gone().await);
+
+    transport.kill_child().await;
+    let ended = wait_for_turn_completed_in_sink(&sink, Duration::from_secs(10)).await;
+    assert_eq!(ended, TurnState::Interrupted);
+    wait_until("kết nối cũ được coi là đã mất", || {
+        proxy
+            .rpc
+            .try_lock()
+            .is_ok_and(|rpc| rpc.as_ref().is_some_and(|client| client.is_gone()))
+    })
+    .await;
+    let refused = proxy
+        .turn_start("chưa nối lại".to_string(), Vec::new())
+        .await;
+    assert!(
+        refused.is_err(),
+        "tiến trình đã mất thì không nhận lượt mới"
+    );
+
+    // Guest mất phần cuối nhật ký: host đã ghi nhận xa hơn những gì guest còn.
+    proxy
+        .update_meta(|meta| meta.last_acked_seq += 1000)
+        .expect("meta");
+    proxy.detach_host_only().await;
+    let again = VmSessionProxy::reattach(
+        Arc::clone(&transport) as Arc<dyn GuestRuntimeTransport>,
+        Arc::clone(&session),
+        workspace,
+        None,
+        GuestAgentSettings::default(),
+        gateway,
+        None,
+        false,
+    )
+    .await
+    .expect("reattach");
+    let next = again
+        .turn_start("Lượt sau".to_string(), Vec::new())
+        .await
+        .expect("turn_start sau khi nối lại");
+    wait_until(
+        "lượt sau chạy xong",
+        || matches!(session.turn(&next), Ok(Some(turn)) if turn.state == TurnState::Completed),
+    )
+    .await;
+    let ends = sink
+        .snapshot()
+        .iter()
+        .filter(|event| {
+            matches!(&event.update, SessionUpdate::TurnCompleted { turn_id, .. } if *turn_id == cut)
+        })
+        .count();
+    assert_eq!(ends, 1, "lượt bị cắt chỉ kết thúc một lần");
+    again.close(true).await.expect("close");
+    server.abort();
+}
+
+/// Sổ điều phối giả: ghi lại lời báo xong và tệp host đang có lúc đó.
+struct DoneDesk {
+    file: PathBuf,
+    done: StdMutex<Option<(OrchDoneParams, Option<String>)>>,
+}
+
+impl OrchestrationWorkerService for DoneDesk {
+    fn ask<'a>(
+        &'a self,
+        _caller: OrchWorkerCaller,
+        _params: OrchAskParams,
+    ) -> BoxFuture<'a, Result<OrchAskOutcome, String>> {
+        Box::pin(async {
+            Ok(OrchAskOutcome {
+                message_id: "msg_1".into(),
+            })
+        })
+    }
+
+    fn note<'a>(
+        &'a self,
+        _caller: OrchWorkerCaller,
+        _params: OrchNoteParams,
+    ) -> BoxFuture<'a, Result<OrchTask, String>> {
+        Box::pin(async { Err("invalid_params: không dùng".to_owned()) })
+    }
+
+    fn done<'a>(
+        &'a self,
+        _caller: OrchWorkerCaller,
+        params: OrchDoneParams,
+    ) -> BoxFuture<'a, Result<OrchWorkerDoneOutcome, String>> {
+        Box::pin(async move {
+            let outcome = OrchWorkerDoneOutcome {
+                dispatch_id: "dsp_1".into(),
+                outcome: params.outcome,
+                state: OrchDispatchState::Completed,
+                files_modified: Vec::new(),
+                changeset_id: None,
+                summary: params.summary.clone(),
+                message_id: None,
+            };
+            let on_host = std::fs::read_to_string(&self.file).ok();
+            *self.done.lock().expect("done") = Some((params, on_host));
+            Ok(outcome)
+        })
+    }
+}
+
+#[tokio::test]
+async fn worker_trong_may_ao_hoi_roi_bao_xong_kem_thay_doi() {
+    let Some(bin) = local_guest_runtime_bin() else {
+        eprintln!("bỏ qua: chưa có target/debug/windagent-guest-runtime");
+        return;
+    };
+    let temp = tempfile::tempdir().expect("tempdir");
+    let host_dir = temp.path().join("host-ws");
+    let guest_root = temp.path().join("guest-root");
+    std::fs::create_dir_all(&host_dir).expect("host ws");
+    std::fs::create_dir_all(guest_root.join("work")).expect("guest work");
+    let workspace = WorkspaceRegistry::new(ProfileRoot::new(temp.path().join("profile")))
+        .open(&host_dir)
+        .expect("open ws");
+    let token = "test-lease";
+    let write = json!({ "path": "ket_qua.txt", "content": "xong trong máy ảo\n" }).to_string();
+    let done = json!({ "outcome": "succeeded", "summary": "Đã ghi tệp." }).to_string();
+    let (base_url, _provider, server) = windagent_testkit::start_scripted_provider(
+        token,
+        vec![
+            (
+                Duration::ZERO,
+                sse_tool_call(
+                    "c1",
+                    "orch_ask",
+                    &json!({ "question": "Ghi tệp nào?" }).to_string(),
+                ),
+            ),
+            (Duration::ZERO, sse_tool_call("c2", "write_file", &write)),
+            (Duration::ZERO, sse_tool_call("c3", "orch_done", &done)),
+        ],
+    )
+    .await;
+    let model = ModelRef {
+        provider_id: ProviderId::from("openai"),
+        model_id: ModelId::from("mock-gpt"),
+    };
+    let session = Session::create(SessionParams {
+        workspace: Arc::clone(&workspace),
+        model_ref: model.clone(),
+        title: None,
+        kind: SessionKind::Main,
+        parent_session_id: None,
+        sink: RecordingSink::new() as Arc<dyn UpdateSink>,
+        workspace_sink: Arc::new(NoopWorkspaceSink),
+        log_path: None,
+        log_dir: None,
+        record_workspace_id: None,
+        context_window: Some(64_000),
+        max_steps: Some(8),
+        summary_model: None,
+        mode: Some(SessionMode::Normal),
+        context: None,
+    })
+    .await
+    .expect("create session");
+    let desk = Arc::new(DoneDesk {
+        file: host_dir.join("ket_qua.txt"),
+        done: StdMutex::default(),
+    });
+    session
+        .set_worker_orchestration_service(Arc::clone(&desk) as Arc<dyn OrchestrationWorkerService>)
+        .expect("service");
+    let proxy = VmSessionProxy::start_new(
+        LocalProcessTransport::new(bin, guest_root) as Arc<dyn GuestRuntimeTransport>,
+        VmSessionProxyInit {
+            session: Arc::clone(&session),
+            workspace,
+            workspace_actor: None,
+            vm_name: "default".to_string(),
+            model_ref: model,
+            title: None,
+            mode: Some(SessionMode::Normal),
+            settings: GuestAgentSettings::default(),
+            gateway: GuestGatewayConfig {
+                base_url,
+                token: token.to_string(),
+                protocol: GuestGatewayProtocol::OpenaiChat,
+            },
+            lease: None,
+            context_files: Vec::new(),
+            pack_manifest: PackManifest::default(),
+            auto_import_on_turn_end: false,
+            gui_enabled: false,
+            worker: true,
+        },
+    )
+    .await
+    .expect("start_new");
+    proxy
+        .bind_worker(&GuestWorkerBindParams {
+            run_id: "run_1".into(),
+            task_id: "task_1".into(),
+            task_title: "Ghi tệp".to_owned(),
+            dispatch_id: "dsp_1".into(),
+            depth: 1,
+            kind: Some("code".to_owned()),
+            effort: Some("high".to_owned()),
+            stream_retries: 1,
+            step_limit: SafeU64::new(20),
+            token_limit: SafeU64::new(1_000_000),
+        })
+        .await
+        .expect("bind");
+
+    let asked = proxy
+        .turn_start("Làm việc".to_owned(), Vec::new())
+        .await
+        .expect("lượt đầu");
+    let ended = proxy.turn_ended(&asked).await.expect("lượt đầu xong");
+    assert_eq!(ended.state, TurnState::Completed, "{ended:?}");
+    assert!(session.worker_waiting(), "đã hỏi thì phải chờ trả lời");
+    assert!(!session.worker_done_called());
+
+    session.reset_worker_turn_flags();
+    let turn = proxy
+        .turn_start("Trả lời: ket_qua.txt".to_owned(), Vec::new())
+        .await
+        .expect("lượt hai");
+    let ended = proxy.turn_ended(&turn).await.expect("lượt hai xong");
+    assert_eq!(ended.state, TurnState::Completed, "{ended:?}");
+    assert!(session.worker_done_called());
+    let (done, on_host) = desk.done.lock().expect("done").take().expect("đã báo xong");
+    assert_eq!(done.summary, "Đã ghi tệp.");
+    assert_eq!(
+        on_host.as_deref(),
+        Some("xong trong máy ảo\n"),
+        "thay đổi phải về host trước khi việc được coi là xong"
+    );
+
+    proxy.close(true).await.expect("close");
+    assert!(!lives_in_shared_vm(session.log_path()));
+    server.abort();
+}
+
+async fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "quá hạn chờ: {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[test]
 fn metadata_path_dat_canh_jsonl_va_roundtrip() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -628,6 +982,7 @@ fn metadata_path_dat_canh_jsonl_va_roundtrip() {
         pack_manifest: PackManifest::default(),
         closed: false,
         gui_enabled: false,
+        worker: false,
     };
     save_proxy_metadata(&meta_path, &meta).expect("save");
     assert!(has_proxy_metadata(&log));

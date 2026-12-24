@@ -374,6 +374,8 @@ impl HostState {
             .map(|sessions| sessions.values().cloned().collect())
             .unwrap_or_default();
         // G7 P5: ngắt proxy máy ảo dùng chung mà KHÔNG dừng lượt đang chạy trong guest.
+        let _ = tokio::time::timeout(Duration::from_millis(1000), self.vm_sessions.stop_workers())
+            .await;
         let mut shared_ids = HashSet::new();
         for session in &sessions {
             if self.vm_sessions.is_loaded(session.session.id()).await {

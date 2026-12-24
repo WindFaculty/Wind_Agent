@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
-use windagent_agent::Session;
+use windagent_agent::{Session, TurnOutcome};
 use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangeChunk,
     GuestChangeEntry, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
@@ -50,6 +50,7 @@ use windagent_agent_api::guest::{
     METHOD_TURN_STEER, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE,
     NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
+use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
 use windagent_gateway_api::Protocol;
 use windagent_guestd_proto::{ExecState, Stream};
@@ -81,6 +82,7 @@ mod proxy_changes;
 mod rpc;
 mod runtime_bin;
 mod transport;
+mod worker;
 
 #[cfg(test)]
 mod tests;
@@ -90,8 +92,8 @@ pub use self::manager::TestTransportFactory;
 pub use self::manager::VmSessionManager;
 use self::metadata::save_proxy_metadata;
 pub use self::metadata::{
-    VmProxyMetadata, has_proxy_metadata, metadata_path_for, read_proxy_metadata, shared_vm_name,
-    shared_vm_name_for_session,
+    VmProxyMetadata, has_proxy_metadata, lives_in_shared_vm, metadata_path_for,
+    read_proxy_metadata, shared_vm_name, shared_vm_name_for_session,
 };
 pub use self::pack::split_prompt_content;
 use self::pack::{
@@ -104,6 +106,8 @@ pub use self::runtime_bin::{ensure_guest_runtime_installed, find_guest_runtime_b
 pub use self::transport::{
     AgentVmTransport, GuestConnection, GuestRuntimeTransport, GuestStreamWriter, TransportEvent,
 };
+
+use self::worker::LastTurn;
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";

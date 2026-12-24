@@ -28,6 +28,7 @@ use super::{
 };
 use crate::{
     models::context_window_of, rpc::Router, session_config::SessionConfig, sessions::SessionActor,
+    state::HostState, vm::session::VmSessionProxy,
 };
 
 pub(crate) fn register(router: &mut Router) {
@@ -40,7 +41,7 @@ pub(crate) fn register(router: &mut Router) {
     router.register(SESSION_LOAD, "session", |ctx, params| {
         Box::pin(load(ctx, params))
     });
-    router.register(SESSION_PROMPT, "session", |ctx, params| {
+    router.register_detailed(SESSION_PROMPT, "session", |ctx, params| {
         Box::pin(prompt(ctx, params))
     });
     router.register(SESSION_CANCEL, "session", |ctx, params| {
@@ -51,7 +52,7 @@ pub(crate) fn register(router: &mut Router) {
         "session",
         |ctx, params| Box::pin(steer(ctx, params)),
     );
-    router.register(SESSION_SET_MODEL, "session", |ctx, params| {
+    router.register_detailed(SESSION_SET_MODEL, "session", |ctx, params| {
         Box::pin(set_model(ctx, params))
     });
     router.register(SESSION_RESUME, "session", |ctx, params| {
@@ -317,10 +318,41 @@ async fn load(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: SessionPromptParams = parse(params)?;
+/// Nối lại với máy ảo dùng chung nếu phiên chạy ở đó, bật máy khi nó đang tắt.
+async fn shared_machine(
+    state: &crate::vm::Machines,
+    actor: &Arc<SessionActor>,
+) -> Result<Option<Arc<VmSessionProxy>>, RpcError> {
+    state
+        .vm_sessions
+        .connected(state, actor)
+        .await
+        .map_err(|error| {
+            detailed_error(
+                ErrorCode::Internal,
+                format!("Không nối lại được với máy ảo dùng chung: {error}"),
+            )
+        })
+}
+
+async fn prompt(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SessionPromptParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+    let actor = require_session(state, &params.session_id)
+        .await
+        .map_err(RpcError::from_code)?;
+    let shared = shared_machine(state, &actor).await?;
+    start_turn(state, &actor, shared, params)
+        .await
+        .map_err(RpcError::from_code)
+}
+
+async fn start_turn(
+    state: &Arc<HostState>,
+    actor: &Arc<SessionActor>,
+    shared: Option<Arc<VmSessionProxy>>,
+    params: SessionPromptParams,
+) -> HandlerResult {
     if let Some(turn_id) = actor.remembered_turn(params.client_request_id.as_str()) {
         return to_value(SessionPromptResult { turn_id });
     }
@@ -329,7 +361,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         validate_model(state, model).await?;
     }
     actor.name_after(&params.content).await?;
-    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+    if let Some(proxy) = shared {
         if let Some(model) = &params.model_ref {
             state
                 .vm_sessions
@@ -374,7 +406,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     }
     actor.remember_prompt(params.client_request_id.as_str(), &turn_id);
     actor.index_now().await;
-    spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id.clone());
+    spawn_turn(Arc::clone(state), Arc::clone(actor), turn_id.clone());
     to_value(SessionPromptResult { turn_id })
 }
 
@@ -390,7 +422,7 @@ async fn steer(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         content,
         ..
     } = params;
-    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+    if let Some(proxy) = state.vm_sessions.live(&params.session_id).await {
         if let Some(accepted) = actor.remembered_steer(client_request_id.as_str()) {
             return to_value(SessionSteerResult { accepted });
         }
@@ -420,7 +452,7 @@ async fn cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionCancelParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+    if let Some(proxy) = state.vm_sessions.live(&params.session_id).await {
         proxy.turn_cancel(&params.turn_id).await.map_err(|error| {
             eprintln!(
                 "windagent-runtime-host: turn/cancel trên máy ảo dùng chung {} lỗi: {error}",
@@ -438,12 +470,28 @@ async fn cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(SessionCancelResult {})
 }
 
-async fn set_model(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: SessionSetModelParams = parse(params)?;
+async fn set_model(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
+    let params: SessionSetModelParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
-    validate_model(state, &params.model_ref).await?;
-    if state.vm_sessions.is_loaded(&params.session_id).await {
+    let actor = require_session(state, &params.session_id)
+        .await
+        .map_err(RpcError::from_code)?;
+    validate_model(state, &params.model_ref)
+        .await
+        .map_err(RpcError::from_code)?;
+    let in_shared_vm = shared_machine(state, &actor).await?.is_some();
+    change_model(state, &actor, in_shared_vm, params)
+        .await
+        .map_err(RpcError::from_code)
+}
+
+async fn change_model(
+    state: &Arc<HostState>,
+    actor: &Arc<SessionActor>,
+    in_shared_vm: bool,
+    params: SessionSetModelParams,
+) -> HandlerResult {
+    if in_shared_vm {
         state
             .vm_sessions
             .set_model(state, &params.session_id, &params.model_ref)
@@ -589,7 +637,7 @@ async fn set_mode(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcErro
             ));
         }
     }
-    if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
+    if let Some(proxy) = shared_machine(state, &actor).await? {
         let mode = proxy.set_mode(params.mode).await.map_err(|error| {
             eprintln!(
                 "windagent-runtime-host: session/set_mode trên máy ảo dùng chung {} lỗi: {error}",
