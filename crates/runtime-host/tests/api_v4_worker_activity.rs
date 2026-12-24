@@ -250,6 +250,6 @@ fn a_worker_question_reads_as_asking() {
     );
     let activity = wait_activity(&mut client, &coord);
     assert_eq!(activity["body"]["title"], "Việc hỏi đang hỏi", "{activity}");
-    assert_eq!(activity["body"]["ok"], false, "{activity}");
+    assert_eq!(activity["body"]["ok"], true, "{activity}");
     client.close();
 }

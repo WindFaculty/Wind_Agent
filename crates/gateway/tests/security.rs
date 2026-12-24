@@ -748,6 +748,13 @@ async fn concurrent_paid_calls_never_oversubscribe_a_tiny_budget() {
         (0, 518),
         "two reservations must be held at the gate"
     );
+    // A call that asks only after the first two settled would rightly be admitted.
+    for _ in 0..1000 {
+        if handles.iter().filter(|handle| handle.is_finished()).count() == 18 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     mock.release();
     let mut successes = 0usize;
     let mut denied = 0usize;
