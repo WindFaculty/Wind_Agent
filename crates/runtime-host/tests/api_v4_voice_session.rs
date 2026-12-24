@@ -847,3 +847,294 @@ fn transcript_fragments_without_finished_are_flushed_once_after_silence() {
     client.call("voice.call.stop", json!({ "call_id": call_id }));
     client.close();
 }
+
+/// Cuộc gọi đang nghe, với tiếng nói đã nối vào kênh âm thanh.
+struct LiveCall {
+    fake: FakeLive,
+    mock: MockProvider,
+    profile: ProfileFixture,
+    client: Client,
+    session_id: String,
+    call_id: String,
+    rt: tokio::runtime::Runtime,
+    audio: AudioWs,
+}
+
+const HOLD: &str = "WINDAGENT_TEST_VOICE_SPEAK_HOLD_MS";
+const LOST: &str = "WINDAGENT_TEST_VOICE_DISCONNECT_MS";
+const TICKET: &str = "WINDAGENT_TEST_VOICE_TICKET_TTL_MS";
+
+/// Máy chủ Live giả, model giả và host dùng chúng; khoảng chờ rút ngắn theo tên.
+fn open_host(
+    replies: &[&str],
+    waits: &[(&str, u64)],
+) -> (FakeLive, MockProvider, ProfileFixture, Client) {
+    let fake = FakeLive::start();
+    let mock = MockProvider::start(
+        replies
+            .iter()
+            .map(|text| MockStep::Text((*text).to_owned()))
+            .collect(),
+    );
+    let profile = ProfileFixture::new();
+    write_catalog(&profile, mock.port, fake.port);
+    let mut env = vec![(
+        "WINDAGENT_TEST_GEMINI_BASE_URL",
+        format!("http://127.0.0.1:{}", fake.port),
+    )];
+    env.extend(waits.iter().map(|(name, ms)| (*name, ms.to_string())));
+    let (client, _) = Client::open_with_env(&profile, &env);
+    (fake, mock, profile, client)
+}
+
+fn start_call(client: &mut Client, target: &Value) -> (String, String) {
+    let started = client.call("voice.call.start", json!({ "target": target }));
+    let text = |value: &Value| value.as_str().expect("text").to_owned();
+    (
+        text(&started["call"]["call_id"]),
+        text(&started["audio"]["url"]),
+    )
+}
+
+fn connect_audio(rt: &tokio::runtime::Runtime, url: &str) -> AudioWs {
+    rt.block_on(tokio_tungstenite::connect_async(url))
+        .expect("connect call audio")
+        .0
+}
+
+impl LiveCall {
+    fn start(replies: &[&str], waits: &[(&str, u64)]) -> Self {
+        let (fake, mock, profile, mut client) = open_host(replies, waits);
+        let (_, session_id) = create_session(&mut client, "Cuộc gọi");
+        subscribe_voice_and_session(&mut client, &session_id);
+        let target = json!({ "kind": "session", "session_id": session_id });
+        let (call_id, url) = start_call(&mut client, &target);
+        fake.wait_setup();
+        client.event_where("voice", "call.updated", |data| data["state"] == "listening");
+        let rt = test_runtime();
+        let audio = connect_audio(&rt, &url);
+        Self {
+            fake,
+            mock,
+            profile,
+            client,
+            session_id,
+            call_id,
+            rt,
+            audio,
+        }
+    }
+
+    fn sent_to_live(&self, text: &str) -> bool {
+        self.fake.received().iter().any(|value| {
+            value
+                .pointer("/clientContent/turns/0/parts/0/text")
+                .and_then(Value::as_str)
+                == Some(text)
+        })
+    }
+
+    fn wait_sent_to_live(&self, text: &str) {
+        assert!(
+            common::wait_until(Duration::from_secs(15), || self.sent_to_live(text)),
+            "Live không nhận được {text:?}"
+        );
+    }
+
+    fn hears(&mut self, pcm: [u8; 4]) {
+        let frame = next_audio_frame(&self.rt, &mut self.audio);
+        assert!(frame.windows(4).any(|window| window == pcm), "{frame:?}");
+    }
+
+    fn state(&mut self) -> Value {
+        self.client.call("voice.call.get", json!({}))["active"]["state"].take()
+    }
+
+    /// `spoken` của mọi tin nhắn trong phiên, theo thứ tự.
+    fn spoken(client: &mut Client, session_id: &str) -> Vec<(String, bool)> {
+        let snapshot = client.call("session.get", json!({ "session_id": session_id }));
+        snapshot["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .filter_map(|item| {
+                let body = &item["body"];
+                let text = match body["type"].as_str()? {
+                    "user_message" => &body["content"][0]["text"],
+                    "assistant_message" => &body["text"],
+                    _ => return None,
+                };
+                Some((text.as_str()?.to_owned(), body["spoken"] == true))
+            })
+            .collect()
+    }
+}
+
+fn turn_complete() -> Value {
+    json!({ "serverContent": { "turnComplete": true } })
+}
+
+/// Gemini đóng lượt nghe của nó sau khi agent đã trả lời xong: câu trả lời phải
+/// chờ, nếu không dấu đóng lượt đó sẽ làm mất tiếng.
+#[test]
+fn a_fast_reply_waits_until_the_listening_turn_ends_and_is_then_heard() {
+    let mut call = LiveCall::start(&["Trả lời nhanh.", "Gõ tay."], &[(HOLD, 60_000)]);
+    call.fake.send_json(input_transcript("Xin chào"));
+    wait_turn_state(&mut call.client, &call.session_id, "completed");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!call.sent_to_live("Trả lời nhanh."), "gửi quá sớm");
+    call.fake.send_json(turn_complete());
+    call.wait_sent_to_live("Trả lời nhanh.");
+    call.fake.send_json(audio_reply(&[1, 2, 3, 4], true));
+    call.hears([1, 2, 3, 4]);
+    let topic = format!("session:{}", call.session_id);
+    let read = call.client.event_where(&topic, "item.updated", |data| {
+        data["body"]["type"] == "assistant_message" && data["body"]["spoken"] == true
+    });
+    assert_eq!(read["body"]["text"], "Trả lời nhanh.", "{read}");
+
+    // Một tin gõ tay trong lúc gọi không phải là lời nói.
+    call.client.call(
+        "turn.start",
+        json!({
+            "session_id": call.session_id,
+            "content": [{ "type": "text", "text": "Tin gõ" }],
+        }),
+    );
+    assert!(common::wait_until(Duration::from_secs(20), || {
+        call.mock.requests().len() == 2
+    }));
+    wait_turn_state(&mut call.client, &call.session_id, "completed");
+    let expected = [
+        ("Xin chào".to_owned(), true),
+        ("Trả lời nhanh.".to_owned(), true),
+        ("Tin gõ".to_owned(), false),
+        ("Gõ tay.".to_owned(), false),
+    ];
+    let LiveCall {
+        mut client,
+        profile,
+        session_id,
+        ..
+    } = call;
+    assert_eq!(LiveCall::spoken(&mut client, &session_id), expected);
+    client.close();
+    let (mut client, _) = Client::open(&profile);
+    assert_eq!(LiveCall::spoken(&mut client, &session_id), expected);
+    client.close();
+}
+
+/// Lượt nghe không đóng: sau thời gian chờ câu trả lời vẫn được gửi, và dấu
+/// kết thúc tới muộn của lượt cũ không cắt tiếng.
+#[test]
+fn a_listening_turn_that_ends_late_does_not_cut_the_reply() {
+    let mut call = LiveCall::start(&["Đã chờ đủ."], &[(HOLD, 200)]);
+    call.fake.send_json(input_transcript("Xin chào"));
+    call.wait_sent_to_live("Đã chờ đủ.");
+    call.fake
+        .send_json(json!({ "serverContent": { "interrupted": true } }));
+    call.fake.send_json(turn_complete());
+    call.fake.settle();
+    assert_eq!(call.state(), "speaking");
+    call.fake.send_json(audio_reply(&[5, 6, 7, 8], false));
+    call.hears([5, 6, 7, 8]);
+
+    // Mảnh chép lặp và khung `finished` rỗng không phải là lời chen ngang.
+    call.fake.send_json(json!({
+        "serverContent": { "inputTranscription": { "text": "Xin chào" } }
+    }));
+    call.fake.send_json(json!({
+        "serverContent": { "inputTranscription": { "text": "", "finished": true } }
+    }));
+    call.fake.settle();
+    assert_eq!(call.state(), "speaking");
+    call.fake.send_json(audio_reply(&[9, 9, 9, 9], true));
+    call.hears([9, 9, 9, 9]);
+    call.fake.settle();
+    assert_eq!(call.state(), "listening");
+    assert_eq!(call.mock.requests().len(), 1);
+    call.client.close();
+}
+
+#[test]
+fn a_call_survives_a_short_loss_of_its_window_and_ends_after_a_long_one() {
+    let mut call = LiveCall::start(&["không dùng"], &[(LOST, 1_500)]);
+    let target = json!({ "kind": "session", "session_id": call.session_id });
+    drop(call.audio);
+    let (call_id, url) = start_call(&mut call.client, &target);
+    assert_eq!(call_id, call.call_id);
+    let audio = connect_audio(&call.rt, &url);
+    std::thread::sleep(Duration::from_millis(2_500));
+    let now = call.client.call("voice.call.get", json!({}));
+    assert_eq!(now["active"]["call_id"], call_id.as_str(), "{now}");
+    drop(audio);
+    let ended = call
+        .client
+        .event_where("voice", "call.updated", |data| data["state"] == "ended");
+    assert_eq!(
+        ended["reason"], "Mất kết nối âm thanh của cuộc gọi.",
+        "{ended}"
+    );
+    assert!(call.client.call("voice.call.get", json!({}))["active"].is_null());
+    call.client.close();
+}
+
+#[test]
+fn a_call_that_no_window_joins_ends_with_its_ticket() {
+    let (_fake, _mock, _profile, mut client) = open_host(&["không dùng"], &[(TICKET, 400)]);
+    let (_, session_id) = create_session(&mut client, "Không ai nối");
+    subscribe_voice_and_session(&mut client, &session_id);
+    start_call(
+        &mut client,
+        &json!({ "kind": "session", "session_id": session_id }),
+    );
+    let ended = client.event_where("voice", "call.updated", |data| data["state"] == "ended");
+    assert_eq!(
+        ended["reason"], "Kết nối âm thanh của cuộc gọi đã hết hạn.",
+        "{ended}"
+    );
+    client.close();
+}
+
+/// Gemini thật có khi không gửi `finished`; mỗi câu vẫn vào lịch sử một lần.
+#[test]
+fn assistant_history_keeps_each_sentence_once_without_a_finished_mark() {
+    let (fake, _mock, _profile, mut client) = open_host(&["không dùng"], &[]);
+    let history = client.call("assistant.history.list", json!({}));
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "assistant", "since": history["watermark"] }] }),
+    );
+    let (call_id, _url) = start_call(&mut client, &json!({ "kind": "assistant" }));
+    fake.wait_setup();
+    let heard = |text: &str| json!({ "serverContent": { "inputTranscription": { "text": text } } });
+    let said = |text: &str| json!({ "serverContent": { "outputTranscription": { "text": text } } });
+    fake.send_json(heard("Mấy"));
+    fake.send_json(heard(" giờ rồi?"));
+    fake.send_json(said("Bây giờ"));
+    fake.send_json(audio_reply(&[1, 2, 3, 4], false));
+    fake.send_json(said(" là ba giờ."));
+    fake.send_json(turn_complete());
+    fake.send_json(heard("Cảm ơn."));
+    client.event_where("assistant", "transcript.updated", |data| {
+        data["text"] == "Cảm ơn."
+    });
+    client.call("voice.call.stop", json!({ "call_id": call_id }));
+    let history = client.call("assistant.history.list", json!({}));
+    let lines: Vec<_> = history["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|entry| (entry["speaker"].as_str(), entry["text"].as_str()))
+        .collect();
+    let mut wanted = vec![
+        (Some("user"), Some("Mấy giờ rồi?")),
+        (Some("assistant"), Some("Bây giờ là ba giờ.")),
+        (Some("user"), Some("Cảm ơn.")),
+    ];
+    if lines.first() != wanted.first() {
+        wanted.reverse();
+    }
+    assert_eq!(lines, wanted);
+    client.close();
+}

@@ -21,9 +21,9 @@ use windagent_gateway::providers::{Provider, is_secure_base_url};
 use windagent_protocol::v3 as p;
 use windagent_voice_call::State;
 
-use super::super::Bridge;
+use super::super::{Bridge, session};
 use super::voice;
-use super::voice_audio::AudioSink;
+use super::voice_audio::{AudioSink, test_ms};
 
 /// Tổng thời gian chờ kết nối và setup Gemini Live.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -31,6 +31,8 @@ const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const TRANSCRIPT_IDLE: std::time::Duration = std::time::Duration::from_millis(1200);
 /// Mảnh lặp lại trong khoảng này sau khi đã gửi không mở lượt mới.
 const REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+/// Thời gian tối đa giữ câu trả lời chờ lượt nghe của Gemini đóng lại.
+const SPEAK_HOLD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 const SYSTEM_PROMPT: &str = "\
 Bạn là tai và miệng của một cuộc gọi thoại với phiên trò chuyện WindAgent.\n\
 Bạn không có công cụ nào và không được tự trả lời người dùng.\n\
@@ -102,27 +104,8 @@ fn auth_error(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::ProviderAuth, message)
 }
 
-fn resolve_gemini_provider(state: &crate::sessions::Sessions) -> Provider {
-    let mut provider = state
-        .gateway
-        .providers()
-        .into_iter()
-        .find(|provider| provider.id.as_str() == "gemini")
-        .or_else(|| {
-            Provider::builtins()
-                .into_iter()
-                .find(|provider| provider.id.as_str() == "gemini")
-        })
-        .expect("builtin gemini provider must exist");
-    #[cfg(debug_assertions)]
-    if let Ok(base) = std::env::var("WINDAGENT_TEST_GEMINI_BASE_URL") {
-        let base = base.trim();
-        if !base.is_empty() && is_secure_base_url(base) {
-            provider.base_url = base.to_owned();
-            provider.auth = p::AuthKind::None;
-        }
-    }
-    provider
+fn speak_hold_timeout() -> std::time::Duration {
+    test_ms("WINDAGENT_TEST_VOICE_SPEAK_HOLD_MS").unwrap_or(SPEAK_HOLD_TIMEOUT)
 }
 
 fn build_ws_request(
@@ -161,7 +144,7 @@ pub(super) async fn connect(
     call_id: String,
     session_id: String,
 ) -> Result<SessionLive, ApiError> {
-    let provider = resolve_gemini_provider(&bridge.state);
+    let provider = crate::assistant::resolve_gemini_provider(&bridge.state);
     if !is_secure_base_url(&provider.base_url) {
         return Err(ApiError::new(
             ErrorCode::InvalidParams,
@@ -279,16 +262,18 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
     let mut conversation = Conversation::new(call_id.clone(), session_id);
     loop {
         let flush_at = conversation.flush_deadline;
+        let speak_at = conversation.held_reply.as_ref().map(|held| held.deadline);
         tokio::select! {
             () = cancel.cancelled() => break,
             () = bridge.stop.cancelled() => break,
-            () = async move {
-                match flush_at {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            } => {
+            () = until(flush_at) => {
                 if let Err(reason) = conversation.flush_transcript(&bridge).await {
+                    disconnected(&bridge, &call_id, &cancel, reason).await;
+                    return;
+                }
+            }
+            () = until(speak_at) => {
+                if let Err(reason) = conversation.speak_held(&bridge, &mut socket, true).await {
                     disconnected(&bridge, &call_id, &cancel, reason).await;
                     return;
                 }
@@ -336,7 +321,10 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
                     }
                 }
                 Some(Ok(message)) => {
-                    if let Err(reason) = conversation.handle_message(&bridge, message).await {
+                    if let Err(reason) = conversation
+                        .handle_message(&bridge, &mut socket, message)
+                        .await
+                    {
                         disconnected(&bridge, &call_id, &cancel, reason).await;
                         return;
                     }
@@ -355,6 +343,13 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
         }
     }
     let _ = tokio::time::timeout(std::time::Duration::from_millis(500), socket.close(None)).await;
+}
+
+async fn until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn disconnected(
@@ -400,7 +395,7 @@ fn setup_frame() -> Value {
 
 async fn send_json<S>(socket: &mut S, value: &Value) -> Result<(), String>
 where
-    S: Sink<WsMessage> + Unpin,
+    S: Sink<WsMessage> + Unpin + Send,
 {
     let text = serde_json::to_string(value)
         .map_err(|error| format!("Không mã hóa được tin Gemini Live: {error}"))?;
@@ -461,7 +456,7 @@ where
     }
 }
 
-fn merge_transcript(buffer: &mut String, text: &str) {
+pub(super) fn merge_transcript(buffer: &mut String, text: &str) {
     if text.is_empty() {
         return;
     }
@@ -472,6 +467,17 @@ fn merge_transcript(buffer: &mut String, text: &str) {
     }
 }
 
+/// Câu trả lời của agent để Live đọc thành tiếng.
+struct Reply {
+    item_id: String,
+    text: String,
+}
+
+struct HeldReply {
+    reply: Reply,
+    deadline: tokio::time::Instant,
+}
+
 struct Conversation {
     call_id: String,
     session_id: String,
@@ -480,9 +486,16 @@ struct Conversation {
     last_sent: Option<(String, tokio::time::Instant)>,
     pending_turn: Option<String>,
     reply_chunks: HashMap<String, String>,
-    last_reply: Option<String>,
+    last_reply: Option<Reply>,
     speaking_reply: bool,
     had_output: bool,
+    /// Live còn trong lượt của chính nó sau khi nghe người dùng.
+    listening_turn_open: bool,
+    /// Câu trả lời chờ lượt nghe đó đóng; gửi sớm hơn thì tiếng bị mất.
+    held_reply: Option<HeldReply>,
+    /// Đã gửi câu trả lời mà chưa thấy lượt nghe đóng: dấu kết thúc tới trước
+    /// mọi âm thanh là của lượt cũ.
+    ignore_old_turn_end: bool,
 }
 
 impl Conversation {
@@ -498,6 +511,9 @@ impl Conversation {
             last_reply: None,
             speaking_reply: false,
             had_output: false,
+            listening_turn_open: false,
+            held_reply: None,
+            ignore_old_turn_end: false,
         }
     }
 
@@ -514,7 +530,7 @@ impl Conversation {
         update: p::SessionUpdate,
     ) -> Result<(), String>
     where
-        S: Sink<WsMessage> + Unpin,
+        S: Sink<WsMessage> + Unpin + Send,
     {
         match update {
             p::SessionUpdate::TurnStarted { turn_id, .. } => {
@@ -537,7 +553,10 @@ impl Conversation {
                     && let Some(text) = self.reply_chunks.remove(item_id.as_str())
                     && !text.trim().is_empty()
                 {
-                    self.last_reply = Some(text);
+                    self.last_reply = Some(Reply {
+                        item_id: item_id.as_str().to_owned(),
+                        text,
+                    });
                 }
             }
             p::SessionUpdate::TurnCompleted { turn_id, state, .. }
@@ -549,8 +568,8 @@ impl Conversation {
                     None
                 };
                 self.reset_reply();
-                if let Some(text) = reply {
-                    self.speak(bridge, socket, text).await?;
+                if let Some(reply) = reply {
+                    self.speak(bridge, socket, reply).await?;
                 }
             }
             _ => {}
@@ -558,11 +577,15 @@ impl Conversation {
         Ok(())
     }
 
-    async fn handle_message(
+    async fn handle_message<S>(
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
+        socket: &mut S,
         message: WsMessage,
-    ) -> Result<(), String> {
+    ) -> Result<(), String>
+    where
+        S: Sink<WsMessage> + Unpin + Send,
+    {
         let value = match message {
             WsMessage::Text(text) => parse_frame_text(text.as_str())?,
             WsMessage::Binary(bytes) => serde_json::from_slice(&bytes)
@@ -576,7 +599,10 @@ impl Conversation {
         let Some(server) = value.get("serverContent").and_then(Value::as_object) else {
             return Ok(());
         };
-        if server.get("interrupted").and_then(Value::as_bool) == Some(true) {
+        let interrupted = server.get("interrupted").and_then(Value::as_bool) == Some(true);
+        let turn_complete = server.get("turnComplete").and_then(Value::as_bool) == Some(true);
+        let old_turn = self.ignore_old_turn_end && !self.had_output;
+        if interrupted && !old_turn {
             self.server_interrupted(bridge);
         }
         if let Some(input) = server.get("inputTranscription").and_then(Value::as_object) {
@@ -589,8 +615,11 @@ impl Conversation {
                 self.input_transcript(bridge, text, finished).await?;
             }
         }
-        if let Some(parts) = server
-            .get("modelTurn")
+        let model_turn = server.get("modelTurn").filter(|value| !value.is_null());
+        if model_turn.is_some() && !self.speaking_reply {
+            self.listening_turn_open = true;
+        }
+        if let Some(parts) = model_turn
             .and_then(|turn| turn.get("parts"))
             .and_then(Value::as_array)
         {
@@ -614,19 +643,30 @@ impl Conversation {
                 }
             }
         }
-        if server.get("turnComplete").and_then(Value::as_bool) == Some(true) && self.speaking_reply
-        {
-            self.speaking_reply = false;
-            voice::set_call_phase(bridge, &self.call_id, State::Listening);
+        if turn_complete {
+            self.listening_turn_open = false;
+            self.ignore_old_turn_end = false;
+            if self.speaking_reply && !old_turn {
+                self.speaking_reply = false;
+                voice::set_call_phase(bridge, &self.call_id, State::Listening);
+            }
+            self.speak_held(bridge, socket, false).await?;
         }
         Ok(())
     }
 
+    /// Live báo người dùng nói chen vào.
     fn server_interrupted(&mut self, bridge: &std::sync::Arc<Bridge>) {
         bridge.voice.clear_call_output(&self.call_id);
+        self.interrupt_reading(bridge);
+    }
+
+    fn interrupt_reading(&mut self, bridge: &std::sync::Arc<Bridge>) {
         if self.speaking_reply || self.had_output {
+            bridge.voice.clear_call_output(&self.call_id);
             self.speaking_reply = false;
             self.had_output = false;
+            self.ignore_old_turn_end = false;
             voice::publish_audio_interrupted(bridge, &self.session_id);
             voice::set_call_phase(bridge, &self.call_id, State::Listening);
         }
@@ -638,13 +678,6 @@ impl Conversation {
         text: &str,
         finished: bool,
     ) -> Result<(), String> {
-        if self.speaking_reply || self.had_output {
-            bridge.voice.clear_call_output(&self.call_id);
-            self.speaking_reply = false;
-            self.had_output = false;
-            voice::publish_audio_interrupted(bridge, &self.session_id);
-            voice::set_call_phase(bridge, &self.call_id, State::Listening);
-        }
         if !text.is_empty() {
             let fragment = text.trim();
             if self.user_text.is_empty()
@@ -658,6 +691,10 @@ impl Conversation {
                 }
                 return Ok(());
             }
+            self.listening_turn_open = true;
+            // Người dùng nói câu mới: ngắt tiếng đang đọc và bỏ câu trả lời đang giữ.
+            self.interrupt_reading(bridge);
+            self.held_reply = None;
             if self.user_text.is_empty() {
                 self.last_sent = None;
             }
@@ -692,8 +729,15 @@ impl Conversation {
         bridge: &std::sync::Arc<Bridge>,
         utterance: String,
     ) -> Result<(), String> {
+        self.held_reply = None;
         self.last_sent = Some((utterance.clone(), tokio::time::Instant::now()));
-        self.submit(bridge, utterance).await
+        let spoken = &bridge.assistant.spoken;
+        spoken.say(&self.session_id, &utterance);
+        let sent = self.submit(bridge, utterance.clone()).await;
+        if sent.is_err() {
+            spoken.unsay(&self.session_id, &utterance);
+        }
+        sent
     }
 
     async fn submit(
@@ -752,16 +796,39 @@ impl Conversation {
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
         socket: &mut S,
-        text: String,
+        reply: Reply,
     ) -> Result<(), String>
     where
-        S: Sink<WsMessage> + Unpin,
+        S: Sink<WsMessage> + Unpin + Send,
     {
+        self.held_reply = Some(HeldReply {
+            reply,
+            deadline: tokio::time::Instant::now() + speak_hold_timeout(),
+        });
+        if self.listening_turn_open {
+            return Ok(());
+        }
+        self.speak_held(bridge, socket, false).await
+    }
+
+    /// Gửi câu đang giữ. `waited_out` là khi lượt nghe vẫn chưa đóng.
+    async fn speak_held<S>(
+        &mut self,
+        bridge: &std::sync::Arc<Bridge>,
+        socket: &mut S,
+        waited_out: bool,
+    ) -> Result<(), String>
+    where
+        S: Sink<WsMessage> + Unpin + Send,
+    {
+        let Some(HeldReply { reply, .. }) = self.held_reply.take() else {
+            return Ok(());
+        };
         let payload = json!({
             "clientContent": {
                 "turns": [{
                     "role": "user",
-                    "parts": [{ "text": text }]
+                    "parts": [{ "text": reply.text }]
                 }],
                 "turnComplete": true
             }
@@ -769,7 +836,9 @@ impl Conversation {
         send_json(socket, &payload).await?;
         self.speaking_reply = true;
         self.had_output = false;
+        self.ignore_old_turn_end = waited_out;
         voice::set_call_phase(bridge, &self.call_id, State::Speaking);
+        session::read_aloud(bridge, &self.session_id, &reply.item_id).await;
         Ok(())
     }
 }
