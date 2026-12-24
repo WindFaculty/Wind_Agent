@@ -67,9 +67,9 @@ use crate::models::Models;
 use crate::models::{context_window_of, protocol_of};
 use crate::sessions::{SessionActor, WorkspaceActor};
 use crate::vm::agent::AgentVmService;
-use crate::vm::display::DisplayLeaseHolder;
-use crate::vm::guestd::ExecEvent;
 use crate::vm::service::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
+use windagent_vm_service::display::DisplayLeaseHolder;
+use windagent_vm_service::guestd::ExecEvent;
 
 mod manager;
 mod metadata;

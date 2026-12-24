@@ -2,7 +2,7 @@
 //! `vm/display_close`, `vm/display_status`, `vm/display_ticket`,
 //! `vm/display_lease`.
 //!
-//! Relay WebSocket và listener reverse VNC nằm ở `crate::vm::display`.
+//! Relay WebSocket và listener reverse VNC nằm ở `windagent_vm_service::display`.
 //! `vm/display_open`/`vm/display_close` gọi `VmService::start_service_with_env`/
 //! `stop_service` (định tuyến rảnh hoặc exec control, không giết exec đang
 //! chạy) rồi mở/đóng relay; thao tác theo phiên được tuần tự hóa bằng khóa của
@@ -26,13 +26,13 @@ use windagent_vm::{VmManager, VmNetworkPreset};
 use super::{HostContext, parse, require_session, to_value};
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::vm::display::{
+use crate::vm::service::VmOperationError;
+use crate::vm::session::VmSessionProxy;
+use windagent_vm_service::display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, DisplayLeaseHolder,
     HUMAN_CONTROLS_REASON, display_guest_script, display_guest_script_shared, display_needs_reopen,
 };
-use crate::vm::gui::GuiSessionState;
-use crate::vm::service::VmOperationError;
-use crate::vm::session::VmSessionProxy;
+use windagent_vm_service::gui::GuiSessionState;
 
 const DISPLAY_MIN_WIDTH: u64 = 320;
 const DISPLAY_MAX_WIDTH: u64 = 7680;

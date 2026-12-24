@@ -30,10 +30,6 @@ use windagent_vm::{
 };
 use windagent_vm_api::{AgentVmSettings, VmProcess, VmSessionResourceUsage};
 
-use crate::vm::autoscale::AgentVmAutoscaleSnapshot;
-use crate::vm::display::{DisplayHub, DisplayInlet};
-use crate::vm::guestd::{ExecEvent, ExecHandle, GuestdHub};
-use crate::vm::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 use crate::vm::host::{CleanupClock, CleanupHost};
 use crate::vm::service::{
     GUESTD_CONNECT_TIMEOUT, GUESTD_REATTACH_TIMEOUT, MAX_GUESTD_INPUT_BYTES,
@@ -42,6 +38,10 @@ use crate::vm::service::{
     read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
 };
 use futures_util::future::BoxFuture;
+use windagent_vm_service::autoscale::AgentVmAutoscaleSnapshot;
+use windagent_vm_service::display::{DisplayHub, DisplayInlet};
+use windagent_vm_service::guestd::{ExecEvent, ExecHandle, GuestdHub};
+use windagent_vm_service::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
 mod cleanup;
 mod display;

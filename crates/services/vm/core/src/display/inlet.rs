@@ -256,10 +256,6 @@ impl Drop for DisplayInlet {
 /// Relay đang mở nhưng guest chưa nối và dịch vụ màn hình không chạy: relay
 /// cũ đã hỏng, cần đóng để mở lại từ đầu (token guest mới, start dịch vụ).
 #[must_use]
-pub(crate) fn display_needs_reopen(
-    was_open: bool,
-    guest_connected: bool,
-    service_running: bool,
-) -> bool {
+pub fn display_needs_reopen(was_open: bool, guest_connected: bool, service_running: bool) -> bool {
     was_open && !guest_connected && !service_running
 }

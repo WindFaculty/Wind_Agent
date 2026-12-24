@@ -291,7 +291,7 @@ impl AgentVmService {
                 timeout: Duration::from_secs(600),
                 interval: GuiPoll::default().interval,
             };
-            let state = crate::vm::gui::run_gui_session_with_script(
+            let state = windagent_vm_service::gui::run_gui_session_with_script(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,

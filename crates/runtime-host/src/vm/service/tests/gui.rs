@@ -124,7 +124,10 @@ async fn close_display_dong_relay_va_tra_lease_ve_agent() {
     service.display().open("s1").await.expect("open");
     service
         .display()
-        .set_lease("s1", crate::vm::display::DisplayLeaseHolder::Human)
+        .set_lease(
+            "s1",
+            windagent_vm_service::display::DisplayLeaseHolder::Human,
+        )
         .await
         .expect("lease human");
     assert!(service.display().is_open("s1"));
@@ -132,7 +135,7 @@ async fn close_display_dong_relay_va_tra_lease_ve_agent() {
     assert!(!service.display().is_open("s1"));
     assert_eq!(
         service.display().lease("s1"),
-        crate::vm::display::DisplayLeaseHolder::Agent
+        windagent_vm_service::display::DisplayLeaseHolder::Agent
     );
 }
 

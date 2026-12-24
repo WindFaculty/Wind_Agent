@@ -55,6 +55,7 @@ windagent-redaction.workspace = true
 windagent-rpc.workspace = true
 windagent-store.workspace = true
 windagent-vm.workspace = true
+windagent-vm-service.workspace = true
 windagent-vm-activity.workspace = true
 windagent-vm-metrics.workspace = true
 windagent-voice-call.workspace = true

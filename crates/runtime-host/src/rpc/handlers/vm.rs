@@ -128,9 +128,9 @@ async fn shared_vm_status_result(
     let gui_session = if running {
         agent_vm.gui_session_state(session_id.as_str())
     } else {
-        crate::vm::gui::GuiSessionState::Off
+        windagent_vm_service::gui::GuiSessionState::Off
     };
-    let inputs = crate::vm::features::FeatureInputs {
+    let inputs = windagent_vm_service::features::FeatureInputs {
         state: status.state,
         root: true,
         processors: status.processors,
@@ -142,7 +142,8 @@ async fn shared_vm_status_result(
         gui_template_ready: agent_vm.gui_template_ready_known(vm_name)
             || matches!(
                 gui_session,
-                crate::vm::gui::GuiSessionState::Starting | crate::vm::gui::GuiSessionState::Ready
+                windagent_vm_service::gui::GuiSessionState::Starting
+                    | windagent_vm_service::gui::GuiSessionState::Ready
             ),
         gui_session,
         display_connected: agent_vm
@@ -153,7 +154,7 @@ async fn shared_vm_status_result(
         guestd_limitation: None,
         network: windagent_vm::VmNetworkPreset::Default,
     };
-    let features = crate::vm::features::vm_features(&inputs);
+    let features = windagent_vm_service::features::vm_features(&inputs);
     Ok(VmStatusResult {
         session_id: session_id.clone(),
         state: protocol_state(status.state),

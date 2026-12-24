@@ -25,11 +25,11 @@ use windagent_guestd_proto::Stream;
 use windagent_protocol::Profile;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::vm::agent::{AgentTemplateState, AgentVmService};
-use windagent_runtime_host::vm::guestd::{ExecEvent, ExecHandle};
 use windagent_runtime_host::{base::settings::default_settings, state::HostState};
 use windagent_types::SafeU64;
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
+use windagent_vm_service::guestd::{ExecEvent, ExecHandle};
 
 const CHILD_ENV: &str = "WINDAGENT_AGENT_VM_E2E_CHILD";
 const VM_NAME_ENV: &str = "WINDAGENT_AGENT_VM_E2E_NAME";

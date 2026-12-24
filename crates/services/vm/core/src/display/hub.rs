@@ -171,7 +171,7 @@ impl DisplayHub {
 
     /// Như [`Self::open`] nhưng người gọi phải đang giữ [`Self::lock_ops`]
     /// (dùng cho handler cần giữ khóa qua cả bước start/stop dịch vụ guest).
-    pub(crate) async fn open_locked(&self, session_id: &str) -> Result<DisplayOpen, String> {
+    pub async fn open_locked(&self, session_id: &str) -> Result<DisplayOpen, String> {
         let Some(session) = self.session(session_id) else {
             return Err("Phiên này không có màn hình máy ảo đang gắn.".to_string());
         };
@@ -297,7 +297,7 @@ impl DisplayHub {
         self.close_locked(session_id).await;
     }
 
-    pub(crate) async fn close_locked(&self, session_id: &str) {
+    pub async fn close_locked(&self, session_id: &str) {
         if let Some(session) = self.session(session_id) {
             session.shutdown();
         }
@@ -321,7 +321,7 @@ impl DisplayHub {
         self.set_lease_locked(session_id, holder)
     }
 
-    pub(crate) fn set_lease_locked(
+    pub fn set_lease_locked(
         &self,
         session_id: &str,
         holder: DisplayLeaseHolder,

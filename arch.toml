@@ -95,6 +95,7 @@ windagent-runtime-host = [
   "windagent-rpc",
   "windagent-store",
   "windagent-vm",
+  "windagent-vm-service",
   "windagent-vm-activity",
   "windagent-vm-metrics",
   "windagent-voice-call",

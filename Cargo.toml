@@ -49,6 +49,7 @@ members = [
     "crates/services/gateway/routing",
     "crates/services/vm/activity",
     "crates/services/vm/api",
+    "crates/services/vm/core",
     "crates/services/vm/metrics",
     "crates/store",
     "crates/services/vm/manager",
@@ -133,6 +134,7 @@ windagent-testkit = { path = "crates/foundation/testkit" }
 windagent-types = { path = "crates/foundation/types" }
 windagent-voice-call = { path = "crates/domains/voice/core" }
 windagent-vm = { path = "crates/services/vm/manager" }
+windagent-vm-service = { path = "crates/services/vm/core" }
 windagent-vm-activity = { path = "crates/services/vm/activity" }
 windagent-vm-metrics = { path = "crates/services/vm/metrics" }
 windagent-workspace = { path = "crates/workspace" }
