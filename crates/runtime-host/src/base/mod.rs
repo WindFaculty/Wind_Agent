@@ -14,9 +14,10 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use tokio_util::sync::CancellationToken;
+use windagent_audit::AuditLog;
+use windagent_disk::{ObjectStore, ProfileRoot};
 use windagent_events::Events;
 use windagent_setting_api::HostSettings;
-use windagent_store::{AuditLog, ObjectStore, ProfileRoot};
 use windagent_types::Profile;
 
 use self::index::IndexHandle;

@@ -19,7 +19,7 @@ use windagent_api_v4::ns::workspace::{
 use windagent_events::AnyEvent;
 use windagent_protocol::v3::{self, GraphSemanticState, GraphState, RunState};
 use windagent_rpc::Router;
-use windagent_store::index::{IndexReader, SessionRow};
+use windagent_session_store::index::{IndexReader, SessionRow};
 
 use super::{Bridge, Result, convert, error};
 use crate::base::settings::WorkspaceRecord;

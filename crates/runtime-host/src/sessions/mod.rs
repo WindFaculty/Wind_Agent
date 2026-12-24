@@ -19,8 +19,8 @@ use std::{
 };
 
 use futures_util::future::BoxFuture;
-use windagent_agent::Session;
-use windagent_agent::wire::WireCode as _;
+use windagent_agent::session::Session;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::{Workspace, WorkspaceRegistry};
@@ -35,6 +35,17 @@ use crate::{
 pub(crate) use session::apply_user_rules;
 pub use session::{HostUpdateSink, SessionActor};
 pub use workspace::{ExclusiveHolderGuard, WorkspaceActor, commit_user_changeset};
+
+/// The rules, skills and memory every session works with.
+pub(crate) fn services() -> windagent_agent_api::SessionServices {
+    windagent_agent_api::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
+        tools: Arc::new(windagent_toolset::Builtin),
+    }
+}
 
 /// What the modules above add to a session. The host sets one at boot.
 pub(crate) trait SessionHooks: Send + Sync {
@@ -70,7 +81,6 @@ pub struct Sessions {
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
     pub browser: Arc<windagent_browser::BrowserManager>,
-    pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub codegraph: crate::codegraph::CodegraphService,
     pub checkpoints: Arc<windagent_checkpoint::CheckpointManager>,
@@ -178,7 +188,7 @@ impl Sessions {
             save_workspace_records(&self.profile_root, &records)?;
         }
         if let Some(access) = self.index.try_access().await {
-            let info = windagent_store::WorkspaceInfo {
+            let info = windagent_session_store::WorkspaceInfo {
                 id: record.workspace_id.clone(),
                 root: record.root.clone(),
                 name: record.name.clone(),

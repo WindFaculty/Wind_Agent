@@ -9,6 +9,8 @@ use super::*;
 
 use std::sync::{Arc, Barrier, Mutex};
 
+use windagent_types::SessionId;
+
 fn failure_until_open(breaker: &mut Breaker, routing: &RoutingConfig, now: tokio::time::Instant) {
     for _ in 0..routing.failures {
         breaker.failure(false, false, now, routing);

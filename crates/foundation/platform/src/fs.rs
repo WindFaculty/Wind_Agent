@@ -2,8 +2,6 @@
 //!
 //! Raw Win32 error codes are preserved on [`crate::PlatformError::win32_code`].
 
-use std::path::{Path, PathBuf};
-
 /// Reserved DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
 /// `LPT1`–`LPT9`), case-insensitively, with or without an extension.
 pub fn is_device_name(file_name: &str) -> bool {
@@ -285,17 +283,7 @@ mod imp {
     }
 }
 
-/// Remove the `\\?\` / `\\?\UNC\` verbatim prefixes from a canonical path.
-pub fn strip_verbatim(path: &Path) -> PathBuf {
-    let display = path.as_os_str().to_string_lossy();
-    if let Some(rest) = display.strip_prefix(r"\\?\UNC\") {
-        PathBuf::from(format!(r"\\{rest}"))
-    } else if let Some(rest) = display.strip_prefix(r"\\?\") {
-        PathBuf::from(rest)
-    } else {
-        path.to_path_buf()
-    }
-}
+pub use windagent_disk::strip_verbatim;
 
 pub use imp::{
     delete_file, final_path, final_path_display, is_reparse_point, move_file, replace_file,

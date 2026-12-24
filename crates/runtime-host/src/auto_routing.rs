@@ -6,8 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use windagent_disk::ProfileRoot;
 use windagent_gateway::{AutoRoutingConfig, validate_auto_routing};
-use windagent_store::ProfileRoot;
 
 pub const AUTO_ROUTING_FILE: &str = "auto_routing.json";
 

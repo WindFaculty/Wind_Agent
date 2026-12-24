@@ -16,6 +16,7 @@ use encoding_rs::{UTF_16BE, UTF_16LE, WINDOWS_1252};
 use similar::{DiffOp, TextDiff};
 use windagent_types::SafeU64;
 use windagent_workspace_api::VersionToken;
+pub use windagent_workspace_api::{BinaryRead, Eol, ReadResult, TextEncoding, TextRead};
 
 use crate::error::WorkspaceError;
 use crate::paths::ResolvedPath;
@@ -28,51 +29,6 @@ pub const READ_CACHE_CAPACITY: usize = 256;
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 const UTF16LE_BOM: &[u8] = b"\xFF\xFE";
 const UTF16BE_BOM: &[u8] = b"\xFE\xFF";
-
-/// Encoding of a text file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TextEncoding {
-    Utf8,
-    Utf8Bom,
-    Utf16Le,
-    Utf16Be,
-    /// Non-UTF-8 bytes decoded lossily as Windows-1252; read-only.
-    Legacy,
-}
-
-/// Line ending style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Eol {
-    Lf,
-    Crlf,
-    Mixed,
-}
-
-/// Result of a read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReadResult {
-    Text(TextRead),
-    /// Binary content: metadata only.
-    Binary(BinaryRead),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextRead {
-    pub text: String,
-    pub encoding: TextEncoding,
-    pub eol: Eol,
-    pub bom: bool,
-    pub version: VersionToken,
-    pub read_only: bool,
-    pub total_lines: u64,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BinaryRead {
-    pub size: SafeU64,
-    pub version: VersionToken,
-}
 
 /// What reading needs from an open workspace: its decoded-read cache.
 pub trait ReadCacheHost {

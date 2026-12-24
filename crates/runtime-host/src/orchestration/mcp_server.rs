@@ -20,7 +20,7 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer, serve_server};
 use rmcp::{ErrorData as McpError, transport::stdio};
 use serde_json::{Map, Value, json};
-use windagent_agent::orchestration::{OrchAskParams, OrchDoneParams, OrchNoteParams};
+use windagent_agent_api::orchestration::{OrchAskParams, OrchDoneParams, OrchNoteParams};
 use windagent_orchestration_api::OrchOutcome;
 
 use crate::orchestration::tokens::WorkerToken;

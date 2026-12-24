@@ -6,8 +6,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::exec::SandboxSpec;
-use windagent_agent::{RunSpec, RunStatus, Shell, run_command};
+use windagent_exec::SandboxSpec;
+use windagent_exec::{RunSpec, RunStatus, Shell, run_command};
 use windagent_policy::{CanonicalPath, CommandContext};
 use windagent_policy_api::SandboxMode;
 use windagent_scm::worktree::{ScriptOutcome, SetupState, WorktreeHost};
@@ -80,7 +80,7 @@ fn tail_excerpt(text: &str) -> String {
     trimmed.chars().skip(skip).collect()
 }
 
-/// Chạy một script worktree qua `windagent_agent::run_command` (Job Object,
+/// Chạy một script worktree qua `windagent_exec::run_command` (Job Object,
 /// môi trường đã lọc, sandbox restricted/job_only như lệnh host) trong
 /// `worktree_root`, thời hạn [`DEFAULT_SCRIPT_TIMEOUT`].
 async fn run_script(

@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use windagent_clock::now_ms;
 use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ErrorCode, ORCH_ATTENTION_DISMISS, ORCH_ATTENTION_LIST, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST,
@@ -25,7 +26,6 @@ use windagent_protocol::v3::{
     OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult,
     RpcError, SafeU64,
 };
-use windagent_store::eventlog::now_ms;
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::orchestration::commands;

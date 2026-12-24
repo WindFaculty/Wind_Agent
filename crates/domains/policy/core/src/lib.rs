@@ -20,28 +20,57 @@
 //! be parsed are classified recursively instead. The classifier is best-effort;
 //! the Job Object and the audit log are the backstop (SEC-G3-002).
 
-pub mod action;
 pub mod ask;
 pub mod auto_deny;
-pub use auto_deny::{AutoDeny, auto_mode_block, is_browser_submit, payment_keyword};
-pub use windagent_desktop_api::BrowserTargetFacts;
 pub mod command;
 pub mod company;
 pub mod decision;
 pub mod git_guard;
-pub mod secret;
-pub mod token;
 
-pub use action::{
-    Action, AgentKind, BrowserActionKind, CanonicalPath, PathFacts, Shell, action_hash,
-    is_protected_path,
-};
+use windagent_desktop_api::BrowserTargetFacts;
+
+pub use auto_deny::{auto_mode_block, is_browser_submit, payment_keyword};
 pub use command::{
-    Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,
-    expand_statements, is_read_only_command, plain_read_statements, prints_changes,
-    sandbox_backend,
+    DYNAMIC_COMMAND_REASON, classify, expand_statements, is_read_only_command,
+    plain_read_statements,
 };
-pub use decision::{Decision, Rules, evaluate, matches_submit_keyword};
-pub use git_guard::GitGuard;
-pub use secret::{is_secret_file_name, is_secret_path};
-pub use token::{ApprovalToken, ApprovalTokens, TokenError};
+pub use decision::{evaluate, matches_submit_keyword};
+pub use windagent_policy_api::{
+    Action, AgentKind, AutoDeny, BrowserActionKind, CanonicalPath, Classification, CommandContext,
+    CommandMatch, Decision, GitGuard, PathFacts, Policy, Rules, SandboxBackend, Shell, action_hash,
+    is_protected_path, is_secret_file_name, is_secret_path, prints_changes, sandbox_backend,
+};
+
+/// The rules in this crate.
+pub struct BuiltinPolicy;
+
+impl Policy for BuiltinPolicy {
+    fn evaluate(&self, action: &Action, rules: &Rules) -> Decision {
+        evaluate(action, rules)
+    }
+
+    fn auto_block(&self, action: &Action) -> Option<AutoDeny> {
+        auto_mode_block(action)
+    }
+
+    fn classify(&self, line: &str, shell: Shell, context: &CommandContext<'_>) -> Classification {
+        classify(line, shell, context)
+    }
+
+    fn is_read_only(&self, line: &str, shell: Shell, context: &CommandContext<'_>) -> bool {
+        is_read_only_command(line, shell, context)
+    }
+
+    fn plain_reads(
+        &self,
+        line: &str,
+        shell: Shell,
+        context: &CommandContext<'_>,
+    ) -> Option<Vec<Vec<String>>> {
+        plain_read_statements(line, shell, context)
+    }
+
+    fn submits(&self, kind: BrowserActionKind, target: &BrowserTargetFacts) -> bool {
+        is_browser_submit(kind, target)
+    }
+}

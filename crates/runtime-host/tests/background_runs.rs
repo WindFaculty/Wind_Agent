@@ -74,7 +74,7 @@ fn upsert_and_run(host: &mut HostProcess, workspace_id: &str, schedule: Value) -
 
 fn registry(profile: &ProfileFixture) -> WorkStore {
     WorkStore::open(
-        &windagent_store::ProfileRoot::new(profile.root().to_path_buf()).schedules_path(),
+        &windagent_disk::ProfileRoot::new(profile.root().to_path_buf()).schedules_path(),
     )
     .unwrap()
 }

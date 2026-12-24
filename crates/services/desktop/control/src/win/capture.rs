@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_platform::screen_capture::{capture_screen, capture_window, list_screens};
 
-use crate::types::{CaptureTarget, CapturedFrame, DisplayInfo};
+use crate::{CaptureTarget, CapturedFrame, DisplayInfo};
 
 use super::window::window_info;
 

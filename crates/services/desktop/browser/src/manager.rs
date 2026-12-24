@@ -3,7 +3,7 @@
 //! lifecycle (DES-G4-052, DES-G4-056, SEC-G4-002..004).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,8 +24,8 @@ use windagent_desktop_api::{BrowserRunInfo, BrowserRunState, BrowserUpdate};
 use windagent_platform::job::Job;
 use windagent_types::{ContentRef, SessionId};
 
-use crate::actions::{self, ACTION_TIMEOUT, ScrollInfo};
-use crate::activity::{self, Activity, ReadyInfo, SettleReport};
+use crate::actions::{self, ACTION_TIMEOUT};
+use crate::activity::{self, Activity, ReadyInfo};
 use crate::error::BrowserError;
 use crate::process::{
     LaunchOptions, SpawnedBrowser, resolve_plain_profile_dir, spawn_edge_cdp, spawn_open_profile,
@@ -34,21 +34,16 @@ use crate::screencast::{
     FrameRing, FrameStore, NoopFrameStore, ScreencastHandle, ScreencastRun, remove_unreferenced,
     start_screencast,
 };
+pub use windagent_desktop_api::{
+    ActionPageResult, BrowserSearchItem, CompletedDownload, DownloadRecord, DownloadRetrigger,
+    RunWaitOutcome, ScreenshotResult, ScrollInfo, SettleReport, SnapshotResult, TabCommand,
+    TabSummary, TabsResult,
+};
+
 use crate::snapshot::{self, Snapshot};
 use crate::update::{BrowserUpdateSink, NoopBrowserUpdateSink};
 
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
-
-#[derive(Debug, Clone)]
-pub struct DownloadRecord {
-    pub seq: u64,
-    pub guid: String,
-    pub url: String,
-    pub suggested_filename: String,
-    pub state: String,
-    pub received_bytes: f64,
-    pub total_bytes: f64,
-}
 
 #[derive(Debug, Default)]
 pub struct DownloadTracker {
@@ -256,92 +251,11 @@ impl ScreencastRun for RunHandle {
     }
 }
 
-/// Outcome of checking whether a run was paused by `browser/takeover`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunWaitOutcome {
-    Active,
-    ResumedAfterPause,
-}
-
 #[derive(Default)]
 struct ManagerState {
     runtime: Option<BrowserProcess>,
     runs: HashMap<String, Arc<RunHandle>>,
     session_runs: HashMap<SessionId, String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ActionPageResult {
-    pub run_id: String,
-    pub url: String,
-    pub title: String,
-    pub settle: SettleReport,
-    pub downloads: Vec<DownloadRecord>,
-    pub scroll: Option<ScrollInfo>,
-    pub selected: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct SnapshotResult {
-    pub run_id: String,
-    pub url: String,
-    pub title: String,
-    pub snapshot: Snapshot,
-}
-
-#[derive(Debug, Clone)]
-pub struct ScreenshotResult {
-    pub run_id: String,
-    pub url: String,
-    pub title: String,
-    pub png_bytes: Vec<u8>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TabCommand {
-    List,
-    New,
-    Close(Option<usize>),
-    Switch(usize),
-}
-
-#[derive(Debug, Clone)]
-pub struct BrowserSearchItem {
-    pub title: String,
-    pub url: String,
-    pub snippet: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabSummary {
-    pub index: usize,
-    pub active: bool,
-    pub url: String,
-    pub title: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct TabsResult {
-    pub run_id: String,
-    pub message: String,
-    pub tabs: Vec<TabSummary>,
-}
-
-#[derive(Debug, Clone)]
-pub enum DownloadRetrigger {
-    Click { element_ref: String },
-    OpenUrl { url: String },
-}
-
-#[derive(Debug, Clone)]
-pub struct CompletedDownload {
-    pub run_id: String,
-    pub guid: String,
-    pub url: String,
-    pub suggested_filename: String,
-    pub saved_path: PathBuf,
-    pub state: String,
-    pub total_bytes: f64,
 }
 
 pub struct BrowserManager {
@@ -820,7 +734,8 @@ impl BrowserManager {
             .as_ref()
             .ok_or_else(|| BrowserError::Platform("Job Object không tồn tại.".into()))?;
         let root_pid = rt.process.pid;
-        let descendants = windagent_platform::job::descendant_pids(root_pid)?;
+        let descendants =
+            windagent_platform::job::descendant_pids(root_pid).map_err(crate::error::platform)?;
         let mut total_alive = usize::from(windagent_platform::job::is_process_alive(root_pid));
         let mut in_job = usize::from(job.is_member(root_pid).unwrap_or(false));
         for pid in descendants {

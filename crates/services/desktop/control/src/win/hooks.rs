@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 use windows::core::BOOL;
 
 use crate::monitor::MonitorHandle;
-use crate::types::{ActivityKind, InputEvent, InputMonitor};
+use crate::{ActivityKind, InputEvent, InputMonitor};
 
 const DOUBLE_ESC_WINDOW: Duration = Duration::from_millis(1_200);
 const ACTIVITY_DEBOUNCE: Duration = Duration::from_millis(350);

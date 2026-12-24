@@ -71,9 +71,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
             // secret-shaped names may only use the credential form.
             match (&var.value, &var.credential) {
                 (Some(_), None) => {
-                    if windagent_agent::exec::is_scrubbed_variable(std::ffi::OsStr::new(
-                        var.name.trim(),
-                    )) {
+                    if windagent_exec::is_scrubbed_variable(std::ffi::OsStr::new(var.name.trim())) {
                         return Err(format!(
                             "ACP agent '{}' biến env '{}' có tên dạng bí mật: chỉ được dùng credential",
                             agent.name, var.name

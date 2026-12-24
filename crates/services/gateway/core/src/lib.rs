@@ -12,6 +12,8 @@ mod codex;
 pub mod credentials;
 pub mod decision;
 pub mod error;
+mod ledger;
+mod live;
 pub mod loopback;
 pub mod ollama;
 pub mod providers;
@@ -19,9 +21,17 @@ pub mod ratelimit;
 pub mod safety;
 pub mod scheduler;
 pub mod search;
+mod service;
 pub mod sse;
 pub mod translate;
-pub mod types;
+/// The request and event types of a call.
+pub mod types {
+    pub use windagent_gateway_api::{
+        AutoResolution, AutoResolveInput, CallMeta, FinishReason, ImageSource, Message, ModelEvent,
+        ModelGateway, ModelRequest, ModelStream, Part, ReasoningEffort, RerouteCause, Role,
+        SpendScope, ToolChoice, ToolKindIr, ToolSpec, Usage, UsageSource,
+    };
+}
 
 pub use auto::classify_deterministic;
 pub use budget::{
@@ -41,6 +51,7 @@ pub use decision::{
     DecisionResult, HttpDecisionClient,
 };
 pub use error::{GatewayError, parse_retry_after};
+pub use ledger::SqliteBudgetLedger;
 pub use loopback::{
     LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
 };
@@ -59,9 +70,10 @@ pub use scheduler::{
 };
 pub use types::{
     AutoResolution, AutoResolveInput, CallMeta, FinishReason, ImageSource, Message, ModelEvent,
-    ModelGateway, ModelRequest, Part, ReasoningEffort, RerouteCause, Role, SpendScope, ToolChoice,
-    ToolKindIr, ToolSpec, Usage, UsageSource,
+    ModelGateway, ModelRequest, ModelStream, Part, ReasoningEffort, RerouteCause, Role, SpendScope,
+    ToolChoice, ToolKindIr, ToolSpec, Usage, UsageSource,
 };
+pub use windagent_gateway_api::{LiveError, LiveEvent, LiveSocket, ModelService};
 pub use windagent_model_routing::{
     CallerKind as AutoCaller, Cause as AutoRoutingCause, Classifier as AutoRoutingClassifier,
     Condition as AutoRoutingCondition, Config as AutoRoutingConfig,

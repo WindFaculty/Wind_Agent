@@ -7,7 +7,9 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{Item, collect_summary};
+use windagent_agent::summary::collect_summary;
+use windagent_agent_api::item::Item;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway::{
     AutoCaller, AutoResolveInput, Message, ModelRequest, Part, Role, ToolChoice,
 };
@@ -16,7 +18,6 @@ use windagent_memory::{
 };
 use windagent_memory_api::MemoryScope;
 use windagent_session_api::ContentBlock;
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ErrorCode, ModelRef, SessionId, WorkspaceId};
 
 use crate::maintenance::{resolve_maintenance_model, run_tool_free_prompt};
@@ -84,7 +85,7 @@ impl MemoryHost for MemoryPort {
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<String, String>> {
         let request = ModelRequest {
-            call_id: windagent_agent::item::new_call_id(),
+            call_id: windagent_agent_api::item::new_call_id(),
             model: call.model,
             system: call.system,
             messages: vec![Message {

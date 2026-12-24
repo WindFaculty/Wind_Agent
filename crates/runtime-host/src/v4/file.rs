@@ -3,7 +3,7 @@
 use std::io::Read;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::file::{
     FileEncoding, FileFind, FileFindItem, FileFindParams, FileFindResult, FileKind, FileList,

@@ -1,9 +1,15 @@
 //! Browser and desktop control.
 //!
-//! Types only so far; the service trait joins them when the domain moves here.
+//! [`DesktopControl`] is what other parts of the app ask of the desktop.
 
 mod browser;
+mod browser_error;
+mod browsing;
+mod control;
 mod settings;
 
 pub use browser::*;
+pub use browser_error::*;
+pub use browsing::*;
+pub use control::*;
 pub use settings::*;

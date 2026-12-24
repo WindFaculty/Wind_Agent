@@ -1,0 +1,29 @@
+[package]
+name = "windagent-context-lab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-disk.workspace = true
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-session-api = { path = "../../domains/session/api" }
+windagent-session-store.workspace = true
+windagent-types.workspace = true
+windagent-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "ctx-calibrate"
+path = "src/bin/ctx_calibrate.rs"
+
+[[bin]]
+name = "ctx-replay"
+path = "src/bin/ctx_replay.rs"

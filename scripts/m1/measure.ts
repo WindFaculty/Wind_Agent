@@ -311,7 +311,7 @@ async function measureLatency(options: Options): Promise<void> {
 async function measureStartup(options: Options): Promise<void> {
   const started = Date.now();
   const profileRoot = freshProfile("windagent-m1-startup");
-  const generator = cargoExample("windagent-store", "generate_profile", [
+  const generator = cargoExample("windagent-session-store", "generate_profile", [
     profileRoot,
     String(options.sessions),
     String(options.events),

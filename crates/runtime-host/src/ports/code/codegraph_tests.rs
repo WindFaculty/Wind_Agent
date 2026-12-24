@@ -1,7 +1,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-use windagent_agent::code_graph::{CodeGraphReply, CodeGraphRequest};
+use windagent_agent_api::code_graph::{CodeGraphReply, CodeGraphRequest};
 use windagent_code_api::{CodegraphSearchParams, GraphState};
 use windagent_types::Profile;
 
@@ -105,7 +105,7 @@ struct TestOwner {
 
 impl windagent_code::codegraph::GraphOwner for TestOwner {
     fn workspace(&self) -> WorkspaceRef {
-        workspace_ref(&self.workspace)
+        workspace_ref(&*self.workspace)
     }
 
     fn host(&self) -> Arc<dyn CodeHost> {
@@ -148,8 +148,8 @@ async fn reopening_the_same_workspace_installs_a_new_index_and_sees_edits() {
     let root = temp.path().join("ws");
     std::fs::create_dir_all(&root).expect("root");
     std::fs::write(root.join("lib.rs"), "pub fn alpha() {}\n").expect("write");
-    let profile = windagent_store::ProfileRoot::new(temp.path().join("profile"));
-    let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+    let profile = windagent_disk::ProfileRoot::new(temp.path().join("profile"));
+    let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
     let registry = Arc::new(
         windagent_workspace::registry::WorkspaceRegistry::with_audit(profile, Arc::clone(&audit)),
     );
@@ -216,7 +216,6 @@ async fn dropping_sessions_releases_the_host_bridge() {
         sessions: Default::default(),
         subagent_lock: tokio::sync::Mutex::new(()),
         browser: Arc::clone(&source.browser),
-        browser_search: Arc::clone(&source.browser_search),
         lsp: Arc::clone(&source.lsp),
         codegraph: source.codegraph.clone(),
         checkpoints: Arc::clone(&source.checkpoints),

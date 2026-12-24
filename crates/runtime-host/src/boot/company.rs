@@ -3,7 +3,7 @@
 
 use serde_json::json;
 use windagent_setting_api::HostSettings;
-use windagent_store::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_types::WorkspaceId;
 
 use crate::base::settings::save_settings;

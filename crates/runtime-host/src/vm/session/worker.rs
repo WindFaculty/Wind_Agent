@@ -2,11 +2,11 @@
 //! các việc guest nhờ, và đưa thay đổi về worktree của worker trên host.
 
 use tokio::sync::watch;
-use windagent_agent::orchestration::OrchWorkerCaller;
 use windagent_agent_api::guest_worker::{
     GuestHostCall, GuestHostOutcome, GuestHostReplyParams, GuestHostReplyResult, GuestHostRequest,
     GuestWorkerBindParams, GuestWorkerBindResult, METHOD_HOST_REPLY, METHOD_WORKER_BIND,
 };
+use windagent_agent_api::orchestration::OrchWorkerCaller;
 
 use super::*;
 
@@ -86,7 +86,8 @@ impl VmSessionProxy {
                 value_of(&service.note(caller, params_of(params)?).await?)
             }
             GuestHostRequest::Done(params) => {
-                let mut params: windagent_agent::orchestration::OrchDoneParams = params_of(params)?;
+                let mut params: windagent_agent_api::orchestration::OrchDoneParams =
+                    params_of(params)?;
                 // Báo xong là lúc worktree được gộp, nên thay đổi phải về trước.
                 let left_behind = self
                     .bring_changes_back(Some(caller.turn_id.clone()))

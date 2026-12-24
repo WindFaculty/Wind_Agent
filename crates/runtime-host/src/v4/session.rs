@@ -20,7 +20,7 @@ use windagent_api_v4::value::{Cursor, Empty, JobAccepted, ModelRef, TurnId};
 use windagent_events::AnyEvent;
 use windagent_protocol::v3::{self, SessionUpdateNotification};
 use windagent_rpc::Router;
-use windagent_store::index::SessionRow;
+use windagent_session_store::index::SessionRow;
 
 use super::history::History;
 use super::{Bridge, Result, convert, error};
@@ -350,7 +350,7 @@ fn orchestration_run(
         .map(|run| run.id.0.into())
 }
 
-fn v3_error(error: windagent_agent::SessionError) -> windagent_api_v4::error::ApiError {
+fn v3_error(error: windagent_agent_api::error::SessionError) -> windagent_api_v4::error::ApiError {
     error::from_code(error.code())
 }
 

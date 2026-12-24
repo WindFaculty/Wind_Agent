@@ -17,19 +17,27 @@ allow = ["crates/foundation/*"]
 [[layer]]
 name = "domain-api"
 paths = ["crates/domains/{x}/api"]
-allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/types"]
+allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/audit", "crates/foundation/clock", "crates/foundation/disk", "crates/foundation/text", "crates/foundation/types"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
+
+# Đồ dùng chung cho test của một mảng: lắp cả lõi thật của mảng khác.
+[[layer]]
+name = "testkit"
+paths = ["crates/domains/{x}/testkit"]
+allow = ["crates/domains/*/*", "crates/services/*/*", "crates/foundation/*"]
 
 [[layer]]
 name = "domain-core"
 paths = ["crates/domains/{x}/*"]
 allow = ["crates/domains/{x}/*", "crates/domains/*/api", "crates/services/*/api", "crates/foundation/*"]
+# Test được dùng lõi thật của mảng khác; mã sản phẩm chỉ thấy `api`.
+allow_dev = ["crates/domains/*/*", "crates/services/*/*"]
 forbid_external = ["tauri", "windows", "windows-sys"]
 
 [[layer]]
 name = "service-api"
 paths = ["crates/services/{x}/api"]
-allow = ["crates/services/*/api", "crates/foundation/types"]
+allow = ["crates/services/*/api", "crates/foundation/types", "crates/foundation/redaction"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]
@@ -52,27 +60,16 @@ allow = ["crates/*/*", "crates/*/*/*"]
 # Crate chưa chuyển sang cây mới. Danh sách phụ thuộc bị đóng băng và chỉ được
 # ngắn đi; crate mới không được phụ thuộc các crate này.
 [legacy]
-windagent-agent = [
-  "windagent-browser",
-  "windagent-gateway",
-  "windagent-memory",
-  "windagent-platform",
-  "windagent-policy",
-  "windagent-skill",
-  "windagent-store",
-  "windagent-workspace",
-]
-windagent-guest-runtime = [
-  "windagent-agent",
-  "windagent-gateway",
-  "windagent-policy",
-  "windagent-store",
-  "windagent-workspace",
-]
-windagent-guestd = ["windagent-guestd-proto"]
 windagent-protocol = []
 windagent-runtime-host = [
   "windagent-agent",
+  "windagent-agent-context",
+  "windagent-agent-external",
+  "windagent-exec",
+  "windagent-tools-gui",
+  "windagent-tools-verify",
+  "windagent-tools-web",
+  "windagent-toolset",
   "windagent-browser",
   "windagent-checkpoint",
   "windagent-code",
@@ -80,7 +77,6 @@ windagent-runtime-host = [
   "windagent-desktop-control",
   "windagent-gateway",
   "windagent-api-v4",
-  "windagent-guest-runtime",
   "windagent-guestd-proto",
   "windagent-extension",
   "windagent-memory",
@@ -96,7 +92,8 @@ windagent-runtime-host = [
   "windagent-schedule",
   "windagent-scm",
   "windagent-skill",
-  "windagent-store",
+  "windagent-session-store",
+  "windagent-assistant",
   "windagent-company",
   "windagent-trigger",
   "windagent-vm",
@@ -106,4 +103,3 @@ windagent-runtime-host = [
   "windagent-voice-call",
   "windagent-workspace",
 ]
-windagent-store = []

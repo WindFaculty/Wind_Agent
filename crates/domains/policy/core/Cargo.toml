@@ -16,7 +16,6 @@ windagent-policy-api = { path = "../api" }
 windagent-redaction.workspace = true
 windagent-run-api = { path = "../../run/api" }
 windagent-text.workspace = true
-getrandom.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

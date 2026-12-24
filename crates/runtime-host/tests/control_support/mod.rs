@@ -264,7 +264,7 @@ impl Drop for Mocks {
 }
 
 pub fn now() -> SafeU64 {
-    SafeU64::new(u64::try_from(windagent_store::now_ms().max(0)).unwrap_or(0))
+    SafeU64::new(u64::try_from(windagent_clock::now_ms().max(0)).unwrap_or(0))
 }
 
 pub async fn wait_for<F, Fut>(timeout: Duration, mut check: F)

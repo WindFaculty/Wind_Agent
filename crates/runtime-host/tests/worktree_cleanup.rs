@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskState, OrchWorker,
     OrchWorkerState,
@@ -14,7 +15,6 @@ use windagent_orchestration_api::{
 use windagent_run::WorktreeRow;
 use windagent_runtime_host::work::WorkStore;
 use windagent_scm_api::WorktreeState;
-use windagent_store::ProfileRoot;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, RunId, SafeU64, SessionId};
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -110,7 +110,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     .unwrap();
 
     let day = 86_400_000i64;
-    let now = windagent_store::eventlog::now_ms();
+    let now = windagent_clock::now_ms();
     let old = now - 10 * day;
     let young = now - 1_000;
 

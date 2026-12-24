@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio::sync::mpsc::UnboundedReceiver;
-use windagent_agent::CompanyContext;
-use windagent_agent::worker_kind::WorkerKind;
+use windagent_agent::session::CompanyContext;
 use windagent_orchestration_api::{OrchDispatch, OrchRun, OrchTask};
 use windagent_policy_api::PermissionCategory;
 use windagent_session_api::SessionMode;
+use windagent_toolset::worker_kind::WorkerKind;
 use windagent_types::{SessionId, TurnId, WorkspaceId};
 use windagent_workspace::registry::Workspace;
 
@@ -79,7 +79,7 @@ pub(super) struct WorkerRun {
     pub(super) kind: Option<WorkerKind>,
     /// Prompt khởi tạo; RunTurn/AwaitWake cập nhật; Exit đọc.
     pub(super) turn: Option<TurnId>,
-    pub(super) outcome: Option<Result<windagent_agent::TurnOutcome, String>>,
+    pub(super) outcome: Option<Result<windagent_agent::turn::TurnOutcome, String>>,
     pub(super) wake_rx: Option<UnboundedReceiver<WorkerWakeItem>>,
     pub(super) wake_prompt_error: Option<String>,
     pub(super) forced_failure: Option<WorkerFailure>,

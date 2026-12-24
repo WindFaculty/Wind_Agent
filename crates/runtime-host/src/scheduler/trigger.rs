@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
+use windagent_clock::now_ms;
 use windagent_orchestration::attention::{self, TriggerOrigin};
 use windagent_orchestration::store::{insert_orch_run_row, new_orch_run_id};
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun, OrchTask};
 use windagent_session_api::SessionMode;
-use windagent_store::eventlog::now_ms;
 use windagent_trigger::{GhOutput, RunRequest, TriggerConfig, TriggerHost};
 use windagent_types::{
     ErrorCode, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, TriggerId,

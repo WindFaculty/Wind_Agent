@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_agent::tool_api::ToolProfile;
+use windagent_agent_api::tool::ToolProfile;
 use windagent_memory_api::{
     LookAroundRefKind, LookAroundReport, LookAroundStatus, LookAroundSuggestion,
 };
@@ -399,8 +399,8 @@ async fn finish_report(
             "trigger_kind": report.trigger_kind,
         }),
     );
-    let _ = state.audit.append(windagent_store::AuditRecord::new(
-        windagent_store::AuditKind::Memory,
+    let _ = state.audit.append(windagent_audit::AuditRecord::new(
+        windagent_audit::AuditKind::Memory,
         json!({
             "kind": "look_around",
             "report_id": report.id,

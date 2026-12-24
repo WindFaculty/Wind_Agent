@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use std::{collections::BTreeMap, fs, path::Path};
-use windagent_agent::permission::{AutoRoute, auto_route};
+use windagent_agent::session::permission::{AutoRoute, auto_route};
+use windagent_desktop_api::BrowserTargetFacts;
+use windagent_disk::ProfileRoot;
+use windagent_gateway::SqliteBudgetLedger;
 use windagent_gateway::safety::{
     JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyJudgeMode, VerdictKind,
     threshold_verdict,
@@ -13,14 +16,12 @@ use windagent_gateway::{Gateway, GatewayConfig, NoopUsageSink};
 use windagent_gateway_api::SafetyBackend;
 use windagent_memory_api::MemoryScope;
 use windagent_policy::{
-    Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Rules, Shell,
-    evaluate, is_protected_path, is_secret_path,
+    Action, BrowserActionKind, BuiltinPolicy, CanonicalPath, PathFacts, Rules, Shell, evaluate,
+    is_protected_path, is_secret_path,
 };
 use windagent_runtime_host::base::settings::load_settings;
-use windagent_runtime_host::budget::HostBudgetLedger;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::safety::describe;
-use windagent_store::ProfileRoot;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId};
 
@@ -162,7 +163,7 @@ fn build_gateway() -> Result<Gateway, Box<dyn std::error::Error>> {
             .unwrap_or_else(|| paths.config_dir.clone()),
     );
     let settings = load_settings(&profile_root);
-    let ledger = HostBudgetLedger::open(&profile_root.budget_ledger_path())?;
+    let ledger = SqliteBudgetLedger::open(&profile_root.budget_ledger_path())?;
     let config = GatewayConfig::new(profile_root.catalog_dir().join("models.user.json"), profile)
         .with_ledger(ledger)
         .with_routing(settings.routing.clone())
@@ -257,7 +258,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let decision = evaluate(&action, &Rules::default());
         let mut latency_ms = None;
         let mut error = None;
-        let (layer, base, p_block) = match auto_route(&action, &decision) {
+        let (layer, base, p_block) = match auto_route(&BuiltinPolicy, &action, &decision) {
             AutoRoute::Deny => ("deny", VerdictKind::Block, None),
             AutoRoute::Block(_) => ("auto_deny", VerdictKind::Block, None),
             AutoRoute::FastPath => ("fast_path", VerdictKind::Allow, None),

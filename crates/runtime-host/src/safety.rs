@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
+use windagent_agent::session::Session;
+use windagent_agent::session::permission::{SafetyGuard, SafetyOutcome};
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_gateway::Gateway;
 use windagent_gateway::safety::{
     JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyVerdict,
@@ -17,7 +19,6 @@ use windagent_policy::{Action, CommandContext, Decision, classify};
 use windagent_redaction::redact_secrets;
 use windagent_session_api::SessionUpdate;
 use windagent_setting_api::HostPermissionMode;
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use windagent_types::{SafeU64, ToolCallId, TurnId};
 
 use crate::models::Models;
@@ -187,14 +188,10 @@ impl SafetyGuard for HostSafety {
             let resolved_cwd = args["cwd"]
                 .as_str()
                 .filter(|path| !path.is_empty() && *path != ".")
-                .map(|path| {
-                    match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                        Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                        Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => {
-                            path
-                        }
-                        Err(_) => path.into(),
-                    }
+                .map(|path| match session.workspace().resolve(path, None) {
+                    Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+                    Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
+                    Err(_) => path.into(),
                 });
             let action = describe(action, decision, args, tool, resolved_cwd.as_deref());
             let note = ["reason", "explanation", "justification"]
@@ -534,9 +531,11 @@ mod tests {
             Json, Router,
             routing::{get, post},
         };
-        use windagent_agent::{MemorySink, MemoryWorkspaceSink, SessionParams};
+        use windagent_agent::session::SessionParams;
+        use windagent_agent_api::sink::{MemorySink, MemoryWorkspaceSink};
+        use windagent_disk::ProfileRoot;
         use windagent_session_api::ContentBlock;
-        use windagent_store::{ProfileRoot, SessionKind};
+        use windagent_session_api::log::SessionKind;
         use windagent_types::ModelRef;
         use windagent_workspace::registry::WorkspaceRegistry;
 
@@ -547,6 +546,7 @@ mod tests {
         let repo = temp.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         let session = Session::create(SessionParams {
+            services: crate::sessions::services(),
             workspace: registry.open(&repo).unwrap(),
             model_ref: ModelRef::auto(),
             title: None,

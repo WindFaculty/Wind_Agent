@@ -14,12 +14,12 @@ use std::{
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::session::UNTITLED;
-use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
+use windagent_agent::session::{Session, SessionLoadParams, SessionParams};
+use windagent_agent_api::sink::{NoopWorkspaceSink, UpdateSink};
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, SessionUpdateNotification};
-use windagent_store::{
-    eventlog::{SessionKind, read_log},
-    index::SessionRow,
-};
+use windagent_session_store::index::SessionRow;
+use windagent_session_store::read_log;
 use windagent_text::clip_chars;
 use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::Workspace;
@@ -96,6 +96,8 @@ impl UpdateSink for HostUpdateSink {
 pub struct SessionActor {
     pub state: Arc<Sessions>,
     pub session: Arc<Session>,
+    /// The folder itself, for host work the session's own view does not offer.
+    pub workspace: Arc<Workspace>,
     pub workspace_id: WorkspaceId,
     prompt_ids: Mutex<HashMap<String, TurnId>>,
     /// Kết quả đã trả cho từng `client_request_id` của `session/steer` (G6 V6-B).
@@ -140,7 +142,7 @@ impl SessionActor {
         model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
-        company_context: windagent_agent::CompanyContext,
+        company_context: windagent_agent::session::CompanyContext,
     ) -> Result<Arc<Self>, ErrorCode> {
         let log_dir = workspace.session_log_dir()?;
         Self::create_in(
@@ -166,7 +168,7 @@ impl SessionActor {
         model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         match company_context {
             Some(company_context) => {
@@ -189,7 +191,7 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -246,7 +248,7 @@ impl SessionActor {
         mode: Option<SessionMode>,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
-        company_context: windagent_agent::CompanyContext,
+        company_context: windagent_agent::session::CompanyContext,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -274,14 +276,15 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
             state: Arc::clone(&state),
         });
         let session = Session::create(SessionParams {
-            workspace: Arc::clone(&workspace),
+            services: crate::sessions::services(),
+            workspace: workspace.clone(),
             model_ref: model_ref.clone(),
             title,
             kind,
@@ -315,6 +318,7 @@ impl SessionActor {
             state,
             session,
             workspace_id: workspace.id().clone(),
+            workspace,
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
             config: Mutex::new(SessionConfig::default()),
@@ -364,8 +368,9 @@ impl SessionActor {
         });
         let session = Session::load_with_recorded_workspace(
             SessionLoadParams {
+                services: crate::sessions::services(),
                 log_path: PathBuf::from(&row.log_path),
-                workspace: Arc::clone(&workspace.workspace),
+                workspace: workspace.workspace.clone(),
                 sink,
                 workspace_sink: Arc::new(NoopWorkspaceSink),
             },
@@ -394,6 +399,7 @@ impl SessionActor {
             state,
             session,
             workspace_id: workspace.workspace.id().clone(),
+            workspace: Arc::clone(&workspace.workspace),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
             config: Mutex::new(SessionConfig::default()),
@@ -680,19 +686,18 @@ async fn wire(
     session: &Arc<Session>,
     workspace: &Arc<Workspace>,
     settings: &windagent_setting_api::HostSettings,
-    company_context: Option<windagent_agent::CompanyContext>,
+    company_context: Option<windagent_agent::session::CompanyContext>,
 ) -> Result<(), ErrorCode> {
     session.set_command_timeout_s(settings.command_timeout_s.get());
     if let Some(budget) = state.agent_stream_retry_budget {
         session.set_stream_retry_budget(budget);
     }
-    session.set_credentials(Arc::clone(&state.credentials));
     session.set_web_search_settings(settings.web_search.clone());
     session.set_skills_settings(settings.skills.clone());
-    session.set_gateway(Arc::clone(&state.gateway));
+    session.set_models(Arc::clone(&state.gateway) as _);
     session.set_browser_settings(settings.browser.clone());
-    session.set_browser_manager(Arc::clone(&state.browser));
-    session.set_browser_search(Arc::clone(&state.browser_search));
+    session.set_browser(state.browser.shared());
+    session.set_web_search(Arc::clone(&state.web_search));
     session.set_lsp_service(state.lsp.clone());
     let browser_enabled = settings
         .browser
@@ -734,7 +739,7 @@ fn offer_checkpoints(state: &Sessions, session: &Session, workspace: &Arc<Worksp
 /// Applies user-configured deny rules from settings onto a session while
 /// preserving the MCP-specific fields already synced by the host.
 pub(crate) fn apply_user_rules(
-    session: &windagent_agent::Session,
+    session: &windagent_agent::session::Session,
     settings: &windagent_setting_api::HostSettings,
 ) {
     if let Ok(mut rules) = session.rules() {

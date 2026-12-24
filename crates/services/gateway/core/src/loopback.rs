@@ -1000,10 +1000,7 @@ async fn execute_hosted_search(
         include_domains: plan.include_domains.clone(),
         exclude_domains: plan.exclude_domains.clone(),
     };
-    match search_client
-        .search(&req, settings.as_ref(), None, cancel)
-        .await
-    {
+    match search_client.search(&req, settings.as_ref(), cancel).await {
         Ok(output) => {
             let tool_text = output.text.clone();
             (

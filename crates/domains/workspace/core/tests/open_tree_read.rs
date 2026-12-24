@@ -7,7 +7,7 @@ use std::process::Command;
 
 use common::fixture;
 use windagent_workspace::{
-    BinaryRead, Eol, OutsideApproval, PathError, ReadResult, TextEncoding, list_tree, read_text,
+    BinaryRead, Eol, PathError, ReadResult, TextEncoding, list_tree, read_text,
 };
 use windagent_workspace_api::TreeEntryKind;
 
@@ -136,7 +136,7 @@ fn outside_approval_is_bound_to_one_canonical_path() {
     let fixture = fixture();
     let outside = fixture.outside_path("approved.txt");
     fs::write(&outside, "approved\n").unwrap();
-    let approval = OutsideApproval::new(&outside).unwrap();
+    let approval = windagent_workspace::paths::approve_outside(&outside).unwrap();
     let resolved = windagent_workspace::resolve(
         &fixture.workspace,
         outside.to_string_lossy().as_ref(),

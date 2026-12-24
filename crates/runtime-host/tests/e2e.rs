@@ -580,15 +580,18 @@ fn tc_m1_006_cancel_stream_and_command_tree() {
     let command_session = host.new_session(&workspace_id, "sleep");
     let command_turn = host.prompt(&command_session, "Chạy lệnh dài.");
     let pid_path = workspace.path().join("pid.txt");
+    let mut pid: Option<u32> = None;
+    // The command may still hold the file open right after creating it.
     assert!(
-        wait_until(Duration::from_secs(30), || pid_path.is_file()),
+        wait_until(Duration::from_secs(30), || {
+            pid = std::fs::read_to_string(&pid_path)
+                .ok()
+                .and_then(|text| text.trim().parse().ok());
+            pid.is_some()
+        }),
         "command did not start"
     );
-    let pid: u32 = std::fs::read_to_string(&pid_path)
-        .expect("read pid file")
-        .trim()
-        .parse()
-        .expect("parse pid");
+    let pid = pid.expect("pid");
     assert!(
         windagent_platform::job::is_process_alive(pid),
         "command process should be alive"
@@ -655,7 +658,7 @@ fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
         "changeset_id": "cs-crash",
         "workspace_id": workspace_id_value,
         "workspace_root": workspace.path().to_string_lossy(),
-        "created_ms": windagent_store::now_ms().max(0) as u64,
+        "created_ms": windagent_clock::now_ms().max(0) as u64,
         "source": "agent",
         "steps": [{
             "kind": "update",

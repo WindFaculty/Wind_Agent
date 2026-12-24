@@ -20,18 +20,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
+use windagent_toolset::BuiltinTools as _;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::ToolRegistry;
-use windagent_agent::orchestration::{
+use windagent_agent_api::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome,
 };
-use windagent_agent::tools::desktop::DesktopService;
-use windagent_agent::worker_kind::WorkerKind;
+use windagent_agent_api::tool::ToolRegistry;
+use windagent_clock::now_ms;
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome,
     OrchRun, OrchTask, OrchTaskState, OrchWorkerState,
@@ -39,7 +39,8 @@ use windagent_orchestration_api::{
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::TurnState;
 use windagent_setting_api::HostSettings;
-use windagent_store::eventlog::now_ms;
+use windagent_tools_gui::desktop::DesktopService;
+use windagent_toolset::worker_kind::WorkerKind;
 use windagent_types::{
     ChangeSetId, ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, ToolCallId,
     TurnId,
@@ -199,7 +200,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     if input.kind == Some(WorkerKind::Code) {
         let mut code = "Read the task and the files it needs. As soon as you have one approach, write a complete runnable version to the target file; only then test, measure and improve it: a slow or unproven draft beats no file. Before you report an algorithm or input/output code as done, test it in run_command with `solution_check --brute .windagent/tmp/brute.py --gen .windagent/tmp/gen.py solution.py` (brute force plus random inputs) instead of writing your own compare script. run_command already starts in the workspace root and solution_check is available there."
             .to_string();
-        if let Some(python) = windagent_agent::tools::solution_check::python_note() {
+        if let Some(python) = windagent_tools_verify::solution_check::python_note() {
             code.push_str(python);
         }
         sections.push(code);
@@ -2292,7 +2293,7 @@ async fn merge_worktree_slot(
             ..WorkerMerge::default()
         };
     };
-    let main_workspace = Arc::clone(coordinator.session.workspace());
+    let main_workspace = Arc::clone(&coordinator.workspace);
     match merge_worktree_changes(state, &main_workspace, &slot.worktree, meta).await {
         Ok(merged) => {
             let changeset_id = merged
@@ -3096,7 +3097,7 @@ fn set_worker_worktree_id(
 }
 
 fn exit_reason(
-    outcome: &Result<windagent_agent::TurnOutcome, String>,
+    outcome: &Result<windagent_agent::turn::TurnOutcome, String>,
     actor: &SessionActor,
 ) -> String {
     match outcome {

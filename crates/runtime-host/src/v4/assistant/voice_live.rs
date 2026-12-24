@@ -9,15 +9,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 
-use async_tungstenite::tungstenite::Message as WsMessage;
-use async_tungstenite::tungstenite::client::IntoClientRequest;
-use async_tungstenite::tungstenite::http::header::{AUTHORIZATION, HeaderName, HeaderValue};
-use futures_util::{Sink, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use windagent_api_v4::error::{ApiError, ErrorCode};
-use windagent_gateway::providers::{Provider, is_secure_base_url};
+use windagent_gateway_api::{LiveError, LiveEvent, ModelService};
 use windagent_protocol::v3 as p;
 use windagent_voice_call::State;
 
@@ -38,6 +34,10 @@ Bạn là tai và miệng của một cuộc gọi thoại với phiên trò chu
 Bạn không có công cụ nào và không được tự trả lời người dùng.\n\
 Chỉ chép lại lời người dùng (inputTranscription).\n\
 Khi nhận được văn bản là câu trả lời của agent, hãy đọc nguyên văn câu trả lời đó thành tiếng, không thêm bớt và không tự bịa.";
+
+type Out = mpsc::Sender<Value>;
+
+const LOST: &str = "Mất kết nối tới Gemini Live.";
 
 /// Việc gửi vào phiên Live của một cuộc gọi.
 pub(super) enum LiveCommand {
@@ -88,8 +88,6 @@ impl AudioSink for LiveAudioSink {
 struct LiveStart {
     call_id: String,
     session_id: String,
-    provider: Provider,
-    key: zeroize::Zeroizing<String>,
     tx: mpsc::UnboundedSender<LiveCommand>,
     rx: mpsc::UnboundedReceiver<LiveCommand>,
     ready: oneshot::Sender<Result<(), ApiError>>,
@@ -100,42 +98,22 @@ fn provider_error(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::ProviderError, message)
 }
 
-fn auth_error(message: impl Into<String>) -> ApiError {
-    ApiError::new(ErrorCode::ProviderAuth, message)
+fn open_error(error: &LiveError) -> ApiError {
+    let code = match error {
+        LiveError::InsecureUrl => ErrorCode::InvalidParams,
+        LiveError::Key(_) => ErrorCode::ProviderAuth,
+        LiveError::Timeout => ErrorCode::Timeout,
+        LiveError::Refused(_) => ErrorCode::ProviderError,
+    };
+    ApiError::new(code, error.to_string())
+}
+
+async fn send(out: &Out, value: Value) -> Result<(), String> {
+    out.send(value).await.map_err(|_| LOST.to_string())
 }
 
 fn speak_hold_timeout() -> std::time::Duration {
     test_ms("WINDAGENT_TEST_VOICE_SPEAK_HOLD_MS").unwrap_or(SPEAK_HOLD_TIMEOUT)
-}
-
-fn build_ws_request(
-    provider: &Provider,
-    key: &str,
-) -> Result<async_tungstenite::tungstenite::http::Request<()>, String> {
-    let mut request = provider
-        .gemini_live_ws_url()
-        .into_client_request()
-        .map_err(|error| format!("URL Gemini Live không hợp lệ: {error}"))?;
-    let headers = request.headers_mut();
-    match provider.auth_for(p::Protocol::GeminiLive) {
-        p::AuthKind::XGoogApiKey => {
-            let value = HeaderValue::from_str(key)
-                .map_err(|_| "API key Gemini chứa ký tự không hợp lệ.".to_string())?;
-            headers.insert(HeaderName::from_static("x-goog-api-key"), value);
-        }
-        p::AuthKind::Bearer => {
-            let value = HeaderValue::from_str(&format!("Bearer {key}"))
-                .map_err(|_| "API key không hợp lệ.".to_string())?;
-            headers.insert(AUTHORIZATION, value);
-        }
-        p::AuthKind::XApiKey => {
-            let value =
-                HeaderValue::from_str(key).map_err(|_| "API key không hợp lệ.".to_string())?;
-            headers.insert(HeaderName::from_static("x-api-key"), value);
-        }
-        p::AuthKind::None => {}
-    }
-    Ok(request)
 }
 
 /// Kết nối Live của cuộc gọi mới và chờ tới khi Gemini trả `setupComplete`.
@@ -144,35 +122,12 @@ pub(super) async fn connect(
     call_id: String,
     session_id: String,
 ) -> Result<SessionLive, ApiError> {
-    let provider = crate::assistant::resolve_gemini_provider(&bridge.state);
-    if !is_secure_base_url(&provider.base_url) {
-        return Err(ApiError::new(
-            ErrorCode::InvalidParams,
-            "URL máy chủ Gemini không an toàn (yêu cầu HTTPS/WSS hoặc localhost).",
-        ));
-    }
-    let key = if provider.auth_for(p::Protocol::GeminiLive) == p::AuthKind::None {
-        zeroize::Zeroizing::new(String::new())
-    } else {
-        let key = bridge
-            .state
-            .credentials
-            .read(&p::ProviderId::from("gemini"))
-            .map_err(|_| auth_error("Không đọc được API key Gemini từ kho bảo mật."))?
-            .ok_or_else(|| auth_error("Chưa cấu hình API key cho nhà cung cấp Gemini."))?;
-        if key.trim().is_empty() {
-            return Err(auth_error("Gemini API key đang trống."));
-        }
-        key
-    };
     let (tx, rx) = mpsc::unbounded_channel();
     let (ready, ready_rx) = oneshot::channel();
     let cancel = CancellationToken::new();
     let start = LiveStart {
         call_id,
         session_id: session_id.clone(),
-        provider,
-        key,
         tx: tx.clone(),
         rx,
         ready,
@@ -209,52 +164,19 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
     let LiveStart {
         call_id,
         session_id,
-        provider,
-        key,
         tx: _tx,
         mut rx,
         ready,
         cancel,
     } = start;
-    let ws_req = match build_ws_request(&provider, key.as_str()) {
-        Ok(request) => request,
-        Err(message) => {
-            let _ = ready.send(Err(provider_error(message)));
+    let live = match bridge.state.gateway.open_live(setup_frame()).await {
+        Ok(live) => live,
+        Err(error) => {
+            let _ = ready.send(Err(open_error(&error)));
             return;
         }
     };
-    crate::assistant::ensure_rustls_crypto_provider();
-    let socket = match tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        async_tungstenite::tokio::connect_async(ws_req),
-    )
-    .await
-    {
-        Ok(Ok((socket, _response))) => socket,
-        Ok(Err(cause)) => {
-            let _ = ready.send(Err(provider_error(format!(
-                "Không kết nối được Gemini Live: {cause}"
-            ))));
-            return;
-        }
-        Err(_) => {
-            let _ = ready.send(Err(provider_error(
-                "Quá thời gian kết nối tới Gemini Live.",
-            )));
-            return;
-        }
-    };
-    drop(key);
-    let mut socket = socket;
-    let setup = setup_frame();
-    if let Err(message) = send_json(&mut socket, &setup).await {
-        let _ = ready.send(Err(provider_error(message)));
-        return;
-    }
-    if let Err(message) = await_setup(&mut socket).await {
-        let _ = ready.send(Err(provider_error(message)));
-        return;
-    }
+    let (out, mut events) = (live.out, live.events);
     if ready.send(Ok(())).is_err() {
         return;
     }
@@ -273,7 +195,7 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
                 }
             }
             () = until(speak_at) => {
-                if let Err(reason) = conversation.speak_held(&bridge, &mut socket, true).await {
+                if let Err(reason) = conversation.speak_held(&bridge, &out, true).await {
                     disconnected(&bridge, &call_id, &cancel, reason).await;
                     return;
                 }
@@ -288,14 +210,14 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
                             }
                         }
                     });
-                    if let Err(reason) = send_json(&mut socket, &payload).await {
+                    if let Err(reason) = send(&out, payload).await {
                         disconnected(&bridge, &call_id, &cancel, reason).await;
                         return;
                     }
                 }
                 Some(LiveCommand::Session(update)) => {
                     if let Err(reason) = conversation
-                        .handle_session_update(&bridge, &mut socket, update)
+                        .handle_session_update(&bridge, &out, update)
                         .await
                     {
                         disconnected(&bridge, &call_id, &cancel, reason).await;
@@ -307,42 +229,23 @@ async fn run_session_live(bridge: std::sync::Arc<Bridge>, start: LiveStart) {
                 }
                 None => break,
             },
-            incoming = socket.next() => match incoming {
-                Some(Ok(WsMessage::Ping(payload))) => {
-                    if socket.send(WsMessage::Pong(payload)).await.is_err() {
-                        disconnected(
-                            &bridge,
-                            &call_id,
-                            &cancel,
-                            "Mất kết nối tới Gemini Live.".to_string(),
-                        )
-                        .await;
-                        return;
+            event = events.recv() => {
+                let handled = match event {
+                    Some(LiveEvent::Message(value)) => {
+                        conversation.handle_message(&bridge, &out, value).await
                     }
-                }
-                Some(Ok(message)) => {
-                    if let Err(reason) = conversation
-                        .handle_message(&bridge, &mut socket, message)
-                        .await
-                    {
-                        disconnected(&bridge, &call_id, &cancel, reason).await;
-                        return;
+                    Some(LiveEvent::Closed { reason }) => {
+                        Err(reason.unwrap_or_else(|| "Kết nối Gemini Live đã đóng.".to_string()))
                     }
-                }
-                Some(Err(_)) | None => {
-                    disconnected(
-                        &bridge,
-                        &call_id,
-                        &cancel,
-                        "Mất kết nối tới Gemini Live.".to_string(),
-                    )
-                    .await;
+                    None => Err(LOST.to_string()),
+                };
+                if let Err(reason) = handled {
+                    disconnected(&bridge, &call_id, &cancel, reason).await;
                     return;
                 }
-            },
+            }
         }
     }
-    let _ = tokio::time::timeout(std::time::Duration::from_millis(500), socket.close(None)).await;
 }
 
 async fn until(at: Option<tokio::time::Instant>) {
@@ -391,69 +294,6 @@ fn setup_frame() -> Value {
             "outputAudioTranscription": {},
         }
     })
-}
-
-async fn send_json<S>(socket: &mut S, value: &Value) -> Result<(), String>
-where
-    S: Sink<WsMessage> + Unpin + Send,
-{
-    let text = serde_json::to_string(value)
-        .map_err(|error| format!("Không mã hóa được tin Gemini Live: {error}"))?;
-    socket
-        .send(WsMessage::Text(text.into()))
-        .await
-        .map_err(|_| "Mất kết nối tới Gemini Live.".to_string())
-}
-
-fn parse_frame_text(text: &str) -> Result<Value, String> {
-    serde_json::from_str(text).map_err(|_| "Gemini Live gửi khung không hợp lệ.".to_string())
-}
-
-fn extract_error(error: &Value) -> String {
-    let detail = error
-        .get("message")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .unwrap_or_else(|| "Gemini Live gặp lỗi.".to_string());
-    format!("Gemini Live gặp lỗi: {detail}")
-}
-
-async fn await_setup<S>(socket: &mut S) -> Result<(), String>
-where
-    S: futures_util::Stream<Item = Result<WsMessage, async_tungstenite::tungstenite::Error>>
-        + Sink<WsMessage>
-        + Unpin,
-{
-    loop {
-        let next = tokio::time::timeout(CONNECT_TIMEOUT, socket.next())
-            .await
-            .map_err(|_| "Quá thời gian chờ setupComplete từ Gemini Live.".to_string())?;
-        let message = match next {
-            Some(Ok(message)) => message,
-            Some(Err(_)) | None => {
-                return Err("Kết nối Gemini Live đóng trước khi hoàn tất thiết lập.".to_string());
-            }
-        };
-        let value = match message {
-            WsMessage::Text(text) => parse_frame_text(text.as_str())?,
-            WsMessage::Binary(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| "Khung Gemini Live không hợp lệ.".to_string())?,
-            WsMessage::Ping(payload) => {
-                let _ = socket.send(WsMessage::Pong(payload)).await;
-                continue;
-            }
-            WsMessage::Close(_) => {
-                return Err("Gemini Live từ chối kết nối.".to_string());
-            }
-            WsMessage::Pong(_) | WsMessage::Frame(_) => continue,
-        };
-        if let Some(error) = value.get("error").filter(|value| !value.is_null()) {
-            return Err(extract_error(error));
-        }
-        if value.get("setupComplete").is_some() {
-            return Ok(());
-        }
-    }
 }
 
 pub(super) fn merge_transcript(buffer: &mut String, text: &str) {
@@ -523,15 +363,12 @@ impl Conversation {
         self.pending_turn = None;
     }
 
-    async fn handle_session_update<S>(
+    async fn handle_session_update(
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
-        socket: &mut S,
+        out: &Out,
         update: p::SessionUpdate,
-    ) -> Result<(), String>
-    where
-        S: Sink<WsMessage> + Unpin + Send,
-    {
+    ) -> Result<(), String> {
         match update {
             p::SessionUpdate::TurnStarted { turn_id, .. } => {
                 if self.pending_turn.as_deref() == Some(turn_id.as_str()) {
@@ -549,7 +386,7 @@ impl Conversation {
             }
             p::SessionUpdate::ItemCompleted { item_id, kind } => {
                 if self.pending_turn.is_some()
-                    && kind == windagent_agent::item::KIND_AGENT_MESSAGE
+                    && kind == windagent_agent_api::item::KIND_AGENT_MESSAGE
                     && let Some(text) = self.reply_chunks.remove(item_id.as_str())
                     && !text.trim().is_empty()
                 {
@@ -569,7 +406,7 @@ impl Conversation {
                 };
                 self.reset_reply();
                 if let Some(reply) = reply {
-                    self.speak(bridge, socket, reply).await?;
+                    self.speak(bridge, out, reply).await?;
                 }
             }
             _ => {}
@@ -577,25 +414,12 @@ impl Conversation {
         Ok(())
     }
 
-    async fn handle_message<S>(
+    async fn handle_message(
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
-        socket: &mut S,
-        message: WsMessage,
-    ) -> Result<(), String>
-    where
-        S: Sink<WsMessage> + Unpin + Send,
-    {
-        let value = match message {
-            WsMessage::Text(text) => parse_frame_text(text.as_str())?,
-            WsMessage::Binary(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| "Khung Gemini Live không hợp lệ.".to_string())?,
-            WsMessage::Close(_) => return Err("Kết nối Gemini Live đã đóng.".to_string()),
-            WsMessage::Ping(_) | WsMessage::Pong(_) | WsMessage::Frame(_) => return Ok(()),
-        };
-        if let Some(error) = value.get("error").filter(|value| !value.is_null()) {
-            return Err(extract_error(error));
-        }
+        out: &Out,
+        value: Value,
+    ) -> Result<(), String> {
         let Some(server) = value.get("serverContent").and_then(Value::as_object) else {
             return Ok(());
         };
@@ -650,7 +474,7 @@ impl Conversation {
                 self.speaking_reply = false;
                 voice::set_call_phase(bridge, &self.call_id, State::Listening);
             }
-            self.speak_held(bridge, socket, false).await?;
+            self.speak_held(bridge, out, false).await?;
         }
         Ok(())
     }
@@ -792,15 +616,12 @@ impl Conversation {
         Ok(())
     }
 
-    async fn speak<S>(
+    async fn speak(
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
-        socket: &mut S,
+        out: &Out,
         reply: Reply,
-    ) -> Result<(), String>
-    where
-        S: Sink<WsMessage> + Unpin + Send,
-    {
+    ) -> Result<(), String> {
         self.held_reply = Some(HeldReply {
             reply,
             deadline: tokio::time::Instant::now() + speak_hold_timeout(),
@@ -808,19 +629,16 @@ impl Conversation {
         if self.listening_turn_open {
             return Ok(());
         }
-        self.speak_held(bridge, socket, false).await
+        self.speak_held(bridge, out, false).await
     }
 
     /// Gửi câu đang giữ. `waited_out` là khi lượt nghe vẫn chưa đóng.
-    async fn speak_held<S>(
+    async fn speak_held(
         &mut self,
         bridge: &std::sync::Arc<Bridge>,
-        socket: &mut S,
+        out: &Out,
         waited_out: bool,
-    ) -> Result<(), String>
-    where
-        S: Sink<WsMessage> + Unpin + Send,
-    {
+    ) -> Result<(), String> {
         let Some(HeldReply { reply, .. }) = self.held_reply.take() else {
             return Ok(());
         };
@@ -833,7 +651,7 @@ impl Conversation {
                 "turnComplete": true
             }
         });
-        send_json(socket, &payload).await?;
+        send(out, payload).await?;
         self.speaking_reply = true;
         self.had_output = false;
         self.ignore_old_turn_end = waited_out;

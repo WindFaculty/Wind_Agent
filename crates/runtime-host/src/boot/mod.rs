@@ -12,17 +12,19 @@ use std::{
 
 use serde_json::json;
 use tokio::sync::mpsc;
+use windagent_assistant::Assistant;
 use windagent_desktop_api::BrowserUpdate;
+use windagent_disk::ProfileRoot;
 use windagent_gateway::{
     MemoryCredentials, PlatformCredentials, credentials::CredentialSource,
     search::BrowserSearchBackend,
 };
-use windagent_store::ProfileRoot;
-use windagent_store::index::{IndexWriter, needs_rebuild};
+use windagent_session_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};
 use crate::orchestration::Orchestrator;
+use crate::ports::assistant::AssistantPort;
 use crate::ports::extension::ExtensionPort;
 use crate::ports::memory::MemoryPort;
 use crate::runs::Runs;
@@ -75,11 +77,11 @@ impl HostState {
             windagent_browser::LaunchOptions::persistent(browser_profile),
         );
         browser.set_sink(Arc::new(BrowserQueue(browser_tx)));
-        browser.set_frame_store(windagent_agent::tools::browser::StoreFrameStore::new(
+        browser.set_frame_store(windagent_browser::StoreFrameStore::new(
             base.objects.clone(),
         ));
         let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
-            windagent_agent::tools::BrowserManagerSearchBackend::new(Arc::clone(&browser)),
+            crate::ports::web_search::BrowserSearch::new(Arc::clone(&browser)),
         );
         let (usage_tx, usage_events) = mpsc::unbounded_channel();
         let models = Models::open(
@@ -87,7 +89,7 @@ impl HostState {
             &settings,
             credentials,
             test_credentials.clone(),
-            Arc::clone(&browser_search),
+            browser_search,
             Arc::new(usage::UsageQueue { tx: usage_tx }),
         )?;
 
@@ -180,7 +182,6 @@ impl HostState {
             sessions: RwLock::new(HashMap::new()),
             subagent_lock: tokio::sync::Mutex::new(()),
             browser,
-            browser_search,
             lsp,
             codegraph: Default::default(),
             checkpoints,
@@ -240,6 +241,14 @@ impl HostState {
             shutdown,
         )
         .map_err(io::Error::other)?;
+        let assistant = Assistant::new(windagent_assistant::Deps {
+            events: schedules.events.clone(),
+            log: Arc::clone(&schedules.log),
+            shutdown: schedules.shutdown.clone(),
+            models: Arc::clone(&schedules.gateway) as _,
+            desktop: Arc::new(windagent_desktop_control::LocalDesktop),
+            host: Arc::new(AssistantPort(Arc::downgrade(&schedules.layer))),
+        });
         let state = Arc::new(Self {
             layer: Arc::clone(&schedules),
             memory,
@@ -247,7 +256,7 @@ impl HostState {
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
-            assistant: Arc::new(crate::assistant::AssistantService::new()),
+            assistant: Arc::new(assistant),
         });
 
         let _ = state

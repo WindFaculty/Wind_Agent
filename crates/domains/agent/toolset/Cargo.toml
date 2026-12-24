@@ -1,0 +1,23 @@
+[package]
+name = "windagent-toolset"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-tools-code.workspace = true
+windagent-tools-exec.workspace = true
+windagent-tools-fs.workspace = true
+windagent-tools-gui.workspace = true
+windagent-tools-orch.workspace = true
+windagent-tools-verify.workspace = true
+windagent-tools-web.workspace = true
+windagent-tools-work.workspace = true
+
+[dev-dependencies]
+windagent-session-api = { path = "../../session/api" }
+windagent-skill.workspace = true
+windagent-types.workspace = true
+serde_json.workspace = true

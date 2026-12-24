@@ -4,6 +4,7 @@ use super::attempt::*;
 use super::candidates::*;
 use super::usage::*;
 use super::*;
+use crate::error::{from_reqwest, from_response};
 
 #[derive(Default)]
 pub(super) struct ProviderQuarantine {
@@ -518,7 +519,7 @@ pub(super) async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), G
     let response = tokio::time::timeout(PROBE_TIMEOUT, request.send())
         .await
         .map_err(|_| GatewayError::Timeout)?
-        .map_err(|error| GatewayError::from_reqwest(&error))?;
+        .map_err(|error| from_reqwest(&error))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         let headers = response.headers().clone();
@@ -527,7 +528,7 @@ pub(super) async fn send_probe(request: reqwest::RequestBuilder) -> Result<(), G
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        return Err(GatewayError::from_response(status, &headers, &body));
+        return Err(from_response(status, &headers, &body));
     }
     Ok(())
 }

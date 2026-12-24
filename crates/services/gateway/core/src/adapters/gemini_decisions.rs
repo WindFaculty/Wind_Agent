@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway_api::Protocol;
 use zeroize::Zeroizing;
 
-use crate::error::GatewayError;
+use crate::error::{GatewayError, from_reqwest};
 use crate::providers::Provider;
 use crate::types::{FinishReason, ModelEvent, ModelRequest, Part, Role};
 
@@ -50,7 +50,7 @@ pub(crate) async fn stream(
         _ = cancel.cancelled() => return Err(GatewayError::Cancelled),
         result = tokio::time::timeout(idle, response.text()) => match result {
             Err(_) => return Err(GatewayError::Timeout),
-            Ok(Err(error)) => return Err(GatewayError::from_reqwest(&error)),
+            Ok(Err(error)) => return Err(from_reqwest(&error)),
             Ok(Ok(text)) => text,
         },
     };

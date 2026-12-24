@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_gateway::{
     UsageSource,
     scheduler::{UsageRecord, UsageSink},

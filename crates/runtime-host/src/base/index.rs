@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use tokio::sync::Notify;
-use windagent_store::index::{IndexReader, IndexWriter};
+use windagent_session_store::index::{IndexReader, IndexWriter};
 use windagent_types::ErrorCode;
 
 enum IndexStatus {
@@ -103,7 +103,7 @@ impl IndexHandle {
     pub async fn reader<T, F>(&self, query: F) -> Result<T, ErrorCode>
     where
         T: Send + 'static,
-        F: FnOnce(&IndexReader) -> Result<T, windagent_store::StoreError> + Send + 'static,
+        F: FnOnce(&IndexReader) -> Result<T, windagent_session_store::StoreError> + Send + 'static,
     {
         let access = self.access().await?;
         let path = access.path.clone();

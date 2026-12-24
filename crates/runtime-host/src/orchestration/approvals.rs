@@ -16,8 +16,10 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
-use windagent_agent::worker_kind::WorkerKind;
-use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
+use windagent_agent::session::Session;
+use windagent_agent::session::permission::{BackgroundGuard, BackgroundVerdict};
+use windagent_audit::{AuditKind, AuditRecord};
+use windagent_clock::now_ms;
 use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
 use windagent_orchestration_api::{
@@ -30,7 +32,7 @@ use windagent_redaction::redact_secrets;
 use windagent_run_api::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
-use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
+use windagent_toolset::worker_kind::WorkerKind;
 use windagent_types::{
     CompanyTaskId, EmployeeId, ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId,
     RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
@@ -461,13 +463,11 @@ fn resolved_cwd(session: &Session, args: &Value) -> Option<String> {
     args["cwd"]
         .as_str()
         .filter(|path| !path.is_empty() && *path != ".")
-        .map(
-            |path| match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
-                Err(_) => path.into(),
-            },
-        )
+        .map(|path| match session.workspace().resolve(path, None) {
+            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+            Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
+            Err(_) => path.into(),
+        })
 }
 
 fn agent_note(args: &Value) -> Option<String> {

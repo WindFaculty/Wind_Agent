@@ -11,11 +11,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use windagent_types::{ChangeSetId, WorkspaceId};
-use windagent_workspace_api::{ChangeSource, VersionToken};
+use windagent_workspace_api::VersionToken;
 
+use crate::changeset::ChangeSet;
+use crate::changeset::CommittedFile;
 use crate::changeset::journal::StepKind;
-use crate::changeset::{ChangeSet, ChangeSetHunk, OpKind};
 use crate::error::WorkspaceError;
 use crate::paths::path_string;
 
@@ -26,25 +26,6 @@ pub enum CommitStage {
     JournalWritten,
     StepApplied(usize),
     AllApplied,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommittedFile {
-    pub path: String,
-    pub op: OpKind,
-    pub pre_hash: Option<String>,
-    pub post_hash: Option<String>,
-    pub added: u64,
-    pub removed: u64,
-    pub hunks: Vec<ChangeSetHunk>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommittedChangeSet {
-    pub id: ChangeSetId,
-    pub workspace_id: WorkspaceId,
-    pub source: ChangeSource,
-    pub files: Vec<CommittedFile>,
 }
 
 pub(crate) struct PreparedStep {

@@ -440,7 +440,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
             .map_err(RpcError::from_code);
     }
     let now = windagent_protocol::v3::SafeU64::new(
-        u64::try_from(windagent_store::eventlog::now_ms().max(0)).unwrap_or(0),
+        u64::try_from(windagent_clock::now_ms().max(0)).unwrap_or(0),
     );
     if let Some(result) = approvals::human_decide(host, &params, now)
         .await

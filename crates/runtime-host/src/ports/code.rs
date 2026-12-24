@@ -8,6 +8,7 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_code::host::{
     AuditHost, CodeEvent, CodeHost, EventHost, WorkspaceChange, WorkspaceHost, WorkspaceRef,
     WorkspaceWatch,
@@ -17,7 +18,6 @@ use windagent_code::session_graph::SessionGraph;
 use windagent_code_api::{LspInstallResult, LspLanguage, LspSettings, LspStatusNotification};
 use windagent_platform::supervisor::ProcessSupervisor;
 use windagent_setting_api::HostSettings;
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
 use windagent_workspace::{Workspace, WorkspaceEvent};
@@ -129,13 +129,13 @@ impl HostCodeBridge {
     }
 }
 
-fn workspace_ref(workspace: &Workspace) -> WorkspaceRef {
+fn workspace_ref(workspace: &dyn windagent_workspace_api::Workspace) -> WorkspaceRef {
     WorkspaceRef {
         id: workspace.id().clone(),
         root: workspace.root().to_path_buf(),
         display_root: workspace.display_root().to_path_buf(),
         name: workspace.name().to_string(),
-        opening: std::ptr::from_ref(workspace) as usize,
+        opening: std::ptr::from_ref(workspace).cast::<()>() as usize,
     }
 }
 
@@ -145,7 +145,7 @@ impl WorkspaceHost for HostCodeBridge {
     }
 
     fn workspace(&self, id: &WorkspaceId) -> Option<WorkspaceRef> {
-        self.known(id).map(|workspace| workspace_ref(&workspace))
+        self.known(id).map(|workspace| workspace_ref(&*workspace))
     }
 
     fn workspaces(&self) -> Vec<WorkspaceRef> {
@@ -155,7 +155,7 @@ impl WorkspaceHost for HostCodeBridge {
                 registry
                     .list()
                     .iter()
-                    .map(|workspace| workspace_ref(workspace))
+                    .map(|workspace| workspace_ref(&**workspace))
                     .collect()
             })
             .unwrap_or_default()
@@ -166,7 +166,7 @@ impl WorkspaceHost for HostCodeBridge {
             if let Some(weak) = &self.sessions {
                 let sessions = weak.upgrade()?;
                 let actor = sessions.ensure_workspace(id).await.ok()?;
-                return Some(workspace_ref(&actor.workspace));
+                return Some(workspace_ref(&*actor.workspace));
             }
             self.workspace(id)
         })
@@ -280,7 +280,7 @@ impl EventHost for HostCodeBridge {
 
 impl windagent_code::codegraph::GraphOwner for crate::sessions::WorkspaceActor {
     fn workspace(&self) -> WorkspaceRef {
-        workspace_ref(&self.workspace)
+        workspace_ref(&*self.workspace)
     }
 
     fn host(&self) -> Arc<dyn CodeHost> {
@@ -393,11 +393,11 @@ impl LspManager {
     }
 }
 
-impl windagent_agent::lsp::LspService for LspManager {
+impl windagent_agent_api::lsp::LspService for LspManager {
     fn request<'a>(
         &'a self,
-        workspace: &'a Workspace,
-        request: windagent_agent::lsp::LspRequest,
+        workspace: &'a dyn windagent_workspace_api::Workspace,
+        request: windagent_agent_api::lsp::LspRequest,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
             let workspace = workspace_ref(workspace);
@@ -413,7 +413,7 @@ impl windagent_agent::lsp::LspService for LspManager {
 
     fn diagnostics<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn windagent_workspace_api::Workspace,
         path: &'a Path,
         text: String,
     ) -> BoxFuture<'a, Result<Vec<lsp_types::Diagnostic>, String>> {
@@ -423,7 +423,11 @@ impl windagent_agent::lsp::LspService for LspManager {
         })
     }
 
-    fn close_document<'a>(&'a self, workspace: &'a Workspace, path: &'a Path) -> BoxFuture<'a, ()> {
+    fn close_document<'a>(
+        &'a self,
+        workspace: &'a dyn windagent_workspace_api::Workspace,
+        path: &'a Path,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let workspace = workspace_ref(workspace);
             self.core.close_document(&workspace, path).await;
@@ -432,7 +436,7 @@ impl windagent_agent::lsp::LspService for LspManager {
 
     fn sync_existing<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn windagent_workspace_api::Workspace,
         path: &'a Path,
         text: String,
     ) -> BoxFuture<'a, ()> {
@@ -455,16 +459,16 @@ struct HostCodeGraph {
     graph: Arc<SessionGraph>,
 }
 
-impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
+impl windagent_agent_api::code_graph::CodeGraphService for HostCodeGraph {
     fn query<'a>(
         &'a self,
-        _workspace: &'a Workspace,
-        request: windagent_agent::code_graph::CodeGraphRequest,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
+        request: windagent_agent_api::code_graph::CodeGraphRequest,
     ) -> BoxFuture<
         'a,
         Result<
-            windagent_agent::code_graph::CodeGraphAnswer,
-            windagent_agent::code_graph::CodeGraphError,
+            windagent_agent_api::code_graph::CodeGraphAnswer,
+            windagent_agent_api::code_graph::CodeGraphError,
         >,
     > {
         Box::pin(self.graph.query(request))
@@ -472,14 +476,17 @@ impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
 
     fn query_fresh<'a>(
         &'a self,
-        _workspace: &'a Workspace,
-        request: windagent_agent::code_graph::CodeGraphRequest,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
+        request: windagent_agent_api::code_graph::CodeGraphRequest,
         paths: Vec<String>,
     ) -> BoxFuture<
         'a,
         Result<
-            (windagent_agent::code_graph::CodeGraphAnswer, Option<bool>),
-            windagent_agent::code_graph::CodeGraphError,
+            (
+                windagent_agent_api::code_graph::CodeGraphAnswer,
+                Option<bool>,
+            ),
+            windagent_agent_api::code_graph::CodeGraphError,
         >,
     > {
         Box::pin(self.graph.query_fresh(request, paths))
@@ -487,7 +494,7 @@ impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
 
     fn ensure_fresh<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
         paths: Vec<String>,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move { self.graph.ensure_fresh(paths).await })
@@ -496,7 +503,7 @@ impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
 
 /// Binds `code_graph` to a session unless it is switched off.
 pub(crate) fn install(
-    session: &windagent_agent::Session,
+    session: &windagent_agent::session::Session,
     state: &Arc<Sessions>,
     workspace: &Arc<Workspace>,
     settings: &HostSettings,
@@ -505,8 +512,8 @@ pub(crate) fn install(
         .code_graph
         .as_ref()
         .is_none_or(|code_graph| code_graph.agent_tool);
-    let mode = windagent_agent::code_graph::CodeGraphToolMode::from_env(enabled);
-    if mode == windagent_agent::code_graph::CodeGraphToolMode::Off {
+    let mode = windagent_agent_api::code_graph::CodeGraphToolMode::from_env(enabled);
+    if mode == windagent_agent_api::code_graph::CodeGraphToolMode::Off {
         return;
     }
     let host = HostCodeBridge::for_sessions(Arc::clone(state), Some(Arc::clone(workspace)));
@@ -537,7 +544,7 @@ pub fn workspace_index(
     let host = HostCodeBridge::for_workspace(Arc::clone(&workspace));
     windagent_code::codegraph::WorkspaceIndex::open(
         host,
-        workspace_ref(&workspace),
+        workspace_ref(&*workspace),
         cache_dir,
         pipeline,
         limits,

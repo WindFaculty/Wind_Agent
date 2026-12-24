@@ -5,7 +5,7 @@ use super::*;
 use crate::orchestration::mailbox::{receive_batch, run_mailbox};
 use crate::orchestration::service::{plan_in_store, start_helper_in_store, start_in_store};
 use crate::work::WorkStore;
-use windagent_agent::orchestration::{
+use windagent_agent_api::orchestration::{
     OrchPlanParams, OrchPlanTask, OrchStartParams, OrchestrationWorkerContext,
 };
 use windagent_gateway::ReasoningEffort;
@@ -321,7 +321,7 @@ fn browser_tools_only_reach_the_web_kind_with_the_browser_enabled() {
         assert!(!has(kind, true), "{kind:?}");
     }
     let web = worker_tools(1, 2, Some(WorkerKind::Web), true, None).names();
-    for name in windagent_agent::tools::browser::BROWSER_TOOL_NAMES {
+    for name in windagent_tools_web::browser::BROWSER_TOOL_NAMES {
         assert!(web.contains(&name.to_string()), "web thiếu {name}");
     }
 }

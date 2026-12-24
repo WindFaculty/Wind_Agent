@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
-use windagent_agent::vm_exec::VmExecRequest;
+use windagent_agent_api::vm_exec::VmExecRequest;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{

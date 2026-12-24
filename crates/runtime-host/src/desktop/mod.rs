@@ -1,8 +1,4 @@
-//! Acting on the Windows desktop: the commands, the judge that says which of
-//! them may run, and the service that workers use. The assistant uses the same
-//! commands and the same judge.
+//! The desktop as workers use it. The judge that says what may run is the
+//! assistant's.
 
-pub(crate) mod commands;
-pub(crate) mod decide;
-pub(crate) mod gate;
 pub mod worker;

@@ -6,7 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+futures-util.workspace = true
 schemars.workspace = true
 serde.workspace = true
 windagent-code-api = { path = "../../../services/code/api" }
 windagent-types = { path = "../../../foundation/types" }
+windagent-audit.workspace = true
+windagent-disk.workspace = true

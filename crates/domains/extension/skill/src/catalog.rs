@@ -1,9 +1,8 @@
 //! System-prompt skills catalog with token budgeting.
 
-use windagent_extension_api::SkillSource;
+use windagent_extension_api::{SkillDiscovery, SkillEntry, SkillSource};
 use windagent_text::estimate_tokens;
 
-use super::discovery::{SkillDiscovery, SkillEntry};
 use super::format::{CATALOG_WINDOW_PERCENT, MAX_CATALOG_TOKENS};
 
 /// Output of building the system prompt skills catalog within NFR-M3A-004.

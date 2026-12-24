@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::exec::OutputPreview;
-use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+use windagent_agent_api::vm_exec::OutputPreview;
+use windagent_agent_api::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::{LoopbackLease, LoopbackRun};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TurnId, VersionToken};
 use windagent_vm_api::VmSettings;
@@ -53,7 +53,7 @@ impl VmSession for MachineSession {
     }
 
     fn folder(&self) -> Arc<dyn VmFolder> {
-        folder(self.actor.session.workspace())
+        folder(&self.actor.workspace)
     }
 
     fn has_commands(&self) -> bool {
@@ -317,8 +317,8 @@ mod tests {
     fn open(dir: &Path) -> Arc<Workspace> {
         let root = dir.join("ws");
         std::fs::create_dir_all(&root).expect("mkdir");
-        let profile = windagent_store::ProfileRoot::new(dir.join("profile"));
-        let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+        let profile = windagent_disk::ProfileRoot::new(dir.join("profile"));
+        let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
         windagent_workspace::WorkspaceRegistry::with_audit(profile, audit)
             .open(&root)
             .expect("open workspace")

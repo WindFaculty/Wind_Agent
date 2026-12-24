@@ -6,7 +6,7 @@ use std::pin::pin;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 use windagent_policy::GitGuard;
 use windagent_scm::ai::git_guard_paths;
@@ -127,7 +127,7 @@ pub(crate) async fn resolve_git_ai_model(
 /// sessions, `CompanyWorker` for company workers) plus the explicit
 /// `git commit` / `git push` deny prefixes (same rules as TASK-ORCH-019).
 pub(crate) async fn apply_git_guard(
-    session: &windagent_agent::Session,
+    session: &windagent_agent::session::Session,
     root: &Path,
     timeout_s: u64,
     guard: GitGuard,

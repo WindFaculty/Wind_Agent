@@ -4,18 +4,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use windagent_toolset::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
-use windagent_agent::tool_api::ToolProfile;
-use windagent_agent::{
-    BackgroundGuard, BackgroundOptions, BackgroundVerdict, NoopWorkspaceSink, Session,
-    SessionParams, ToolRegistry,
-};
+use windagent_agent::session::permission::{BackgroundGuard, BackgroundOptions, BackgroundVerdict};
+use windagent_agent::session::{Session, SessionParams};
+use windagent_agent_api::sink::NoopWorkspaceSink;
+use windagent_agent_api::tool::ToolProfile;
+use windagent_agent_api::tool::ToolRegistry;
+use windagent_clock::now_ms;
 use windagent_policy::Decision;
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode};
-use windagent_store::SessionKind;
-use windagent_store::eventlog::now_ms;
 use windagent_types::{ErrorCode, ModelRef, SafeU64};
 use windagent_workspace::Workspace;
 
@@ -264,6 +265,7 @@ pub(crate) async fn create_maintenance_session(
         state: Arc::clone(state),
     });
     let session = Session::create(SessionParams {
+        services: crate::sessions::services(),
         workspace,
         model_ref: model.clone(),
         title: Some(title.to_string()),
@@ -285,9 +287,9 @@ pub(crate) async fn create_maintenance_session(
     if let Some(protocol) = crate::models::protocol_of(state, &model) {
         let _ = session.set_protocol(protocol);
     }
-    session.set_credentials(Arc::clone(&state.credentials));
+    session.set_web_search(Arc::clone(&state.web_search));
     session.set_web_search_settings(settings.web_search.clone());
-    session.set_gateway(Arc::clone(&state.gateway));
+    session.set_models(Arc::clone(&state.gateway) as _);
     session.set_memory_enabled(false);
     session.force_tool_profile(profile);
     let registry = if profile == ToolProfile::None {

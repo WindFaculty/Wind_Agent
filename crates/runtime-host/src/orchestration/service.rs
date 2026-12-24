@@ -22,23 +22,23 @@ use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use windagent_agent::context::{Thresholds, estimate_tokens_with, output_reserve};
-use windagent_agent::orchestration::{
+use windagent_agent_api::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchCaller, OrchDoneParams, OrchGateAction, OrchGateParams,
     OrchNoteParams, OrchPlanOutcome, OrchPlanParams, OrchPlanTaskOutcome, OrchReplyParams,
     OrchRetryParams, OrchStartOutcome, OrchStartParams, OrchStatusParams, OrchStopParams,
     OrchWorkerCaller, OrchWorkerDoneOutcome, OrchestrationService, OrchestrationWorkerContext,
     OrchestrationWorkerService,
 };
-use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
-use windagent_agent::tool_api::ToolRegistry;
-use windagent_agent::tools::desktop::DesktopService;
-use windagent_agent::worker_kind::WorkerKind;
+use windagent_agent_api::tool::ToolRegistry;
+use windagent_agent_context::prompt::{SYSTEM_PROMPT, workspace_instructions};
+use windagent_agent_context::window::{Thresholds, estimate_tokens_with, output_reserve};
+use windagent_clock::now_ms;
 use windagent_orchestration_api::{
     OrchDispatch, OrchGate, OrchIsolation, OrchMessage, OrchMessageKind, OrchRun, OrchTask,
     OrchTaskState,
 };
-use windagent_store::eventlog::now_ms;
+use windagent_tools_gui::desktop::DesktopService;
+use windagent_toolset::worker_kind::WorkerKind;
 use windagent_types::{
     ErrorCode, ModelId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
     ProviderId, SafeU64, SessionId,
@@ -452,7 +452,7 @@ fn check_brief_for_dispatch(
             .map_err(|error| format!("internal: {error}"))?,
     };
     let instructions =
-        workspace_instructions(actor.session.workspace()).map_or(0, |text| text.len() as u64);
+        workspace_instructions(&**actor.session.workspace()).map_or(0, |text| text.len() as u64);
     let settings = state.settings_snapshot();
     if kind == WorkerKind::Desktop && !settings.effective_worker_desktop_enabled() {
         return Err(format!("invalid_params: {DESKTOP_KIND_DISABLED}"));
@@ -1202,7 +1202,7 @@ impl OrchestrationWorkerService for HostOrchestrationService {
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_agent::orchestration::OrchPlanTask;
+    use windagent_agent_api::orchestration::OrchPlanTask;
     use windagent_orchestration_api::{
         OrchDispatchState, OrchGateState, OrchIsolation, OrchWorkerState,
     };

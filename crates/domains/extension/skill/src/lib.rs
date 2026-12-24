@@ -5,8 +5,10 @@ mod bundled;
 mod catalog;
 mod discovery;
 mod format;
+mod read;
 
 pub use bundled::*;
 pub use catalog::*;
 pub use discovery::*;
 pub use format::*;
+pub use read::SkillFiles;

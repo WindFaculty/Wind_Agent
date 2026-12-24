@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
-use windagent_agent::{DefaultPolicy, Session, Tool, ToolContext, ToolManifest, ToolOutcome};
+use windagent_agent::session::Session;
+use windagent_agent_api::tool::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome};
 use windagent_extension::mcp::McpManager;
 use windagent_extension::mcp::tool::{McpCallError, McpToolSet, SessionTool};
 use windagent_policy::Action;

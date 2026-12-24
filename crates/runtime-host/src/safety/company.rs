@@ -2,13 +2,13 @@
 //! every action it approves (DES-ORCH-020).
 
 use serde_json::{Value, json};
-use windagent_agent::Session;
+use windagent_agent::session::Session;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};
 use windagent_policy::company::{autonomy_label, category_label};
 use windagent_policy::{Action, Decision};
 use windagent_policy_api::PermissionCategory;
-use windagent_store::{AuditKind, AuditRecord};
 
 use super::describe;
 use crate::base::Base;
@@ -25,13 +25,11 @@ pub(crate) fn prepare_judge(
     let resolved_cwd = args["cwd"]
         .as_str()
         .filter(|path| !path.is_empty() && *path != ".")
-        .map(
-            |path| match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
-                Err(_) => path.into(),
-            },
-        );
+        .map(|path| match session.workspace().resolve(path, None) {
+            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+            Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
+            Err(_) => path.into(),
+        });
     let judge_action = describe(action, decision, args, tool, resolved_cwd.as_deref());
     let note = ["reason", "explanation", "justification"]
         .iter()

@@ -8,16 +8,15 @@
 
 use std::time::Duration;
 
-use async_tungstenite::tungstenite::client::IntoClientRequest;
-use async_tungstenite::tungstenite::http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use async_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_gateway_api::LiveError;
 use zeroize::Zeroizing;
 
-use crate::error::GatewayError;
+use crate::error::{GatewayError, from_response};
+use crate::live::upgrade_request;
 use crate::providers::{Provider, is_secure_base_url};
 use crate::types::{FinishReason, ModelEvent, ModelRequest};
 
@@ -39,29 +38,10 @@ pub(crate) async fn stream(
             provider.id
         )));
     }
-    let ws_url = provider.gemini_live_ws_url();
-    let mut ws_req = ws_url
-        .into_client_request()
-        .map_err(|error| GatewayError::Network(format!("invalid Gemini Live URL: {error}")))?;
-    if !key.is_empty() {
-        let headers = ws_req.headers_mut();
-        match provider.auth_for(Protocol::GeminiLive) {
-            AuthKind::XGoogApiKey => {
-                let value = HeaderValue::from_str(key.as_str()).map_err(|_| GatewayError::Auth)?;
-                headers.insert(HeaderName::from_static("x-goog-api-key"), value);
-            }
-            AuthKind::Bearer => {
-                let value = HeaderValue::from_str(&format!("Bearer {}", key.as_str()))
-                    .map_err(|_| GatewayError::Auth)?;
-                headers.insert(AUTHORIZATION, value);
-            }
-            AuthKind::XApiKey => {
-                let value = HeaderValue::from_str(key.as_str()).map_err(|_| GatewayError::Auth)?;
-                headers.insert(HeaderName::from_static("x-api-key"), value);
-            }
-            AuthKind::None => {}
-        }
-    }
+    let ws_req = upgrade_request(provider, &key).map_err(|error| match error {
+        LiveError::Key(_) => GatewayError::Auth,
+        other => GatewayError::Network(other.to_string()),
+    })?;
     drop(key);
 
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -266,7 +246,7 @@ fn map_ws_error(error: WsError) -> GatewayError {
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
                 .unwrap_or_default();
             let headers = reqwest::header::HeaderMap::new();
-            GatewayError::from_response(status, &headers, &body)
+            from_response(status, &headers, &body)
         }
         other => GatewayError::Network(other.to_string()),
     }

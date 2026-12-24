@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use windagent_gateway::{format_usd, parse_usd_micros};
 use windagent_gateway_api::Protocol;
-use windagent_store::eventlog::{ModelCallCaller, ModelCallRouting};
-use windagent_store::index::{ModelCallFilter, ModelCallRow};
+use windagent_session_api::log::{ModelCallCaller, ModelCallRouting};
+use windagent_session_store::index::{ModelCallFilter, ModelCallRow};
 use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId, SessionId, TurnId};
 
 use crate::models::Models;
@@ -117,7 +117,11 @@ struct Bucket {
 }
 
 impl Bucket {
-    fn add(&mut self, row: &windagent_store::index::UsageBreakdownRow, micros: Option<u64>) {
+    fn add(
+        &mut self,
+        row: &windagent_session_store::index::UsageBreakdownRow,
+        micros: Option<u64>,
+    ) {
         self.calls += row.calls;
         self.errors += row.errors;
         self.tokens.input_tokens += row.input_tokens;
@@ -377,7 +381,7 @@ fn decode_cursor(raw: &str) -> Result<(i64, String), ErrorCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_store::eventlog::ModelCallAttempt;
+    use windagent_session_api::log::ModelCallAttempt;
 
     #[test]
     fn cursors_round_trip_and_reject_garbage() {
@@ -450,7 +454,7 @@ mod tests {
 
     #[test]
     fn buckets_sum_calls_errors_tokens_and_micros() {
-        let row = windagent_store::index::UsageBreakdownRow {
+        let row = windagent_session_store::index::UsageBreakdownRow {
             day: "2026-12-24".to_string(),
             provider_id: "p".to_string(),
             model_id: "m".to_string(),

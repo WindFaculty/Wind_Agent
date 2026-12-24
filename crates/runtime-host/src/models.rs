@@ -25,9 +25,9 @@ use windagent_gateway_api::{
     ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, ProvidersTestResult,
 };
 use windagent_redaction::register_secret;
+use windagent_session_api::log::{ModelCallAttempt, ModelCallCaller};
+use windagent_session_store::index::ModelCallRow;
 use windagent_setting_api::HostSettings;
-use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
-use windagent_store::index::ModelCallRow;
 use windagent_types::{CallId, ErrorCode, ModelRef, ProviderId, SafeU64, SessionId};
 
 use crate::base::Base;
@@ -55,6 +55,7 @@ pub struct Models {
     base: Arc<Base>,
     pub gateway: Arc<Gateway>,
     pub loopback: Arc<LoopbackGateway>,
+    pub web_search: Arc<dyn windagent_gateway_api::WebSearch>,
     pub credentials: Arc<dyn CredentialSource>,
     pub test_credentials: Option<Arc<MemoryCredentials>>,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
@@ -130,7 +131,7 @@ impl Models {
         usage: Arc<dyn UsageSink>,
     ) -> io::Result<Arc<Self>> {
         let ledger =
-            crate::budget::HostBudgetLedger::open(&base.profile_root.budget_ledger_path())?;
+            windagent_gateway::SqliteBudgetLedger::open(&base.profile_root.budget_ledger_path())?;
         let mut gateway_config = GatewayConfig::new(
             base.profile_root.catalog_dir().join("models.user.json"),
             base.profile,
@@ -212,14 +213,14 @@ impl Models {
                     .join("usage")
                     .join("gemini_search_quota.json"),
             )
-            .with_browser(Arc::clone(&browser_search));
+            .with_browser(browser_search);
         let search_client = Arc::new(SearchClient::with_config(
             Arc::clone(&credentials),
             search_config,
         ));
         let loopback = Arc::new(LoopbackGateway::with_search(
             Arc::clone(&gateway),
-            search_client,
+            Arc::clone(&search_client),
             settings.web_search.clone(),
         ));
         let provider_probes = crate::provider_probes::ProviderProbeStore::load(
@@ -229,6 +230,7 @@ impl Models {
             base,
             gateway,
             loopback,
+            web_search: search_client,
             credentials,
             test_credentials,
             usage_calls: Arc::new(Mutex::new(HashMap::new())),
@@ -265,7 +267,7 @@ impl Models {
         if !index_path.exists() {
             return;
         }
-        let Ok(reader) = windagent_store::IndexReader::open(&index_path) else {
+        let Ok(reader) = windagent_session_store::IndexReader::open(&index_path) else {
             return;
         };
         let now_ms = std::time::SystemTime::now()
@@ -382,7 +384,7 @@ impl Models {
         result: &ProvidersTestResult,
         error: Option<&str>,
     ) {
-        let now = windagent_store::now_ms().max(0) as u64;
+        let now = windagent_clock::now_ms().max(0) as u64;
         let probe = crate::provider_probes::ProviderProbe {
             provider_id: provider_id.clone(),
             ok: result.ok,

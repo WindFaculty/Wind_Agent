@@ -9,25 +9,29 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use windagent_toolset::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::review::packet::{
+use windagent_agent::session::Session;
+use windagent_agent::turn::TurnOutcome;
+use windagent_agent_api::tool::ToolProfile;
+use windagent_agent_api::tool::ToolRegistry;
+use windagent_agent_api::tool::subagent::ReviewSpawn;
+use windagent_agent_api::tool::subagent::{
+    AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
+};
+use windagent_agent_context::review::packet::{
     DiffData, FileDiff, collect_review_input, diff_cap_from_env, render_packet,
 };
-use windagent_agent::review::prompt::render_reviewer_task;
-use windagent_agent::tool_api::ToolProfile;
-use windagent_agent::tool_api::subagent::ReviewSpawn;
-use windagent_agent::{
-    AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
-    SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
-    external::{self, AgentVersion},
-    run_command,
-};
+use windagent_agent_context::review::prompt::render_reviewer_task;
+use windagent_agent_external as external;
+use windagent_agent_external::{AgentVersion, ExternalContext, ExternalLoopback};
+use windagent_audit::{AuditKind, AuditRecord};
+use windagent_exec::{RunSpec, RunStatus, Shell, run_command};
 use windagent_extension_api::AcpAgentConfig;
 use windagent_gateway::LoopbackRun;
 use windagent_session_api::{SessionMode, TurnState};
-use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{ItemId, ModelRef, TurnId, WorkspaceId};
 use windagent_workspace::{
     ChangeSetDraft, FileChange, Snapshot, Workspace, WorkspaceError, diff, record_external_changes,
@@ -176,7 +180,7 @@ impl HostSubagents {
                 reference.provider_id, reference.model_id
             ));
         }
-        let base_workspace = Arc::clone(parent.workspace());
+        let base_workspace = Arc::clone(&parent_actor.workspace);
         let main_workspace_id = base_workspace.id().clone();
 
         // Worktree isolation: the child gets a temporary workspace.
@@ -588,8 +592,8 @@ impl HostSubagents {
             cancel: cancel.clone(),
             session: Arc::clone(&actor.session),
             turn_id: turn.clone(),
-            workspace: Arc::clone(workspace),
-            acp_options: windagent_agent::external::AcpRunOptions {
+            workspace: workspace.clone(),
+            acp_options: windagent_agent_external::AcpRunOptions {
                 model: match &acp {
                     Some(_) => request
                         .model_ref
@@ -598,7 +602,7 @@ impl HostSubagents {
                     None => None,
                 },
                 background: actor.session.is_background().then(|| {
-                    windagent_agent::external::AcpBackground {
+                    windagent_agent_external::AcpBackground {
                         agent_id: name.to_string(),
                         declared: actor.session.background_agent_declared(name),
                     }
@@ -1030,10 +1034,7 @@ fn external_config(
 fn session_depth(state: &Sessions, session: &Arc<Session>) -> usize {
     let mut depth = 0usize;
     let mut current = Arc::clone(session);
-    loop {
-        let Ok(Some(parent)) = current.parent_session_id() else {
-            break;
-        };
+    while let Ok(Some(parent)) = current.parent_session_id() {
         depth += 1;
         if depth > 8 {
             break;
@@ -1210,7 +1211,7 @@ async fn keep_unmerged_worktree(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let now = windagent_store::eventlog::now_ms();
+    let now = windagent_clock::now_ms();
     let registered = state
         .work
         .runs()
@@ -1665,7 +1666,7 @@ mod tests {
 
     #[test]
     fn review_registry_is_exactly_read_only_tools() {
-        use windagent_agent::tool_api::REVIEW_TOOL_NAMES;
+        use windagent_agent_api::tool::REVIEW_TOOL_NAMES;
 
         let mut expected: Vec<String> = REVIEW_TOOL_NAMES
             .iter()

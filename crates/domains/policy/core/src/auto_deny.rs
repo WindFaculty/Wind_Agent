@@ -1,16 +1,11 @@
 //! Luật riêng cho host tự động, sau Deny và trước đường tắt chỉ đọc (ADR-G7-002).
 use crate::command::{canonical_command_name, split_words};
 use crate::{
-    Action, BrowserActionKind, BrowserTargetFacts, Shell, expand_statements, matches_submit_keyword,
+    Action, AutoDeny, BrowserActionKind, BrowserTargetFacts, Shell, expand_statements,
+    matches_submit_keyword,
 };
 use regex::Regex;
 use std::sync::OnceLock;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AutoDeny {
-    pub category: &'static str,
-    pub reason: &'static str,
-}
 
 const SYSTEM: AutoDeny = AutoDeny {
     category: "system_config",

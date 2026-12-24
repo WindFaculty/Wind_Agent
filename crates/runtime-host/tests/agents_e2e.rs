@@ -839,7 +839,7 @@ fn external_agent_with_plan_mode_is_refused_before_any_prompt() {
 #[test]
 #[ignore = "uses the real Codex CLI login and network (TC-M1-009)"]
 fn tc_m1_009_real_codex_creates_a_reviewable_changeset() {
-    if windagent_agent::external::detect("codex").is_none() {
+    if windagent_agent_external::detect("codex").is_none() {
         eprintln!("SKIP TC-M1-009: codex is not on PATH");
         return;
     }

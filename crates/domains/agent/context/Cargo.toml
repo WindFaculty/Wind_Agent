@@ -1,0 +1,27 @@
+[package]
+name = "windagent-agent-context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-clock.workspace = true
+windagent-disk.workspace = true
+windagent-exec.workspace = true
+windagent-gateway-api = { path = "../../../services/gateway/api" }
+windagent-platform.workspace = true
+windagent-session-api = { path = "../../session/api" }
+windagent-text.workspace = true
+windagent-types.workspace = true
+windagent-workspace-api = { path = "../../workspace/api" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+windagent-skill.workspace = true
+windagent-workspace.workspace = true
+tempfile.workspace = true

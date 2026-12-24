@@ -15,6 +15,7 @@ use futures_util::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::{BrowserRunState, BrowserUpdate};
+use windagent_disk::{ObjectStore, Sha256Hex};
 use windagent_types::ContentRef;
 
 use crate::update::BrowserUpdateSink;
@@ -51,6 +52,33 @@ pub trait FrameStore: Send + Sync {
     fn remove_frame(&self, content_ref: &ContentRef);
 }
 
+/// Keeps frames as objects of the profile.
+pub struct StoreFrameStore {
+    objects: ObjectStore,
+}
+
+impl StoreFrameStore {
+    #[must_use]
+    pub fn new(objects: ObjectStore) -> Arc<Self> {
+        Arc::new(Self { objects })
+    }
+}
+
+impl FrameStore for StoreFrameStore {
+    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String> {
+        self.objects
+            .put_bytes(bytes)
+            .map(|hash| Some(ContentRef::new(hash.as_str())))
+            .map_err(|error| error.to_string())
+    }
+
+    fn remove_frame(&self, content_ref: &ContentRef) {
+        if let Ok(hash) = Sha256Hex::parse(content_ref.as_str()) {
+            let _ = self.objects.remove(&hash);
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct NoopFrameStore;
 
@@ -63,7 +91,7 @@ impl FrameStore for NoopFrameStore {
 }
 
 /// Simple in-memory [`FrameStore`] for unit/integration tests that do not mount
-/// `windagent_store::ObjectStore`.
+/// `windagent_disk::ObjectStore`.
 #[derive(Default)]
 pub struct MemoryFrameStore {
     blobs: Mutex<HashMap<String, Vec<u8>>>,

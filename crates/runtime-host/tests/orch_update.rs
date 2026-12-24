@@ -9,12 +9,12 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
 };
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
     OrchDispatch, OrchIsolation, OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker,
     OrchWorkerState,
 };
 use windagent_runtime_host::work::WorkStore;
-use windagent_store::ProfileRoot;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
 fn set_mock_credential(host: &mut HostProcess) {

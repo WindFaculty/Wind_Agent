@@ -6,7 +6,7 @@
  * Usage:
  *   bun scripts/m2/measure-ui.ts scroll --out <out.json> [--turns 2000] [--keep]
  *
- * The profile is generated with `windagent-store/generate_profile`: one
+ * The profile is generated with `windagent-session-store/generate_profile`: one
  * session of `turns` turns (a user message and an answer each, so 2 x turns
  * chat items; the virtualiser renders one row per turn) in a workspace pointing at this repository. The script opens
  * the session from the Sessions view, loads every history page, then scrolls
@@ -59,7 +59,7 @@ function generateProfile(profileRoot: string, turns: number): string {
       "run",
       "-q",
       "-p",
-      "windagent-store",
+      "windagent-session-store",
       "--example",
       "generate_profile",
       "--locked",

@@ -32,7 +32,6 @@ use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
     HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,
@@ -321,7 +320,7 @@ async fn debug_orch_worker_token(
                     .map(|(_, message)| message.to_string())
                     .unwrap_or(error);
                 windagent_protocol::v3::RpcError {
-                    code: code.rpc_code(),
+                    code: windagent_protocol::v3::RpcCode::rpc_code(&code),
                     message,
                     data: code,
                 }

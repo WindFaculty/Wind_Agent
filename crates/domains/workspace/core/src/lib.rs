@@ -35,15 +35,18 @@ pub mod search;
 pub mod snapshot;
 pub mod watcher;
 
+mod service;
 mod util;
 
 pub use changeset::{
     ChangeSet, ChangeSetDraft, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, CommitStage,
-    CommittedChangeSet, CommittedFile, Edit, OpKind, RecoveryReport, cleanup_terminal_journals,
-    recover_all, remove_orphan_temps,
+    CommittedChangeSet, CommittedFile, Edit, FileEdit, OpKind, RecoveryReport,
+    cleanup_terminal_journals, recover_all, remove_orphan_temps,
 };
 pub use error::{WorkspaceError, slash_path};
-pub use paths::{OutsideApproval, PathError, ResolvedPath, SECRET_DIRS, is_secret_file, resolve};
+pub use paths::{
+    OutsideApproval, PathError, ResolvedPath, SECRET_DIRS, approve_outside, is_secret_file, resolve,
+};
 pub use read::{
     BinaryRead, Eol, READ_CACHE_CAPACITY, ReadResult, TextEncoding, TextRead, read_text,
     read_text_range,

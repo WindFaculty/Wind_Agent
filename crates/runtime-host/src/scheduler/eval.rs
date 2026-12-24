@@ -8,14 +8,16 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::json;
-use windagent_agent::exec::SandboxSpec;
-use windagent_agent::{
-    BackgroundGuard, BackgroundOptions, BackgroundVerdict, CompanyContext, Item, RunSpec,
-    RunStatus, Session,
-};
+use windagent_agent::session::permission::{BackgroundGuard, BackgroundOptions, BackgroundVerdict};
+use windagent_agent::session::{CompanyContext, Session};
+use windagent_agent_api::item::Item;
+use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company::employee::effective_mcp_servers;
 use windagent_company::suite::validate_relative_path;
 use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite};
+use windagent_disk::ProfileRoot;
+use windagent_exec::SandboxSpec;
+use windagent_exec::{RunSpec, RunStatus};
 use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, Decision, PathFacts, Rules, Shell, classify, evaluate,
@@ -25,7 +27,6 @@ use windagent_policy_api::SandboxMode;
 use windagent_run_api::PendingApproval;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 use windagent_setting_api::{BackgroundSettings, HostSettings};
-use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 use windagent_types::{RunState, WorkspaceId};
 use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,
@@ -701,7 +702,7 @@ async fn run_case_command(
         fail_restricted_for_test: false,
     });
     let result =
-        windagent_agent::run_command(spec, None, state.shutdown.child_token(), |_| {}).await;
+        windagent_exec::run_command(spec, None, state.shutdown.child_token(), |_| {}).await;
     let (exit_code, status) = match &result {
         Ok(result) => (
             result.exit_code,

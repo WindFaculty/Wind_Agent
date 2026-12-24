@@ -4,6 +4,7 @@
 
 mod checkpoint;
 mod common;
+pub mod log;
 mod notification;
 mod session;
 mod settings;

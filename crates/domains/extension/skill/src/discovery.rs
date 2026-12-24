@@ -6,99 +6,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windagent_disk::ProfileRoot;
-use windagent_extension_api::{SkillSource, SkillSummary, SkillsSettings};
+use windagent_extension_api::{
+    InvalidSkill, SkillDiscovery, SkillEntry, SkillSource, SkillsSettings,
+};
 use windagent_types::WorkspaceId;
 
 use super::format::{
     MAX_PREVIEW_TEXT_BYTES, SKILL_FILE_NAME, WORKSPACE_AGENTS_SKILLS_REL,
     WORKSPACE_CLAUDE_SKILLS_REL, parse_skill_markdown,
 };
-
-/// One valid discovered skill from any source (DES-G5-103).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkillEntry {
-    pub name: String,
-    pub description: String,
-    pub source: SkillSource,
-    /// Canonical-or-display directory containing `SKILL.md`.
-    pub root: PathBuf,
-    /// Display path to `SKILL.md` (relative for workspace sources, display path for profile).
-    pub path: String,
-    pub enabled: bool,
-    pub shadowed: bool,
-    /// Tool mà phiên phải có thì skill mới vào catalog; rỗng = luôn hiện.
-    pub requires_tools: Vec<String>,
-}
-
-/// One invalid skill folder discovered during scanning; never loaded (DES-G5-103).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidSkill {
-    pub name: String,
-    pub source: SkillSource,
-    pub path: String,
-    pub error: String,
-}
-
-/// Full result of scanning all skill sources for a workspace + profile.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SkillDiscovery {
-    /// Valid skills in precedence order (`WorkspaceAgents`, `WorkspaceClaude`, `Profile`,
-    /// then `Bundled`), sorted ascending by name within each source.
-    pub entries: Vec<SkillEntry>,
-    /// Invalid skills encountered during discovery (reported in `skills/list`, never loaded).
-    pub invalid: Vec<InvalidSkill>,
-}
-
-impl SkillDiscovery {
-    /// Enabled, non-shadowed, valid skills in catalog priority order.
-    pub fn enabled_skills(&self) -> impl Iterator<Item = &SkillEntry> {
-        self.entries
-            .iter()
-            .filter(|entry| !entry.shadowed && entry.enabled)
-    }
-
-    /// Looks up an active (valid, non-shadowed, enabled) skill by exact name.
-    #[must_use]
-    pub fn find_enabled(&self, name: &str) -> Option<&SkillEntry> {
-        self.enabled_skills().find(|entry| entry.name == name)
-    }
-
-    /// Valid skills that were shadowed by a higher-precedence skill with the same name.
-    pub fn shadowed_entries(&self) -> impl Iterator<Item = &SkillEntry> {
-        self.entries.iter().filter(|entry| entry.shadowed)
-    }
-
-    /// Projects discovery results into the protocol `SkillSummary` list for `skills/list`.
-    ///
-    /// Invalid skills are included with `enabled: false`, `shadowed: false`, and their
-    /// parse/validation error in `description` so the UI and callers can report them
-    /// without altering the F1 `SkillSummary` wire shape.
-    #[must_use]
-    pub fn to_summaries(&self) -> Vec<SkillSummary> {
-        let mut out = Vec::with_capacity(self.entries.len() + self.invalid.len());
-        for entry in &self.entries {
-            out.push(SkillSummary {
-                name: entry.name.clone(),
-                description: entry.description.clone(),
-                source: entry.source,
-                path: entry.path.clone(),
-                enabled: entry.enabled,
-                shadowed: entry.shadowed,
-            });
-        }
-        for bad in &self.invalid {
-            out.push(SkillSummary {
-                name: bad.name.clone(),
-                description: format!("[invalid] {}", bad.error),
-                source: bad.source,
-                path: bad.path.clone(),
-                enabled: false,
-                shadowed: false,
-            });
-        }
-        out
-    }
-}
 
 /// Discovers skills from the sources in precedence order:
 /// 1. `<workspace>/.agents/skills/*/SKILL.md` (`WorkspaceAgents`)

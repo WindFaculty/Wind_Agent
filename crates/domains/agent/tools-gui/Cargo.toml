@@ -1,0 +1,25 @@
+[package]
+name = "windagent-tools-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-policy-api = { path = "../../policy/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-types.workspace = true
+futures-util.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+windagent-agent.workspace = true
+windagent-agent-testkit.workspace = true
+windagent-disk.workspace = true
+windagent-workspace.workspace = true
+tempfile.workspace = true

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
-use windagent_agent::SessionError;
+use windagent_agent_api::error::SessionError;
 use windagent_orchestration_api::OrchDispatch;
 
 use crate::orchestration::Orchestrator;

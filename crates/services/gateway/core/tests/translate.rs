@@ -593,7 +593,7 @@ fn run_case(name: &str, case: &Value) {
         "chat_error_to_messages" => {
             let status = input["status"].as_u64().unwrap_or(500) as u16;
             let body = input["body"].to_string();
-            let error = GatewayError::from_response(status, &Default::default(), &body);
+            let error = windagent_gateway::error::from_response(status, &Default::default(), &body);
             errors::encode(errors::ErrorProtocol::Messages, &error).body
         }
         other => panic!("unhandled transform {other}"),

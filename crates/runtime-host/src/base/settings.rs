@@ -8,9 +8,9 @@ use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{Budget, BudgetScope};
 use windagent_setting_api::HostSettings;
-use windagent_store::ProfileRoot;
 use windagent_types::{SafeU64, WorkspaceId};
 use windagent_workspace_api::StorageMode;
 
@@ -39,7 +39,7 @@ pub fn default_settings() -> HostSettings {
         enabled_paid_models: Vec::new(),
         default_model: None,
         summary_model: None,
-        max_steps: SafeU64::new(windagent_agent::DEFAULT_MAX_STEPS as u64),
+        max_steps: SafeU64::new(windagent_agent::session::DEFAULT_MAX_STEPS as u64),
         command_timeout_s: SafeU64::new(120),
         deny_path_globs: Vec::new(),
         deny_command_prefixes: Vec::new(),

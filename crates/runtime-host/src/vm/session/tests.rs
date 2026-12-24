@@ -4,15 +4,18 @@ use crate::state::HostState;
 use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
-use windagent_agent::orchestration::{
+use windagent_agent::session::{SessionLoadParams, SessionParams};
+use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_agent_api::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerService,
 };
-use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
-use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_agent_api::sink::{NoopWorkspaceSink, UpdateSink};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{OrchDispatchState, OrchTask};
 use windagent_session_api::SessionUpdateNotification;
-use windagent_store::{ProfileRoot, SessionKind, read_log};
+use windagent_session_api::log::SessionKind;
+use windagent_session_store::read_log;
 use windagent_types::{ModelId, ProviderId};
 use windagent_workspace::WorkspaceRegistry;
 
@@ -378,7 +381,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     std::fs::write(guest_root.join("work").join("base.txt"), "ban goc\n").expect("copy base");
 
     let profile = ProfileRoot::new(profile_dir);
-    let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+    let audit = Arc::new(windagent_audit::AuditLog::open(profile.clone()).expect("audit"));
     let (heard, mut commands) = mpsc::unbounded_channel();
     audit.add_sink(Arc::new(move |record| {
         let _ = heard.send(record);
@@ -420,7 +423,8 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         model_id: ModelId::from("mock-gpt"),
     };
     let session = Session::create(SessionParams {
-        workspace: Arc::clone(&workspace),
+        services: crate::sessions::services(),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: Some("Phiên proxy test".to_string()),
         kind: SessionKind::Main,
@@ -548,8 +552,9 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     let sink2 = RecordingSink::new();
     let reloaded = Session::load_with_options(
         SessionLoadParams {
+            services: crate::sessions::services(),
             log_path: log_path.clone(),
-            workspace: Arc::clone(&workspace),
+            workspace: workspace.clone(),
             sink: Arc::clone(&sink2) as Arc<dyn UpdateSink>,
             workspace_sink: Arc::new(NoopWorkspaceSink),
         },
@@ -587,7 +592,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         .filter(|rec| {
             matches!(
                 &rec.event,
-                windagent_store::eventlog::StoredEvent::TurnCompleted(done)
+                windagent_session_api::log::StoredEvent::TurnCompleted(done)
                     if done.turn_id == turn2 && done.state == TurnState::Completed
             )
         })
@@ -660,7 +665,8 @@ async fn may_ao_tat_giua_luot_thi_luot_dung_va_phien_chay_tiep_duoc() {
     };
     let sink = RecordingSink::new();
     let session = Session::create(SessionParams {
-        workspace: Arc::clone(&workspace),
+        services: crate::sessions::services(),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: None,
         kind: SessionKind::Main,
@@ -854,7 +860,8 @@ async fn worker_trong_may_ao_hoi_roi_bao_xong_kem_thay_doi() {
         model_id: ModelId::from("mock-gpt"),
     };
     let session = Session::create(SessionParams {
-        workspace: Arc::clone(&workspace),
+        services: crate::sessions::services(),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: None,
         kind: SessionKind::Main,

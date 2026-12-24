@@ -2,7 +2,7 @@
 
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::types::{
+use crate::{
     AxSnapshot, CaptureTarget, CapturedFrame, DisplayInfo, InputEvent, InputMonitor, MouseButton,
     WindowInfo,
 };

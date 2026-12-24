@@ -3,11 +3,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use windagent_agent::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
-use windagent_agent::worker_kind::WorkerKind;
-use windagent_agent::{BackgroundOptions, ModelCallOptions};
+use windagent_agent::session::ModelCallOptions;
+use windagent_agent::session::permission::BackgroundOptions;
+use windagent_agent_api::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
 use windagent_gateway::ReasoningEffort;
 use windagent_session_api::SessionMode;
+use windagent_toolset::worker_kind::WorkerKind;
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
@@ -212,7 +213,7 @@ pub(super) async fn configure(
         return Err(super::DESKTOP_KIND_DISABLED.to_string());
     }
     // Không khai loại thì giữ hành vi cũ: có desktop khi cài đặt bật.
-    let mut desktop: Option<Arc<dyn windagent_agent::tools::desktop::DesktopService>> = None;
+    let mut desktop: Option<Arc<dyn windagent_tools_gui::desktop::DesktopService>> = None;
     if desktop_ready && matches!(kind, None | Some(WorkerKind::Desktop)) {
         cleanup.desktop = Some(state.worker_desktop.register(
             actor.session.id().clone(),
@@ -366,7 +367,9 @@ pub(super) async fn prompt(
         .take_wake_rx()
         .ok_or_else(|| "worker wake channel missing".to_string())?;
     run.wake_rx = Some(wake_rx);
-    run.outcome = Some(Ok(windagent_agent::TurnOutcome::cancelled(turn.clone())));
+    run.outcome = Some(Ok(windagent_agent::turn::TurnOutcome::cancelled(
+        turn.clone(),
+    )));
     run.turn = Some(turn);
     Ok(WorkerStep::RunTurn)
 }

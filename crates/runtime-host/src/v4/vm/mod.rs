@@ -802,7 +802,7 @@ async fn watch_execs(bridge: &Bridge) {
 /// Lời gọi của công cụ màn hình có dòng riêng trong nhật ký, không phải lệnh
 /// để người dùng đọc.
 pub(super) fn typed_by_agent(exec: &windagent_protocol::v3::VmExecInfo) -> bool {
-    !windagent_agent::tools::gui::is_driver_command(&exec.command)
+    !windagent_tools_gui::gui::is_driver_command(&exec.command)
 }
 
 fn record_command(vm: &Vm, vm_id: &str, info: &q::VmExec) {

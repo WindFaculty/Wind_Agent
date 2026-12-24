@@ -281,7 +281,7 @@ impl Schedules {
             &self.work,
             &draft,
             &crate::orchestration::mailbox::SendOptions::default(),
-            SafeU64::new(u64::try_from(windagent_store::now_ms().max(0)).unwrap_or(0)),
+            SafeU64::new(u64::try_from(windagent_clock::now_ms().max(0)).unwrap_or(0)),
         ) {
             Ok(message) => self.orchestration_wake.notify_message(&message),
             Err(error) => self.log.log(

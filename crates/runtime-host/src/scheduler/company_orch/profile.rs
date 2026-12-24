@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use windagent_agent::CompanyContext;
+use windagent_agent::session::CompanyContext;
 use windagent_company::store::tasks::CompanyTaskMeta;
 use windagent_company::{context, employee};
 use windagent_company_api::{EmployeeProfile, TaskKind};

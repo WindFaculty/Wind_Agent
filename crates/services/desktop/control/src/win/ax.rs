@@ -15,7 +15,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{BSTR, IUnknown};
 
-use crate::types::{AxSnapshot, ElementInfo, Rect};
+use crate::{AxSnapshot, ElementInfo, Rect};
 
 const MAX_SCANNED_ELEMENTS: i32 = 2_500;
 const MAX_SNAPSHOTS: usize = 6;

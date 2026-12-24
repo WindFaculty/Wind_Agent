@@ -1282,8 +1282,8 @@ fn build_ustar_header(
 mod tests {
     use super::*;
     use windagent_agent_api::guest::GuestChangesExportParams;
+    use windagent_disk::ProfileRoot;
     use windagent_guest_runtime::export::export_changes;
-    use windagent_store::ProfileRoot;
     use windagent_text::encode_base64;
     use windagent_types::SafeU64;
     use windagent_workspace::WorkspaceRegistry;

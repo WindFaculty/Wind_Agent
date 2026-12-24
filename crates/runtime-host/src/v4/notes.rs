@@ -19,6 +19,7 @@ use windagent_api_v4::ns::change::{
 };
 use windagent_api_v4::ns::workspace::{WorkspaceEvent, WorkspaceTopic};
 use windagent_api_v4::value::{ChangeNoteId, Empty, LineRange, SafeU64, TextQuote};
+use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_note::{
     Anchor, Error as StoreError, FileMark, LineAnchor, ListQuery, NewNote, Note, NoteStore,
@@ -26,7 +27,6 @@ use windagent_note::{
 };
 use windagent_protocol::v3;
 use windagent_rpc::Router;
-use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
 

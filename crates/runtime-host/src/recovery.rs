@@ -9,11 +9,9 @@ use std::{
 
 use serde_json::json;
 use tokio::sync::mpsc;
-use windagent_store::{
-    ProfileRoot, Sha256Hex,
-    index::{IndexReader, IndexWriter, needs_rebuild, rebuild},
-    retention,
-};
+use windagent_disk::{ProfileRoot, Sha256Hex};
+use windagent_session_store::index::{IndexReader, IndexWriter, needs_rebuild, rebuild};
+use windagent_session_store::retention;
 use windagent_workspace::changeset::cleanup_terminal_journals;
 use windagent_workspace_api::StorageMode;
 
@@ -180,7 +178,7 @@ impl HostState {
                 })
                 .await;
             let (progress_tx, mut progress_rx) =
-                mpsc::unbounded_channel::<windagent_store::index::RebuildProgress>();
+                mpsc::unbounded_channel::<windagent_session_store::index::RebuildProgress>();
             let forward_state = Arc::clone(&self);
             let forward = tokio::spawn(async move {
                 while let Some(progress) = progress_rx.recv().await {
@@ -263,7 +261,7 @@ impl HostState {
             // A rebuild is a pure log projection; the workspace registry is
             // host metadata and must be restored afterwards.
             for record in self.records() {
-                let info = windagent_store::WorkspaceInfo {
+                let info = windagent_session_store::WorkspaceInfo {
                     id: record.workspace_id.clone(),
                     root: record.root.clone(),
                     name: record.name.clone(),
@@ -366,7 +364,7 @@ impl HostState {
         self.shutdown.cancel();
         self.orchestration_tokens.clear();
         self.triggers.stop().await;
-        self.assistant.stop(None).await;
+        self.assistant.hang_up().await;
         self.loopback.shutdown_all();
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions

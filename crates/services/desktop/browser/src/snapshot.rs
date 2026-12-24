@@ -9,50 +9,11 @@ use chromiumoxide::cdp::browser_protocol::accessibility::{
 };
 use chromiumoxide::page::Page;
 
+pub use windagent_desktop_api::{SnapEntry, Snapshot};
+
 use crate::error::BrowserError;
 
 pub const DEFAULT_MAX_SNAPSHOT_CHARS: usize = 20_000;
-
-#[derive(Debug, Clone)]
-pub struct SnapEntry {
-    pub label: String,
-    pub role: String,
-    pub name: String,
-    pub backend: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct Snapshot {
-    pub text: String,
-    pub refs: HashMap<String, i64>,
-    pub entries: Vec<SnapEntry>,
-    pub total_nodes: usize,
-    pub emitted_nodes: usize,
-    pub chars_before: usize,
-    pub chars_after: usize,
-    pub ax_ms: u128,
-    pub build_ms: u128,
-}
-
-impl Snapshot {
-    #[must_use]
-    pub fn find(&self, role: &str, name_contains: &str) -> Option<&SnapEntry> {
-        let needle = name_contains.to_lowercase();
-        self.entries.iter().find(|entry| {
-            (role.is_empty() || entry.role.eq_ignore_ascii_case(role))
-                && entry.name.to_lowercase().contains(&needle)
-        })
-    }
-
-    #[must_use]
-    pub fn resolve_ref(&self, element_ref: &str) -> Option<&SnapEntry> {
-        let normalized = element_ref
-            .trim()
-            .trim_start_matches('[')
-            .trim_end_matches(']');
-        self.entries.iter().find(|entry| entry.label == normalized)
-    }
-}
 
 pub async fn take_snapshot(
     page: &Page,

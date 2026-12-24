@@ -32,7 +32,8 @@ impl Machines {
             if !workspaces.is_empty() {
                 let path = access.path.clone();
                 let from_index = tokio::task::spawn_blocking(move || {
-                    let Ok(reader) = windagent_store::index::IndexReader::open(&path) else {
+                    let Ok(reader) = windagent_session_store::index::IndexReader::open(&path)
+                    else {
                         return Vec::new();
                     };
                     let mut found = Vec::new();
