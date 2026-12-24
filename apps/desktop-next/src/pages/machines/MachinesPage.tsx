@@ -77,7 +77,7 @@ export function MachinesPage({ workspaceId }: { workspaceId: string }) {
         ({ worker: entry }) =>
           entry !== undefined &&
           placeId(entry.place) === machineId &&
-          (entry.state === "starting" || entry.state === "running"),
+          ["starting", "running", "pausing"].includes(entry.state),
       )
     : undefined;
 

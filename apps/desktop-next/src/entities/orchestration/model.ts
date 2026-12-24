@@ -14,7 +14,14 @@ export interface Job {
   attempts: number;
 }
 
-const OPEN: readonly OrchestrationWorkerState[] = ["queued", "starting", "running", "waiting_user", "paused"];
+const OPEN: readonly OrchestrationWorkerState[] = [
+  "queued",
+  "starting",
+  "running",
+  "waiting_user",
+  "pausing",
+  "paused",
+];
 
 export type StepState = "waiting" | "asked" | "running" | "failed" | "done";
 
@@ -80,6 +87,7 @@ const STATES: Record<OrchestrationWorkerState, StateInfo> = {
   starting: ["Đang mở", "run"],
   running: ["Đang làm", "run"],
   waiting_user: ["Cần bạn", "need"],
+  pausing: ["Sắp tạm dừng", "need"],
   paused: ["Tạm dừng", "idle"],
   stopping: ["Đang dừng", "stop"],
   stopped: ["Đã dừng", "stop"],
@@ -103,7 +111,8 @@ export function controls({ state, runner }: Pick<OrchestrationWorker, "state" | 
   const ended = ENDED_BADLY.includes(state);
   return {
     pause: runner === OWN_RUNNER && (state === "running" || state === "starting"),
-    resume: state === "paused",
+    /** While it finishes its step, this takes the pause back. */
+    resume: state === "pausing" || state === "paused",
     stop: open,
     /** `retry` follows an attempt that ended; an open one is handed over to a fresh worker. */
     rerun: ended ? ("retry" as const) : open ? ("reassign" as const) : undefined,

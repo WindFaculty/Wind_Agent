@@ -85,16 +85,20 @@ test("work handed over stays in place and shows the new attempt", async () => {
 
 test("a worker's log follows that worker only", async () => {
   const { client, jobs, run, runId, settle } = await openPlan();
-  const [one, two] = jobs().filter((job) => job.worker?.state === "running");
+  const running = jobs().filter((job) => job.worker?.state === "running");
+  const one = running.find((job) => job.worker?.runner === OWN_RUNNER);
+  const two = running.find((job) => job !== one);
   const workerId = one!.worker!.worker_id;
   const log = new Live(client, logLive, { runId, workerId }, () => {});
   log.retain();
   await run(300);
   const count = data(log).entries.length;
-  await settle(client.orchestration.worker.pause({ worker_id: two!.worker!.worker_id }));
+  await settle(client.orchestration.worker.stop({ worker_id: two!.worker!.worker_id }));
   await settle(client.orchestration.worker.pause({ worker_id: workerId }));
   await run(300);
-  expect(data(log).entries.slice(count).filter((entry) => entry.text === "Bạn tạm dừng")).toHaveLength(1);
+  const added = data(log).entries.slice(count);
+  expect(added.filter((entry) => entry.text === "Bạn tạm dừng")).toHaveLength(1);
+  expect(added.map((entry) => entry.text)).not.toContain("Bạn đã dừng");
 });
 
 test("offered controls are the ones the host accepts", async () => {
@@ -121,4 +125,16 @@ test("offered controls are the ones the host accepts", async () => {
 test("only Wind Agent's own runner can be paused", () => {
   expect(controls({ state: "running", runner: OWN_RUNNER }).pause).toBe(true);
   expect(controls({ state: "running", runner: "codex" })).toMatchObject({ pause: false, stop: true, reassign: true });
+});
+
+test("a worker finishes its step before it is paused, and the pause can be taken back until then", async () => {
+  const { client, jobs, run, settle } = await openPlan();
+  const id = jobs().find((job) => job.worker?.state === "running" && job.worker.runner === OWN_RUNNER)!.worker!.worker_id;
+  const own = () => jobs().find((job) => job.worker?.worker_id === id)!.worker!;
+  await settle(client.orchestration.worker.pause({ worker_id: id }));
+  await run(100);
+  expect(own().state).toBe("pausing");
+  expect(controls(own())).toMatchObject({ pause: false, resume: true, stop: true });
+  await run(6000);
+  expect(own().state).toBe("paused");
 });

@@ -69,7 +69,7 @@ function Power({ machine, busyJobs }: { machine: VmStatus; busyJobs: number }) {
   );
 }
 
-const BUSY = new Set(["starting", "running", "waiting_user", "stopping"]);
+const BUSY = new Set(["starting", "running", "waiting_user", "pausing", "stopping"]);
 
 export function MachineList({ jobs, machineId, taskId, onMachine, onJob }: {
   /** Work of the plan on screen. */
