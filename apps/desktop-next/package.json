@@ -15,6 +15,7 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/lexend": "5.3.1",
+    "@novnc/novnc": "1.7.0",
     "@tauri-apps/api": "2.13.0",
     "@windagent/api-client": "workspace:*",
     "lucide-react": "1.89.0",

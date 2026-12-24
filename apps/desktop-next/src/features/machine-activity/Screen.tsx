@@ -2,8 +2,11 @@ import { MousePointer2, Pause, Play } from "lucide-react";
 import { useImage, type VmActivity, type VmActivityKind } from "@/shared/api";
 import { formatTimeSeconds } from "@/shared/lib/format";
 import { Button, IconButton } from "@/shared/ui/Button";
+import { LiveScreen } from "./LiveScreen";
 import css from "./MachineActivity.module.css";
 import { frameAt, type useReplay } from "./useReplay";
+
+export type ScreenMode = "live" | "replay";
 
 const ACTIONS: Partial<Record<VmActivityKind, string>> = {
   click: "Bấm",
@@ -29,15 +32,29 @@ function Pointer({ entry }: { entry: VmActivity }) {
   );
 }
 
-/** The screen after each action, played back like a recording. */
-export function Screen({ list, replay }: { list: VmActivity[]; replay: ReturnType<typeof useReplay> }) {
+/** The live view or the screen after each action, played back like a recording. */
+export function Screen({
+  machineId,
+  list,
+  replay,
+  mode,
+  onReplay,
+}: {
+  machineId: string;
+  list: VmActivity[];
+  replay: ReturnType<typeof useReplay>;
+  mode: ScreenMode;
+  onReplay(): void;
+}) {
   const frame = frameAt(list, replay.index);
-  const image = useImage(frame?.frame);
+  const image = useImage(mode === "replay" ? frame?.frame : undefined);
   const now = list[replay.index];
   return (
     <>
       <div className={css.stage}>
-        {frame ? (
+        {mode === "live" ? (
+          <LiveScreen vmId={machineId} />
+        ) : frame ? (
           <figure>
             {/* The picture keeps the shape of the screen, so the pointer lands where it acted. */}
             <div className={css.picture} style={{ aspectRatio: `${frame.screen_width ?? 16} / ${frame.screen_height ?? 9}` }}>
@@ -56,7 +73,10 @@ export function Screen({ list, replay }: { list: VmActivity[]; replay: ReturnTyp
         <IconButton
           label={replay.playing ? "Dừng xem lại" : "Xem lại"}
           disabled={list.length < 2}
-          onClick={replay.toggle}
+          onClick={() => {
+            onReplay();
+            replay.toggle();
+          }}
         >
           {replay.playing ? <Pause /> : <Play />}
         </IconButton>
@@ -68,9 +88,18 @@ export function Screen({ list, replay }: { list: VmActivity[]; replay: ReturnTyp
           max={Math.max(list.length - 1, 0)}
           value={Math.max(replay.index, 0)}
           disabled={list.length < 2}
-          onChange={(event) => replay.seek(Number(event.target.value))}
+          onChange={(event) => {
+            onReplay();
+            replay.seek(Number(event.target.value));
+          }}
         />
-        <Button aria-pressed={replay.following} onClick={replay.follow}>
+        <Button
+          aria-pressed={mode === "replay" && replay.following}
+          onClick={() => {
+            onReplay();
+            replay.follow();
+          }}
+        >
           Mới nhất
         </Button>
       </div>
