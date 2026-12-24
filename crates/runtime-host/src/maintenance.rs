@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
-use windagent_agent::tools::ToolProfile;
+use windagent_agent::tool_api::ToolProfile;
 use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, NoopWorkspaceSink, Session,
     SessionParams, ToolRegistry,

@@ -15,7 +15,7 @@ use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
     CodeGraphToolMode, EntryPoint, NamedCalls,
 };
-use windagent_agent::tools::{ToolContext, ToolOutcome, ToolProfile};
+use windagent_agent::tool_api::{ToolContext, ToolOutcome, ToolProfile};
 use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionRequest, DecisionResult,
 };

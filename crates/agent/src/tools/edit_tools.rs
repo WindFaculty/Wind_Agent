@@ -13,7 +13,7 @@ use windagent_workspace::paths::path_string;
 use windagent_workspace::read::ReadResult;
 use windagent_workspace::{ChangeSet, WorkspaceError, read};
 
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     is_guest_absolute_path, no_vm_absolute_path_error, params_schema, patch_targets,
     run_vm_scratch_command, vm_invalid_absolute_path_error, vm_scratch_edit_error, vm_scratch_path,
@@ -212,12 +212,12 @@ pub struct WriteFileParams {
 pub struct WriteFile;
 
 impl Tool for WriteFile {
-    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+    fn description_in(&self, profile: crate::tool_api::ToolProfile, vm: bool) -> String {
         let full = &self.manifest_for(profile).description;
         if vm {
             return full.clone();
         }
-        crate::tools::host_description(
+        crate::tool_api::host_description(
             full,
             &[(
                 " In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.",
@@ -774,7 +774,7 @@ fn commit_error(error: WorkspaceError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
 
     #[test]
     fn omission_placeholders_are_detected_without_flagging_spread() {

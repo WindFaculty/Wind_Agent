@@ -14,7 +14,7 @@ use crate::skills::{
     MAX_PREVIEW_TEXT_BYTES, MAX_SUPPORTING_FILES, SKILL_CHUNK_BYTES, SKILL_FILE_NAME, chunk_utf8,
     list_supporting_files, normalize_display_path, parse_skill_markdown, resolve_skill_file,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Large enough that a 32 KiB JSON-escaped chunk plus up to 100 file names and
 /// `<untrusted>` wrapper usually fit without spilling; anything above still

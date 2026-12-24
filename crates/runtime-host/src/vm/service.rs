@@ -6733,7 +6733,7 @@ fn import_sync_note(imported: Result<ImportReport, String>) -> Option<String> {
             eprintln!("windagent-runtime-host: nhập thay đổi VM lỗi: {error}");
             Some(format!(
                 "[windagent] VM sync: nhập thay đổi thất bại: {}",
-                windagent_agent::tools::truncate_bytes(&error, 400).0
+                windagent_agent::tool_api::truncate_bytes(&error, 400).0
             ))
         }
     }
@@ -6783,7 +6783,7 @@ impl ImportReport {
             note.push_str(&format!(
                 "; {} xung đột: {} — hãy đọc lại tệp",
                 self.conflicts.len(),
-                windagent_agent::tools::truncate_bytes(&detail, 400).0
+                windagent_agent::tool_api::truncate_bytes(&detail, 400).0
             ));
         }
         Some(note)

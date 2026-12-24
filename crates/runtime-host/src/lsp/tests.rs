@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::tools::{ToolContext, ToolOutcome};
+use windagent_agent::tool_api::{ToolContext, ToolOutcome};
 use windagent_agent::{MemoryWorkspaceSink, Session, SessionParams, sink::MemorySink};
 use windagent_platform::job::is_process_alive;
 use windagent_protocol::v3::{ModelRef, SafeU64, ToolCallId, TurnId};

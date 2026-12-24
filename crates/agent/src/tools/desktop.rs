@@ -16,7 +16,7 @@ use windagent_policy::Action;
 use windagent_protocol::v3::{SessionId, ToolKind};
 
 use crate::tool_api::ApproveOutcome;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Cap of one observation, about 3,000 tokens.
 pub const OBSERVE_BYTES: usize = 9_000;

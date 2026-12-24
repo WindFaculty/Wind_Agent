@@ -16,8 +16,8 @@ use windagent_protocol::v3::{ContentRef, SafeU64, SessionUpdate, ToolKind};
 use windagent_store::{ObjectStore, Sha256Hex};
 
 use crate::tool_api::ApproveOutcome;
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::web_fetch::{HostResolver, SystemResolver};
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const BROWSER_INLINE_LIMIT: usize = 28 * 1024;
 
@@ -63,7 +63,7 @@ impl FrameStore for StoreFrameStore {
     }
 }
 
-pub fn register_all(registry: &mut crate::tools::ToolRegistry) {
+pub fn register_all(registry: &mut crate::tool_api::ToolRegistry) {
     registry.register(Arc::new(BrowserOpen));
     registry.register(Arc::new(BrowserSnapshot));
     registry.register(Arc::new(BrowserClick));

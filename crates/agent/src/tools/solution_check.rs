@@ -22,11 +22,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::item::Item;
-use crate::tools::exec_tool::{RunCommand, python_stub_hint, real_python};
-use crate::tools::output::head_tail;
-use crate::tools::{
+use crate::tool_api::{
     FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, file_action,
 };
+use crate::tools::exec_tool::{RunCommand, python_stub_hint, real_python};
+use crate::tools::output::head_tail;
 
 /// Từ đầu lệnh mà `run_command` chuyển cho phần kiểm.
 pub const COMMAND_WORD: &str = "solution_check";

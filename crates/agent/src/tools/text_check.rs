@@ -14,11 +14,11 @@ use unicode_normalization::UnicodeNormalization as _;
 use windagent_protocol::v3::ToolKind;
 use windagent_workspace::read::{ReadResult, read_text};
 
-use crate::tools::solution_check::checks_done;
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     params_schema,
 };
+use crate::tools::solution_check::checks_done;
 
 pub const TOOL_NAME: &str = "text_check";
 /// Số lần kiểm tối đa cho một lượt người dùng (hoặc một phiên worker).

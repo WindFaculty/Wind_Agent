@@ -31,7 +31,7 @@ use windagent_agent::orchestration::{
     OrchestrationWorkerService,
 };
 use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
-use windagent_agent::tools::ToolRegistry;
+use windagent_agent::tool_api::ToolRegistry;
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_protocol::v3::{

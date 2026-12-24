@@ -18,12 +18,12 @@ use windagent_workspace::paths::{ResolvedPath, path_string};
 use windagent_workspace::read::{self, ReadResult, TextRead};
 
 use super::edit_tools::commit_edit;
-use super::{
+use crate::lsp::{LspRequest, file_uri, language_id, uri_path};
+use crate::tool_api::ApproveOutcome;
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     params_schema,
 };
-use crate::lsp::{LspRequest, file_uri, language_id, uri_path};
-use crate::tool_api::ApproveOutcome;
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

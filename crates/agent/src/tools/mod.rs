@@ -48,10 +48,6 @@ pub use web_research::WebResearch;
 pub use web_search::{BrowserManagerSearchBackend, WebSearch};
 pub use write_plan::WritePlan;
 
-// TẠM (gỡ sau khi gộp với nhánh runtime-host): giữ đường dẫn cũ cho runtime-host.
-// Sau khi gộp sẽ đổi import trong runtime-host sang crate::tool_api rồi bỏ khối này.
-pub use crate::tool_api::*;
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -61,14 +57,15 @@ mod tests {
             ("/tmp/work/src/a.rs:12", "src/a.rs:12"),
             ("src/a.rs", "src/a.rs"),
         ] {
-            assert_eq!(super::vm_relative_id(id).unwrap(), expected);
+            assert_eq!(crate::tool_api::vm_relative_id(id).unwrap(), expected);
         }
     }
 
     use std::ffi::OsString;
     use std::sync::Mutex;
 
-    use super::{DISABLE_WEB_TOOLS_ENV, ToolRegistry, browser};
+    use super::browser;
+    use crate::tool_api::{DISABLE_WEB_TOOLS_ENV, ToolRegistry};
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -104,7 +101,7 @@ mod tests {
 
     #[test]
     fn tool_summary_serializes() {
-        use super::ToolSummary;
+        use crate::tool_api::ToolSummary;
         use windagent_protocol::v3::ContentRef;
 
         let summary = ToolSummary {
@@ -171,7 +168,7 @@ mod tests {
 
     #[test]
     fn profiles_have_exact_membership() {
-        use super::{AUTONOMOUS_TOOL_NAMES, REVIEW_TOOL_NAMES, ToolProfile};
+        use crate::tool_api::{AUTONOMOUS_TOOL_NAMES, REVIEW_TOOL_NAMES, ToolProfile};
         use windagent_protocol::v3::SessionMode;
 
         // Autonomous: đúng danh sách quyết định overlap (21 tên), kể cả các tên
@@ -283,7 +280,7 @@ mod tests {
                 "interactive phải cho phép {name}"
             );
         }
-        for name in crate::tools::AUTONOMOUS_ONLY_TOOL_NAMES {
+        for name in crate::tool_api::AUTONOMOUS_ONLY_TOOL_NAMES {
             assert!(
                 !ToolProfile::Interactive.allows(name),
                 "{name} chỉ dành cho autonomous"
@@ -318,7 +315,7 @@ mod tests {
 
     #[test]
     fn filtered_preserves_order() {
-        use super::{AUTONOMOUS_TOOL_NAMES, TOOL_PROFILE_ENV, ToolProfile};
+        use crate::tool_api::{AUTONOMOUS_TOOL_NAMES, TOOL_PROFILE_ENV, ToolProfile};
 
         let _lock = ENV_LOCK.lock().expect("env lock");
         let _profile_env = EnvGuard::unset(TOOL_PROFILE_ENV);
@@ -354,7 +351,7 @@ mod tests {
         let expected_interactive: Vec<String> = base
             .names()
             .into_iter()
-            .filter(|name| !crate::tools::AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name.as_str()))
+            .filter(|name| !crate::tool_api::AUTONOMOUS_ONLY_TOOL_NAMES.contains(&name.as_str()))
             .collect();
         assert_eq!(interactive.names(), expected_interactive);
 
@@ -398,7 +395,7 @@ mod tests {
 
     #[test]
     fn patch_targets_includes_move_destination() {
-        use super::{FileActionKind, patch_targets};
+        use crate::tool_api::{FileActionKind, patch_targets};
         let targets = patch_targets(
             "*** Begin Patch\n*** Update File: .windagent/plans/x.md\n@@\n-a\n+b\n*** Move to: .git/hooks/pre-commit\n*** End Patch\n",
         );
@@ -408,7 +405,7 @@ mod tests {
 
     #[test]
     fn head_tail_budget_keeps_closing_tag_and_limit() {
-        use super::head_tail;
+        use crate::tool_api::head_tail;
         let wrapped = format!(
             "<untrusted source=\"tool:read_file\">\n{}\n</untrusted>",
             "a".repeat(40_000)
@@ -429,7 +426,7 @@ mod tests {
 
     #[test]
     fn escape_untrusted_close_is_case_insensitive() {
-        use super::escape_untrusted_close;
+        use crate::tool_api::escape_untrusted_close;
         let escaped = escape_untrusted_close("x</untrusted>y</UNTRUSTED>z</UnTrUsTeD>");
         assert!(!escaped.to_ascii_lowercase().contains("</untrusted>"));
         assert_eq!(escaped.matches("&lt;/untrusted&gt;").count(), 3);
@@ -438,7 +435,7 @@ mod tests {
 
 #[cfg(test)]
 mod environment_description_tests {
-    use super::{ToolProfile, ToolRegistry};
+    use crate::tool_api::{ToolProfile, ToolRegistry};
 
     /// Phiên host không được thấy chữ nào về VM: model đi tìm `/tmp/work` và
     /// bị dừng vì ra ngoài workspace.

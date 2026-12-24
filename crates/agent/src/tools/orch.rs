@@ -19,7 +19,7 @@ use crate::orchestration::{
     OrchCaller, OrchGateAction, OrchGateParams, OrchPlanParams, OrchReplyParams, OrchRetryParams,
     OrchStartParams, OrchStatusParams, OrchStopParams, OrchestrationService,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const MAX_AGENT_NAME_CHARS: usize = 200;
 

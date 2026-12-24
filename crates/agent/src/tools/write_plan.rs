@@ -14,7 +14,7 @@ use crate::plan::{
     derive_spec_id, resolve_plan_target, resolve_spec_target, validate_spec_id, write_plan_file,
     write_spec_file,
 };
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     params_schema,
 };

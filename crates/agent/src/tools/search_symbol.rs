@@ -14,11 +14,11 @@ use windagent_workspace::search::{self, GrepMatch, GrepOptions, truncate_preview
 
 use super::file_tools::declaration_name;
 use super::lsp::{collect_rows, read_document, resolve as lsp_resolve, workspace_languages};
-use super::{
+use crate::lsp::{LspRequest, file_uri, language_id};
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     params_schema, truncate_bytes,
 };
-use crate::lsp::{LspRequest, file_uri, language_id};
 
 const SEARCH_SYMBOL_MAX_RESULTS: u64 = 200;
 const SEARCH_SYMBOL_OUTPUT_MAX_BYTES: usize = 8 * 1024;

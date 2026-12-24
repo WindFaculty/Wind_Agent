@@ -28,10 +28,11 @@ use serde_json::json;
 use windagent_agent::ToolRegistry;
 use windagent_agent::mode_gate::mode_gate_check;
 use windagent_agent::orchestration::ORCH_COORDINATOR_TOOL_NAMES;
-use windagent_agent::tools::{
+use windagent_agent::tool_api::{
     AUTONOMOUS_ONLY_TOOL_NAMES, AUTONOMOUS_TOOL_NAMES, DISABLE_WEB_TOOLS_ENV, REVIEW_TOOL_NAMES,
-    TOOL_PROFILE_ENV, ToolProfile, browser, test_tool::TEST_TOOL_ENV,
+    TOOL_PROFILE_ENV, ToolProfile,
 };
+use windagent_agent::tools::{browser, test_tool::TEST_TOOL_ENV};
 use windagent_policy::{Action, CanonicalPath, PathFacts};
 use windagent_protocol::v3::{ModeSource, SessionMode, ToolKind};
 

@@ -15,10 +15,10 @@ use windagent_protocol::v3::{
     SafeU64, ToolKind,
 };
 
-use super::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::code_graph::{
     CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService, EntryPoint, NamedCalls,
 };
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const MAX_BYTES: usize = 6 * 1024;
 const DEFAULT_LIMIT: usize = 20;
@@ -116,8 +116,11 @@ impl Tool for CodeGraph {
     fn manifest(&self) -> &ToolManifest {
         static PLAIN: OnceLock<ToolManifest> = OnceLock::new();
         static DECIDE: OnceLock<ToolManifest> = OnceLock::new();
-        let plain =
-            PLAIN.get_or_init(|| manifest(super::inline_schema_refs(params_schema::<Params>())));
+        let plain = PLAIN.get_or_init(|| {
+            manifest(crate::tool_api::inline_schema_refs(
+                params_schema::<Params>(),
+            ))
+        });
         if !self.decide {
             return plain;
         }

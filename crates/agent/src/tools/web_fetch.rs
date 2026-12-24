@@ -22,7 +22,7 @@ use windagent_policy::{Action, IpClass, classify_ip};
 use windagent_protocol::v3::ToolKind;
 
 use crate::tool_api::ApproveOutcome;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub const TIME_LIMIT: Duration = Duration::from_secs(30);

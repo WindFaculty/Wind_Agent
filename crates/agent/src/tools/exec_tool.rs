@@ -16,10 +16,11 @@ use windagent_workspace::error::WorkspaceError;
 use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, ToolSummary,
-    host_description, params_schema, plain_read,
+    host_description, params_schema,
 };
+use crate::tools::plain_read;
 use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -1006,7 +1007,7 @@ mod pipeline_note_tests {
 mod tests {
     use super::{RunCommand, dedupe_run_errors_for};
     use crate::context_policy::ContextPolicy;
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
 
     #[test]
     fn dedupe_run_errors_flag_is_read_from_policy_with_safe_default() {

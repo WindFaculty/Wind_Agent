@@ -17,8 +17,8 @@ use windagent_agent::review::packet::{
     DiffData, FileDiff, collect_review_input, diff_cap_from_env, render_packet,
 };
 use windagent_agent::review::prompt::render_reviewer_task;
+use windagent_agent::tool_api::ToolProfile;
 use windagent_agent::tool_api::subagent::ReviewSpawn;
-use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
     SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService, ToolRegistry, TurnOutcome,
@@ -1766,7 +1766,7 @@ mod tests {
 
     #[test]
     fn review_registry_is_exactly_read_only_tools() {
-        use windagent_agent::tools::REVIEW_TOOL_NAMES;
+        use windagent_agent::tool_api::REVIEW_TOOL_NAMES;
 
         let mut expected: Vec<String> = REVIEW_TOOL_NAMES
             .iter()
