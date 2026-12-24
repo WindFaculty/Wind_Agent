@@ -198,7 +198,7 @@ async fn trigger_loop(state: Arc<HostState>, service: Arc<TriggerService>) {
     }
 }
 
-fn poll_trigger_rows(state: &HostState) -> Vec<(OrchTrigger, i64)> {
+fn poll_trigger_rows(state: &crate::sessions::Sessions) -> Vec<(OrchTrigger, i64)> {
     let store = &state.work;
     let now = now_i64();
     let triggers = match store.with_conn(triggers::list_triggers) {
@@ -226,14 +226,14 @@ fn poll_trigger_rows(state: &HostState) -> Vec<(OrchTrigger, i64)> {
         .collect()
 }
 
-fn next_due_ms(state: &HostState, _now: i64) -> Option<i64> {
+fn next_due_ms(state: &crate::sessions::Sessions, _now: i64) -> Option<i64> {
     poll_trigger_rows(state)
         .into_iter()
         .map(|(_, due)| due)
         .min()
 }
 
-fn due_poll_trigger_ids(state: &HostState, now: i64) -> Vec<TriggerId> {
+fn due_poll_trigger_ids(state: &crate::sessions::Sessions, now: i64) -> Vec<TriggerId> {
     let mut rows: Vec<(TriggerId, i64)> = poll_trigger_rows(state)
         .into_iter()
         .filter(|(_, due)| *due <= now)
@@ -244,7 +244,7 @@ fn due_poll_trigger_ids(state: &HostState, now: i64) -> Vec<TriggerId> {
 }
 
 /// `orch/trigger.list`: triggers with computed `has_secret` and poll state.
-pub fn list(state: &Arc<HostState>) -> Result<OrchTriggerListResult, String> {
+pub fn list(state: &crate::sessions::Sessions) -> Result<OrchTriggerListResult, String> {
     let store = &state.work;
     let now = now_i64();
     let (mut triggers, states) = store

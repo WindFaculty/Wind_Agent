@@ -35,10 +35,10 @@ use windagent_workspace::{
     snapshot, snapshot_with,
 };
 
-use crate::actors::SessionActor;
 use crate::base::Base;
 use crate::models::Models;
-use crate::state::HostState;
+use crate::sessions::SessionActor;
+use crate::sessions::Sessions;
 
 /// Workspaces above these limits must use worktree isolation (DES-G3-034).
 pub const MAX_SHARED_FILES: usize = 20_000;
@@ -100,18 +100,18 @@ fn child_registry(
 }
 
 pub struct HostSubagents {
-    state: Weak<HostState>,
+    state: Weak<Sessions>,
 }
 
 impl HostSubagents {
     #[must_use]
-    pub fn new(state: &Arc<HostState>) -> Arc<Self> {
+    pub fn new(state: &Arc<Sessions>) -> Arc<Self> {
         Arc::new(Self {
             state: Arc::downgrade(state),
         })
     }
 
-    fn state(&self) -> Result<Arc<HostState>, String> {
+    fn state(&self) -> Result<Arc<Sessions>, String> {
         self.state
             .upgrade()
             .ok_or_else(|| "runtime host đã đóng".to_string())
@@ -417,7 +417,7 @@ impl HostSubagents {
     #[allow(clippy::too_many_arguments)]
     async fn run_internal(
         &self,
-        state: &Arc<HostState>,
+        state: &Arc<Sessions>,
         actor: &Arc<SessionActor>,
         request: &SpawnRequest,
         task_text: &str,
@@ -1028,7 +1028,7 @@ fn external_config(
     Ok((acp, version, configured_model))
 }
 
-fn session_depth(state: &HostState, session: &Arc<Session>) -> usize {
+fn session_depth(state: &Sessions, session: &Arc<Session>) -> usize {
     let mut depth = 0usize;
     let mut current = Arc::clone(session);
     loop {
@@ -1136,7 +1136,7 @@ pub(crate) struct Worktree {
 }
 
 async fn create_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     base: &Arc<Workspace>,
     task: &str,
     cancel: &CancellationToken,
@@ -1169,7 +1169,7 @@ async fn create_worktree(
 /// user changes stay unseen by the run. The caller owns the registry row
 /// lifecycle around this helper.
 pub(crate) async fn create_worktree_from_head(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     base: &Arc<Workspace>,
     worktree_id: &str,
     cancel: &CancellationToken,
@@ -1257,7 +1257,7 @@ pub(crate) async fn create_worktree_from_head(
 /// the only copy of the child's work. The `leftover` row makes it visible (and
 /// removable) in the worktree list without waiting for a host restart.
 async fn keep_unmerged_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     main_workspace_id: &WorkspaceId,
     worktree: &Worktree,
     error: &str,
@@ -1274,7 +1274,7 @@ async fn keep_unmerged_worktree(
         .unwrap_or_default();
     let now = windagent_store::eventlog::now_ms();
     let registered = state
-        .scheduler
+        .work
         .insert_worktree(&crate::work::worktrees::WorktreeRow {
             worktree_id: worktree_id.clone(),
             run_id: None,
@@ -1296,7 +1296,7 @@ async fn keep_unmerged_worktree(
     );
 }
 
-async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {
+async fn cleanup_worktree(state: &Arc<Sessions>, worktree: &Worktree) {
     let _ = remove_worktree(state, &worktree.path, &worktree.workspace_id).await;
 }
 
@@ -1306,7 +1306,7 @@ async fn cleanup_worktree(state: &Arc<HostState>, worktree: &Worktree) {
 /// --force` from inside the worktree, which git resolves to the main
 /// repository) and deletes any leftovers.
 pub(crate) async fn remove_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     path: &Path,
     workspace_id: &WorkspaceId,
 ) -> Result<(), String> {
@@ -1371,7 +1371,7 @@ pub(crate) struct MergedWorktree {
 /// Shared by sub-agent worktrees and background runs (DES-G5-307); conflict
 /// detection against the main workspace lives here unchanged.
 pub(crate) async fn merge_worktree_changes(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     main: &Arc<Workspace>,
     worktree: &Worktree,
     meta: windagent_workspace::ChangeSetMeta,
@@ -1524,7 +1524,7 @@ pub(crate) async fn merge_worktree_changes(
 /// Sub-agent wrapper: merges, records the ChangeSet on the parent session
 /// (parent-level `changeset_applied`), and formats the legacy report text.
 async fn merge_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     main: &Arc<Workspace>,
     worktree: &Worktree,
     child: &Arc<SessionActor>,
@@ -1559,7 +1559,7 @@ async fn merge_worktree(
 }
 
 async fn revert_changeset(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     main: &Arc<Workspace>,
     changeset_id: &windagent_protocol::v3::ChangeSetId,
 ) -> Result<(), String> {
@@ -1906,6 +1906,7 @@ mod tests {
 #[cfg(all(test, windows))]
 mod merge_tests {
     use super::*;
+    use crate::state::HostState;
     use std::os::windows::process::CommandExt;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x01binary-one\xff";

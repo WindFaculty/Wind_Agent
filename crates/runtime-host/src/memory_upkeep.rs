@@ -102,7 +102,7 @@ pub(crate) async fn run_manual(
 
 /// `memory/upkeep/list`: newest first, optionally filtered.
 pub(crate) fn list_reports(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     scope: Option<MemoryScope>,
     workspace_id: Option<&WorkspaceId>,
     limit: Option<u64>,
@@ -139,7 +139,7 @@ pub(crate) struct UpkeepReportPage {
 /// Keyset page of upkeep reports. `cursor` is the `next_cursor` of the
 /// previous page; an unreadable cursor is `InvalidParams`.
 pub(crate) fn list_reports_page(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     scope: Option<MemoryScope>,
     workspace_id: Option<&WorkspaceId>,
     cursor: Option<&str>,
@@ -196,7 +196,7 @@ pub(crate) fn list_reports_page(
 
 /// Marks the upkeep report owning `batch_id` as undone after `memory/undo`.
 pub(crate) fn mark_undone(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
     batch_id: &str,
@@ -258,7 +258,10 @@ fn prompt_timeout_secs(settings: &windagent_protocol::v3::HostSettings) -> u64 {
         .clamp(10, 300)
 }
 
-fn store_report(state: &HostState, report: &MemoryUpkeepReport) -> Result<(), ErrorCode> {
+fn store_report(
+    state: &crate::sessions::Sessions,
+    report: &MemoryUpkeepReport,
+) -> Result<(), ErrorCode> {
     let model_json = report
         .model_ref
         .as_ref()
@@ -349,7 +352,7 @@ fn targets_changed(targets: &[(Option<WorkspaceId>, PathBuf)], last: Option<i64>
     })
 }
 
-fn collect_targets(state: &HostState) -> Vec<(Option<WorkspaceId>, PathBuf)> {
+fn collect_targets(state: &crate::sessions::Sessions) -> Vec<(Option<WorkspaceId>, PathBuf)> {
     let mut targets: Vec<(Option<WorkspaceId>, PathBuf)> = Vec::new();
     targets.push((None, state.profile_root.memory_dir()));
     let mut seen: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -792,6 +795,6 @@ async fn run_target(
 
 /// Last completion time recorded for the schedule (diagnostics/tests).
 #[must_use]
-pub fn last_run(state: &HostState) -> Option<i64> {
+pub fn last_run(state: &crate::sessions::Sessions) -> Option<i64> {
     last_run_ms(state, UPKEEP_KIND)
 }

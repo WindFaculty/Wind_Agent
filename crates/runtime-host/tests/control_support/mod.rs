@@ -19,9 +19,9 @@ use windagent_protocol::v3::{
     OrchTaskState, OrchWorker, OrchWorkerState, OrchestrationSettings, Protocol, ProviderId,
     SafeU64, SessionExecution, StorageMode, WorkspaceId,
 };
-use windagent_runtime_host::actors::SessionActor;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
+use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,

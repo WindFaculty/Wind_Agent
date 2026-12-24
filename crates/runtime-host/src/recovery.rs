@@ -18,7 +18,7 @@ use windagent_store::{
 use windagent_workspace::changeset::cleanup_terminal_journals;
 
 use crate::state::{HostState, RecoveryView};
-use crate::{actors::SessionActor, base::index::IndexAccess, models::test_credentials_enabled};
+use crate::{base::index::IndexAccess, models::test_credentials_enabled, sessions::SessionActor};
 
 /// Period before terminal journals are deleted (F2 note: 7 days).
 pub const JOURNAL_RETENTION_DAYS: u64 = 7;

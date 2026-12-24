@@ -42,10 +42,10 @@ use windagent_protocol::v3::{
     AgentVmSettings, AuthKind, ModelId, ModelRef, Protocol, ProviderId, SafeU64, StorageMode,
     TurnId, TurnState, VmNetworkPreset, VmSettings, WorkspaceId,
 };
-use windagent_runtime_host::actors::SessionActor;
 use windagent_runtime_host::agent_vm::AgentVmService;
 use windagent_runtime_host::guestd::ExecEvent;
 use windagent_runtime_host::memory::HostPaths;
+use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::vm_display::{DisplayLeaseHolder, display_guest_script_shared};
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},

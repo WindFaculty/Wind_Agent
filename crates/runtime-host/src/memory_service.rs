@@ -17,9 +17,9 @@ use windagent_protocol::v3::{
 };
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
-use crate::actors::SessionActor;
 use crate::models::Models;
-use crate::state::HostState;
+use crate::sessions::SessionActor;
+use crate::sessions::Sessions;
 
 /// Coordinates idle-delayed background memory extraction off the turn hot path,
 /// serializing extractions per memory scope and cancelling stale timers when a
@@ -55,7 +55,7 @@ impl MemoryExtractor {
 
     /// Schedules background extraction after a turn completes, off the hot path
     /// (DES-G5-205). Never delays `TurnCompleted`.
-    pub fn schedule_after_turn(self: &Arc<Self>, state: Arc<HostState>, actor: Arc<SessionActor>) {
+    pub fn schedule_after_turn(self: &Arc<Self>, state: Arc<Sessions>, actor: Arc<SessionActor>) {
         let settings = state.settings_snapshot();
         let mem_settings = settings.memory.clone().unwrap_or_default();
         if !mem_settings.enabled {
@@ -88,7 +88,7 @@ impl MemoryExtractor {
 
     async fn run_after_delay(
         &self,
-        state: Arc<HostState>,
+        state: Arc<Sessions>,
         actor: Arc<SessionActor>,
         initial_settings: MemorySettings,
         timer_token: &CancellationToken,
@@ -279,7 +279,7 @@ async fn resolve_bg_model(state: &Models, model: ModelRef) -> Result<ModelRef, S
 }
 
 pub(crate) fn workspace_memory_dir(
-    state: &HostState,
+    state: &Sessions,
     workspace_id: &WorkspaceId,
 ) -> Option<PathBuf> {
     if let Some(actor) = state.workspace(workspace_id) {
@@ -291,7 +291,7 @@ pub(crate) fn workspace_memory_dir(
 }
 
 pub(crate) fn resolve_scope_dir(
-    state: &HostState,
+    state: &Sessions,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
 ) -> Result<PathBuf, ErrorCode> {
@@ -307,7 +307,7 @@ pub(crate) fn resolve_scope_dir(
 }
 
 pub(crate) async fn notify_memory_updated(
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
     memory_id: &str,

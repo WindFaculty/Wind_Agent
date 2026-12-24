@@ -3672,7 +3672,7 @@ async fn collect_host_cleanup_candidates(
     // 1. Gom trạng thái ChangeSet từ các workspace đang mở trong bộ nhớ.
     let mut mem_pending: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut mem_settled: HashMap<String, i64> = HashMap::new();
-    let workspaces: Vec<Arc<crate::actors::WorkspaceActor>> = state
+    let workspaces: Vec<Arc<crate::sessions::WorkspaceActor>> = state
         .workspaces
         .read()
         .map(|map| map.values().cloned().collect())

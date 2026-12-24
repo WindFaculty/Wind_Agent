@@ -20,8 +20,8 @@ use windagent_vm::{VmManager, VmStatus};
 use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
 };
-use crate::actors::SessionActor;
 use crate::rpc::Router;
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::vm::{VmOperationError, protocol_preset, protocol_state};
 use windagent_store::index::IndexReader;

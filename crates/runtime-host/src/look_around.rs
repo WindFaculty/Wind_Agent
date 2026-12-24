@@ -102,7 +102,7 @@ pub fn next_due(settings: &windagent_protocol::v3::LookAroundSettings, now_ms: i
 
 /// `look_around/list`: newest first, at most 20.
 pub(crate) fn list_reports(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     limit: usize,
 ) -> Result<Vec<LookAroundReport>, ErrorCode> {
     let limit = limit.clamp(1, MAX_REPORTS) as i64;
@@ -122,7 +122,10 @@ pub(crate) fn list_reports(
 }
 
 /// `look_around/dismiss`: marks one report dismissed (idempotent).
-pub(crate) async fn dismiss(state: &Arc<HostState>, report_id: &str) -> Result<SafeU64, ErrorCode> {
+pub(crate) async fn dismiss(
+    state: &crate::sessions::Sessions,
+    report_id: &str,
+) -> Result<SafeU64, ErrorCode> {
     if report_id.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
@@ -198,7 +201,10 @@ fn parse_status(text: &str) -> LookAroundStatus {
     }
 }
 
-fn store_report(state: &HostState, report: &LookAroundReport) -> Result<(), ErrorCode> {
+fn store_report(
+    state: &crate::sessions::Sessions,
+    report: &LookAroundReport,
+) -> Result<(), ErrorCode> {
     let model_json = report
         .model_ref
         .as_ref()
@@ -368,7 +374,7 @@ async fn execute(
 }
 
 async fn finish_report(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     report: LookAroundReport,
 ) -> Result<LookAroundReport, ErrorCode> {
     store_report(state, &report)?;
@@ -434,7 +440,9 @@ impl Snapshot {
 /// `orch_trigger_events` (last 7 days, newest 20 events); Look around never
 /// opens its own `gh` poll. Events with status denied/failed/ignored are left
 /// out. Returns lines, PR count, CI count and valid `(kind, event_id)` refs.
-fn github_snapshot(state: &HostState) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
+fn github_snapshot(
+    state: &crate::sessions::Sessions,
+) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
     let since_ms = now_ms_i64().saturating_sub(7 * 24 * 60 * 60 * 1000);
     let events = state
         .work
@@ -480,7 +488,7 @@ fn github_snapshot(state: &HostState) -> (Vec<String>, u64, u64, Vec<(LookAround
     (lines, pr_count, ci_count, refs)
 }
 
-fn collect_snapshot(state: &HostState) -> Snapshot {
+fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
     let store = &state.work;
     let mut snapshot = Snapshot {
         text: String::new(),
@@ -816,6 +824,6 @@ fn parse_suggestions(
 
 /// Last completion time recorded for the schedule (diagnostics/tests).
 #[must_use]
-pub fn last_run(state: &HostState) -> Option<i64> {
+pub fn last_run(state: &crate::sessions::Sessions) -> Option<i64> {
     last_run_ms(state, LOOK_AROUND_KIND)
 }

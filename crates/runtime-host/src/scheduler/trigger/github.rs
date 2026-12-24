@@ -173,7 +173,7 @@ fn gh_api_args(endpoint: &str, etag: Option<&str>, fields: &[(String, String)]) 
 }
 
 fn workspace_root(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     trigger_workspace: &windagent_protocol::v3::WorkspaceId,
 ) -> std::path::PathBuf {
     state

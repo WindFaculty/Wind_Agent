@@ -23,7 +23,7 @@ use windagent_workspace::Workspace;
 
 use crate::codegraph::{Limits, Pipeline, View, WorkspaceIndex, observed};
 use crate::git::uncommitted_files;
-use crate::state::HostState;
+use crate::sessions::Sessions;
 
 /// Below the tool's own two seconds, so that giving up is remembered here.
 const FRESH_WAIT: Duration = Duration::from_millis(1_800);
@@ -35,7 +35,7 @@ const FIRST_GRAPH_WAIT: Duration = Duration::from_secs(8);
 /// Binds `code_graph` to a session unless it is switched off.
 pub(crate) fn install(
     session: &windagent_agent::Session,
-    state: &Arc<HostState>,
+    state: &Arc<Sessions>,
     workspace: &Arc<Workspace>,
     settings: &HostSettings,
 ) {
@@ -62,7 +62,7 @@ pub(crate) fn install(
 }
 
 struct HostCodeGraph {
-    state: std::sync::Weak<HostState>,
+    state: std::sync::Weak<Sessions>,
     workspace: Arc<Workspace>,
     /// Index of an execution workspace (a worktree) the host does not list.
     private: Mutex<Option<Arc<WorkspaceIndex>>>,

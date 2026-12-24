@@ -58,7 +58,6 @@ use windagent_protocol::v3::{
 use windagent_vm::VmRoot;
 use windagent_workspace::Workspace;
 
-use crate::actors::{SessionActor, WorkspaceActor};
 use crate::agent_vm::AgentVmService;
 use crate::guest_io::{
     GuestExportData, GuestImportOrigin, GuestImportReport, PackManifest, PackOptions,
@@ -66,6 +65,7 @@ use crate::guest_io::{
 };
 use crate::guestd::ExecEvent;
 use crate::models::Models;
+use crate::sessions::{SessionActor, WorkspaceActor};
 use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
 use crate::vm_display::DisplayLeaseHolder;
 use crate::{

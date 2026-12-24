@@ -11,7 +11,6 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::now_ms;
 
 use super::template::{self, RawEvent};
-use crate::actors::SessionActor;
 use crate::git::ai::{apply_git_guard, resolve_git_ai_model};
 use crate::git::git_timeout_s;
 use crate::orchestration::commands::{self, WorkerSpec};
@@ -19,6 +18,7 @@ use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::lifecycle::{self, NewOrchTask};
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::work::WorkStore;
 use crate::work::orchestration::{insert_orch_run_row, new_orch_run_id, to_i64 as to_i64_safe};
@@ -48,7 +48,7 @@ pub(crate) enum ClaimOutcome {
 /// (without a Run and without `dedup_key`) so repeated deliveries do not spam
 /// logs; duplicate deliveries are ignored silently.
 pub(crate) fn claim_event(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     trigger: &windagent_protocol::v3::OrchTrigger,
     raw: &RawEvent,
 ) -> Result<ClaimOutcome, String> {
@@ -176,7 +176,7 @@ pub(crate) fn claim_event(
 /// Never fails the event: on error the caller puts `CI log unavailable: …`
 /// into the untrusted details (chốt Q3).
 pub(crate) async fn fetch_ci_log(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     workspace_id: &WorkspaceId,
     run_id: &str,
 ) -> String {
@@ -199,7 +199,10 @@ pub(crate) async fn fetch_ci_log(
     }
 }
 
-fn workspace_root(state: &HostState, workspace_id: &WorkspaceId) -> std::path::PathBuf {
+fn workspace_root(
+    state: &crate::sessions::Sessions,
+    workspace_id: &WorkspaceId,
+) -> std::path::PathBuf {
     state
         .record(workspace_id)
         .map(|record| std::path::PathBuf::from(record.root))
@@ -457,7 +460,7 @@ pub(crate) fn validate_webhook_secret(secret: &str) -> Result<(), String> {
 }
 
 pub(crate) fn write_trigger_secret(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     trigger_id: &TriggerId,
     secret: &str,
 ) -> Result<(), String> {
@@ -471,7 +474,7 @@ pub(crate) fn write_trigger_secret(
 }
 
 pub(crate) fn read_trigger_secret(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     trigger_id: &TriggerId,
 ) -> Result<Option<String>, String> {
     let target = trigger_secret_target(state.profile, trigger_id)?;
@@ -485,14 +488,17 @@ pub(crate) fn read_trigger_secret(
     Ok(secret)
 }
 
-pub(crate) fn has_trigger_secret(state: &HostState, trigger_id: &TriggerId) -> bool {
+pub(crate) fn has_trigger_secret(
+    state: &crate::sessions::Sessions,
+    trigger_id: &TriggerId,
+) -> bool {
     read_trigger_secret(state, trigger_id)
         .ok()
         .flatten()
         .is_some()
 }
 
-pub(crate) fn delete_trigger_secret(state: &HostState, trigger_id: &TriggerId) {
+pub(crate) fn delete_trigger_secret(state: &crate::sessions::Sessions, trigger_id: &TriggerId) {
     if let Ok(target) = trigger_secret_target(state.profile, trigger_id) {
         let _ = state.mcp_credentials.delete(&target);
     }

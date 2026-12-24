@@ -1220,7 +1220,7 @@ pub(crate) async fn apply_settings(
         .sync_configs(settings.mcp_servers.as_deref().unwrap_or(&[]))
         .await;
     state.refresh_sessions_mcp().await;
-    let sessions: Vec<Arc<crate::actors::SessionActor>> = state
+    let sessions: Vec<Arc<crate::sessions::SessionActor>> = state
         .sessions
         .read()
         .map(|sessions| sessions.values().cloned().collect())
@@ -1254,7 +1254,7 @@ pub(crate) async fn apply_settings(
             .map(|memory| memory.enabled)
             .unwrap_or(true);
         session.session.set_memory_enabled(memory_enabled);
-        crate::actors::apply_user_rules(&session.session, &settings);
+        crate::sessions::apply_user_rules(&session.session, &settings);
     }
     let skills_changed = settings.skills != previous_skills;
     if skills_changed {

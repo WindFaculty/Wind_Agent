@@ -19,7 +19,6 @@ use windagent_store::{AuditKind, AuditRecord};
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
-use crate::state::HostState;
 use crate::work::skills::SkillRestoreOutcome;
 
 pub(crate) fn register(router: &mut Router) {
@@ -519,7 +518,10 @@ fn upsert_skill_state(
     }
 }
 
-fn workspace_root_for(state: &HostState, workspace_id: &WorkspaceId) -> Option<PathBuf> {
+fn workspace_root_for(
+    state: &crate::sessions::Sessions,
+    workspace_id: &WorkspaceId,
+) -> Option<PathBuf> {
     if let Some(actor) = state.workspace(workspace_id) {
         return Some(actor.workspace.display_root().to_path_buf());
     }
@@ -528,7 +530,7 @@ fn workspace_root_for(state: &HostState, workspace_id: &WorkspaceId) -> Option<P
         .map(|record| PathBuf::from(record.root))
 }
 
-fn all_known_workspace_roots(state: &HostState) -> Vec<PathBuf> {
+fn all_known_workspace_roots(state: &crate::sessions::Sessions) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = state
         .workspaces
         .read()
@@ -547,8 +549,11 @@ fn all_known_workspace_roots(state: &HostState) -> Vec<PathBuf> {
     roots
 }
 
-fn sync_session_skills(state: &HostState, skills: Option<windagent_protocol::v3::SkillsSettings>) {
-    let sessions: Vec<Arc<crate::actors::SessionActor>> = state
+fn sync_session_skills(
+    state: &crate::sessions::Sessions,
+    skills: Option<windagent_protocol::v3::SkillsSettings>,
+) {
+    let sessions: Vec<Arc<crate::sessions::SessionActor>> = state
         .sessions
         .read()
         .map(|map| map.values().cloned().collect())
@@ -558,8 +563,8 @@ fn sync_session_skills(state: &HostState, skills: Option<windagent_protocol::v3:
     }
 }
 
-fn invalidate_all_session_skills(state: &HostState) {
-    let sessions: Vec<Arc<crate::actors::SessionActor>> = state
+fn invalidate_all_session_skills(state: &crate::sessions::Sessions) {
+    let sessions: Vec<Arc<crate::sessions::SessionActor>> = state
         .sessions
         .read()
         .map(|map| map.values().cloned().collect())
@@ -569,7 +574,10 @@ fn invalidate_all_session_skills(state: &HostState) {
     }
 }
 
-pub(crate) async fn notify_skills_changed_for(state: &HostState, workspace_ids: &[WorkspaceId]) {
+pub(crate) async fn notify_skills_changed_for(
+    state: &crate::sessions::Sessions,
+    workspace_ids: &[WorkspaceId],
+) {
     invalidate_all_session_skills(state);
     let Some(notifier) = state.notifier() else {
         return;
@@ -583,7 +591,7 @@ pub(crate) async fn notify_skills_changed_for(state: &HostState, workspace_ids: 
     }
 }
 
-pub(crate) async fn notify_all_workspaces_skills_changed(state: &HostState) {
+pub(crate) async fn notify_all_workspaces_skills_changed(state: &crate::sessions::Sessions) {
     let workspace_ids: Vec<WorkspaceId> = state
         .workspaces
         .read()

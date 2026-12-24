@@ -12,7 +12,6 @@ use windagent_rpc::Router;
 use super::super::{Bridge, Result, convert, error};
 use super::{publish, workspace_root};
 use crate::hooks::{build_hook_view, load_merged_hooks};
-use crate::state::HostState;
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<HookList, _, _>(|b, p| async move { list(&b, p).await });
@@ -51,7 +50,7 @@ fn hook_view(view: v3::HookView) -> Hook {
 
 /// One hook as the workspace (or the profile, without a workspace) sees it.
 fn hook_after(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     workspace_id: Option<&v3::WorkspaceId>,
     hook_id: &str,
 ) -> Option<Hook> {

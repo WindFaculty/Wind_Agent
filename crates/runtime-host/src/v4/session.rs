@@ -23,9 +23,9 @@ use windagent_store::index::SessionRow;
 
 use super::history::History;
 use super::{Bridge, Result, convert, error};
-use crate::actors::SessionActor;
 use crate::base::notify::HostEvent;
 use crate::session_config::{SessionConfig, SessionPermission};
+use crate::sessions::SessionActor;
 
 /// Sessions whose history stays in memory. Running ones are never dropped.
 const MAX_OPEN: usize = 64;

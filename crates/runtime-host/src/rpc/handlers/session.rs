@@ -26,7 +26,7 @@ use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
 };
 use crate::{
-    actors::SessionActor, models::context_window_of, rpc::Router, session_config::SessionConfig,
+    models::context_window_of, rpc::Router, session_config::SessionConfig, sessions::SessionActor,
 };
 
 pub(crate) fn register(router: &mut Router) {
@@ -945,8 +945,8 @@ mod tests {
         HostPermissionMode, ModelRef, SessionExecution, StorageMode, WorkspaceId,
     };
 
-    use crate::actors::WorkspaceActor;
     use crate::memory::HostPaths;
+    use crate::sessions::WorkspaceActor;
     use crate::state::HostState;
     use crate::vm_session::{
         GuestConnection, GuestRuntimeTransport, GuestStreamWriter, TransportEvent,

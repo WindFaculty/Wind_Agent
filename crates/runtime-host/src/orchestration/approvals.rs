@@ -412,7 +412,7 @@ impl WorkerApprovalGuard {
     /// use of the grant is on record. Any failure asks again.
     async fn use_bash_grant(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::sessions::Sessions,
         session: &Session,
         tool: &str,
         pending: &windagent_protocol::v3::PendingApproval,
@@ -1593,7 +1593,7 @@ pub(crate) fn approval_entry_from_row(row: &OrchApprovalRow) -> ApprovalEntry {
 /// Pending orchestration approvals as `ApprovalEntry` items for
 /// `approvals/list`, optionally filtered by workspace id.
 pub(crate) fn list_pending_for_inbox(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     workspace_id: Option<&WorkspaceId>,
 ) -> Result<Vec<ApprovalEntry>, ApprovalError> {
     let rows = state.work.with_conn(|conn| {

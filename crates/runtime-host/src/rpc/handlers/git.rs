@@ -76,7 +76,7 @@ fn to_json<T: Serialize>(value: T) -> Result<Value, RpcError> {
 async fn workspace_root(
     state: &Arc<crate::state::HostState>,
     workspace_id: &windagent_protocol::v3::WorkspaceId,
-) -> Result<(Arc<crate::actors::WorkspaceActor>, std::path::PathBuf), RpcError> {
+) -> Result<(Arc<crate::sessions::WorkspaceActor>, std::path::PathBuf), RpcError> {
     let workspace = require_workspace(state, workspace_id)
         .await
         .map_err(|code| to_rpc(GitError::from(code)))?;

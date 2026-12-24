@@ -16,7 +16,7 @@ use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
 
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::{actors::WorkspaceActor, base::settings::WorkspaceRecord, rpc::Router};
+use crate::{base::settings::WorkspaceRecord, rpc::Router, sessions::WorkspaceActor};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(WORKSPACE_OPEN, "workspace", |ctx, params| {
@@ -127,7 +127,7 @@ async fn close(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     }
     // Close open sessions belonging to this workspace so SessionEnd hooks run
     // before workspace processes are terminated (DES-G5-109, TASK-G5-007).
-    let closing_sessions: Vec<Arc<crate::actors::SessionActor>> = state
+    let closing_sessions: Vec<Arc<crate::sessions::SessionActor>> = state
         .sessions
         .write()
         .map(|mut sessions| {

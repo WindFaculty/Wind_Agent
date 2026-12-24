@@ -395,7 +395,7 @@ fn revoked_denied(state: &Base, tool: &str, dispatch: &OrchDispatch) -> (StatusC
 /// match) returns the stored result; every other request is denied with the
 /// same 401 `policy_denied` response as an unknown token.
 fn handle_revoked_request(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     dispatch: &OrchDispatch,
     headers: &HeaderMap,
     body: &[u8],
