@@ -18,10 +18,10 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use windagent_guestd_proto::SHARE_BINARY_REL;
-use windagent_runtime_host::vm::VmService;
-use windagent_runtime_host::vm_display::{
+use windagent_runtime_host::vm::display::{
     DISPLAY_SERVICE_NAME, DisplayLeaseHolder, display_guest_script,
 };
+use windagent_runtime_host::vm::service::VmService;
 use windagent_vm::{ShareSpec, VmRoot, VmSpec};
 
 struct Guard {

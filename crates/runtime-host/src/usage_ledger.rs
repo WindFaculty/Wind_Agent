@@ -313,7 +313,7 @@ pub fn call_from_row(state: &Models, row: &ModelCallRow) -> UsageCallRecord {
         tokens,
         cost_usd,
         ok: error.is_none(),
-        error_code: None,
+        error_code: row.error_code.clone(),
         error,
     }
 }
@@ -409,6 +409,7 @@ mod tests {
             cache_read_tokens: Some(4),
             cache_write_tokens: Some(1),
             error: None,
+            error_code: None,
             source: "internal".to_string(),
             caller: Some(ModelCallCaller {
                 kind: "worker".to_string(),

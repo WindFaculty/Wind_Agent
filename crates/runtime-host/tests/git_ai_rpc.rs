@@ -6,62 +6,13 @@ mod common;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool};
 use serde_json::{Value, json};
-
-fn hidden_command(program: &str, args: &[&str], cwd: &Path) -> Output {
-    let mut command = Command::new(program);
-    command
-        .creation_flags(0x08000000)
-        .args(args)
-        .current_dir(cwd)
-        .env("GIT_AUTHOR_NAME", "Test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com")
-        .env("GIT_TERMINAL_PROMPT", "0");
-    command.output().expect("run command")
-}
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt as _;
-
-fn git(cwd: &Path, args: &[&str]) -> String {
-    let output = hidden_command("git", args, cwd);
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn git_allow_fail(cwd: &Path, args: &[&str]) -> Output {
-    hidden_command("git", args, cwd)
-}
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("dir");
-        }
-        fs::write(&target, content).expect("write file");
-    }
-    git(root, &["init", "--quiet"]);
-    git(root, &["config", "user.name", "Test"]);
-    git(root, &["config", "user.email", "test@example.com"]);
-    git(root, &["branch", "-M", "main"]);
-    git(root, &["add", "."]);
-    git(root, &["commit", "--quiet", "-m", "init"]);
-    dir
-}
+use windagent_testkit::git::{
+    git_repo_on_main as git_repo, output as git_allow_fail, stdout as git,
+};
 
 fn set_mock_credential(host: &mut HostProcess) {
     let res = host.request(

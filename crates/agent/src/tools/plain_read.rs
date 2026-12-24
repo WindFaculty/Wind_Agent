@@ -2,10 +2,14 @@
 //!
 //! The policy crate judges the text of a command. Git Bash runs outside the
 //! restricted sandbox, so two things the text cannot show are checked here: a
-//! path that is really a link to somewhere else, and a repository whose
-//! configuration makes Git start another program.
+//! path that is really a link to somewhere else, a repository whose
+//! configuration makes Git start another program, and a change that prints the
+//! content of a file with keys in it.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use windagent_policy::prints_changes;
 
 /// Environment for read-only commands: Git starts no file monitor, takes no
 /// optional lock (so runs no index hook) and does not enter submodules.
@@ -52,8 +56,136 @@ pub(super) fn verify(statements: &[Vec<String>], cwd: &Path, root: &Path) -> boo
                 // Not a file (an option, a pattern, a commit); a dangling link asks.
                 Err(_) => path.symlink_metadata().is_err(),
             }
-        }) && (words.first().is_none_or(|name| name != "git") || git_only_reads(cwd, &real_root))
+        }) && (words.first().is_none_or(|name| name != "git")
+            || (git_only_reads(cwd, &real_root) && shows_no_keys(words, cwd)))
     })
+}
+
+/// `git show` and `git diff` print whole files that the command does not name,
+/// so Git is asked for the names first. What cannot be told asks the user.
+fn shows_no_keys(words: &[String], cwd: &Path) -> bool {
+    let Some(command) = words
+        .get(1)
+        .filter(|name| *name == "show" || *name == "diff")
+    else {
+        return true;
+    };
+    let args = &words[2..];
+    let split = args.iter().position(|arg| arg == "--");
+    let before = &args[..split.unwrap_or(args.len())];
+    let mut revisions: Vec<&String> = before.iter().filter(|arg| !arg.starts_with('-')).collect();
+    if split.is_none() {
+        // Without `--` Git reads a word as a path only when it is one.
+        revisions.retain(|word| cwd.join(word).symlink_metadata().is_err());
+    }
+    let listed = if command == "show" {
+        // A blob would print one file without its name; only a commit will do.
+        let revision = match revisions.as_slice() {
+            [] => "HEAD",
+            [one] => one.as_str(),
+            _ => return false,
+        };
+        let Some(commit) = resolve(cwd, revision, "commit") else {
+            return false;
+        };
+        if only_summary(before) {
+            return true;
+        }
+        git(
+            cwd,
+            &["diff-tree", "--root", "-r", "-m", "--no-commit-id"],
+            &[commit],
+        )
+    } else {
+        let ends = revisions.iter().flat_map(|range| range.split(".."));
+        for end in ends {
+            let end = end.trim_start_matches('.');
+            if !end.is_empty() && resolve(cwd, end, "tree").is_none() {
+                return false;
+            }
+        }
+        if only_summary(before) {
+            return true;
+        }
+        let kept: Vec<String> = args
+            .iter()
+            .enumerate()
+            .filter(|(at, arg)| {
+                split.is_some_and(|split| *at >= split)
+                    || !arg.starts_with('-')
+                    || matches!(arg.as_str(), "--cached" | "--staged")
+            })
+            .map(|(_, arg)| arg.clone())
+            .collect();
+        git(cwd, &["diff", "--no-relative"], &kept)
+    };
+    listed.is_some_and(|names| {
+        names
+            .split('\0')
+            .all(|name| !windagent_workspace::is_secret_file(Path::new(name)))
+    })
+}
+
+/// Names and numbers only, no lines of any file.
+fn only_summary(options: &[String]) -> bool {
+    !options.iter().any(|option| prints_changes(option))
+        && options.iter().any(|option| {
+            matches!(
+                option.split('=').next().unwrap_or(""),
+                "--stat"
+                    | "--numstat"
+                    | "--shortstat"
+                    | "--summary"
+                    | "--name-only"
+                    | "--name-status"
+                    | "--raw"
+                    | "--no-patch"
+                    | "-s"
+            )
+        })
+}
+
+/// The object a revision names when it is of this kind; a range is not one.
+fn resolve(cwd: &Path, revision: &str, kind: &str) -> Option<String> {
+    if revision.starts_with(['^', '-']) {
+        return None;
+    }
+    let wanted = format!("{revision}^{{{kind}}}");
+    let id = run_git(
+        cwd,
+        &["rev-parse", "--verify", "--quiet", "--end-of-options"],
+        &[wanted],
+    )?;
+    let id = id.trim();
+    (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| id.to_owned())
+}
+
+/// Names of changed files. A renamed file counts under both names.
+fn git(cwd: &Path, command: &[&str], args: &[String]) -> Option<String> {
+    let command: Vec<&str> = command
+        .iter()
+        .copied()
+        .chain(["--name-only", "--no-renames", "--no-ext-diff", "-z"])
+        .collect();
+    run_git(cwd, &command, args)
+}
+
+fn run_git(cwd: &Path, command: &[&str], args: &[String]) -> Option<String> {
+    let mut process = Command::new("git");
+    process
+        .args(command)
+        .args(args)
+        .current_dir(cwd)
+        .envs(GIT_ENV.iter().copied())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
+    let output = process.output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// The repository Git would use from `cwd` is the project's own and starts no
@@ -222,5 +354,111 @@ mod tests {
             assert!(!verify(&words("cat link/b.txt"), root, root));
             assert!(!verify(&words("ls link"), root, root));
         }
+    }
+
+    fn run(root: &Path, args: &[&str]) -> String {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        run_git(
+            root,
+            &["-c", "user.name=t", "-c", "user.email=t@example.invalid"],
+            &args,
+        )
+        .unwrap_or_else(|| panic!("git {args:?}"))
+        .trim()
+        .to_owned()
+    }
+
+    /// Three commits: `a.txt`; `.env` added; `a.txt` changed.
+    fn history() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("temp");
+        let root = dir.path();
+        run(root, &["init", "-q", "-b", "main"]);
+        for (file, text) in [("a.txt", "1\n"), (".env", "KEY=x\n"), ("a.txt", "2\n")] {
+            std::fs::write(root.join(file), text).expect("file");
+            run(root, &["add", "-A", "-f"]);
+            run(root, &["commit", "-q", "-m", file]);
+        }
+        dir
+    }
+
+    #[test]
+    fn git_asks_before_it_prints_a_file_with_keys() {
+        let dir = history();
+        let root = dir.path();
+        let free = |line: &str| verify(&words(line), root, root);
+        for line in [
+            "git show",
+            "git show HEAD",
+            "git show HEAD -- a.txt",
+            "git show a.txt",
+            "git show HEAD~2",
+            "git show --stat HEAD~1",
+            "git diff",
+            "git diff HEAD~1 HEAD",
+            "git diff HEAD~1..HEAD",
+            "git diff HEAD~1...",
+            "git diff HEAD~2 HEAD -- a.txt",
+            "git diff --name-only HEAD~2",
+            "git log --stat",
+        ] {
+            assert!(free(line), "{line}");
+        }
+        let blob = run(root, &["rev-parse", "HEAD:.env"]);
+        let blob_show = format!("git show {blob}");
+        let blob_stat = format!("git show --stat {blob}");
+        let blob_diff = format!("git diff {blob} HEAD:a.txt");
+        for line in [
+            "git show HEAD~1",
+            "git show --stat -p HEAD~1",
+            "git show HEAD~2..HEAD",
+            "git show HEAD HEAD~1",
+            "git show ^HEAD",
+            "git show HEAD^@",
+            "git show nothing",
+            "git diff HEAD~2 HEAD",
+            "git diff HEAD~2",
+            "git diff HEAD~2..",
+            "git diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD",
+            "git diff --stat -U1 HEAD~2",
+            "git diff HEAD~2 -- .",
+            &blob_show,
+            &blob_stat,
+            &blob_diff,
+        ] {
+            assert!(!free(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn git_asks_when_a_key_file_was_just_edited_staged_or_renamed() {
+        let dir = history();
+        let root = dir.path();
+        let free = |line: &str| verify(&words(line), root, root);
+        std::fs::write(root.join(".env"), "KEY=y\n").expect("file");
+        assert!(!free("git diff"));
+        assert!(!free("git diff HEAD"));
+        assert!(free("git diff --cached"));
+        assert!(free("git diff --stat"));
+        assert!(free("git diff -- a.txt"));
+        run(root, &["add", "-A"]);
+        assert!(free("git diff"));
+        assert!(!free("git diff --cached"));
+        assert!(!free("git diff --staged -w"));
+        run(root, &["mv", ".env", "plain.txt"]);
+        run(root, &["commit", "-q", "-m", "rename"]);
+        assert!(!free("git show"));
+        assert!(!free("git diff HEAD~1"));
+    }
+
+    #[test]
+    fn git_asks_for_a_merge_that_brings_in_a_key_file() {
+        let dir = history();
+        let root = dir.path();
+        run(root, &["checkout", "-q", "-b", "side", "HEAD~2"]);
+        std::fs::write(root.join("b.txt"), "b\n").expect("file");
+        run(root, &["add", "-A"]);
+        run(root, &["commit", "-q", "-m", "side"]);
+        run(root, &["merge", "-q", "--no-edit", "main"]);
+        assert!(!verify(&words("git show"), root, root));
     }
 }

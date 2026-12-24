@@ -314,12 +314,8 @@ fn ollama_status_pull_and_auto_model_work_over_rpc() {
                         .unwrap()
                 }),
             );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let handle = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
-        (format!("http://{addr}"), handle)
+        let server = windagent_testkit::TestServer::start(app).await;
+        (server.base_url.clone(), server)
     });
 
     let mock = MockProvider::start(vec![
@@ -441,7 +437,7 @@ fn ollama_status_pull_and_auto_model_work_over_rpc() {
     assert_eq!(mock.requests().len(), 2);
 
     assert_eq!(host.shutdown().code(), Some(0));
-    server_handle.abort();
+    drop(server_handle);
 }
 
 #[test]

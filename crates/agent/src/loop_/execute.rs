@@ -12,10 +12,13 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::paths::PathError;
 
+use crate::error::SessionError;
 use crate::hooks::ToolHookRunner;
-use crate::permission::SafetyGuard;
-use crate::session::{ApproveOutcome, Session, SessionError, new_request_id};
-use crate::tools::{Tool, ToolContext, ToolOutcome};
+use crate::item::new_request_id;
+use crate::session::Session;
+use crate::session::permission::SafetyGuard;
+use crate::tool_api::ApproveOutcome;
+use crate::tool_api::{Tool, ToolContext, ToolOutcome};
 
 use super::MAX_PARALLEL_READS;
 use super::types::{CallRuntime, SubmitGateContext, ToolRunResult};
@@ -247,8 +250,9 @@ impl Session {
                 ToolOutcome::error(format!("Công cụ không tồn tại: {}", runtime.call.tool)),
             )));
         };
+        let session: Arc<dyn crate::tool_api::ToolSession> = self.clone();
         let base_ctx = ToolContext {
-            session: Arc::clone(self),
+            session,
             workspace: Arc::clone(self.workspace()),
             turn_id: turn_id.clone(),
             tool_call_id: runtime.call.tool_call_id.clone(),
@@ -592,7 +596,7 @@ impl Session {
         .await?;
         let outcome = self.permissions().wait(&request_id, cancel).await;
         match outcome {
-            crate::permission::WaitOutcome::Allow => {
+            crate::session::permission::WaitOutcome::Allow => {
                 self.emit_permission_resolved(
                     &request_id,
                     PermissionDecision::AllowOnce,
@@ -624,7 +628,7 @@ impl Session {
                     network_approved: chosen.category == PermissionCategory::PrivateNetwork,
                 }))
             }
-            crate::permission::WaitOutcome::Deny => {
+            crate::session::permission::WaitOutcome::Deny => {
                 self.emit_permission_resolved(
                     &request_id,
                     PermissionDecision::Deny,
@@ -638,7 +642,7 @@ impl Session {
                     ToolOutcome::error("Người dùng từ chối".to_string()),
                 )))
             }
-            crate::permission::WaitOutcome::Cancelled => {
+            crate::session::permission::WaitOutcome::Cancelled => {
                 self.emit_permission_resolved(
                     &request_id,
                     PermissionDecision::Deny,
@@ -680,8 +684,9 @@ impl Session {
                 return Ok(tool_result(runtime, ToolOutcome::cancelled()));
             }
         }
+        let session: Arc<dyn crate::tool_api::ToolSession> = self.clone();
         let ctx = ToolContext {
-            session: Arc::clone(self),
+            session,
             workspace: Arc::clone(self.workspace()),
             turn_id: turn_id.clone(),
             tool_call_id: runtime.call.tool_call_id.clone(),

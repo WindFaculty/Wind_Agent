@@ -360,9 +360,9 @@ fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
         conn.execute(
             "INSERT INTO model_calls \
              (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
-              ended, input_tokens, output_tokens, error, source) \
+              ended, input_tokens, output_tokens, error, error_code, source) \
              VALUES ('new-error', 's-new', 't-new', 'q', 'n', 'openai_chat', 3000, \
-              3100, 5, 0, 'Provider trả lỗi: 429', 'internal')",
+              3100, 5, 0, 'Provider trả lỗi: 429', 'provider_rate_limited', 'internal')",
             [],
         )
         .unwrap();
@@ -413,6 +413,7 @@ fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
     assert!(old.routing.is_none());
     assert!(old.attempts.is_empty());
     assert_eq!(old.input_tokens, Some(10));
+    assert!(old.error_code.is_none());
 
     let failed = reader
         .model_call_page(&ModelCallFilter {
@@ -425,6 +426,10 @@ fn opening_a_v4_index_migrates_the_usage_ledger_in_place() {
         .unwrap();
     assert_eq!(failed.total, 1);
     assert_eq!(failed.rows[0].call_id, "new-error");
+    assert_eq!(
+        failed.rows[0].error_code.as_deref(),
+        Some("provider_rate_limited")
+    );
 
     let breakdown = reader.usage_breakdown(0, 10_000, 0).unwrap();
     let old_bucket = breakdown

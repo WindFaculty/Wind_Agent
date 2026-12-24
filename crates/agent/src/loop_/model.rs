@@ -10,13 +10,17 @@ use windagent_gateway::{
 use windagent_protocol::v3::{ModelRef, Protocol, SafeU64, SessionUpdate, TurnId};
 
 use crate::context;
-use crate::session::{Item, Session, SessionError, new_call_id, new_item_id};
+use crate::error::SessionError;
+use crate::item::{Item, new_call_id, new_item_id};
+use crate::session::Session;
 
 use super::state::{TurnState, TurnStep};
 use super::summary::stream_retry_backoff;
 use super::text::{build_auto_context_summary, latest_user_prompt};
 use super::types::{LoopEnd, ModelFailure, StepRouting, StreamModelOutcome};
-use super::{BACKGROUND_TOKEN_CAP_MARKER, STREAM_RETRY_ATTEMPT_MAX_DELAY};
+use crate::summary::BACKGROUND_TOKEN_CAP_MARKER;
+
+use super::STREAM_RETRY_ATTEMPT_MAX_DELAY;
 
 pub(super) enum RetryNext {
     Retry,
@@ -40,7 +44,7 @@ impl Session {
         let Some(guard) = self.background_guard() else {
             return;
         };
-        if let crate::permission::BackgroundVerdict::NeedsApproval(pending) =
+        if let crate::session::permission::BackgroundVerdict::NeedsApproval(pending) =
             guard.on_budget_exhausted(budget, reason).await
         {
             self.record_background_pending(pending);
@@ -248,7 +252,7 @@ where
     // Provider says the request itself is too large:
     // force-compact and retry the same step (at most 2
     // per step), without touching the transient budget.
-    if super::summary::is_context_overflow(&failure.error)
+    if crate::summary::is_context_overflow(&failure.error)
         && *forced_compactions < 2
         && !cancel.is_cancelled()
     {
@@ -359,7 +363,7 @@ async fn complete_partial_item(
             .emit_internal(
                 SessionUpdate::ItemCompleted {
                     item_id: item_id.clone(),
-                    kind: crate::session::item::KIND_AGENT_MESSAGE.to_string(),
+                    kind: crate::item::KIND_AGENT_MESSAGE.to_string(),
                 },
                 Some(turn_id),
             )

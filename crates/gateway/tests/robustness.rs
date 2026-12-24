@@ -30,6 +30,7 @@ use windagent_gateway::{
     FinishReason, Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryCredentials, Message,
     ModelEvent, ModelRequest, NoopUsageSink, Part, Role, ToolChoice, Usage,
 };
+use windagent_testkit::TestServer as Server;
 use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 // ---------------------------------------------------------------------------
@@ -1019,35 +1020,14 @@ const SCENARIOS: [&str; 11] = [
 #[derive(Clone)]
 struct RawMock;
 
-struct Server {
-    base_url: String,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn start_mock() -> Server {
+async fn start_mock() -> windagent_testkit::TestServer {
     let app = Router::new()
         .route("/chat/chat/completions", post(chat_raw))
         .route("/resp/responses", post(resp_raw))
         .route("/msg/v1/messages", post(msg_raw))
         .route("/gemini/v1beta/models/{spec}", post(gemini_raw))
         .with_state(RawMock);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind mock");
-    let address = listener.local_addr().expect("mock address");
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    Server {
-        base_url: format!("http://{address}"),
-        task,
-    }
+    windagent_testkit::TestServer::start(app).await
 }
 
 fn model_of(body: &Bytes) -> String {

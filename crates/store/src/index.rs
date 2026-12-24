@@ -24,7 +24,7 @@ use crate::eventlog::{
 use crate::{Result, StoreError};
 
 /// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 /// Oldest schema version that is migrated in place on open instead of rebuilt.
 pub const MIN_MIGRATABLE_VERSION: u32 = 4;
 /// Checkpoint the WAL after this long without writes.
@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS model_calls (
     cache_read_tokens INTEGER,
     cache_write_tokens INTEGER,
     error TEXT,
+    error_code TEXT,
     source TEXT NOT NULL DEFAULT 'internal',
     caller TEXT,
     task_kind TEXT,
@@ -279,6 +280,8 @@ pub struct ModelCallRow {
     pub cache_read_tokens: Option<u64>,
     pub cache_write_tokens: Option<u64>,
     pub error: Option<String>,
+    /// Stable error name when the call kept one.
+    pub error_code: Option<String>,
     pub source: String,
     pub caller: Option<ModelCallCaller>,
     pub task_kind: Option<String>,
@@ -544,7 +547,7 @@ fn create_schema(conn: &Connection) -> Result<()> {
 
 /// Adds columns introduced after schema 4 in place; additive and idempotent.
 fn migrate_schema(conn: &Connection, from: u32) -> Result<()> {
-    if from < 5 {
+    if from < 6 {
         let mut stmt = conn.prepare("PRAGMA table_info(model_calls)")?;
         let existing: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(1))?
@@ -555,6 +558,7 @@ fn migrate_schema(conn: &Connection, from: u32) -> Result<()> {
             ("task_kind", "task_kind TEXT"),
             ("routing", "routing TEXT"),
             ("attempts", "attempts TEXT"),
+            ("error_code", "error_code TEXT"),
         ] {
             if !existing.iter().any(|column| column == name) {
                 conn.execute(&format!("ALTER TABLE model_calls ADD COLUMN {ddl}"), [])?;
@@ -682,10 +686,10 @@ fn insert_model_call_row(conn: &Connection, row: &ModelCallRow) -> Result<()> {
         "INSERT OR IGNORE INTO model_calls \
          (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
           first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-          cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, \
-          routing, attempts) \
+          cache_read_tokens, cache_write_tokens, error, error_code, source, caller, \
+          task_kind, routing, attempts) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-          ?17, ?18, ?19, ?20)",
+          ?17, ?18, ?19, ?20, ?21)",
         params![
             row.call_id,
             row.session_id,
@@ -702,6 +706,7 @@ fn insert_model_call_row(conn: &Connection, row: &ModelCallRow) -> Result<()> {
             to_i64_opt(row.cache_read_tokens),
             to_i64_opt(row.cache_write_tokens),
             row.error,
+            row.error_code,
             row.source,
             caller_json,
             row.task_kind,
@@ -925,10 +930,10 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                 "INSERT OR IGNORE INTO model_calls \
                  (call_id, session_id, turn_id, provider_id, model_id, protocol, started, \
                   first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-                  cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, \
-                  routing, attempts) \
+                  cache_read_tokens, cache_write_tokens, error, error_code, source, caller, \
+                  task_kind, routing, attempts) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                  ?17, ?18, ?19, ?20)",
+                  ?17, ?18, ?19, ?20, ?21)",
                 params![
                     payload.call_id.as_str(),
                     session_id,
@@ -945,6 +950,7 @@ fn apply_record(conn: &Connection, log_path: &Path, record: &EventRecord) -> Res
                     to_i64_opt(payload.cache_read_tokens),
                     to_i64_opt(payload.cache_write_tokens),
                     payload.error,
+                    payload.error_code,
                     payload.source.as_deref().unwrap_or("internal"),
                     caller_json,
                     payload.task_kind,
@@ -1716,7 +1722,8 @@ impl IndexReader {
 
 const MODEL_CALL_COLUMNS: &str = "call_id, session_id, turn_id, provider_id, model_id, protocol, \
     started, first_byte_ms, ended, input_tokens, output_tokens, reasoning_tokens, \
-    cache_read_tokens, cache_write_tokens, error, source, caller, task_kind, routing, attempts";
+    cache_read_tokens, cache_write_tokens, error, error_code, source, caller, task_kind, \
+    routing, attempts";
 
 fn parse_json_column<T: serde::de::DeserializeOwned>(
     row: &rusqlite::Row<'_>,
@@ -1749,11 +1756,12 @@ fn model_call_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ModelCallRow
         cache_read_tokens: opt_u64(12)?,
         cache_write_tokens: opt_u64(13)?,
         error: row.get(14)?,
-        source: row.get(15)?,
-        caller: parse_json_column(row, 16)?,
-        task_kind: row.get(17)?,
-        routing: parse_json_column(row, 18)?,
-        attempts: parse_json_column(row, 19)?.unwrap_or_default(),
+        error_code: row.get(15)?,
+        source: row.get(16)?,
+        caller: parse_json_column(row, 17)?,
+        task_kind: row.get(18)?,
+        routing: parse_json_column(row, 19)?,
+        attempts: parse_json_column(row, 20)?.unwrap_or_default(),
     })
 }
 

@@ -1490,7 +1490,6 @@ mod tests {
     use crate::memory::HostPaths;
     use crate::state::HostState;
     use crate::subagents::{create_worktree_from_head, remove_worktree};
-    use std::process::Command;
     use std::sync::Arc;
     use windagent_protocol::Profile;
 
@@ -1647,29 +1646,8 @@ setup = 5
     }
 
     #[cfg(windows)]
-    fn git_command(repo: &Path, args: &[&str]) -> std::process::Output {
-        use std::os::windows::process::CommandExt;
-        Command::new("git")
-            .creation_flags(0x0800_0000)
-            .args(args)
-            .current_dir(repo)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .output()
-            .expect("git")
-    }
-
-    #[cfg(windows)]
     fn git_ok(repo: &Path, args: &[&str]) -> String {
-        let output = git_command(repo, args);
-        assert!(
-            output.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout).into_owned()
+        windagent_testkit::git::stdout(repo, args)
     }
 
     #[cfg(windows)]

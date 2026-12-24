@@ -479,11 +479,8 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
         )
         .with_state(state.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("models.user.json");
@@ -549,7 +546,7 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    task.abort();
+    drop(server);
 }
 
 fn auto_chat_request() -> ModelRequest {

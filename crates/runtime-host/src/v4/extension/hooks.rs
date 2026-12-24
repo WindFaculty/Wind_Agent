@@ -10,7 +10,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
-use super::{publish, workspace_root};
+use super::{PROFILE_SCOPE, publish, record_hook, workspace_root};
 use crate::hooks::{build_hook_view, load_merged_hooks};
 
 pub(super) fn register(router: &mut Router<Bridge>) {
@@ -76,14 +76,58 @@ fn event_workspace(hook: &Hook, given: Option<&WorkspaceId>) -> Option<Workspace
     }
 }
 
+/// Publishes the changes between the previous hook read of a scope and this
+/// one. The first read of a scope is only recorded, without events.
+fn sync_scope(bridge: &Bridge, key: &str, workspace_id: Option<WorkspaceId>, current: &[Hook]) {
+    let mut map = bridge.extensions.hooks();
+    let Some(previous) = map.get(key).cloned() else {
+        map.insert(key.to_string(), current.to_vec());
+        return;
+    };
+    for hook in current {
+        let old = previous.iter().find(|old| old.hook_id == hook.hook_id);
+        if old != Some(hook) {
+            publish(
+                bridge,
+                &ExtensionEvent::HookUpdated {
+                    workspace_id: workspace_id.clone(),
+                    hook: hook.clone(),
+                },
+            );
+        }
+    }
+    for old in &previous {
+        if !current.iter().any(|hook| hook.hook_id == old.hook_id) {
+            publish(
+                bridge,
+                &ExtensionEvent::HookRemoved {
+                    workspace_id: workspace_id.clone(),
+                    hook_id: old.hook_id.clone(),
+                },
+            );
+        }
+    }
+    map.insert(key.to_string(), current.to_vec());
+}
+
 async fn list(bridge: &Bridge, params: HookListParams) -> Result<HookListResult> {
-    let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
+    let _sending = bridge.extensions.sending.lock().await;
     let request = v3::HooksListParams {
-        workspace_id: v3::WorkspaceId::from(params.workspace_id.0),
+        workspace_id: v3::WorkspaceId::from(params.workspace_id.0.clone()),
     };
     let result: v3::HooksListResult = bridge.v3("hooks/list", &request).await?;
+    let hooks: Vec<Hook> = result.hooks.into_iter().map(hook_view).collect();
+    let workspace = WorkspaceId::from(params.workspace_id.0);
+    let (profile, workspace_hooks): (Vec<Hook>, Vec<Hook>) = hooks
+        .iter()
+        .cloned()
+        .partition(|hook| hook.source == HookSource::Profile);
+    sync_scope(bridge, PROFILE_SCOPE, None, &profile);
+    let key = workspace.as_str().to_string();
+    sync_scope(bridge, &key, Some(workspace), &workspace_hooks);
+    let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
     Ok(HookListResult {
-        items: result.hooks.into_iter().map(hook_view).collect(),
+        items: hooks,
         warnings: result.warnings,
         watermark,
     })
@@ -105,6 +149,7 @@ async fn approve(bridge: &Bridge, params: HookApproveParams) -> Result<Hook> {
     let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)
         .ok_or_else(|| error::internal("hook missing after approval"))?;
     let scope = event_workspace(&hook, params.workspace_id.as_ref());
+    record_hook(bridge, workspace_id.as_ref(), &hook);
     publish(
         bridge,
         &ExtensionEvent::HookUpdated {
@@ -131,6 +176,7 @@ async fn set_enabled(bridge: &Bridge, params: HookEnabledSetParams) -> Result<Ho
     let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)
         .ok_or_else(|| error::internal("hook missing after switch"))?;
     let scope = event_workspace(&hook, params.workspace_id.as_ref());
+    record_hook(bridge, workspace_id.as_ref(), &hook);
     publish(
         bridge,
         &ExtensionEvent::HookUpdated {

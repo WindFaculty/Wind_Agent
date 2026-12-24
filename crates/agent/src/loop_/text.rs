@@ -3,8 +3,10 @@
 use serde_json::Value;
 use windagent_protocol::v3::{SafeU64, TurnId};
 
-use crate::session::{Item, Session, SessionError};
-use crate::tools::head_tail;
+use crate::error::SessionError;
+use crate::item::Item;
+use crate::session::Session;
+use crate::tool_api::head_tail;
 
 /// Cắt khi còn đang suy nghĩ: model không thấy lại phần đó (gửi lại ở trường
 /// riêng thì Flint tính token nhưng không đọc), nên lời nhắc chép đoạn cuối.

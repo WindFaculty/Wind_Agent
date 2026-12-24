@@ -28,13 +28,7 @@ struct Captured {
 struct MockDecisionServer {
     base_url: String,
     captured: Captured,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for MockDecisionServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _server: windagent_testkit::TestServer,
 }
 
 async fn start_decision_mock() -> MockDecisionServer {
@@ -45,15 +39,11 @@ async fn start_decision_mock() -> MockDecisionServer {
         .route("/gemini/decisions", post(handle_gemini))
         .route("/slow/v1/systemone", post(handle_slow))
         .with_state(captured.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
     MockDecisionServer {
-        base_url: format!("http://{addr}"),
+        base_url: server.base_url.clone(),
         captured,
-        task,
+        _server: server,
     }
 }
 

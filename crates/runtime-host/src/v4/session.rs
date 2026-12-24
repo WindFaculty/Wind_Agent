@@ -310,7 +310,7 @@ fn execution(bridge: &Bridge, id: &v3::SessionId, log_path: &Path) -> Execution 
         let record = bridge.state.vm.manager().record(id.as_str());
         record.is_ok_and(|record| record.is_some())
     };
-    if crate::vm_session::has_proxy_metadata(log_path) || own_machine() {
+    if crate::vm::session::has_proxy_metadata(log_path) || own_machine() {
         Execution::Vm
     } else {
         Execution::Host
@@ -410,7 +410,7 @@ async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionC
         let settings = bridge.state.settings_snapshot();
         let execution = execution.unwrap_or_else(|| settings.effective_default_execution());
         execution == v3::SessionExecution::Vm
-            && crate::vm_session::VmSessionManager::shared_sessions_enabled(&settings)
+            && crate::vm::session::VmSessionManager::shared_sessions_enabled(&settings)
     })?;
     let created: v3::SessionNewResult = bridge
         .v3(
@@ -677,7 +677,7 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
     let actor = actor(bridge, id).await?;
     // Everything is checked before anything changes.
     let config = config(params.permission, params.max_workers, || {
-        crate::vm_session::has_proxy_metadata(actor.session.log_path())
+        crate::vm::session::has_proxy_metadata(actor.session.log_path())
     })?;
     if let Some(model) = params.model_ref {
         bridge

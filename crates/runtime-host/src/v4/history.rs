@@ -147,6 +147,7 @@ impl History {
                 content,
                 system,
                 activity_title,
+                activity_ok,
             } => {
                 if let Some(title) = activity_title {
                     log.add(
@@ -156,7 +157,7 @@ impl History {
                             kind: ActivityKind::Orchestration,
                             title: title.clone(),
                             detail: None,
-                            ok: true,
+                            ok: activity_ok.unwrap_or(true),
                         },
                     );
                 } else {

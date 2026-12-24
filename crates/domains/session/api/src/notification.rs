@@ -77,6 +77,14 @@ pub enum SessionUpdate {
             deserialize_with = "optional::deserialize"
         )]
         activity_title: Option<String>,
+        /// Whether that host-written activity ended well; API v4 shows a
+        /// failed activity when this is `Some(false)`.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        activity_ok: Option<bool>,
     },
     AgentMessageChunk {
         item_id: ItemId,

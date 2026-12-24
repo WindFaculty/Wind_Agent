@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::review::ReviewVerdict;
+use crate::review_marker::ReviewVerdict;
 
 /// Một hàng registry của ứng viên sở hữu probe: suy từ `todo_write` mới
 /// nhất thành công của ứng viên đó (host trích từ session log — không có

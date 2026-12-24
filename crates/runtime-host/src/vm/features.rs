@@ -5,7 +5,7 @@
 use windagent_protocol::v3::{VmFeature, VmFeatureName};
 use windagent_vm::{VmNetworkPreset, VmState};
 
-use crate::vm_gui::GuiSessionState;
+use crate::vm::gui::GuiSessionState;
 
 /// Đầu vào tính danh sách khả năng cho một phiên.
 #[derive(Debug, Clone, PartialEq, Eq)]

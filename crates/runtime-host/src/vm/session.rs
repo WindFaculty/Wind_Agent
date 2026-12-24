@@ -58,20 +58,17 @@ use windagent_protocol::v3::{
 use windagent_vm::VmRoot;
 use windagent_workspace::Workspace;
 
-use crate::agent_vm::AgentVmService;
 use crate::guest_io::{
     GuestExportData, GuestImportOrigin, GuestImportReport, PackManifest, PackOptions,
     import_guest_changes_with_origin, pack_workspace_for_guest,
 };
-use crate::guestd::ExecEvent;
 use crate::models::Models;
+use crate::models::{context_window_of, protocol_of};
 use crate::sessions::{SessionActor, WorkspaceActor};
-use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
-use crate::vm_display::DisplayLeaseHolder;
-use crate::{
-    models::{context_window_of, protocol_of},
-    state::HostState,
-};
+use crate::vm::agent::AgentVmService;
+use crate::vm::display::DisplayLeaseHolder;
+use crate::vm::guestd::ExecEvent;
+use crate::vm::service::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";
@@ -155,7 +152,7 @@ pub(crate) fn resolve_shared_vm(
 
 /// Tên AgentVm dùng chung của phiên (nếu phiên thuộc đường dùng chung), dò
 /// proxy đang nạp trước rồi tới metadata bền cạnh event log.
-pub async fn shared_vm_name(state: &Arc<HostState>, actor: &SessionActor) -> Option<String> {
+pub async fn shared_vm_name(state: &crate::vm::Machines, actor: &SessionActor) -> Option<String> {
     let proxy_vm = state
         .vm_sessions
         .get(actor.session.id())
@@ -175,7 +172,7 @@ pub async fn shared_vm_name(state: &Arc<HostState>, actor: &SessionActor) -> Opt
 /// Như [`shared_vm_name`] nhưng theo mã phiên (vd. phiên gốc sau khi đi
 /// ngược chuỗi sub-agent).
 pub async fn shared_vm_name_for_session(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
 ) -> Option<String> {
     if let Some(proxy) = state.vm_sessions.get(session_id).await {
@@ -451,7 +448,7 @@ impl AgentVmTransport {
     fn wrap_handle(
         agent_vm: Arc<AgentVmService>,
         vm_name: String,
-        mut handle: crate::guestd::ExecHandle,
+        mut handle: crate::vm::guestd::ExecHandle,
         existing: bool,
     ) -> GuestConnection {
         let exec_id = handle.exec_id.clone();
@@ -1758,7 +1755,7 @@ impl VmSessionManager {
     /// Trả lỗi tiếng Việt chi tiết để `session/new` có thể rơi về host auto kèm lý do.
     pub async fn create_session(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
         session_vm: Option<&VmSettings>,
@@ -1979,7 +1976,7 @@ impl VmSessionManager {
     /// Gắn lại phiên máy ảo dùng chung sau khi host khởi động lại (`ensure_session`).
     pub async fn reattach_session(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
     ) -> Result<Option<Arc<VmSessionProxy>>, String> {
         let session_id = actor.session.id().clone();
@@ -2059,7 +2056,7 @@ impl VmSessionManager {
     /// model mới rồi xoay gateway + gọi `session/set_model` trong guest.
     pub async fn set_model(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         session_id: &SessionId,
         requested_model: &ModelRef,
     ) -> Result<ModelRef, ErrorCode> {
@@ -2343,15 +2340,9 @@ pub fn split_prompt_content(content: Vec<ContentBlock>) -> (String, Vec<ContentB
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::HostState;
     use std::process::Stdio;
-    use std::sync::atomic::AtomicUsize;
 
-    use axum::Router;
-    use axum::body::Body;
-    use axum::extract::State;
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::response::Response;
-    use axum::routing::post;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::{Child, Command};
     use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
@@ -2387,12 +2378,6 @@ mod tests {
                     .push(notification);
             })
         }
-    }
-
-    struct MockProviderState {
-        expected_token: Mutex<String>,
-        calls: AtomicUsize,
-        script: Vec<(Duration, String)>,
     }
 
     fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {
@@ -2451,59 +2436,6 @@ mod tests {
             }]
         });
         format!("data: {c1}\n\ndata: {c2}\n\ndata: [DONE]\n\n")
-    }
-
-    async fn handle_chat(
-        State(state): State<Arc<MockProviderState>>,
-        headers: HeaderMap,
-    ) -> Response {
-        let expected = state.expected_token.lock().await.clone();
-        let auth = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if auth != format!("Bearer {expected}") {
-            return Response::builder()
-                .status(StatusCode::UNAUTHORIZED)
-                .body(Body::from("invalid token"))
-                .expect("401");
-        }
-        let idx = state.calls.fetch_add(1, Ordering::SeqCst);
-        let (delay, sse) = state
-            .script
-            .get(idx)
-            .cloned()
-            .unwrap_or_else(|| (Duration::ZERO, sse_text_reply("Hoàn tất mặc định.")));
-        if !delay.is_zero() {
-            tokio::time::sleep(delay).await;
-        }
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/event-stream")
-            .body(Body::from(sse))
-            .expect("200")
-    }
-
-    async fn start_mock_provider(
-        token: &str,
-        script: Vec<(Duration, String)>,
-    ) -> (String, Arc<MockProviderState>, JoinHandle<()>) {
-        let state = Arc::new(MockProviderState {
-            expected_token: Mutex::new(token.to_string()),
-            calls: AtomicUsize::new(0),
-            script,
-        });
-        let app = Router::new()
-            .route("/v1/chat/completions", post(handle_chat))
-            .with_state(Arc::clone(&state));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let addr = listener.local_addr().expect("addr");
-        let task = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        (format!("http://{addr}/v1"), state, task)
     }
 
     /// Tìm binary `windagent-guest-runtime` biên dịch cục bộ trên Windows để test
@@ -2781,7 +2713,7 @@ mod tests {
         .expect("args");
         let token_v1 = "test-lease-v1";
         let token_v2 = "test-lease-v2";
-        let (base_url, mock_state, server_task) = start_mock_provider(
+        let (base_url, mock_state, server_task) = windagent_testkit::start_scripted_provider(
             token_v1,
             vec![
                 // Lượt 1: gọi write_file rồi trả lời.

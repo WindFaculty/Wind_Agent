@@ -11,8 +11,7 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
@@ -21,30 +20,7 @@ use windagent_agent::skills::render_skill_markdown;
 use windagent_protocol::v3::ErrorCode;
 use windagent_runtime_host::skills::SkillManager;
 use windagent_store::ProfileRoot;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-fn run_git(cwd: &Path, args: &[&str]) {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(cwd)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = cmd.output().expect("run git");
-    assert!(
-        output.status.success(),
-        "git {:?} failed: stdout={} stderr={}",
-        args,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use windagent_testkit::git::run as run_git;
 
 /// Creates a local bare Git repository containing `files` and returns its `file://` URL.
 fn create_bare_skill_repo(files: &[(&str, &[u8])]) -> (tempfile::TempDir, String) {

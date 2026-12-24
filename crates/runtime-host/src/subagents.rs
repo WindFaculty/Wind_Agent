@@ -17,7 +17,7 @@ use windagent_agent::review::packet::{
     DiffData, FileDiff, collect_review_input, diff_cap_from_env, render_packet,
 };
 use windagent_agent::review::prompt::render_reviewer_task;
-use windagent_agent::subagent::ReviewSpawn;
+use windagent_agent::tool_api::subagent::ReviewSpawn;
 use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
@@ -149,7 +149,10 @@ impl HostSubagents {
             );
         }
         let state = self.state()?;
-        let parent = Arc::clone(&request.parent);
+        let parent_actor = state
+            .session(&request.parent)
+            .ok_or_else(|| "Phiên trò chuyện không còn.".to_string())?;
+        let parent = Arc::clone(&parent_actor.session);
         let parent_turn = request.parent_turn_id.clone();
         let depth = session_depth(&state, &parent);
         let (version_label, external_settings) = match &request.target {
@@ -1548,7 +1551,10 @@ async fn merge_worktree(
     };
     // The merge is a parent-level action, so its `changeset_applied` event is
     // on the parent turn; the ChangeSet still carries the child session id.
-    let _ = request.parent.record_changeset(&changeset).await;
+    let parent = state
+        .session(&request.parent)
+        .ok_or_else(|| "Phiên trò chuyện không còn.".to_string())?;
+    let _ = parent.session.record_changeset(&changeset).await;
     Ok(format!(
         "Đã gộp worktree thành ChangeSet {} ({} tệp): {}{}",
         changeset.id,
@@ -1907,7 +1913,6 @@ mod tests {
 mod merge_tests {
     use super::*;
     use crate::state::HostState;
-    use std::os::windows::process::CommandExt;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x01binary-one\xff";
     const PNG_TWO: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x02binary-two\xfe";
@@ -1922,24 +1927,17 @@ mod merge_tests {
     }
 
     fn git(root: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .creation_flags(0x0800_0000)
-            .args([
+        windagent_testkit::git::run_with_config(
+            root,
+            &[
                 "-c",
                 "user.name=Test",
                 "-c",
                 "user.email=test@example.com",
                 "-c",
                 "core.autocrlf=false",
-            ])
-            .args(args)
-            .current_dir(root)
-            .output()
-            .expect("git");
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
+            ],
+            args,
         );
     }
 

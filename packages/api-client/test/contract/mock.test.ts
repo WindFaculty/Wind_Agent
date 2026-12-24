@@ -11,6 +11,9 @@ await contractSuite("bản giả lập", async (need) => {
     transport,
     workspaceId: MOCK_WORKSPACE_ID,
     modelRef: { provider_id: "openrouter", model_id: "claude-sonnet" },
+    restart: async () => {
+      control.restart();
+    },
     cleanup: () => control.disconnect(),
   };
 });

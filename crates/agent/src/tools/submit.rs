@@ -17,17 +17,14 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 
-use crate::session::Item;
+use crate::item::Item;
+use crate::probe_match::command_matches_probe;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::verification::{session_edited_paths, session_verification_entries};
-use crate::workflow::{ChecklistRow, command_matches_probe, row_evidence, workflow_state};
+use crate::workflow::{ChecklistRow, row_evidence, workflow_state};
 
 /// Độ dài tối đa của `summary` (ký tự).
 pub const MAX_SUMMARY_CHARS: usize = 4_000;
-/// Env buộc một nudge submit khi model trả lời text trần (M4 CT-10; vòng
-/// lặp đọc trường này ở P4.3).
-pub const SUBMIT_REQUIRED_ENV: &str = "WINDAGENT_SUBMIT_REQUIRED";
-
 /// Trạng thái một hàng trong bản ghi submit (overlap decision M4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -71,30 +68,6 @@ pub struct SubmitCounts {
     pub unverified: usize,
     pub spec_silent: usize,
     pub blocked: usize,
-}
-
-/// Submit có bị buộc (nudge một lần khi trả lời text trần) không: env tường
-/// minh thắng, không đặt thì chỉ Autonomous. P4.3 nối quyết định này vào
-/// vòng lặp qua [`submit_nudge_due`].
-#[must_use]
-pub fn submit_required_for(mode: SessionMode, env: Option<&str>) -> bool {
-    let default = mode == SessionMode::Autonomous;
-    match env.map(|value| value.trim().to_ascii_lowercase()) {
-        Some(value) if matches!(value.as_str(), "1" | "true" | "yes" | "on") => true,
-        Some(value) if matches!(value.as_str(), "0" | "false" | "no" | "off") => false,
-        _ => default,
-    }
-}
-
-#[must_use]
-pub fn submit_required(mode: SessionMode) -> bool {
-    submit_required_for(mode, std::env::var(SUBMIT_REQUIRED_ENV).ok().as_deref())
-}
-
-/// Nudge text trần chỉ được gửi đúng một lần mỗi lượt.
-#[must_use]
-pub fn submit_nudge_due(required: bool, already_nudged: bool) -> bool {
-    required && !already_nudged
 }
 
 impl Tool for Submit {
@@ -381,7 +354,7 @@ mod tests {
     use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
 
     use super::*;
-    use crate::session::PersistedToolCall;
+    use crate::item::PersistedToolCall;
     use crate::tools::ToolRegistry;
 
     fn turn() -> TurnId {

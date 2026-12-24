@@ -23,10 +23,11 @@ use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
 use crate::maintenance::{
-    clip_chars, extract_json_array, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
-    resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
+    MaintenanceService, clip_chars, extract_json_array, last_run_ms, maintenance_workspace,
+    now_ms_i64, record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due,
+    take_due_slot,
 };
-use crate::state::HostState;
+use crate::vm::Machines;
 
 pub const LOOK_AROUND_KIND: &str = "look_around";
 const MAX_REPORTS: usize = 20;
@@ -34,7 +35,7 @@ const MAX_SNAPSHOT_ITEMS: usize = 30;
 const MAX_SNAPSHOT_BYTES: usize = 12 * 1024;
 
 /// Entry point from the 15 s tick (`maintenance::MaintenanceService::tick`).
-pub(crate) async fn tick(state: &Arc<HostState>) {
+pub(crate) async fn tick(state: &Arc<Machines>, maintenance: &Arc<MaintenanceService>) {
     let settings = state.settings_snapshot();
     if !settings.effective_orchestration_enabled() {
         return;
@@ -55,7 +56,7 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
     ) {
         return;
     }
-    if !state.maintenance.try_lock_look_around() {
+    if !maintenance.try_lock_look_around() {
         return;
     }
     if !take_due_slot(
@@ -65,10 +66,11 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
         cfg.timezone.as_deref(),
         now,
     ) {
-        state.maintenance.unlock_look_around();
+        maintenance.unlock_look_around();
         return;
     }
     let state = Arc::clone(state);
+    let maintenance = Arc::clone(maintenance);
     tokio::spawn(async move {
         let result = execute(&state, "schedule").await;
         let (ok, error) = match &result {
@@ -76,21 +78,24 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
             Err(code) => (false, Some(format!("{code:?}"))),
         };
         record_run(&state, LOOK_AROUND_KIND, ok, error.as_deref(), now_ms_i64());
-        state.maintenance.unlock_look_around();
+        maintenance.unlock_look_around();
     });
 }
 
 /// RPC `look_around/run_now`: synchronous manual run.
-pub(crate) async fn run_now(state: &Arc<HostState>) -> Result<LookAroundReport, ErrorCode> {
+pub(crate) async fn run_now(
+    state: &Arc<Machines>,
+    maintenance: &MaintenanceService,
+) -> Result<LookAroundReport, ErrorCode> {
     let settings = state.settings_snapshot();
     if !settings.effective_orchestration_enabled() || !settings.effective_look_around().enabled {
         return Err(ErrorCode::PolicyDenied);
     }
-    if !state.maintenance.try_lock_look_around() {
+    if !maintenance.try_lock_look_around() {
         return Err(ErrorCode::LifecycleConflict);
     }
     let result = execute(state, "manual").await;
-    state.maintenance.unlock_look_around();
+    maintenance.unlock_look_around();
     result
 }
 
@@ -244,7 +249,7 @@ fn store_report(
 }
 
 async fn execute(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     trigger_kind: &str,
 ) -> Result<LookAroundReport, ErrorCode> {
     let settings = state.settings_snapshot();
@@ -407,7 +412,7 @@ async fn finish_report(
 }
 
 async fn resolve_workspace(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     configured: Option<&WorkspaceId>,
 ) -> Result<(Arc<Workspace>, Option<WorkspaceId>), ErrorCode> {
     if let Some(id) = configured {

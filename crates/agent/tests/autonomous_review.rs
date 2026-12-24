@@ -11,7 +11,7 @@ use common::*;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use windagent_agent::Item;
-use windagent_agent::subagent::{SpawnOutcome, SpawnRequest, SubagentService};
+use windagent_agent::{SpawnOutcome, SpawnRequest, SubagentService};
 use windagent_protocol::v3::{ModeSource, SessionMode, TurnState};
 
 const TASK: &str = "Fix the widget: when state is green the probe must pass and the \

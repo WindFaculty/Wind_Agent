@@ -537,3 +537,103 @@ fn skill_install_reports_bad_address_and_unreachable_source_in_plain_words() {
     );
     client.close();
 }
+
+#[test]
+fn a_hook_removed_from_disk_is_published_on_the_next_read() {
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), 1)]);
+    let workspace_settings = json!({
+        "hooks": {
+            "PreToolUse": [{
+                "matcher": "*",
+                "hooks": [{ "type": "command", "command": "echo workspace-hook" }],
+            }],
+        },
+    });
+    let workspace = WorkspaceFixture::new(&[
+        ("README.md", "demo\n"),
+        (".claude/settings.json", &workspace_settings.to_string()),
+    ]);
+    let workspace_id = open_workspace(&profile, &workspace);
+    let (mut client, _) = Client::open(&profile);
+    let listed = client.call("hook.list", json!({ "workspace_id": workspace_id }));
+    let hook_id = listed["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["source"] == "workspace"))
+        .and_then(|hook| hook["hook_id"].as_str())
+        .expect("workspace hook")
+        .to_string();
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "extension", "since": listed["watermark"] }] }),
+    );
+
+    std::fs::write(
+        workspace.path().join(".claude").join("settings.json"),
+        r#"{"hooks":{}}"#,
+    )
+    .expect("remove hook from disk");
+    let after = client.call("hook.list", json!({ "workspace_id": workspace_id }));
+    assert!(
+        after["items"]
+            .as_array()
+            .is_none_or(|items| items.iter().all(|item| item["hook_id"] != hook_id.as_str())),
+        "{after}"
+    );
+    let removed = client.event_where("extension", "hook.removed", |data| {
+        data["hook_id"] == hook_id.as_str()
+    });
+    assert_eq!(removed["workspace_id"], workspace_id, "{removed}");
+    client.close();
+}
+
+fn write_fake_agent(dir: &std::path::Path, version: &str) {
+    #[cfg(windows)]
+    std::fs::write(
+        dir.join("codex.cmd"),
+        format!("@echo off\r\necho codex {version}\r\n"),
+    )
+    .expect("fake codex.cmd");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("codex");
+        std::fs::write(&path, format!("#!/bin/sh\necho codex {version}\n")).expect("fake codex");
+        let mut permissions = std::fs::metadata(&path).expect("meta").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&path, permissions).expect("chmod codex");
+    }
+}
+
+#[test]
+fn agent_changes_are_published_on_the_next_read() {
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), 1)]);
+    let bin = tempfile::tempdir().expect("bin dir");
+    write_fake_agent(bin.path(), "1.0.0");
+    let path = bin.path().to_string_lossy().into_owned();
+    let (mut client, _) = Client::open_with_env(&profile, &[("PATH", path)]);
+    let first = client.call("agent.list", json!({}));
+    let codex = first["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["name"] == "codex"))
+        .expect("codex in first list");
+    assert_eq!(codex["version"], "1.0.0", "{first}");
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "extension", "since": first["watermark"] }] }),
+    );
+
+    write_fake_agent(bin.path(), "2.0.0");
+    let second = client.call("agent.list", json!({}));
+    let updated = second["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["name"] == "codex"))
+        .expect("codex in second list");
+    assert_eq!(updated["version"], "2.0.0", "{second}");
+    let event = client.event_where("extension", "agent.updated", |data| {
+        data["name"] == "codex" && data["version"] == "2.0.0"
+    });
+    assert_eq!(event["enabled"], true, "{event}");
+    client.close();
+}

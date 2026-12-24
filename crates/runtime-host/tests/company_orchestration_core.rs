@@ -5,9 +5,8 @@
 mod common;
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
 use serde_json::{Value, json};
@@ -15,6 +14,8 @@ use windagent_protocol::v3::{
     BackgroundSettings, Budget, BudgetPeriod, BudgetScope, CompanySettings, HostSettings,
     OrchestrationSettings, SafeU64,
 };
+use windagent_testkit::git_repo;
+use windagent_testkit::wait_for_value as wait_until;
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
@@ -56,48 +57,6 @@ fn set_credential(host: &mut HostProcess, provider: &str) {
         json!({ "provider_id": provider, "value": "wa-test-key" }),
     );
     assert!(res.get("error").is_none(), "{provider}: {res}");
-}
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
-
-fn wait_until<T>(label: &str, timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(value) = probe() {
-            return value;
-        }
-        if Instant::now() >= deadline {
-            panic!("timed out waiting for {label}");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 fn model_ref(provider: &str) -> Value {
@@ -724,6 +683,7 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
             "run_id": run_id,
             "action_key": action_key,
             "decision": "allow",
+            "comment": "đồng ý gộp nhé",
         }),
     );
     assert!(decided.get("error").is_none(), "{decided}");
@@ -775,7 +735,7 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
             .unwrap();
         assert_eq!(state, "allowed");
         assert_eq!(decided_by.as_deref(), Some("human"));
-        assert_eq!(decision_reason.as_deref(), Some("approved by human"));
+        assert_eq!(decision_reason.as_deref(), Some("đồng ý gộp nhé"));
         assert!(decided_ms.is_some());
     }
     assert_eq!(host.shutdown().code(), Some(0));

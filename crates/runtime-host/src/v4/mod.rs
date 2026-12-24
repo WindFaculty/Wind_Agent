@@ -77,6 +77,7 @@ pub struct Bridge {
     orchestration: orchestration::Orchestration,
     overviews: overview::OverviewFeed,
     run: run::RunFeed,
+    system: system::SystemFeed,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
     models: model::Models,
@@ -169,6 +170,7 @@ impl Host {
             orchestration: orchestration::Orchestration::default(),
             overviews: overview::OverviewFeed::default(),
             run: run::RunFeed::default(),
+            system: system::SystemFeed::new(&state),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             models,
@@ -205,6 +207,7 @@ impl Host {
         worktrees::register(&mut router);
         workspace::start(&bridge);
         overview::start(&bridge);
+        system::spawn(Arc::clone(&bridge));
         model::register(&mut router);
         usage::register(&mut router);
         setting::register(&mut router);

@@ -19,7 +19,7 @@ const GEN: &str = "read s\necho \"$((s % 9 + 1)) $s\"\n";
 
 fn context(session: &Arc<Session>) -> ToolContext {
     ToolContext {
-        session: Arc::clone(session),
+        session: session.clone(),
         workspace: Arc::clone(session.workspace()),
         turn_id: TurnId::from("turn-1"),
         tool_call_id: ToolCallId::from("call-1"),

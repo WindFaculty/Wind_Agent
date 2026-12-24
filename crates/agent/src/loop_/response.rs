@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use windagent_protocol::v3::TurnId;
 
-use crate::session::{Item, Session, SessionError, new_item_id};
+use crate::error::SessionError;
+use crate::item::{Item, new_item_id};
+use crate::session::Session;
 use crate::verification::{BudgetPhase, ReviewGateState};
 use crate::workflow::{FinishBlock, WorkflowState};
 
@@ -129,7 +131,7 @@ async fn autonomous_finish_pipeline(
         .map(|specs| specs.iter().any(|spec| spec.name == "submit"))
         .unwrap_or(true);
     if submit_advertised
-        && crate::tools::submit::submit_nudge_due(session.submit_required(), state.submit_nudged)
+        && crate::submit_gate::submit_nudge_due(session.submit_required(), state.submit_nudged)
     {
         state.submit_nudged = true;
         session

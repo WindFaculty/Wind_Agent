@@ -5,6 +5,7 @@
 //! `&Base`; callers holding a wider state pass it as is, because each layer
 //! dereferences to the one below (`HostState` → `Models` → `Base`).
 
+pub mod clock;
 pub mod index;
 pub mod log;
 pub mod notify;
@@ -103,6 +104,16 @@ impl Base {
     pub(crate) async fn notify_host_update(&self, update: windagent_protocol::v3::HostUpdate) {
         if let Some(notifier) = self.notifier() {
             notifier.notify_host(update).await;
+        }
+    }
+
+    pub(crate) async fn notify_notice(
+        &self,
+        level: self::notify::HostNoticeLevel,
+        message: impl Into<String>,
+    ) {
+        if let Some(notifier) = self.notifier() {
+            notifier.notify_notice(level, message);
         }
     }
 }

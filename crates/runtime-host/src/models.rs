@@ -561,6 +561,7 @@ fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
         cache_read_tokens: entry.cache_tokens.map(|value| value.get()),
         cache_write_tokens: None,
         error: entry.error.clone(),
+        error_code: entry.error_code.clone(),
         source: source.to_string(),
         caller: Some(ModelCallCaller {
             kind: "system".to_string(),

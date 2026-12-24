@@ -25,7 +25,7 @@ use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
 use crate::state::HostState;
-use crate::vm::VmOperationError;
+use crate::vm::service::VmOperationError;
 
 /// Mặc định / tối đa của đuôi console (`vm/console`).
 const CONSOLE_DEFAULT_BYTES: u64 = 64 * 1024;
@@ -278,7 +278,7 @@ async fn exec_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+    if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
@@ -304,7 +304,7 @@ async fn exec_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+    if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
@@ -326,7 +326,7 @@ async fn exec_stdin(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+    if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
@@ -386,7 +386,7 @@ async fn exec_output(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .map(|value| value.get())
         .unwrap_or(EXEC_OUTPUT_DEFAULT_BYTES)
         .min(EXEC_OUTPUT_MAX_BYTES) as usize;
-    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+    if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
@@ -416,7 +416,7 @@ async fn exec_forget(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .await
         .map_err(RpcError::from_code)?;
     let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
-    if crate::vm_session::shared_vm_name_for_session(state, &owner)
+    if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
@@ -444,20 +444,21 @@ async fn terminal_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
         .await
         .map_err(RpcError::from_code)?;
     let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
-    let terminal_id =
-        if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
-            state
-                .vm
-                .shared_terminal_open(&vm_name, owner.as_str(), cols, rows)
-                .await
-                .map_err(vm_operation_rpc_error)?
-        } else {
-            state
-                .vm
-                .terminal_open(owner.as_str(), cols, rows)
-                .await
-                .map_err(vm_operation_rpc_error)?
-        };
+    let terminal_id = if let Some(vm_name) =
+        crate::vm::session::shared_vm_name_for_session(state, &owner).await
+    {
+        state
+            .vm
+            .shared_terminal_open(&vm_name, owner.as_str(), cols, rows)
+            .await
+            .map_err(vm_operation_rpc_error)?
+    } else {
+        state
+            .vm
+            .terminal_open(owner.as_str(), cols, rows)
+            .await
+            .map_err(vm_operation_rpc_error)?
+    };
     to_value(VmTerminalOpenResult { terminal_id }).map_err(RpcError::from_code)
 }
 
@@ -624,7 +625,7 @@ async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let actor = require_session(state, &params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     let sampled_ms = now_epoch_ms();
-    if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name_for_session(state, &owner).await {
         let processes = state
             .vm
             .agent_vm()
@@ -683,7 +684,7 @@ async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .map(|value| value.get())
         .unwrap_or(CONSOLE_DEFAULT_BYTES)
         .min(CONSOLE_MAX_BYTES) as usize;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name_for_session(state, &owner).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name_for_session(state, &owner).await {
         let (text, truncated) = state
             .vm
             .agent_vm()

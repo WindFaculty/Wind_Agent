@@ -8,8 +8,10 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway::ModelGateway;
 use windagent_protocol::v3::{SessionUpdate, ToolKind, ToolStatus, TurnId};
 
-use crate::session::{Item, PersistedToolCall, Session, SessionError, new_item_id};
-use crate::tools::ToolOutcome;
+use crate::error::SessionError;
+use crate::item::{Item, PersistedToolCall, new_item_id};
+use crate::session::Session;
+use crate::tool_api::ToolOutcome;
 
 use super::execute::{paused_tool_result, tool_group_end};
 use super::state::{TurnState, TurnStep};
@@ -20,7 +22,7 @@ use super::text::{
 use super::types::{
     CallRuntime, LoopEnd, SubmitBounce, SubmitGateContext, ToolBatchEnd, ToolRunResult,
 };
-use super::untrusted::wrap_untrusted;
+use crate::untrusted::wrap_untrusted;
 
 enum GroupOutcome {
     Continue { edit_succeeded: bool },

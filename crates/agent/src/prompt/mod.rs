@@ -256,7 +256,7 @@ pub fn compose_system(workspace: &Workspace) -> String {
     system.push_str(SYSTEM_PROMPT);
     if let Some(instructions) = workspace_instructions(workspace) {
         system.push_str("\n\n## Hướng dẫn riêng của workspace\n\n");
-        system.push_str(&crate::context::wrap_untrusted_segment(
+        system.push_str(&crate::text_segments::wrap_untrusted_segment(
             "workspace_instructions",
             &instructions,
         ));
@@ -346,7 +346,7 @@ impl PromptSnapshot {
         system.push_str(SYSTEM_PROMPT);
         if let Some(instructions) = self.workspace_instructions.as_deref() {
             system.push_str("\n\n## Hướng dẫn riêng của workspace\n\n");
-            system.push_str(&crate::context::wrap_untrusted_segment(
+            system.push_str(&crate::text_segments::wrap_untrusted_segment(
                 "workspace_instructions",
                 instructions,
             ));
@@ -372,7 +372,7 @@ impl PromptSnapshot {
             .map(|text| {
                 let max = usize::try_from(self.max_company_context_bytes).unwrap_or(usize::MAX);
                 if max > 0 && text.len() > max {
-                    crate::context::cap_head_tail_bytes(text, max, |omitted| {
+                    crate::text_segments::cap_head_tail_bytes(text, max, |omitted| {
                         format!("[company context truncated: {omitted} bytes omitted]")
                     })
                 } else {
@@ -385,14 +385,14 @@ impl PromptSnapshot {
             .as_deref()
             .map(str::trim)
             .filter(|text| !text.is_empty())
-            .map(|text| crate::context::wrap_untrusted_segment("memory", text));
+            .map(|text| crate::text_segments::wrap_untrusted_segment("memory", text));
         push_segment("memory", memory.as_deref());
         let skills = self
             .skills_catalog
             .as_deref()
             .map(str::trim)
             .filter(|text| !text.is_empty())
-            .map(|text| crate::context::wrap_untrusted_segment("skills_catalog", text));
+            .map(|text| crate::text_segments::wrap_untrusted_segment("skills_catalog", text));
         push_segment("skills_catalog", skills.as_deref());
         push_segment("mode_instructions", self.mode_instructions.as_deref());
         if autonomous {
@@ -401,7 +401,7 @@ impl PromptSnapshot {
                 .as_deref()
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
-                .map(|text| crate::context::wrap_untrusted_segment("repo_map", text));
+                .map(|text| crate::text_segments::wrap_untrusted_segment("repo_map", text));
             push_segment("repo_map", repo_map.as_deref());
             push_segment("model_adaptation", model_adaptation(&self.model_id));
         }

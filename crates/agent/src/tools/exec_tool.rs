@@ -854,7 +854,7 @@ impl OutputSink for CasSink {
 }
 
 /// Cờ CT1 `ContextPolicy.dedupe_run_errors`, dùng chung cho đường host và VM.
-fn dedupe_run_errors_for(policy: Option<&crate::context::ContextPolicy>) -> bool {
+fn dedupe_run_errors_for(policy: Option<&crate::context_policy::ContextPolicy>) -> bool {
     policy.is_none_or(|policy| policy.dedupe_run_errors)
 }
 
@@ -1005,7 +1005,7 @@ mod pipeline_note_tests {
 #[cfg(test)]
 mod tests {
     use super::{RunCommand, dedupe_run_errors_for};
-    use crate::context::ContextPolicy;
+    use crate::context_policy::ContextPolicy;
     use crate::tools::Tool;
 
     #[test]

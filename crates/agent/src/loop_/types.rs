@@ -4,34 +4,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_gateway::{GatewayError, Usage};
+use windagent_gateway::GatewayError;
 use windagent_protocol::v3::ItemId;
 
-use crate::session::{PersistedToolCall, SessionError};
-use crate::tools::ToolOutcome;
-
-/// Report persisted as `model_call_finished`.
-#[derive(Debug, Clone)]
-pub struct ModelCallReport {
-    pub usage: Option<Usage>,
-    pub stop_reason: String,
-    pub error: Option<String>,
-    pub started: i64,
-    pub ended: i64,
-    pub first_byte_ms: Option<u64>,
-    /// Ước lượng token của request đã gửi tại call này (M4 P1.5, chỉ
-    /// trong bộ nhớ: không đổi store schema).
-    pub context_tokens: u64,
-    /// Số tool result đang bị projection che tại call này (M4 P1.5).
-    pub masked_results: u64,
-    /// Kind of task the auto model classified the turn as.
-    pub task_kind: Option<String>,
-    /// Why the call used its model (`auto`, `failover`, `budget_downgrade`).
-    pub routing_cause: Option<String>,
-    pub routing_note: Option<String>,
-    /// Models tried by the call, in order.
-    pub attempts: Vec<windagent_protocol::v3::ModelRef>,
-}
+use crate::error::SessionError;
+use crate::item::PersistedToolCall;
+use crate::tool_api::ToolOutcome;
 
 /// Routing metadata of one streamed call, recorded in the usage ledger.
 #[derive(Debug, Clone, Default)]
@@ -90,7 +68,7 @@ pub(super) enum ToolBatchEnd {
 
 pub(super) struct CallRuntime {
     pub(super) call: PersistedToolCall,
-    pub(super) tool: Option<Arc<dyn crate::tools::Tool>>,
+    pub(super) tool: Option<Arc<dyn crate::tool_api::Tool>>,
     pub(super) args: Result<Value, String>,
 }
 

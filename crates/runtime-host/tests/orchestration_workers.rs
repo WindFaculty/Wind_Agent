@@ -5,7 +5,6 @@
 mod common;
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,17 +14,8 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture, tool,
 };
 use serde_json::{Value, json};
-
-fn wait_until(timeout: Duration, mut predicate: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if predicate() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    predicate()
-}
+use windagent_testkit::git_repo;
+use windagent_testkit::wait_until;
 
 fn set_mock_credentials(host: &mut HostProcess) {
     for provider in [
@@ -49,35 +39,6 @@ fn enable_orchestration(host: &mut HostProcess) {
     settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
     let saved = host.request("settings/update", json!({ "settings": settings }));
     assert!(saved.get("error").is_none(), "{saved}");
-}
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
 }
 
 /// Sets the next mock script so that the first step is picked for the next

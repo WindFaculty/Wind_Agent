@@ -23,7 +23,7 @@ async fn run_tool(
     let registry = ToolRegistry::m1();
     let tool = registry.get(name).expect("tool registered");
     let ctx = ToolContext {
-        session: Arc::clone(session),
+        session: session.clone(),
         workspace: Arc::clone(&fixture.workspace),
         turn_id: TurnId::from("turn-nav"),
         tool_call_id: ToolCallId::from("call-nav"),

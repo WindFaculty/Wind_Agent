@@ -30,16 +30,16 @@ use windagent_vm::{
     AGENT_VM_DEFAULT_NAME, AgentVmSpec, ShareSpec, VmManager, VmRoot, VmSessionRecord, VmState,
 };
 
-use crate::guestd::{ExecEvent, ExecHandle, GuestdHub};
-use crate::vm::{
+use crate::vm::autoscale::AgentVmAutoscaleSnapshot;
+use crate::vm::display::{DisplayHub, DisplayInlet};
+use crate::vm::guestd::{ExecEvent, ExecHandle, GuestdHub};
+use crate::vm::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
+use crate::vm::service::{
     GUESTD_CONNECT_TIMEOUT, GUESTD_REATTACH_TIMEOUT, MAX_GUESTD_INPUT_BYTES,
     default_memory_capacity_mib, guestd_binary_path, guestd_service_command, guestd_spawn_env,
     guestd_spawn_error, host_total_memory_mib, install_guestd_binary, new_guestd_request_id,
     read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
 };
-use crate::vm_autoscale::AgentVmAutoscaleSnapshot;
-use crate::vm_display::{DisplayHub, DisplayInlet};
-use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 use futures_util::future::BoxFuture;
 
 /// Cache dung lượng đĩa (`df`/`du`) theo máy ảo dùng chung.
@@ -268,7 +268,7 @@ pub struct AgentVmService {
     display_inlets: StdMutex<HashMap<String, Arc<DisplayInlet>>>,
     gui_displays: StdMutex<HashMap<String, GuiDisplayRegistry>>,
     gui_sessions: StdMutex<HashMap<String, GuiSessionState>>,
-    gui_templates: StdMutex<HashMap<String, crate::vm::GuiTemplateState>>,
+    gui_templates: StdMutex<HashMap<String, crate::vm::service::GuiTemplateState>>,
     gui_install_lock: tokio::sync::Mutex<()>,
     /// Các lần dừng máy ảo dùng chung có chủ đích (đổi đĩa/tài nguyên, lệnh dừng).
     intentional_stops: StdMutex<HashMap<String, u64>>,
@@ -605,7 +605,7 @@ impl AgentVmService {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(vm),
-            Some(crate::vm::GuiTemplateState::Ready)
+            Some(crate::vm::service::GuiTemplateState::Ready)
         )
     }
 
@@ -758,7 +758,7 @@ impl AgentVmService {
         self: &Arc<Self>,
         vm: &str,
         session_id: &str,
-        proxy: Option<Arc<crate::vm_session::VmSessionProxy>>,
+        proxy: Option<Arc<crate::vm::session::VmSessionProxy>>,
     ) {
         let display_number = match self.ensure_display(vm, session_id) {
             Ok(display) => display,
@@ -812,14 +812,17 @@ impl AgentVmService {
                         .gui_templates
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(vm.clone(), crate::vm::GuiTemplateState::Failed { message });
+                        .insert(
+                            vm.clone(),
+                            crate::vm::service::GuiTemplateState::Failed { message },
+                        );
                     return;
                 }
                 service
                     .gui_templates
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(vm.clone(), crate::vm::GuiTemplateState::Ready);
+                    .insert(vm.clone(), crate::vm::service::GuiTemplateState::Ready);
             }
             let display = format!(":{display_number}");
             let script = windagent_vm::gui_session::gui_service_script_shared(
@@ -836,7 +839,7 @@ impl AgentVmService {
                 timeout: Duration::from_secs(600),
                 interval: GuiPoll::default().interval,
             };
-            let state = crate::vm_gui::run_gui_session_with_script(
+            let state = crate::vm::gui::run_gui_session_with_script(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,
@@ -864,7 +867,7 @@ impl AgentVmService {
         vm: &str,
         session_id: &str,
         display_number: u32,
-        proxy: &Arc<crate::vm_session::VmSessionProxy>,
+        proxy: &Arc<crate::vm::session::VmSessionProxy>,
     ) {
         let display = format!(":{display_number}");
         let socket = format!("/agents/{session_id}/run/cua-driver.sock");
@@ -894,7 +897,7 @@ impl AgentVmService {
         self: &Arc<Self>,
         vm: &str,
         build: bool,
-    ) -> crate::vm::GuiTemplateInfo {
+    ) -> crate::vm::service::GuiTemplateInfo {
         validate_vm_name(vm).ok();
         let known = self
             .gui_templates
@@ -924,9 +927,9 @@ impl AgentVmService {
                 .insert(
                     vm.to_string(),
                     if ready {
-                        crate::vm::GuiTemplateState::Ready
+                        crate::vm::service::GuiTemplateState::Ready
                     } else {
-                        crate::vm::GuiTemplateState::Missing
+                        crate::vm::service::GuiTemplateState::Missing
                     },
                 );
         }
@@ -937,12 +940,12 @@ impl AgentVmService {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if matches!(
                 states.get(vm),
-                Some(crate::vm::GuiTemplateState::Missing)
-                    | Some(crate::vm::GuiTemplateState::Failed { .. })
+                Some(crate::vm::service::GuiTemplateState::Missing)
+                    | Some(crate::vm::service::GuiTemplateState::Failed { .. })
             ) {
                 states.insert(
                     vm.to_string(),
-                    crate::vm::GuiTemplateState::Building {
+                    crate::vm::service::GuiTemplateState::Building {
                         message: "đang cài gói GUI và cua-driver trong máy ảo dùng chung…"
                             .to_string(),
                     },
@@ -958,8 +961,8 @@ impl AgentVmService {
                     }
                     .await;
                     let next = match result {
-                        Ok(()) => crate::vm::GuiTemplateState::Ready,
-                        Err(message) => crate::vm::GuiTemplateState::Failed { message },
+                        Ok(()) => crate::vm::service::GuiTemplateState::Ready,
+                        Err(message) => crate::vm::service::GuiTemplateState::Failed { message },
                     };
                     service
                         .gui_templates
@@ -975,14 +978,14 @@ impl AgentVmService {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(vm)
             .cloned()
-            .unwrap_or(crate::vm::GuiTemplateState::Missing);
-        let ready = state == crate::vm::GuiTemplateState::Ready;
+            .unwrap_or(crate::vm::service::GuiTemplateState::Missing);
+        let ready = state == crate::vm::service::GuiTemplateState::Ready;
         let message = match &state {
-            crate::vm::GuiTemplateState::Building { message }
-            | crate::vm::GuiTemplateState::Failed { message } => Some(message.clone()),
+            crate::vm::service::GuiTemplateState::Building { message }
+            | crate::vm::service::GuiTemplateState::Failed { message } => Some(message.clone()),
             _ => None,
         };
-        crate::vm::GuiTemplateInfo {
+        crate::vm::service::GuiTemplateInfo {
             state,
             version: ready.then(|| windagent_vm::gui_template::TEMPLATE_VERSION.to_string()),
             path: ready.then(|| "/opt/windagent/gui-template".to_string()),
@@ -3597,10 +3600,10 @@ pub trait CleanupBackend: Send + Sync {
     ) -> futures_util::future::BoxFuture<'a, Result<u64, String>>;
 }
 
-/// Chạy một lượt quét dọn định kỳ Q-G7-18 bằng đồng hồ tiêm vào (`SchedulerClock`).
+/// Chạy một lượt quét dọn định kỳ Q-G7-18 bằng đồng hồ tiêm vào (`Clock`).
 /// Không bao giờ khởi động AgentVm nếu máy ảo chưa chạy.
 pub async fn run_scheduled_cleanup_pass(
-    clock: &dyn crate::scheduler::SchedulerClock,
+    clock: &dyn crate::base::clock::Clock,
     backend: &dyn CleanupBackend,
     vm: &str,
 ) -> Result<u64, String> {
@@ -3622,11 +3625,11 @@ pub async fn run_scheduled_cleanup_pass(
 
 /// Thực thi một lượt dọn Q-G7-18 trên `HostState` thật khi `AgentVm` đang chạy.
 pub async fn run_host_cleanup_pass(
-    state: &Arc<crate::state::HostState>,
-    clock: &dyn crate::scheduler::SchedulerClock,
+    state: &crate::vm::Machines,
+    clock: &dyn crate::base::clock::Clock,
 ) -> Result<u64, String> {
     let settings = state.settings_snapshot();
-    let vm_name = crate::vm_session::VmSessionManager::default_vm_name(&settings);
+    let vm_name = crate::vm::session::VmSessionManager::default_vm_name(&settings);
     let agent_vm = Arc::clone(state.vm.agent_vm());
     let status = agent_vm.status(&vm_name).await?;
     if status.state != VmState::Running {
@@ -3665,7 +3668,7 @@ pub async fn run_host_cleanup_pass(
 }
 
 async fn collect_host_cleanup_candidates(
-    state: &Arc<crate::state::HostState>,
+    state: &crate::vm::Machines,
     disk: &AgentVmDiskUsage,
     mtimes: &HashMap<String, i64>,
 ) -> Vec<CleanupCandidate> {
@@ -4182,7 +4185,7 @@ mod tests {
         }
     }
 
-    impl crate::scheduler::SchedulerClock for FakeClock {
+    impl crate::base::clock::Clock for FakeClock {
         fn wall_ms(&self) -> i64 {
             self.wall_ms.load(Ordering::SeqCst)
         }

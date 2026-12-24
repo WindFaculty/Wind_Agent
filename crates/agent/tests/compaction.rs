@@ -431,7 +431,11 @@ async fn summary_request_reuses_the_main_prefix() {
     seed_history(&session, &gateway).await;
     let items = session.items().expect("items");
 
-    let policy = context::ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
+    let policy = windagent_agent::context_policy::ContextPolicy::from_settings(
+        None,
+        SessionMode::Autonomous,
+        1_048_576,
+    );
     let system_main =
         context::build_system_projected(&fixture.workspace, &items, None, "", &policy);
     let mut state = context::ProjectionState::default();

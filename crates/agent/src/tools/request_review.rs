@@ -21,12 +21,12 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 
+use crate::item::Item;
 use crate::review::packet::{DiffData, collect_review_input};
 use crate::review::parse::parse_review;
 use crate::review::validate::{ValidateCtx, validate_review};
-use crate::review::{MAX_MARKER_BYTES, ReviewMarker, ReviewVerdict};
-use crate::session::Item;
-use crate::subagent::{
+use crate::review_marker::{MAX_MARKER_BYTES, ReviewMarker, ReviewVerdict};
+use crate::tool_api::subagent::{
     AgentTarget, Isolation, ReviewSpawn, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
 };
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -261,7 +261,7 @@ impl Tool for RequestReview {
                 isolation: Isolation::Shared,
                 limits: SpawnLimits::review_from_env(),
                 review: Some(ReviewSpawn { focus, since }),
-                parent: ctx.session.clone(),
+                parent: ctx.session.id().clone(),
                 parent_turn_id: ctx.turn_id.clone(),
                 tool_call_id: ctx.tool_call_id.clone(),
                 cancel: ctx.cancel.clone(),
@@ -295,7 +295,8 @@ mod tests {
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
-    use crate::session::{Item, Session, SessionParams};
+    use crate::item::Item;
+    use crate::session::{Session, SessionParams};
     use windagent_store::SessionKind;
 
     #[derive(Debug)]
@@ -565,7 +566,7 @@ mod tests {
                 focus: String::new(),
                 since: None,
             }),
-            parent: Arc::clone(&session),
+            parent: session.id().clone(),
             parent_turn_id: TurnId::new("turn-1"),
             tool_call_id: ToolCallId::from("call-1"),
             cancel: CancellationToken::new(),

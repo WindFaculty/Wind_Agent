@@ -22,12 +22,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use windagent_protocol::v3::{ContentBlock, ContentRef, TurnId};
 
-use crate::review::{ReviewMarker, ReviewVerdict};
-use crate::session::Item;
-
-// Pinned state (Brief K) chính sống ở `context` (nơi build prompt); re-export
-// ở đây vì nó được dựng từ ledger của module này.
-pub use crate::context::{PinnedState, pinned_state};
+use crate::item::Item;
+use crate::review_marker::{ReviewMarker, ReviewVerdict};
 
 /// Command text is truncated to this many chars **when rendering** (M4
 /// P4.3/CT-4): ledger storage keeps the full command so probe matching and
@@ -398,7 +394,7 @@ fn edit_paths(tool: &str, arguments: &str) -> Vec<String> {
             .get("patch")
             .and_then(Value::as_str)
             .map(|patch| {
-                crate::tools::patch_targets(patch)
+                crate::tool_api::patch_targets(patch)
                     .iter()
                     .map(|(path, _)| path.clone())
                     .collect()
@@ -407,7 +403,7 @@ fn edit_paths(tool: &str, arguments: &str) -> Vec<String> {
         _ => Vec::new(),
     };
     raw.into_iter()
-        .filter(|path| crate::tools::vm_scratch_path(path).is_none())
+        .filter(|path| crate::tool_api::vm_scratch_path(path).is_none())
         .map(|path| normalize_path(&path))
         .collect()
 }
@@ -884,7 +880,7 @@ fn derive_review(
     state.rulings = parse_rulings(&ruling_text);
     state.skipped_reason = review_skipped_reason(&ruling_text);
 
-    let Some(marker) = crate::context::parse_review_marker(&result_text) else {
+    let Some(marker) = crate::review_marker::parse_review_marker(&result_text) else {
         state.verdict = ReviewVerdict::Invalid;
         state.class = ReviewGateClass::Invalid;
         state.invalid_reason =
@@ -937,9 +933,9 @@ fn derive_review(
             }
             match &ruling.kind {
                 ReviewRulingKind::FalsePositive { quote } => task_text.contains(quote.as_str()),
-                ReviewRulingKind::FixedBy { command } => green_after
-                    .iter()
-                    .any(|entry| crate::workflow::command_matches_probe(&entry.command, command)),
+                ReviewRulingKind::FixedBy { command } => green_after.iter().any(|entry| {
+                    crate::probe_match::command_matches_probe(&entry.command, command)
+                }),
                 // Deferred chỉ đóng finding ở budget-low (xem open_finding_ids).
                 ReviewRulingKind::Deferred { .. } => false,
             }
@@ -1317,7 +1313,7 @@ mod tests {
             turn_id: turn(),
             text: String::new(),
             reasoning: None,
-            tool_calls: vec![crate::session::PersistedToolCall {
+            tool_calls: vec![crate::item::PersistedToolCall {
                 tool_call_id: ToolCallId::from(id),
                 tool: tool.to_string(),
                 arguments: args.to_string(),
@@ -1470,7 +1466,7 @@ mod tests {
 
     // --- Review gate (M4 P5.3) -------------------------------------------
 
-    use crate::review::{ReviewFinding, ReviewMarker, ReviewVerdict};
+    use crate::review_marker::{ReviewFinding, ReviewMarker, ReviewVerdict};
 
     const SPEC_QUOTE: &str = "reject trailing commas in every list literal form";
     const TASK_TEXT: &str =

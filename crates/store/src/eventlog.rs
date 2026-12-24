@@ -156,6 +156,10 @@ pub struct UserMessage {
     /// orchestration wake batch); the model still receives `content`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity_title: Option<String>,
+    /// Whether that host-written activity ended well; logs written before the
+    /// field existed read as a successful activity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_ok: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -496,6 +500,9 @@ pub struct ModelCallFinished {
     pub stop_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Stable error name kept next to the human message (`provider_auth`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -205,7 +205,7 @@ impl SessionFacts {
     }
 
     /// Reads the whole session log once (first view after a start).
-    pub async fn load(state: &Arc<HostState>, session_id: &SessionId) -> Self {
+    pub async fn load(state: &crate::vm::Machines, session_id: &SessionId) -> Self {
         let id = session_id.clone();
         let row = state
             .index

@@ -22,8 +22,7 @@ use super::{
 };
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
-use crate::vm::{VmOperationError, protocol_preset, protocol_state};
+use crate::vm::service::{VmOperationError, protocol_preset, protocol_state};
 use windagent_store::index::IndexReader;
 
 pub(crate) fn register(router: &mut Router) {
@@ -50,7 +49,7 @@ pub(crate) fn register(router: &mut Router) {
     router.register(VM_LIST, "vm", |ctx, params| Box::pin(list(ctx, params)));
 }
 
-fn manager(state: &HostState) -> Arc<VmManager> {
+fn manager(state: &crate::vm::Machines) -> Arc<VmManager> {
     Arc::clone(state.vm.manager())
 }
 
@@ -86,7 +85,11 @@ fn vm_error(e: windagent_vm::VmError) -> ErrorCode {
 
 /// Đóng màn hình máy ảo và gỡ chặn điều khiển GUI khi VM dừng/bị kill/đổi
 /// mạng: relay và lease không được sống tiếp với một VM đã ngừng.
-async fn close_display_and_unblock(state: &HostState, actor: &SessionActor, session_id: &str) {
+async fn close_display_and_unblock(
+    state: &crate::vm::Machines,
+    actor: &SessionActor,
+    session_id: &str,
+) {
     state.vm.close_display(session_id).await;
     actor.session.set_gui_input_blocked(None);
 }
@@ -105,7 +108,7 @@ fn vm_operation_rpc_error(error: VmOperationError) -> RpcError {
 }
 
 async fn shared_vm_status_result(
-    state: &HostState,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
     vm_name: &str,
     gui_enabled: bool,
@@ -124,21 +127,21 @@ async fn shared_vm_status_result(
     let gui_session = if running {
         agent_vm.gui_session_state(session_id.as_str())
     } else {
-        crate::vm_gui::GuiSessionState::Off
+        crate::vm::gui::GuiSessionState::Off
     };
-    let inputs = crate::vm_features::FeatureInputs {
+    let inputs = crate::vm::features::FeatureInputs {
         state: status.state,
         root: true,
         processors: status.processors,
         memory_mib: status.memory_mib,
-        memory_capacity_mib: Some(crate::agent_vm::agent_memory_capacity_mib(
+        memory_capacity_mib: Some(crate::vm::agent::agent_memory_capacity_mib(
             status.memory_mib,
         )),
         gui: gui_enabled,
         gui_template_ready: agent_vm.gui_template_ready_known(vm_name)
             || matches!(
                 gui_session,
-                crate::vm_gui::GuiSessionState::Starting | crate::vm_gui::GuiSessionState::Ready
+                crate::vm::gui::GuiSessionState::Starting | crate::vm::gui::GuiSessionState::Ready
             ),
         gui_session,
         display_connected: agent_vm
@@ -149,7 +152,7 @@ async fn shared_vm_status_result(
         guestd_limitation: None,
         network: windagent_vm::VmNetworkPreset::Default,
     };
-    let features = crate::vm_features::vm_features(&inputs);
+    let features = crate::vm::features::vm_features(&inputs);
     Ok(VmStatusResult {
         session_id: session_id.clone(),
         state: protocol_state(status.state),
@@ -188,7 +191,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .await?,
         );
     }
-    if let Ok(Some(meta)) = crate::vm_session::read_proxy_metadata(actor.session.log_path()) {
+    if let Ok(Some(meta)) = crate::vm::session::read_proxy_metadata(actor.session.log_path()) {
         return to_value(
             shared_vm_status_result(state, &params.session_id, &meta.vm_name, meta.gui_enabled)
                 .await?,
@@ -218,7 +221,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 }
 
 async fn shared_kill_session(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
     vm_name: &str,
 ) -> Result<windagent_protocol::v3::VmState, ErrorCode> {
@@ -247,7 +250,7 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmStopParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         // Máy ảo dùng chung không dừng theo một phiên: chỉ kill tiến trình phiên đó.
         state.vm.note_intentional_stop(params.session_id.as_str());
         let session_state = shared_kill_session(state, &params.session_id, &vm_name).await?;
@@ -285,7 +288,7 @@ async fn kill(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmKillParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         state.vm.note_intentional_stop(params.session_id.as_str());
         let session_state = shared_kill_session(state, &params.session_id, &vm_name).await?;
         return to_value(VmKillResult {
@@ -355,7 +358,7 @@ async fn resize(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 /// Đọc trạng thái tài nguyên trực tiếp: spec phiên cho max/autoscale và guest
 /// agent cho vCPU online/RAM khi máy ảo đang chạy.
 async fn resources_view(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
 ) -> Result<VmResourcesResult, ErrorCode> {
     let mgr = manager(state);
@@ -413,7 +416,7 @@ async fn resources_view(
 /// Tài nguyên máy ảo dùng chung cho `vm/resources` (G7 P9b): vCPU online/
 /// possible, RAM, đĩa của AgentVm và mức dùng cgroup của phiên.
 async fn shared_resources_view(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
     vm_name: &str,
 ) -> Result<VmResourcesResult, ErrorCode> {
@@ -478,7 +481,7 @@ fn shared_resource_rpc_error(message: String) -> RpcError {
 /// Bật/tắt tự co giãn của AgentVm: lưu bền vào `HostSettings.agent_vm` và
 /// cập nhật cờ trong bộ nhớ cho vòng tự co giãn đang chạy.
 async fn persist_agent_vm_autoscale(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     cpu: Option<bool>,
     memory: Option<bool>,
 ) -> Result<(), ErrorCode> {
@@ -506,7 +509,7 @@ async fn persist_agent_vm_autoscale(
 }
 
 async fn shared_resources_set(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     params: &VmResourcesSetParams,
     vm_name: &str,
 ) -> Result<Value, RpcError> {
@@ -562,7 +565,7 @@ async fn resources(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmResourcesParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         let result = shared_resources_view(state, &params.session_id, &vm_name).await?;
         return to_value(result);
     }
@@ -576,7 +579,7 @@ async fn resources_set(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
     let actor = require_session(state, &params.session_id)
         .await
         .map_err(RpcError::from_code)?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         return shared_resources_set(state, &params, &vm_name).await;
     }
     let sid = params.session_id.as_str();
@@ -691,7 +694,7 @@ async fn export(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmExportParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if crate::vm_session::shared_vm_name(state, &actor)
+    if crate::vm::session::shared_vm_name(state, &actor)
         .await
         .is_some()
     {
@@ -825,7 +828,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmDeleteParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         state
             .vm_sessions
             .close_session(&params.session_id, true)
@@ -875,7 +878,7 @@ async fn log(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let tail = params.tail_lines.map(|v| v.get()).unwrap_or(200) as usize;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         let lines = state
             .vm
             .agent_vm()
@@ -937,7 +940,7 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             continue;
         }
         if let Ok(Some(meta)) =
-            crate::vm_session::read_proxy_metadata(std::path::Path::new(&row.log_path))
+            crate::vm::session::read_proxy_metadata(std::path::Path::new(&row.log_path))
         {
             shared_rows.push((
                 row.id,
