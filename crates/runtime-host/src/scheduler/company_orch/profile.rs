@@ -2,7 +2,6 @@
 //! building for PH22 workers.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use windagent_agent::CompanyContext;
 use windagent_protocol::v3::{
@@ -11,7 +10,6 @@ use windagent_protocol::v3::{
 
 use super::projection::company_task_view;
 use crate::scheduler::company;
-use crate::state::HostState;
 use crate::work::WorkStore;
 use crate::work::company_runs::CompanyTaskMeta;
 
@@ -123,7 +121,7 @@ fn dependency_artifacts(
 /// PH21: `SOUL.md`/`MEMORY.md` are read through `employee_docs::prompt_docs`
 /// and passed to `build_context_pack` (SOUL trusted, MEMORY untrusted).
 pub(crate) fn company_context_for_task(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     meta: &CompanyTaskMeta,
     settings: &HostSettings,
 ) -> Option<CompanyContext> {

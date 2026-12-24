@@ -1715,6 +1715,7 @@ fn start_bash_worker(
     run_id
 }
 
+/// `printf` is not among the listed reads, which would run without a card.
 fn shell(command: &str) -> MockStep {
     MockStep::ToolCalls(vec![tool("run_command", json!({ "command": command }))])
 }
@@ -1736,11 +1737,11 @@ fn decide(host: &mut HostProcess, entry: &Value, decision: &str) {
 fn one_human_approval_covers_plain_git_bash_for_the_dispatch() {
     let mock_coord = MockProvider::start(vec![]);
     let mock_worker = MockProvider::start(vec![
-        shell("echo one"),
-        shell("echo one"),
-        shell("echo two"),
+        shell("printf one"),
+        shell("printf one"),
+        shell("printf two"),
         shell("rm keep.txt"),
-        shell("echo three"),
+        shell("printf three"),
         done_call("Ran the commands.", &[]),
     ]);
     let profile = ProfileFixture::new();
@@ -1767,7 +1768,7 @@ fn one_human_approval_covers_plain_git_bash_for_the_dispatch() {
     );
     decide(&mut host, &first, "allow");
 
-    // `echo two` runs without a card; deleting still asks.
+    // `printf two` runs without a card; deleting still asks.
     let second = wait_approvals(&mut host, |list| {
         list.iter()
             .any(|entry| entry["category"] != "bash_job_only")
@@ -1803,9 +1804,9 @@ fn one_human_approval_covers_plain_git_bash_for_the_dispatch() {
 fn shared_code_worker_still_asks_for_every_git_bash_command() {
     let mock_coord = MockProvider::start(vec![]);
     let mock_worker = MockProvider::start(vec![
-        shell("echo one"),
-        shell("echo one"),
-        shell("echo two"),
+        shell("printf one"),
+        shell("printf one"),
+        shell("printf two"),
         done_call("Stopped.", &[]),
     ]);
     let profile = ProfileFixture::new();

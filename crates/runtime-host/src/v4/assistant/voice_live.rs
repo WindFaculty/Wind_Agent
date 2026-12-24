@@ -24,7 +24,6 @@ use windagent_voice_call::State;
 use super::super::Bridge;
 use super::voice;
 use super::voice_audio::AudioSink;
-use crate::state::HostState;
 
 /// Tổng thời gian chờ kết nối và setup Gemini Live.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -103,7 +102,7 @@ fn auth_error(message: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::ProviderAuth, message)
 }
 
-fn resolve_gemini_provider(state: &HostState) -> Provider {
+fn resolve_gemini_provider(state: &crate::sessions::Sessions) -> Provider {
     let mut provider = state
         .gateway
         .providers()

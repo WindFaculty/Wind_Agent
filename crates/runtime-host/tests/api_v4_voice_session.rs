@@ -706,6 +706,12 @@ fn a_second_transcript_while_a_turn_runs_is_steered_like_a_typed_message() {
     });
     fake.send_json(input_transcript("Việc một"));
     wait_turn_state(&mut client, &session_id, "running");
+    // "running" is published before the request is built; a transcript that
+    // arrives in between would join the first request.
+    assert!(
+        common::wait_until(Duration::from_secs(20), || !mock.requests().is_empty()),
+        "the first request never reached the model"
+    );
     fake.send_json(input_transcript("Việc hai"));
     fake.settle();
     release.store(true, Ordering::SeqCst);

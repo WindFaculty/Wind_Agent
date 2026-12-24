@@ -118,7 +118,7 @@ impl HostState {
     pub(crate) fn next_pending_worker(
         &self,
         min_free_disk_gb: u64,
-    ) -> Option<(OrchDispatch, Option<crate::actors::ExclusiveHolderGuard>)> {
+    ) -> Option<(OrchDispatch, Option<crate::sessions::ExclusiveHolderGuard>)> {
         let store = &self.work;
         let pending = match store.list_pending_orch_dispatches() {
             Ok(pending) => pending,
@@ -298,7 +298,7 @@ impl HostState {
     pub(crate) fn launch_worker_slot(
         self: &Arc<Self>,
         dispatch: OrchDispatch,
-        holder: Option<crate::actors::ExclusiveHolderGuard>,
+        holder: Option<crate::sessions::ExclusiveHolderGuard>,
     ) {
         let dispatch_id = dispatch.id.clone();
         if !self.orchestration_workers.try_reserve(&dispatch_id) {

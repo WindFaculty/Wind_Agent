@@ -28,8 +28,8 @@ use super::{
     notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, truncate_chars,
     worker_done_draft, worker_preamble,
 };
-use crate::actors::SessionActor;
 use crate::orchestration::{approvals, bridge, limits, mailbox};
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 
 pub(super) struct ExternalWorkerArgs {

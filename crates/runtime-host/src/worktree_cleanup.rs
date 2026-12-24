@@ -324,7 +324,7 @@ fn is_in_use(state: &HostState, row: &WorktreeRow) -> bool {
 }
 
 /// Main checkout root for the registry row's workspace, when known.
-fn main_root(state: &HostState, row: &WorktreeRow) -> Option<PathBuf> {
+fn main_root(state: &crate::sessions::Sessions, row: &WorktreeRow) -> Option<PathBuf> {
     let workspace_id = row.workspace_id.as_ref()?;
     let record = state.record(workspace_id)?;
     Some(PathBuf::from(record.root))

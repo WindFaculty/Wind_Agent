@@ -71,7 +71,7 @@ fn maintenance_kind(kind: &str) -> &'static str {
 /// Returns `true` when a job has a due slot, without claiming it; the first
 /// observation only schedules the next slot.
 pub(crate) fn slot_due(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     kind: &str,
     schedule: &str,
     timezone: Option<&str>,
@@ -107,7 +107,7 @@ pub(crate) fn slot_due(
 /// Claims a due slot by advancing `next_run_ms`; nothing changes when the slot
 /// is not due.
 pub(crate) fn take_due_slot(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     kind: &str,
     schedule: &str,
     timezone: Option<&str>,
@@ -141,7 +141,7 @@ pub(crate) fn take_due_slot(
     result
 }
 
-pub(crate) fn last_run_ms(state: &HostState, kind: &str) -> Option<i64> {
+pub(crate) fn last_run_ms(state: &crate::sessions::Sessions, kind: &str) -> Option<i64> {
     let kind = maintenance_kind(kind);
     state
         .work
@@ -160,7 +160,7 @@ pub(crate) fn last_run_ms(state: &HostState, kind: &str) -> Option<i64> {
 }
 
 pub(crate) fn record_run(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     kind: &str,
     ok: bool,
     error: Option<&str>,
@@ -214,7 +214,7 @@ impl BackgroundGuard for MaintenanceGuard {
 
 /// Creates an empty workspace directory under `<profile>/maintenance/<name>`.
 pub(crate) fn maintenance_workspace(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     name: &str,
 ) -> Result<Arc<Workspace>, ErrorCode> {
     let dir = state.profile_root.root().join("maintenance").join(name);
@@ -270,7 +270,7 @@ pub(crate) async fn create_maintenance_session(
     title: &str,
 ) -> Result<Arc<Session>, ErrorCode> {
     let settings = state.settings_snapshot();
-    let sink = Arc::new(crate::actors::HostUpdateSink {
+    let sink = Arc::new(crate::sessions::HostUpdateSink {
         state: Arc::clone(state),
     });
     let session = Session::create(SessionParams {

@@ -24,6 +24,8 @@ members = [
     "crates/edge/api-v4",
     "crates/edge/preview",
     "crates/edge/rpc",
+    "crates/foundation/db",
+    "crates/foundation/ipc",
     "crates/foundation/redaction",
     "crates/foundation/types",
     "crates/gateway",
@@ -100,7 +102,9 @@ windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
 windagent-codegraph = { path = "crates/codegraph" }
+windagent-db = { path = "crates/foundation/db" }
 windagent-desktop-control = { path = "crates/desktop-control" }
+windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }

@@ -354,7 +354,7 @@ fn write_grant(state: &Base, root: &str) -> windagent_api_v4::ns::workspace::Wri
     convert::write_grant(grant)
 }
 
-async fn session_count(state: &Arc<HostState>, workspace_id: &v3::WorkspaceId) -> usize {
+async fn session_count(state: &crate::sessions::Sessions, workspace_id: &v3::WorkspaceId) -> usize {
     let mut ids: HashSet<String> = HashSet::new();
     if let Ok(sessions) = state.sessions.read() {
         for actor in sessions.values() {

@@ -14,7 +14,6 @@ use super::super::{Bridge, Result, convert, error};
 use super::publish;
 use crate::base::Base;
 use crate::mcp::naming::{derive_var_credential_target, validate_server_id};
-use crate::state::HostState;
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<McpList, _, _>(|b, _| async move { list(&b).await });
@@ -26,7 +25,7 @@ pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<McpRestart, _, _>(|b, p| async move { restart(&b, p).await });
 }
 
-fn transport_view(state: &HostState, transport: &v3::McpTransport) -> V4Transport {
+fn transport_view(state: &crate::sessions::Sessions, transport: &v3::McpTransport) -> V4Transport {
     let var = |entry: &v3::McpVarRef| McpVar {
         name: entry.name.clone(),
         has_value: state.mcp_credentials.exists(&entry.credential),
@@ -76,7 +75,7 @@ fn revision_of(
     }))
 }
 
-fn server_view(state: &HostState, view: &v3::McpServerView) -> McpServer {
+fn server_view(state: &crate::sessions::Sessions, view: &v3::McpServerView) -> McpServer {
     let transport = transport_view(state, &view.transport);
     let timeouts = view.timeouts.as_ref().map(timeouts_view);
     let revision = revision_of(&view.id, &transport, view.enabled, timeouts.as_ref());
@@ -95,7 +94,7 @@ fn server_view(state: &HostState, view: &v3::McpServerView) -> McpServer {
     }
 }
 
-async fn view_of(state: &HostState, server_id: &str) -> Option<McpServer> {
+async fn view_of(state: &crate::sessions::Sessions, server_id: &str) -> Option<McpServer> {
     state
         .mcp
         .list_views()

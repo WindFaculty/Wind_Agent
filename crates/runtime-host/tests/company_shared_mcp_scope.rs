@@ -27,13 +27,13 @@ use windagent_protocol::{
     },
 };
 use windagent_runtime_host::{
-    actors::{SessionActor, WorkspaceActor},
     mcp::{
         credentials::{connector_account_scope_prefix, scoped_connector_target},
         naming::derive_var_credential_target,
     },
     memory::HostPaths,
     scheduler::company::demo_employees,
+    sessions::{SessionActor, WorkspaceActor},
     state::HostState,
 };
 

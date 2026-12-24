@@ -23,9 +23,9 @@ use windagent_workspace::{ChangeSetOp, StoredChangeSet};
 
 use super::changeset::find_stored;
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::actors::WorkspaceActor;
 use crate::base::Base;
 use crate::rpc::Router;
+use crate::sessions::WorkspaceActor;
 use crate::state::HostState;
 
 /// Serialises review-note mutations inside one host so the receipt check and

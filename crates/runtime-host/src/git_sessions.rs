@@ -9,7 +9,6 @@ use windagent_protocol::v3::{
     OrchIsolation, SessionId, SessionMode, TriggerId, TurnId,
 };
 
-use crate::actors::{SessionActor, WorkspaceActor};
 use crate::git::ai::{git_guard_paths, require_git_ai_enabled, resolve_git_ai_model};
 use crate::git::ci::{ci_log, require_run_id};
 use crate::git::prompt::{
@@ -21,6 +20,7 @@ use crate::git::{
 };
 use crate::scheduler::trigger::run as trigger_run;
 use crate::scheduler::trigger::template::sanitize_line;
+use crate::sessions::{SessionActor, WorkspaceActor};
 use crate::state::{HostState, spawn_turn};
 
 async fn open_ai_git_session(

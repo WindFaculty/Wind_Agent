@@ -20,6 +20,7 @@ use windagent_protocol::v3::{ApiCallLogEntry, ApiCallSource, BrowserUpdate, Safe
 use windagent_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
 
+use crate::sessions::Sessions;
 use crate::state::{HostState, RecoveryView};
 use crate::{
     base::{
@@ -328,27 +329,35 @@ impl HostState {
         let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let vm_activities =
             crate::vm_activity::open(models.profile_root.root(), models.objects.clone())?;
-        let state = Arc::new(Self {
+        let layer = Arc::new(Sessions {
             models,
             registry,
             registry_records: RwLock::new(records),
             workspaces: RwLock::new(HashMap::new()),
             sessions: RwLock::new(HashMap::new()),
             subagent_lock: tokio::sync::Mutex::new(()),
-            run_mutation_lock: tokio::sync::Mutex::new(()),
             browser,
             browser_search,
             lsp,
             codegraph: Default::default(),
             skills,
             checkpoints,
+            git: Arc::new(crate::git::GitService::new()),
+            supervisor,
+            hook_approvals,
+            mcp_credentials,
+            mcp,
+            hooks: std::sync::OnceLock::new(),
+        });
+        let state = Arc::new(Self {
+            layer,
+            run_mutation_lock: tokio::sync::Mutex::new(()),
             scheduler: Arc::clone(&scheduler),
             orchestration_events,
             worktree_cleanup: crate::worktree_cleanup::WorktreeCleanupState::default(),
             background_executor: Arc::clone(&background_executor),
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
-            git: Arc::new(crate::git::GitService::new()),
             triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
@@ -356,10 +365,6 @@ impl HostState {
             company_core_active: AtomicBool::new(company_core_active),
             company_lock: tokio::sync::Mutex::new(()),
             orch_bridge: tokio::sync::OnceCell::new(),
-            supervisor,
-            hook_approvals,
-            mcp_credentials,
-            mcp,
             acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
             memory_extractor: Arc::new(MemoryExtractor::new()),
             maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
@@ -374,6 +379,9 @@ impl HostState {
                 crate::assistant::worker_desktop::WindowsDesktop,
             )),
         });
+        let _ = state
+            .hooks
+            .set(Arc::new(crate::wiring::HostWiring(Arc::downgrade(&state))));
         state.mcp.set_connector_account_source(Arc::new(
             crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
                 &state.scheduler,

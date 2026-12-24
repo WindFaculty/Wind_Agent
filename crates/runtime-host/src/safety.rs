@@ -422,6 +422,7 @@ pub fn describe(
             workspace_root,
             secret_dirs,
             network,
+            checked_read: _,
         } => {
             result.kind = "run_command".into();
             result.shell = Some(format!("{shell:?}").to_ascii_lowercase());
@@ -630,6 +631,7 @@ mod tests {
             workspace_root: windagent_policy::CanonicalPath::new(&repo.to_string_lossy()),
             secret_dirs: vec![],
             network: false,
+            checked_read: false,
         };
         let args = json!({"command":"cargo test","reason":"Chạy thử"});
         for index in 0..3 {

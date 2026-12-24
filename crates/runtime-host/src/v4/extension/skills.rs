@@ -17,7 +17,6 @@ use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
 use super::{known_workspaces, publish, workspace_root};
-use crate::state::HostState;
 
 /// Shown when `source_url` is not an https Git address.
 const SOURCE_URL_HINT: &str = "Địa chỉ skill phải là liên kết https:// trỏ tới kho Git (ví dụ https://github.com/to-chuc/skill.git).";
@@ -37,7 +36,10 @@ pub(super) fn register(router: &mut Router<Bridge>) {
 }
 
 /// Skills as seen from one workspace (or without one: profile and bundled only).
-fn skill_views(state: &HostState, workspace_id: Option<&v3::WorkspaceId>) -> Vec<Skill> {
+fn skill_views(
+    state: &crate::sessions::Sessions,
+    workspace_id: Option<&v3::WorkspaceId>,
+) -> Vec<Skill> {
     let settings = state.settings_snapshot();
     let root = workspace_id.and_then(|id| workspace_root(state, id));
     let discovery = discover_skills(
@@ -127,7 +129,7 @@ fn sync_targets(
 }
 
 fn find_skill(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     views: &[(v3::WorkspaceId, Vec<Skill>)],
     workspace_id: Option<&v3::WorkspaceId>,
     name: &str,

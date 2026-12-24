@@ -48,9 +48,9 @@ use windagent_vm::{
     saved::GUEST_WORK_TARGET,
 };
 
-use crate::actors::SessionActor;
 use crate::base::Base;
 use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 #[cfg(test)]
 use crate::vm_autoscale::AUTOSCALE_COOLDOWN;
@@ -1085,7 +1085,9 @@ async fn download_cua_driver(root: &VmRoot) -> Result<PathBuf, String> {
 /// Mã các phiên còn sống dùng cho dọn máy ảo mồ côi: mọi phiên đang nạp
 /// trong bộ nhớ (bất kể có VM hay không, gồm cả phiên đang gắn VM), phiên
 /// còn log trong store trên đĩa, và phiên trong chỉ mục nếu đã sẵn sàng.
-pub async fn live_session_ids(state: &Arc<HostState>) -> std::collections::HashSet<String> {
+pub async fn live_session_ids(
+    state: &crate::sessions::Sessions,
+) -> std::collections::HashSet<String> {
     let mut ids = std::collections::HashSet::new();
     if let Ok(sessions) = state.sessions.read() {
         for (id, actor) in sessions.iter() {
@@ -3067,7 +3069,7 @@ impl VmService {
     /// Khởi động (hoặc gắn lại) máy ảo riêng của một phiên cho `vm.start`.
     pub async fn start_session_machine(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &crate::sessions::Sessions,
         actor: &Arc<SessionActor>,
     ) -> Result<(), ErrorCode> {
         let sid = actor.session.id().as_str().to_string();
@@ -3293,7 +3295,11 @@ impl VmService {
     /// Đồng bộ đầu lượt: hợp nhất ba chiều host↔`work\` theo manifest (H1 —
     /// thay đổi tạo trong VM ở lượt trước không bị bản host cũ đè), rồi
     /// đồng bộ `work\` → `/tmp/work` trong guest.
-    pub async fn sync_turn_start(&self, state: &Arc<HostState>, actor: &Arc<SessionActor>) {
+    pub async fn sync_turn_start(
+        &self,
+        state: &crate::sessions::Sessions,
+        actor: &Arc<SessionActor>,
+    ) {
         if actor.session.vm_exec().is_none() {
             return;
         }
@@ -6160,7 +6166,7 @@ pub fn protocol_state(s: VmState) -> windagent_protocol::v3::VmState {
     }
 }
 
-fn workspace_root_of(state: &HostState, actor: &SessionActor) -> Option<PathBuf> {
+fn workspace_root_of(state: &crate::sessions::Sessions, actor: &SessionActor) -> Option<PathBuf> {
     let ws = state.workspace(&actor.workspace_id)?;
     Some(ws.workspace.root().to_path_buf())
 }

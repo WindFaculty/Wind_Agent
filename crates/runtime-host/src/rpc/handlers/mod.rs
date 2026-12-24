@@ -371,7 +371,7 @@ pub(crate) fn safe(value: u64) -> SafeU64 {
 pub(crate) async fn require_workspace(
     state: &Arc<HostState>,
     id: &windagent_protocol::v3::WorkspaceId,
-) -> Result<Arc<crate::actors::WorkspaceActor>, ErrorCode> {
+) -> Result<Arc<crate::sessions::WorkspaceActor>, ErrorCode> {
     state.wait_journals().await;
     state.ensure_workspace(id).await
 }
@@ -380,7 +380,7 @@ pub(crate) async fn require_workspace(
 pub(crate) async fn require_session(
     state: &Arc<HostState>,
     id: &windagent_protocol::v3::SessionId,
-) -> Result<Arc<crate::actors::SessionActor>, ErrorCode> {
+) -> Result<Arc<crate::sessions::SessionActor>, ErrorCode> {
     state.wait_journals().await;
     state.ensure_session(id).await
 }

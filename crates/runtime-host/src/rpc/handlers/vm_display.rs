@@ -23,8 +23,8 @@ use windagent_protocol::v3::{
 use windagent_vm::{VmManager, VmNetworkPreset};
 
 use super::{HostContext, parse, require_session, to_value};
-use crate::actors::SessionActor;
 use crate::rpc::Router;
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::vm::VmOperationError;
 use crate::vm_display::{
@@ -535,8 +535,8 @@ async fn display_lease(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actors::WorkspaceActor;
     use crate::memory::HostPaths;
+    use crate::sessions::WorkspaceActor;
 
     async fn test_host_and_actor() -> (std::path::PathBuf, Arc<HostState>, Arc<SessionActor>) {
         let dir = std::env::temp_dir().join(format!(

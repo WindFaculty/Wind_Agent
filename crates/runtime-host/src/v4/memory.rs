@@ -19,7 +19,6 @@ use windagent_rpc::Router;
 use super::{Bridge, Result, convert, error, session};
 use crate::memory_service::resolve_scope_dir;
 use crate::memory_upkeep::list_reports_page;
-use crate::state::HostState;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<MemoryList, _, _>(|b, p| async move { list(&b, p).await });
@@ -82,7 +81,7 @@ fn not_found_entry() -> ApiError {
 
 /// The stored entry under `id` in one scope, read without marking anything seen.
 fn current_entry(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     scope: v3::MemoryScope,
     workspace_id: Option<&v3::WorkspaceId>,
     id: &str,
