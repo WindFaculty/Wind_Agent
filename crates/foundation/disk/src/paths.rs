@@ -2,12 +2,10 @@
 
 use std::fmt;
 use std::fs;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use windagent_types::{SessionId, WorkspaceId};
-
-use crate::{Result, StoreError};
 
 /// Directory that holds workspace-local state inside a workspace root.
 pub const WORKSPACE_STATE_DIR: &str = ".windagent";
@@ -202,7 +200,7 @@ pub fn employee_storage_key(employee_id: &str) -> String {
 /// Creates `<workspace>/.windagent/.gitignore` containing `*` when missing.
 ///
 /// Idempotent: an existing file is never modified.
-pub fn ensure_workspace_gitignore(workspace: &Path) -> Result<()> {
+pub fn ensure_workspace_gitignore(workspace: &Path) -> io::Result<()> {
     let state_dir = workspace.join(WORKSPACE_STATE_DIR);
     fs::create_dir_all(&state_dir)?;
     let path = state_dir.join(".gitignore");
@@ -217,7 +215,7 @@ pub fn ensure_workspace_gitignore(workspace: &Path) -> Result<()> {
             Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 
@@ -284,6 +282,18 @@ mod tests {
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
+/// Text that is not a lowercase hex SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidHash(pub String);
+
+impl fmt::Display for InvalidHash {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid sha256 hash: {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidHash {}
+
 /// Lowercase hex SHA-256 of stored bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Sha256Hex(String);
@@ -298,7 +308,7 @@ impl Sha256Hex {
         Self(text)
     }
 
-    pub fn parse(value: &str) -> Result<Self> {
+    pub fn parse(value: &str) -> Result<Self, InvalidHash> {
         let valid = value.len() == 64
             && value
                 .bytes()
@@ -306,7 +316,7 @@ impl Sha256Hex {
         if valid {
             Ok(Self(value.to_string()))
         } else {
-            Err(StoreError::InvalidHash(value.to_string()))
+            Err(InvalidHash(value.to_string()))
         }
     }
 

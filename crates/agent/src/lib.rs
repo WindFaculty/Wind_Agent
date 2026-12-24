@@ -21,7 +21,6 @@ pub mod hooks;
 pub mod item;
 pub mod loop_;
 pub mod lsp;
-pub mod memory;
 pub mod mode_gate;
 pub mod orchestration;
 pub mod plan;
@@ -71,15 +70,6 @@ pub use hooks::{
     SessionStartHookInput, StopHookInput, ToolHookRunner, UserPromptHookInput,
 };
 pub use item::{Item, PersistedToolCall, ReasoningData};
-pub use memory::{
-    ExtractionOutcome, ExtractionRunReport, MAX_INJECTED_MEMORY_TOKENS, MAX_MEMORY_FILE_TOKENS,
-    ScopeExtractionLocks, USER_INJECT_BASE_TOKENS, WORKSPACE_INJECT_BASE_TOKENS, add_entry,
-    build_prompt_memory_segment, build_prompt_memory_segment_from_dirs, delete_entry,
-    extract_session_memories, filter_memory_evidence, filter_memory_markdown, filter_memory_text,
-    find_entry_scope, has_new_user_messages, list_memories, list_scope_entries,
-    render_memory_markdown, scope_dir_from_roots, scope_memory_dir, truncate_to_tokens, undo_batch,
-    update_entry,
-};
 pub use mode_gate::{mode_gate_allows, mode_gate_check};
 pub use orchestration::{
     ORCH_COORDINATOR_TOOL_NAMES, ORCH_WORKER_TOOL_NAMES, OrchCaller, OrchWorkerCaller,
@@ -98,10 +88,12 @@ pub use session::{
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,
 };
+pub use summary::collect_summary;
 pub use summary::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 pub use tool_api::subagent::{
     AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
 };
 pub use tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
+pub use tools::memory::scope_memory_dir;
 pub use turn::{ActiveTurn, TurnOutcome, TurnRecord};
 pub use verification::{TurnVerification, VerificationEntry};

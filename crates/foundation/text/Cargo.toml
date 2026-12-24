@@ -1,0 +1,10 @@
+[package]
+name = "windagent-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Size, clipping and JSON reading of text that goes to or comes from a model."
+
+[dependencies]
+serde_json.workspace = true

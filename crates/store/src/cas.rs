@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::paths::{ProfileRoot, Sha256Hex};
+use windagent_disk::{ProfileRoot, Sha256Hex};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 

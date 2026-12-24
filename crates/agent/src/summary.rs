@@ -43,7 +43,7 @@ pub(crate) fn is_context_overflow(error: &GatewayError) -> bool {
 }
 
 /// Collects a summary from a model call, ignoring non-text events.
-pub(crate) async fn collect_summary<G>(
+pub async fn collect_summary<G>(
     gateway: &G,
     request: ModelRequest,
     cancel: &CancellationToken,

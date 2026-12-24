@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use windagent_agent::list_memories;
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::memory::{
     MemoryDelete, MemoryDeleteParams, MemoryDiffItem, MemoryEntry, MemoryList, MemoryListParams,
@@ -17,11 +16,9 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
-use crate::memory_service::resolve_scope_dir;
-use crate::memory_upkeep::list_reports_page;
 
 pub fn register(router: &mut Router<Bridge>) {
-    router.handle::<MemoryList, _, _>(|b, p| async move { list(&b, p).await });
+    router.handle::<MemoryList, _, _>(|b, p| async move { list(&b, p) });
     router.handle::<MemoryUpdate, _, _>(|b, p| async move { update(&b, p).await });
     router.handle::<MemoryDelete, _, _>(|b, p| async move { delete(&b, p).await });
     router.handle::<MemoryUndo, _, _>(|b, p| async move { undo(&b, p).await });
@@ -79,24 +76,26 @@ fn not_found_entry() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "Không tìm thấy mục ghi nhớ này.")
 }
 
-/// The stored entry under `id` in one scope, read without marking anything seen.
-fn current_entry(
-    state: &crate::sessions::Sessions,
+/// The entry as stored now, when it still has the revision the caller saw.
+fn unchanged_since(
+    bridge: &Bridge,
     scope: v3::MemoryScope,
-    workspace_id: Option<&v3::WorkspaceId>,
+    workspace: Option<&v3::WorkspaceId>,
     id: &str,
-) -> Result<Option<v3::MemoryEntry>> {
-    let user_dir = state.profile_root.memory_dir();
-    let ws_dir = match scope {
-        v3::MemoryScope::User => None,
-        v3::MemoryScope::Workspace => {
-            Some(resolve_scope_dir(state, scope, workspace_id).map_err(error::from_code)?)
-        }
-    };
-    let entries = list_memories(&user_dir, ws_dir.as_deref(), false).map_err(error::internal)?;
-    Ok(entries
-        .into_iter()
-        .find(|entry| entry.id == id && entry.scope == scope))
+    expected: SafeU64,
+) -> Result<()> {
+    let entry = bridge.state.memory.get(scope, workspace, id);
+    let entry = entry
+        .map_err(error::from_code)?
+        .ok_or_else(not_found_entry)?;
+    let revision = entry_revision(&entry);
+    if expected != revision {
+        return Err(conflict(
+            "Mục ghi nhớ đã thay đổi ở nơi khác. Đọc lại rồi thử tiếp.",
+            revision,
+        ));
+    }
+    Ok(())
 }
 
 fn scope_params(
@@ -114,84 +113,56 @@ fn scope_params(
     Ok((scope_v3, workspace_v3))
 }
 
-async fn list(bridge: &Bridge, params: MemoryListParams) -> Result<MemoryListResult> {
-    let request = v3::MemoryListParams {
-        workspace_id: v3::WorkspaceId::from(params.workspace_id.0),
-        mark_seen: params.mark_seen,
-    };
-    let result: v3::MemoryListResult = bridge.v3("memory/list", &request).await?;
+fn list(bridge: &Bridge, params: MemoryListParams) -> Result<MemoryListResult> {
+    let workspace = v3::WorkspaceId::from(params.workspace_id.0);
+    let mark_seen = params.mark_seen.unwrap_or(false);
+    let entries = bridge.state.memory.list(&workspace, mark_seen);
+    let entries = entries.map_err(error::from_code)?;
     Ok(MemoryListResult {
-        items: result.entries.into_iter().map(entry_view).collect(),
+        items: entries.into_iter().map(entry_view).collect(),
     })
 }
 
 async fn update(bridge: &Bridge, params: MemoryUpdateParams) -> Result<MemoryEntry> {
-    let (scope_v3, workspace_v3) = scope_params(params.scope, params.workspace_id)?;
-    let request = v3::MemoryUpdateParams {
-        scope: scope_v3,
-        workspace_id: workspace_v3.clone(),
-        memory_id: params.memory_id.as_ref().map(|id| id.0.clone()),
-        text: params.text,
-    };
-    if let Some(id) = params.memory_id.as_ref().map(|id| id.0.as_str()) {
+    let (scope, workspace) = scope_params(params.scope, params.workspace_id)?;
+    let workspace = workspace.as_ref();
+    let id = params.memory_id.as_ref().map(|id| id.0.as_str());
+    if let Some(id) = id {
         let Some(expected) = params.expected_revision else {
             return Err(error::invalid(
                 "expected_revision",
                 "Cần expected_revision khi sửa mục ghi nhớ.",
             ));
         };
-        let current = current_entry(&bridge.state, scope_v3, workspace_v3.as_ref(), id)?
-            .ok_or_else(not_found_entry)?;
-        let revision = entry_revision(&current);
-        if expected != revision {
-            return Err(conflict(
-                "Mục ghi nhớ đã thay đổi ở nơi khác. Đọc lại rồi thử tiếp.",
-                revision,
-            ));
-        }
+        unchanged_since(bridge, scope, workspace, id, expected)?;
     }
-    let result: v3::MemoryUpdateResult = bridge.v3("memory/update", &request).await?;
-    Ok(entry_view(result.entry))
+    let memory = &bridge.state.memory;
+    let saved = memory.save(scope, workspace, id, &params.text).await;
+    Ok(entry_view(saved.map_err(error::from_code)?))
 }
 
 async fn delete(bridge: &Bridge, params: MemoryDeleteParams) -> Result<Empty> {
-    let (scope_v3, workspace_v3) = scope_params(params.scope, params.workspace_id)?;
+    let (scope, workspace) = scope_params(params.scope, params.workspace_id)?;
+    let workspace = workspace.as_ref();
+    let id = params.memory_id.as_str();
     if let Some(expected) = params.expected_revision {
-        let current = current_entry(
-            &bridge.state,
-            scope_v3,
-            workspace_v3.as_ref(),
-            params.memory_id.as_str(),
-        )?
-        .ok_or_else(not_found_entry)?;
-        let revision = entry_revision(&current);
-        if expected != revision {
-            return Err(conflict(
-                "Mục ghi nhớ đã thay đổi ở nơi khác. Đọc lại rồi thử tiếp.",
-                revision,
-            ));
-        }
+        unchanged_since(bridge, scope, workspace, id, expected)?;
     }
-    let request = v3::MemoryDeleteParams {
-        scope: scope_v3,
-        workspace_id: workspace_v3,
-        memory_id: params.memory_id.0,
-    };
-    let _: v3::MemoryDeleteResult = bridge.v3("memory/delete", &request).await?;
+    let deleted = bridge.state.memory.delete(scope, workspace, id).await;
+    deleted.map_err(error::from_code)?;
     Ok(Empty {})
 }
 
 async fn undo(bridge: &Bridge, params: MemoryUndoParams) -> Result<MemoryUndoResult> {
-    let (scope_v3, workspace_v3) = scope_params(params.scope, params.workspace_id)?;
-    let request = v3::MemoryUndoParams {
-        scope: scope_v3,
-        workspace_id: workspace_v3,
-        batch_id: params.batch_id.0,
-    };
-    let result: v3::MemoryUndoResult = bridge.v3("memory/undo", &request).await?;
+    let (scope, workspace) = scope_params(params.scope, params.workspace_id)?;
+    let memory = &bridge.state.memory;
+    let outcome = memory
+        .undo(scope, workspace.as_ref(), &params.batch_id.0)
+        .await
+        .map_err(error::from_code)?;
     Ok(MemoryUndoResult {
-        undone: result.undone,
-        conflicts: result.conflicts.into_iter().map(MemoryId::from).collect(),
+        undone: outcome.undone,
+        conflicts: outcome.conflicts.into_iter().map(MemoryId::from).collect(),
     })
 }
 
@@ -231,12 +202,9 @@ fn upkeep_run(bridge: Arc<Bridge>, params: MemoryUpkeepRunParams) -> Result<JobA
     Ok(bridge
         .jobs
         .start::<MemoryUpkeepRun, _, _>(title, move |_| async move {
-            let request = v3::MemoryUpkeepRunParams {
-                scope: scope_v3,
-                workspace_id: workspace_v3,
-            };
-            let result: v3::MemoryUpkeepRunResult = host.v3("memory/upkeep/run", &request).await?;
-            Ok(report_view(result.report))
+            let memory = &host.state.memory;
+            let report = memory.run_upkeep(scope_v3, workspace_v3.as_ref()).await;
+            Ok(report_view(report.map_err(error::from_code)?))
         }))
 }
 
@@ -246,17 +214,19 @@ async fn upkeep_list(
 ) -> Result<MemoryUpkeepListResult> {
     let scope_v3 = params.scope.map(convert::v3_memory_scope);
     let workspace_v3 = params.workspace_id.map(|id| v3::WorkspaceId::from(id.0));
-    let page = list_reports_page(
-        &bridge.state,
-        scope_v3,
-        workspace_v3.as_ref(),
-        params.cursor.as_ref().map(|cursor| cursor.0.as_str()),
-        session::page_size(params.limit) as u64,
-    )
-    .map_err(|code| match code {
-        v3::ErrorCode::InvalidParams => session::bad_cursor(),
-        code => error::from_code(code),
-    })?;
+    let page = bridge
+        .state
+        .memory
+        .upkeep_reports(
+            scope_v3,
+            workspace_v3.as_ref(),
+            params.cursor.as_ref().map(|cursor| cursor.0.as_str()),
+            session::page_size(params.limit) as u64,
+        )
+        .map_err(|code| match code {
+            v3::ErrorCode::InvalidParams => session::bad_cursor(),
+            code => error::from_code(code),
+        })?;
     Ok(MemoryUpkeepListResult {
         items: page.items.into_iter().map(report_view).collect(),
         next_cursor: page.next_cursor.map(Cursor::from),

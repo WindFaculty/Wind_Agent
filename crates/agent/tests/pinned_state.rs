@@ -106,7 +106,8 @@ fn compaction(covers_until_seq: u64) -> CompactionRecord {
 #[ignore = "run explicitly with --ignored --nocapture"]
 fn long_session_costs() {
     use std::time::Instant;
-    use windagent_agent::{plan::parse_tasks_md, render_memory_markdown};
+    use windagent_agent::plan::parse_tasks_md;
+    use windagent_memory::render_memory_markdown;
     use windagent_memory_api::{MemoryEntry, MemoryScope, MemorySource};
     use windagent_types::SafeU64;
 

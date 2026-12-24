@@ -21,8 +21,8 @@ use tokio::time::Instant;
 use windagent_redaction::redact_secrets;
 
 use crate::eventlog::now_ms;
-use crate::paths::ProfileRoot;
 use crate::{Result, StoreError};
+use windagent_disk::ProfileRoot;
 
 pub const AUDIT_SCHEMA_VERSION: u8 = 1;
 pub const AUDIT_BATCH_EVENTS: usize = 64;

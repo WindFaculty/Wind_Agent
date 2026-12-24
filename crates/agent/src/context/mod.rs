@@ -7,6 +7,7 @@ use windagent_agent_api::ContextSettings;
 use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
+pub use windagent_text::estimate_tokens;
 use windagent_types::{CallId, ContentRef, ModelRef, SafeU64, TurnId};
 use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
@@ -623,12 +624,6 @@ pub const PINNED_RENDER_MAX_CHARS_AUTONOMOUS: usize = 12_000;
 const MIN_MASK_BYTES: usize = 512;
 /// Mục bảo vệ: review findings được pin tối đa chừng này ký tự.
 const PINNED_REVIEW_MAX_CHARS: usize = 1_500;
-
-/// `ceil(utf8_bytes / 3.5)`.
-#[must_use]
-pub fn estimate_tokens(bytes: u64) -> u64 {
-    bytes.saturating_mul(2).saturating_add(6) / 7
-}
 
 /// [`estimate_tokens`], hoặc `ceil(utf8_bytes / 2.89)` khi `dense`.
 #[must_use]

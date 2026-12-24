@@ -10,6 +10,10 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+windagent-clock.workspace = true
+windagent-disk.workspace = true
+windagent-memory.workspace = true
+windagent-text.workspace = true
 axum = { workspace = true, features = ["ws"] }
 async-tungstenite.workspace = true
 flate2.workspace = true

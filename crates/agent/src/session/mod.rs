@@ -1905,13 +1905,20 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
+            let dir = |scope| crate::tools::memory::scope_memory_dir(self.workspace(), scope);
+            let user_dir = dir(windagent_memory_api::MemoryScope::User);
+            let workspace_dir = dir(windagent_memory_api::MemoryScope::Workspace);
             if policy.memory_relevance {
                 let query = crate::context::pinned_task(items)
                     .map(|(_, task)| task)
                     .unwrap_or_default();
-                crate::memory::build_prompt_memory_segment_relevant(self.workspace(), &query)
+                windagent_memory::build_prompt_memory_segment_relevant_from_dirs(
+                    &user_dir,
+                    &workspace_dir,
+                    &query,
+                )
             } else {
-                crate::memory::build_prompt_memory_segment(self.workspace())
+                windagent_memory::build_prompt_memory_segment_from_dirs(&user_dir, &workspace_dir)
             }
         } else {
             None
@@ -7571,7 +7578,7 @@ mod tests {
     #[tokio::test]
     async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
         let (dir, workspace) = test_workspace();
-        let ws_mem = crate::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
+        let ws_mem = crate::tools::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
         std::fs::create_dir_all(&ws_mem).expect("mem dir");
         std::fs::write(
             ws_mem.join("MEMORY.md"),
