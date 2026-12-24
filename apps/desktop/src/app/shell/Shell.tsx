@@ -19,12 +19,12 @@ import { StatusBar } from "./StatusBar";
 import { openNotification } from "./target";
 import { TopBar } from "./TopBar";
 
-const PAGES: Record<PageId, (workspaceId: string) => ReactNode> = {
+/** Pages about a project. The Gateway serves them all, so it opens without one. */
+const PROJECT_PAGES: Record<Exclude<PageId, "gateway">, (workspaceId: string) => ReactNode> = {
   files: (workspaceId) => <FilesPage key={workspaceId} workspaceId={workspaceId} />,
   agent: (workspaceId) => <AgentPage workspaceId={workspaceId} />,
   manage: (workspaceId) => <ManagePage workspaceId={workspaceId} />,
   machines: (workspaceId) => <MachinesPage workspaceId={workspaceId} />,
-  gateway: () => <GatewayPage />,
 };
 
 export function Shell() {
@@ -49,8 +49,10 @@ export function Shell() {
         />
         <Rail />
         <main className={css.main}>
-          {workspace ? (
-            PAGES[page](workspace.workspace_id)
+          {page === "gateway" ? (
+            <GatewayPage />
+          ) : workspace ? (
+            PROJECT_PAGES[page](workspace.workspace_id)
           ) : (
             <Pane>
               <Empty>

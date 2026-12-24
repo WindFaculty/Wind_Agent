@@ -274,6 +274,11 @@
             <p>Mỗi hồ sơ chỉ chạy một host. Host thứ hai trên cùng hồ sơ chờ 10 giây rồi dừng.</p>
           </section>
 
+          <section id="du-lieu-moi">
+            <h2>Hội thoại và lịch chạy trống sau khi cập nhật</h2>
+            <p>Từ bản lưu dữ liệu trong <code>data-v4/</code>, app không đọc hội thoại, kế hoạch, lịch chạy, ghi chú trên tệp và số liệu Gateway của bản trước. Lịch chạy cần tạo lại. Dự án đã mở, cài đặt và khóa API giữ nguyên. Tệp của bản trước vẫn nằm trong hồ sơ, app không sửa và không xóa.</p>
+          </section>
+
           <section id="log">
             <h2>Đọc log</h2>
             <p>Log là JSONL, tối đa 256 KiB, chỉ chứa metadata có cấu trúc: event, PID, version, thời gian handshake, correlation ID và mã lỗi. Không có nội dung người dùng hay credential.</p>
@@ -293,6 +298,7 @@
       <h2 id="toc-title">Trên trang này</h2>
       <ul>
         <li><a href="#ma-loi">Mã lỗi và cách xử lý</a></li>
+        <li><a href="#du-lieu-moi">Hội thoại và lịch chạy trống sau khi cập nhật</a></li>
         <li><a href="#log">Đọc log</a></li>
       </ul>
     </aside>

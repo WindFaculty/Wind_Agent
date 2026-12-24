@@ -20,6 +20,21 @@ describe("Khung ứng dụng, Cài đặt và Trợ lý ảo", () => {
       });
     }));
 
+  test("15. Chưa có dự án: Gateway vẫn dùng được, trang khác chỉ cách mở dự án", () =>
+    runCase(
+      "shell-no-project",
+      async (page) => {
+        await page.step("Trang Agent chỉ cách mở dự án", () => page.waitText("Chưa có dự án nào."));
+        await page.step("Trang Gateway mở được tab Provider", async () => {
+          await page.goPage("Gateway");
+          const gateway: Query = { role: "region", name: "Gateway" };
+          await page.click({ role: "button", name: "Provider", within: gateway });
+          await page.waitElement({ role: "button", name: "Thêm provider", within: gateway });
+        });
+      },
+      "/?kich-ban=empty",
+    ));
+
   test("11. Cài đặt có đủ các mục, đổi công tắc rồi tải lại app vẫn mở được", () =>
     runCase("settings-skills-mcp-reload", async (page) => {
       const dialog: Query = { role: "dialog", name: "Cài đặt" };

@@ -461,6 +461,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Bấm thông báo thì mở đúng trang.</li>
   <li>Thoát khi có việc đang chạy thì hỏi lại; thoát xong không còn host nào.</li>
 </ul>
+<p><strong>Dữ liệu mới của backend</strong> (<code>data-v4/</code>) đã thử trên host thật tại <code>3c9048d3</code>, hồ sơ có tệp của bản cũ: dự án đã mở vẫn còn, hội thoại và lịch chạy trống; khi chưa có dự án thì app chỉ cách mở; hội thoại nhớ từ trước được báo là không còn; hội thoại mới gửi và trả lời được; tệp của bản cũ giữ nguyên. Trang Gateway mở được khi chưa có dự án.</p>
 <p><strong>Chưa thử</strong>: kéo thả model, micro, màn hình máy ảo và hộp chọn thư mục trong bản đóng gói; thông báo Windows hiện trên màn hình thật.</p>
 <p><strong>Xong khi</strong></p>
 <ul>
@@ -497,7 +498,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
     <tbody>
       <tr><th scope="row">Unit</th><td>Áp dụng sự kiện, gom hoạt động, đọc Markdown, luật tầng</td><td><code>bun run test</code> trong <code>apps/desktop</code></td></tr>
       <tr><th scope="row">Functional</th><td>Dữ liệu trực tiếp chạy qua SDK thật và host giả, gồm cả mất kết nối</td><td>Cùng lệnh trên</td></tr>
-      <tr><th scope="row">E2E trên host giả</th><td>14 ca bấm qua năm trang, Cài đặt và trợ lý trong trình duyệt ẩn, trên bản build. Gồm phím Enter khi bộ gõ đang ghép chữ, xem phần cũ của hội thoại dài, đính kèm ảnh</td><td><code>bun run e2e</code> trong <code>apps/desktop</code>, khoảng 1 phút. Cần Chrome hoặc Edge</td></tr>
+      <tr><th scope="row">E2E trên host giả</th><td>15 ca bấm qua năm trang, Cài đặt và trợ lý trong trình duyệt ẩn, trên bản build. Gồm lúc chưa có dự án, phím Enter khi bộ gõ đang ghép chữ, xem phần cũ của hội thoại dài, đính kèm ảnh</td><td><code>bun run e2e</code> trong <code>apps/desktop</code>, khoảng 1 phút. Cần Chrome hoặc Edge</td></tr>
       <tr><th scope="row">Bản đóng gói</th><td>Năm trang hiện ra, một host, đóng về khay, mở lại, thoát hẳn, nhật ký không có lỗi</td><td><code>bun run smoke</code>, khoảng 10 giây, xem <a data-ref="DOC-GUIDE-002" href="../guides/build-and-release.html#smoke">hướng dẫn build</a></td></tr>
       <tr><th scope="row">E2E trên host thật</th><td>Tiêu chí «Xong khi» của từng trang</td><td>Nhóm hội thoại: đã chạy bằng script ngoài, xem UI1. Nhóm khác: khi method tương ứng của BE2 xong</td></tr>
     </tbody>
