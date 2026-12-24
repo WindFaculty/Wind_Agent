@@ -26,13 +26,13 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use windagent_agent::vm_exec::VmExecRequest;
-use windagent_protocol::Profile;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::{SessionActor, WorkspaceActor};
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+use windagent_types::Profile;
 use windagent_types::{ModelRef, SafeU64, SessionId, ToolCallId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{VmExecState, VmNetworkPreset, VmSettings};

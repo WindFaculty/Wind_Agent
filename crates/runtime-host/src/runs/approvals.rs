@@ -2,15 +2,16 @@
 
 use std::sync::Arc;
 
-use windagent_types::RunState;
+use windagent_run_api::ApprovalsChangedNotification;
+use windagent_types::{RunState, SafeU64};
 
 use super::Runs;
 
 /// Emits `approvals/changed` with the current pending count.
 pub(crate) async fn emit_approvals_changed(state: &Arc<Runs>) {
-    let Some(notifier) = state.notifier() else {
+    if !state.events.has_listener() {
         return;
-    };
+    }
     let count = state
         .work
         .list_runs(None, None, Some(RunState::NeedsApproval), 10_000)
@@ -29,11 +30,13 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<Runs>) {
         .work
         .with_conn(crate::work::orchestration::count_pending_orch_approvals)
         .unwrap_or(0);
-    notifier
-        .notify_approvals_changed(
-            count
-                .saturating_add(company_count)
-                .saturating_add(orch_count),
-        )
+    let pending = count
+        .saturating_add(company_count)
+        .saturating_add(orch_count);
+    state
+        .events
+        .emit(ApprovalsChangedNotification {
+            pending_count: SafeU64::saturating(pending),
+        })
         .await;
 }

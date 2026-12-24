@@ -10,9 +10,9 @@ use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 use windagent_policy::GitGuard;
 use windagent_scm::ai::{CatalogChoice, git_guard_paths};
-use windagent_scm::{GitError, ModelCall, ModelFailure, ScmConfig, ScmHost};
+use windagent_scm::{ModelCall, ScmConfig, ScmHost};
 use windagent_setting_api::HostSettings;
-use windagent_types::{ErrorCode, ModelRef};
+use windagent_types::{ErrorCode, Failure, ModelRef};
 
 use crate::base::Base;
 use crate::models::Models;
@@ -58,7 +58,7 @@ impl ScmHost for Models {
         &'a self,
         call: ModelCall,
         cancel: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, ModelFailure>> {
+    ) -> BoxFuture<'a, Result<String, Failure>> {
         Box::pin(async move {
             let request = ModelRequest {
                 call_id: windagent_types::CallId::from(format!("git-ai-{}", uuid::Uuid::new_v4())),
@@ -96,7 +96,7 @@ impl ScmHost for Models {
                     GatewayError::Cancelled => "Đã huỷ gọi model.".to_string(),
                     other => format!("Model Git AI lỗi: {other}"),
                 };
-                ModelFailure { code, message }
+                Failure::new(code, message)
             })
         })
     }
@@ -111,7 +111,7 @@ pub(crate) fn git_timeout_s(state: &Base) -> u64 {
         .clamp(1, 1800)
 }
 
-pub(crate) fn require_git_ai_enabled(settings: &HostSettings) -> Result<(), GitError> {
+pub(crate) fn require_git_ai_enabled(settings: &HostSettings) -> Result<(), Failure> {
     windagent_scm::ai::require_git_ai_enabled(&config_from(settings))
 }
 
@@ -119,7 +119,7 @@ pub(crate) async fn resolve_git_ai_model(
     state: &Models,
     settings: &HostSettings,
     explicit: Option<&ModelRef>,
-) -> Result<ModelRef, GitError> {
+) -> Result<ModelRef, Failure> {
     windagent_scm::ai::resolve_git_ai_model(state, &config_from(settings), explicit).await
 }
 
@@ -152,12 +152,10 @@ pub(crate) async fn apply_git_guard(
 pub(crate) mod ops {
     use std::sync::Arc;
 
-    use windagent_scm::{
-        CiFailures, CiLog, Commit, Continue, GeneratedCommit, GeneratedPr, GitError,
-    };
+    use windagent_scm::{CiFailures, CiLog, Commit, Continue, GeneratedCommit, GeneratedPr};
     use windagent_scm::{Push, Scm, Status, ai, ci};
     use windagent_scm_api::GitPushMode;
-    use windagent_types::ModelRef;
+    use windagent_types::{Failure, ModelRef};
     use windagent_workspace::Workspace;
 
     use super::{Base, Models, git_timeout_s};
@@ -178,7 +176,7 @@ pub(crate) mod ops {
         base: &Base,
         workspace: &Arc<Workspace>,
         message: &str,
-    ) -> Result<Commit, GitError> {
+    ) -> Result<Commit, Failure> {
         let timeout_s = git_timeout_s(base);
         windagent_scm::commit(service, workspace.display_root(), message, timeout_s).await
     }
@@ -189,7 +187,7 @@ pub(crate) mod ops {
         workspace: &Arc<Workspace>,
         mode: GitPushMode,
         confirm: bool,
-    ) -> Result<Push, GitError> {
+    ) -> Result<Push, Failure> {
         let timeout_s = git_timeout_s(base);
         windagent_scm::push(service, workspace.display_root(), mode, confirm, timeout_s).await
     }
@@ -198,7 +196,7 @@ pub(crate) mod ops {
         service: &Scm,
         base: &Base,
         workspace: &Arc<Workspace>,
-    ) -> Result<Continue, GitError> {
+    ) -> Result<Continue, Failure> {
         let timeout_s = git_timeout_s(base);
         windagent_scm::continue_operation(
             service,
@@ -214,7 +212,7 @@ pub(crate) mod ops {
         workspace: &Arc<Workspace>,
         template: Option<String>,
         model_ref: Option<&ModelRef>,
-    ) -> Result<GeneratedCommit, GitError> {
+    ) -> Result<GeneratedCommit, Failure> {
         ai::generate_commit(models, workspace.display_root(), template, model_ref).await
     }
 
@@ -226,7 +224,7 @@ pub(crate) mod ops {
         current_body: Option<String>,
         template: Option<String>,
         model_ref: Option<&ModelRef>,
-    ) -> Result<GeneratedPr, GitError> {
+    ) -> Result<GeneratedPr, Failure> {
         ai::generate_pr(
             models,
             workspace.display_root(),
@@ -255,7 +253,7 @@ pub(crate) mod ops {
         base: &Base,
         workspace: &Arc<Workspace>,
         run_id: &str,
-    ) -> Result<CiLog, GitError> {
+    ) -> Result<CiLog, Failure> {
         let timeout_s = git_timeout_s(base);
         ci::ci_log(workspace.display_root(), run_id, timeout_s).await
     }

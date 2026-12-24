@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use windagent_types::{
-    ChangeSetId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
+    ChangeSetId, Event, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
     SafeU64, SessionId, optional,
 };
 
@@ -327,3 +327,13 @@ pub struct OrchMessageReplyParams {
     )]
     pub decision: Option<OrchApprovalDecision>,
 }
+
+/// Host-to-UI notification: an orchestration run changed (DOC-AUTO-004 PH02).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchUpdateNotification {
+    pub run_id: OrchRunId,
+    pub change: OrchChange,
+}
+
+impl Event for OrchUpdateNotification {}

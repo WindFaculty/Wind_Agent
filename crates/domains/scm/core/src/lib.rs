@@ -11,7 +11,7 @@ mod service;
 pub mod template;
 pub mod types;
 
-pub use host::{ModelCall, ModelFailure, ScmConfig, ScmHost};
+pub use host::{ModelCall, ScmConfig, ScmHost};
 pub use repo::{CommandResult, RunStatus};
 pub use service::*;
 pub use types::*;

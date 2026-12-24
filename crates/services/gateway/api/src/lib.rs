@@ -5,6 +5,7 @@
 mod budgets;
 mod common;
 mod credentials;
+mod event;
 mod failure;
 mod models;
 mod notification;
@@ -14,6 +15,7 @@ mod usage;
 pub use budgets::*;
 pub use common::*;
 pub use credentials::*;
+pub use event::*;
 pub use failure::*;
 pub use models::*;
 pub use notification::*;

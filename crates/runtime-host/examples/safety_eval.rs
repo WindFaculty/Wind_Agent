@@ -16,12 +16,12 @@ use windagent_policy::{
     evaluate, is_protected_path, is_secret_path,
 };
 use windagent_policy_api::SafetyBackend;
-use windagent_protocol::Profile;
 use windagent_runtime_host::base::settings::load_settings;
 use windagent_runtime_host::budget::HostBudgetLedger;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::safety::describe;
 use windagent_store::ProfileRoot;
+use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId};
 
 const THRESHOLDS: [f64; 6] = [0.05, 0.1, 0.15, 0.2, 0.3, 0.5];

@@ -32,6 +32,11 @@ impl Client {
     }
 
     pub fn reply(&mut self, method: &str, params: Value) -> Value {
+        self.reply_within(method, params, Duration::from_secs(60))
+    }
+
+    /// For work that takes minutes, such as the first boot of a machine.
+    pub fn reply_within(&mut self, method: &str, params: Value, limit: Duration) -> Value {
         let id = self.next_id;
         self.next_id += 1;
         self.host.send(&json!({
@@ -39,7 +44,7 @@ impl Client {
             "request_id": format!("r{id}"),
         }));
         self.host
-            .wait_for(Duration::from_secs(60), |message| message["id"] == id)
+            .wait_for(limit, |message| message["id"] == id)
             .unwrap_or_else(|| panic!("no reply to {method}"))
     }
 

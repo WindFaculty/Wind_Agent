@@ -8,9 +8,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
-use windagent_protocol::{
-    ErrorCode, Profile, RuntimeEvent, TaskSnapshot, TaskState, redaction::redact_secrets,
-};
+use windagent_protocol::{ErrorCode, RuntimeEvent, TaskSnapshot, TaskState};
+use windagent_redaction::redact_secrets;
+use windagent_types::Profile;
 
 const MAX_STORE_JSONL_BYTES: u64 = 512 * 1024;
 

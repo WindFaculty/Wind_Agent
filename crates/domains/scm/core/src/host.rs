@@ -3,7 +3,7 @@
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_scm_api::GitAiSettings;
-use windagent_types::{ErrorCode, ModelRef};
+use windagent_types::{ErrorCode, Failure, ModelRef};
 
 use crate::ai::CatalogChoice;
 
@@ -26,13 +26,6 @@ pub struct ModelCall {
     pub background: bool,
 }
 
-/// A model call failure, already mapped by the host.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelFailure {
-    pub code: ErrorCode,
-    pub message: String,
-}
-
 pub trait ScmHost: Send + Sync + 'static {
     fn config(&self) -> ScmConfig;
 
@@ -44,5 +37,5 @@ pub trait ScmHost: Send + Sync + 'static {
         &'a self,
         call: ModelCall,
         cancel: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, ModelFailure>>;
+    ) -> BoxFuture<'a, Result<String, Failure>>;
 }

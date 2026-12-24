@@ -6,7 +6,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_agent_api::WebSearchSettings;
+use windagent_agent_api::{GuiStep, WebSearchSettings};
 use windagent_desktop_api::BrowserSettings;
 use windagent_gateway::search::BrowserSearchBackend;
 use windagent_gateway::{CredentialSource, DecisionClient, Gateway};
@@ -16,6 +16,7 @@ use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace_api::ChangeSource;
 
 use crate::error::SessionError;
+use crate::gui_screen::GuiScreen;
 use crate::item::Item;
 use crate::plan::ProposedPlanRecord;
 
@@ -122,9 +123,19 @@ pub trait ToolServices {
     fn web_search_settings(&self) -> Option<WebSearchSettings>;
     fn gui_driver(&self) -> Option<(String, String)>;
     fn gui_input_blocked(&self) -> Option<String>;
+    /// What the GUI tools last read of the desktop.
+    fn gui_screen(&self) -> &std::sync::Mutex<GuiScreen>;
+    /// Who keeps the log of what was done on the desktop.
+    fn gui_recorder(&self) -> Option<Arc<dyn GuiRecorder>>;
     fn company_review_service(
         &self,
     ) -> Result<Option<Arc<dyn crate::company_review::CompanyReviewService>>, SessionError>;
+}
+
+/// Keeps the log of what the agent did on a desktop.
+pub trait GuiRecorder: Send + Sync {
+    /// Must return at once; called on the async runtime.
+    fn record(&self, step: GuiStep);
 }
 
 /// Aggregate of every narrow session view a tool context can expose.

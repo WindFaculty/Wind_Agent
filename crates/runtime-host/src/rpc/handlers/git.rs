@@ -22,7 +22,7 @@ use crate::git_sessions;
 use crate::ports::scm::ops;
 use crate::rpc::Router;
 use crate::sessions::WorkspaceActor;
-use windagent_scm::GitError;
+use windagent_types::Failure;
 
 pub(crate) fn register(router: &mut Router) {
     router.register_detailed(GIT_STATUS, "workspace", |ctx, params| {
@@ -60,22 +60,26 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-fn to_rpc(error: GitError) -> RpcError {
+fn to_rpc(error: Failure) -> RpcError {
     let code = error.code;
     RpcError {
         code: code.rpc_code(),
-        message: error.message,
+        message: error.message.into(),
         data: code,
     }
 }
 
 fn parse_git<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
-    serde_json::from_value(params)
-        .map_err(|error| to_rpc(GitError::invalid(format!("Tham số không hợp lệ: {error}"))))
+    serde_json::from_value(params).map_err(|error| {
+        to_rpc(Failure::new(
+            ErrorCode::InvalidParams,
+            format!("Tham số không hợp lệ: {error}"),
+        ))
+    })
 }
 
 fn to_json<T: Serialize>(value: T) -> Result<Value, RpcError> {
-    serde_json::to_value(value).map_err(|_| to_rpc(GitError::from(ErrorCode::Internal)))
+    serde_json::to_value(value).map_err(|_| to_rpc(Failure::from(ErrorCode::Internal)))
 }
 
 async fn workspace(
@@ -84,7 +88,7 @@ async fn workspace(
 ) -> Result<Arc<WorkspaceActor>, RpcError> {
     require_workspace(state, workspace_id)
         .await
-        .map_err(|code| to_rpc(GitError::from(code)))
+        .map_err(|code| to_rpc(Failure::from(code)))
 }
 
 async fn status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {

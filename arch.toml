@@ -73,7 +73,6 @@ windagent-guest-runtime = [
   "windagent-workspace",
 ]
 windagent-guestd = ["windagent-guestd-proto"]
-windagent-guestd-proto = []
 windagent-policy = []
 windagent-protocol = []
 windagent-runtime-host = [
@@ -103,5 +102,4 @@ windagent-runtime-host = [
   "windagent-workspace",
 ]
 windagent-store = []
-windagent-vm = []
 windagent-workspace = ["windagent-platform", "windagent-store"]

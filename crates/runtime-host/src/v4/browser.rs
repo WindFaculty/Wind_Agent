@@ -7,11 +7,11 @@ use windagent_api_v4::ns::browser::{
     BrowserEvent, BrowserProfileOpen, BrowserResume, BrowserRun, BrowserRunParams, BrowserStatus,
     BrowserStatusResult, BrowserStop, BrowserTakeover, BrowserTopic,
 };
+use windagent_events::AnyEvent;
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 
 /// Titles of browser runs, kept from their updates so a status snapshot and an
 /// event describe a run the same way. Updated only together with the event.
@@ -55,8 +55,8 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// After the browser manager: publishes each run change as the whole run.
-pub fn project(bridge: &Bridge, event: &HostEvent) {
-    let HostEvent::Browser(update) = event else {
+pub fn project(bridge: &Bridge, event: &AnyEvent) {
+    let Some(update) = event.get::<v3::BrowserUpdate>() else {
         return;
     };
     let run = BrowserRun {

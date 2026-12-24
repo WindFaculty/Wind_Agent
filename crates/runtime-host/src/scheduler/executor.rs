@@ -29,7 +29,7 @@ use windagent_policy::{
     classify_ip, is_protected_path, is_secret_path,
 };
 use windagent_policy_api::PermissionCategory;
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};

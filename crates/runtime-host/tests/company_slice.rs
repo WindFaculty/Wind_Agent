@@ -98,6 +98,7 @@ fn company_start_refuses_without_background_budget() {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -193,6 +194,7 @@ fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -292,6 +294,7 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let params = CompanyStartParams {
@@ -397,6 +400,7 @@ fn started_scheduler() -> (Arc<Scheduler>, tempfile::TempDir, GoalId) {
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
+        windagent_events::Events::default(),
     )
     .unwrap();
     let goal_id = scheduler

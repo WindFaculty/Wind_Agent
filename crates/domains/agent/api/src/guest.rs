@@ -37,6 +37,7 @@ pub const NOTIFY_SESSION_UPDATE: &str = "session/update";
 pub const NOTIFY_WORKSPACE_UPDATE: &str = "workspace/update";
 pub const NOTIFY_RUNTIME_NOTICE: &str = "runtime/notice";
 pub const NOTIFY_CHANGES_CHUNK: &str = "changes/chunk";
+pub const NOTIFY_ACTIVITY: &str = "activity/add";
 
 /// Giới hạn kích thước tối đa (16 MiB) của một tệp được gửi kèm nội dung qua `changes/export`.
 pub const GUEST_EXPORT_MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -312,6 +313,20 @@ pub enum GuestNoticeLevel {
 pub struct GuestRuntimeNotice {
     pub level: GuestNoticeLevel,
     pub message: String,
+}
+
+/// Thông báo `activity/add`: một việc agent vừa làm xong trong guest, để host
+/// ghi vào nhật ký của máy. Không nằm trong journal vì ảnh màn hình quá lớn để
+/// giữ và gửi lại; việc làm xong lúc host vắng mặt thì nhật ký không có.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum GuestActivity {
+    Gui(crate::GuiStep),
+    /// Bản ghi audit của một lệnh, đã che bí mật.
+    Command {
+        ts: SafeU64,
+        record: serde_json::Value,
+    },
 }
 
 /// Một bản ghi sự kiện lưu trong journal của `guest-runtime` và trả về qua

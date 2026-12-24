@@ -1,14 +1,14 @@
 //! What every part of the host stands on: the profile folder, settings, logs,
-//! the index and the stream of notifications.
+//! the index and the events.
 //!
 //! Nothing here knows a domain. A function that needs only these takes
 //! `&Base`; callers holding a wider state pass it as is, because each layer
 //! dereferences to the one below (`HostState` → `Models` → `Base`).
 
 pub mod clock;
+pub mod events;
 pub mod index;
 pub mod log;
-pub mod notify;
 pub mod settings;
 
 use std::io;
@@ -16,13 +16,13 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::Profile;
+use windagent_events::Events;
 use windagent_setting_api::HostSettings;
 use windagent_store::{AuditLog, ObjectStore, ProfileRoot};
+use windagent_types::Profile;
 
 use self::index::IndexHandle;
 use self::log::HostLog;
-use self::notify::Notifier;
 use self::settings::default_settings;
 use crate::memory::HostPaths;
 use crate::work::WorkStore;
@@ -42,7 +42,7 @@ pub struct Base {
     pub work: Arc<WorkStore>,
     pub log: Arc<HostLog>,
     pub shutdown: CancellationToken,
-    notifier: RwLock<Option<Notifier>>,
+    pub events: Events,
 }
 
 impl Base {
@@ -78,20 +78,10 @@ impl Base {
             index: Arc::new(IndexHandle::default()),
             log: Arc::new(HostLog::new(profile_root.logs_dir())),
             shutdown: CancellationToken::new(),
-            notifier: RwLock::new(None),
+            events: Events::default(),
             paths,
             profile_root,
         }))
-    }
-
-    pub(crate) fn set_notifier(&self, notifier: Notifier) {
-        if let Ok(mut slot) = self.notifier.write() {
-            *slot = Some(notifier);
-        }
-    }
-
-    pub fn notifier(&self) -> Option<crate::base::notify::Notifier> {
-        self.notifier.read().ok().and_then(|slot| slot.clone())
     }
 
     pub fn settings_snapshot(&self) -> HostSettings {
@@ -99,21 +89,5 @@ impl Base {
             .read()
             .map(|settings| settings.clone())
             .unwrap_or_else(|_| default_settings())
-    }
-
-    pub(crate) async fn notify_host_update(&self, update: windagent_protocol::v3::HostUpdate) {
-        if let Some(notifier) = self.notifier() {
-            notifier.notify_host(update).await;
-        }
-    }
-
-    pub(crate) async fn notify_notice(
-        &self,
-        level: self::notify::HostNoticeLevel,
-        message: impl Into<String>,
-    ) {
-        if let Some(notifier) = self.notifier() {
-            notifier.notify_notice(level, message);
-        }
     }
 }

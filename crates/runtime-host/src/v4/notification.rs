@@ -13,18 +13,20 @@ use windagent_api_v4::ns::notification::{
 };
 use windagent_api_v4::ns::turn::TurnState;
 use windagent_api_v4::value::Cursor;
+use windagent_events::AnyEvent;
+use windagent_gateway_api::UsageRecorded;
 use windagent_notification::{
     Change, Error, Level, ListQuery, NewNotification, Notification, NotificationStore, Settings,
     Target,
 };
 use windagent_protocol::v3::{
-    ApiCallLogEntry, HostUpdate, OrchChange, OrchDispatch, OrchDispatchState, OrchRunId,
-    OrchTaskState, RunState, RunsChangedNotification, SessionId, SessionUpdate,
+    ApiCallLogEntry, OrchChange, OrchDispatch, OrchDispatchState, OrchRunId, OrchTaskState,
+    OrchUpdateNotification, RunState, RunsChangedNotification, SessionId, SessionUpdate,
+    SessionUpdateNotification,
 };
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, session};
-use crate::base::notify::HostEvent;
 use crate::orchestration::outcome;
 
 /// Longer texts are cut: the row is a pointer, not the thing itself.
@@ -62,25 +64,25 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// After the session and approval projections: it reads what they made.
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Session(notification) => {
-            if let SessionUpdate::TurnCompleted { turn_id, .. } = &notification.update {
-                turn_ended(bridge, &notification.session_id, turn_id.as_str()).await;
-            }
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if let Some(notification) = event.get::<SessionUpdateNotification>() {
+        if let SessionUpdate::TurnCompleted { turn_id, .. } = &notification.update {
+            turn_ended(bridge, &notification.session_id, turn_id.as_str()).await;
         }
-        HostEvent::Orchestration(update) => match &update.change {
+    } else if let Some(update) = event.get::<OrchUpdateNotification>() {
+        match &update.change {
             OrchChange::DispatchUpserted { dispatch } => worker_changed(bridge, dispatch),
             OrchChange::TaskUpserted { task } if finished(task.state) => {
                 plan_advanced(bridge, &update.run_id);
             }
             _ => {}
-        },
-        HostEvent::Host(HostUpdate::UsageRecorded { call_id }) => {
-            provider_ended(bridge, call_id);
         }
-        HostEvent::Runs(change) => run_changed(bridge, change),
-        _ => {}
+    } else if let Some(recorded) = event.get::<UsageRecorded>() {
+        if recorded.is_final {
+            provider_ended(bridge, &recorded.call_id);
+        }
+    } else if let Some(change) = event.get::<RunsChangedNotification>() {
+        run_changed(bridge, change);
     }
 }
 

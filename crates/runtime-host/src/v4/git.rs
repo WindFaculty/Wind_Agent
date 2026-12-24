@@ -21,7 +21,7 @@ use super::{Bridge, Result, convert, error};
 use crate::git_sessions;
 use crate::ports::scm::ops;
 use crate::sessions::WorkspaceActor;
-use windagent_scm::GitError;
+use windagent_types::Failure;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<GitStatus, _, _>(|bridge, params| async move { status(&bridge, params).await });
@@ -106,11 +106,11 @@ fn ai_session(result: windagent_scm::types::AiSession) -> GitAiSessionResult {
     }
 }
 
-fn git_error(failure: GitError) -> ApiError {
+fn git_error(failure: Failure) -> ApiError {
     let code = failure.code;
     error::from_v3(v3::RpcError {
         code: code.rpc_code(),
-        message: failure.message,
+        message: failure.message.into(),
         data: code,
     })
 }

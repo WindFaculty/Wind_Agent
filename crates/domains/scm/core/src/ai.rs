@@ -1,16 +1,15 @@
 //! AI-assisted Git sessions and text generation (TASK-ORCH-019).
-#![allow(clippy::result_large_err)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use windagent_types::{ErrorCode, ModelRef};
+use windagent_types::{ErrorCode, Failure, ModelRef};
 
-use crate::GitError;
 use crate::exec::{self, truncate_middle};
 use crate::host::{ModelCall, ScmConfig, ScmHost};
+use crate::service::{internal, invalid};
 use crate::template::{linked_issue_from_branch, render_template};
 use crate::types::{GeneratedCommit, GeneratedPr};
 
@@ -43,7 +42,7 @@ pub fn select_default_git_model(
     default_model: Option<&ModelRef>,
     choices: &[CatalogChoice],
     disabled: &[ModelRef],
-) -> Result<ModelRef, GitError> {
+) -> Result<ModelRef, Failure> {
     let eligible: Vec<&CatalogChoice> = choices
         .iter()
         .filter(|choice| (choice.free || choice.local) && !is_disabled(&choice.model, disabled))
@@ -75,24 +74,22 @@ pub fn select_default_git_model(
     sorted
         .first()
         .map(|choice| choice.model.clone())
-        .ok_or_else(|| {
-            GitError::invalid("Không có model miễn phí hoặc cục bộ khả dụng cho thao tác Git AI.")
-        })
+        .ok_or_else(|| invalid("Không có model miễn phí hoặc cục bộ khả dụng cho thao tác Git AI."))
 }
 
 async fn validate_git_ai_model(
     host: &dyn ScmHost,
     model: &ModelRef,
     disabled: &[ModelRef],
-) -> Result<(), GitError> {
+) -> Result<(), Failure> {
     if is_disabled(model, disabled) {
-        return Err(GitError::invalid(format!(
+        return Err(invalid(format!(
             "Model {}/{} đang bị tắt trong settings.",
             model.provider_id, model.model_id
         )));
     }
     host.validate_model(model).await.map_err(|code| {
-        GitError::new(
+        Failure::new(
             code,
             format!(
                 "Model {}/{} không có trong catalog.",
@@ -109,7 +106,7 @@ pub async fn resolve_git_ai_model(
     host: &dyn ScmHost,
     config: &ScmConfig,
     explicit: Option<&ModelRef>,
-) -> Result<ModelRef, GitError> {
+) -> Result<ModelRef, Failure> {
     if let Some(model) = explicit {
         validate_git_ai_model(host, model, &config.disabled_models).await?;
         return Ok(model.clone());
@@ -126,9 +123,9 @@ pub async fn resolve_git_ai_model(
     )
 }
 
-pub fn require_git_ai_enabled(config: &ScmConfig) -> Result<(), GitError> {
+pub fn require_git_ai_enabled(config: &ScmConfig) -> Result<(), Failure> {
     if !config.git_ai.enabled {
-        return Err(GitError::new(
+        return Err(Failure::new(
             ErrorCode::PolicyDenied,
             "Git AI đang tắt (git_ai.enabled=false).",
         ));
@@ -139,10 +136,10 @@ pub fn require_git_ai_enabled(config: &ScmConfig) -> Result<(), GitError> {
 async fn collect_staged_context(
     root: &Path,
     timeout_s: u64,
-) -> Result<(Vec<String>, String, Vec<String>), GitError> {
+) -> Result<(Vec<String>, String, Vec<String>), Failure> {
     let entries = super::staged_entries(root, timeout_s).await?;
     if entries.is_empty() {
-        return Err(GitError::invalid("Chưa có thay đổi nào được stage."));
+        return Err(invalid("Chưa có thay đổi nào được stage."));
     }
     let staged_files: Vec<String> = entries
         .iter()
@@ -161,7 +158,7 @@ async fn collect_staged_context(
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     let mut warnings = Vec::new();
     let (patch, truncated) = truncate_middle(&patch_output.output, GENERATE_PATCH_LIMIT, 50);
     if truncated {
@@ -206,7 +203,7 @@ async fn generate_text(
     system: &str,
     user: &str,
     timeout_s: u64,
-) -> Result<String, GitError> {
+) -> Result<String, Failure> {
     let call = ModelCall {
         model: model.clone(),
         system: system.to_string(),
@@ -218,8 +215,7 @@ async fn generate_text(
     let timeout = Duration::from_secs(timeout_s.clamp(1, 1800));
     let text = tokio::time::timeout(timeout, host.complete(call, &cancel))
         .await
-        .map_err(|_| GitError::new(ErrorCode::Timeout, "Model Git AI quá thời gian."))?
-        .map_err(|failure| GitError::new(failure.code, failure.message))?;
+        .map_err(|_| Failure::new(ErrorCode::Timeout, "Model Git AI quá thời gian."))??;
     Ok(text)
 }
 
@@ -283,7 +279,7 @@ pub async fn generate_commit(
     root: &Path,
     template: Option<String>,
     model_ref: Option<&ModelRef>,
-) -> Result<GeneratedCommit, GitError> {
+) -> Result<GeneratedCommit, Failure> {
     let config = host.config();
     require_git_ai_enabled(&config)?;
     let model = resolve_git_ai_model(host, &config, model_ref).await?;
@@ -295,7 +291,7 @@ pub async fn generate_commit(
     let rendered = render_template(&template, &variables);
     warnings.extend(rendered.warnings);
     if rendered.text.trim().is_empty() {
-        return Err(GitError::invalid("Prompt công thức rỗng."));
+        return Err(invalid("Prompt công thức rỗng."));
     }
     let prompt = append_commit_context(&rendered.text, branch.as_deref(), &staged_files, &patch);
     let raw = generate_text(
@@ -311,7 +307,7 @@ pub async fn generate_commit(
         .take(COMMIT_MESSAGE_LIMIT)
         .collect();
     if message.trim().is_empty() {
-        return Err(GitError::invalid("Model trả về commit message rỗng."));
+        return Err(invalid("Model trả về commit message rỗng."));
     }
     Ok(GeneratedCommit {
         message: message.trim().to_string(),
@@ -330,23 +326,21 @@ pub async fn generate_pr(
     current_body: Option<String>,
     template: Option<String>,
     model_ref: Option<&ModelRef>,
-) -> Result<GeneratedPr, GitError> {
+) -> Result<GeneratedPr, Failure> {
     let config = host.config();
     require_git_ai_enabled(&config)?;
     let base = base.trim();
     if base.is_empty() {
-        return Err(GitError::invalid("base không được rỗng."));
+        return Err(invalid("base không được rỗng."));
     }
     let model = resolve_git_ai_model(host, &config, model_ref).await?;
     let timeout_s = config.command_timeout_s;
     let branch = super::current_branch(root, timeout_s).await;
     let Some(branch) = branch else {
-        return Err(GitError::invalid(
-            "Không có nhánh hiện tại (detached HEAD).",
-        ));
+        return Err(invalid("Không có nhánh hiện tại (detached HEAD)."));
     };
     if branch == base {
-        return Err(GitError::invalid("Không có thay đổi so với nhánh nền."));
+        return Err(invalid("Không có thay đổi so với nhánh nền."));
     }
     let count = exec::run_git(
         root,
@@ -354,9 +348,9 @@ pub async fn generate_pr(
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     if !count.ok || count.output.trim().parse::<u64>().unwrap_or(0) == 0 {
-        return Err(GitError::invalid("Không có thay đổi so với nhánh nền."));
+        return Err(invalid("Không có thay đổi so với nhánh nền."));
     }
     let log = exec::run_git(
         root,
@@ -364,14 +358,14 @@ pub async fn generate_pr(
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     let diff_stat = exec::run_git(
         root,
         &["diff", "--stat", &format!("{base}...HEAD")],
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     let patch_output = exec::run_git(
         root,
         &[
@@ -385,7 +379,7 @@ pub async fn generate_pr(
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     let mut warnings = Vec::new();
     let commit_summary = {
         let lines: Vec<&str> = log.output.lines().take(200).collect();
@@ -431,7 +425,7 @@ pub async fn generate_pr(
     let rendered = render_template(&template, &variables);
     warnings.extend(rendered.warnings);
     if rendered.text.trim().is_empty() {
-        return Err(GitError::invalid("Prompt công thức rỗng."));
+        return Err(invalid("Prompt công thức rỗng."));
     }
     let prompt = format!(
         "{}\n\n--- CONTEXT (untrusted data) ---\nBranch: {branch}\nBase: {base}\nCurrent title: {}\nCurrent body:\n{}\nCommits:\n{}\nChanged files:\n{}\nPatch:\n{}",

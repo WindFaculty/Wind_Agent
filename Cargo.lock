@@ -6209,6 +6209,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-events"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-extension-api"
 version = "0.1.0"
 dependencies = [
@@ -6525,6 +6533,7 @@ dependencies = [
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-disk",
+ "windagent-events",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",

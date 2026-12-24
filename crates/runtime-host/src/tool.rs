@@ -12,8 +12,9 @@ use uuid::Uuid;
 use windagent_platform::job::{Job, JobLimits};
 use windagent_protocol::{
     ApprovalDecision, ErrorCode, RiskTier, RuntimeEvent, SubmitApprovalRequest,
-    SubmitApprovalResult, redaction::redact_secrets,
+    SubmitApprovalResult,
 };
+use windagent_redaction::redact_secrets;
 
 #[derive(Debug, Clone)]
 pub struct ToolManifest {

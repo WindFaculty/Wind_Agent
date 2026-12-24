@@ -3,6 +3,8 @@
 //! Types only so far; the service trait joins them when the domain moves here.
 
 pub mod guest;
+mod gui_step;
 mod settings;
 
+pub use gui_step::{GuiAction, GuiStep};
 pub use settings::*;

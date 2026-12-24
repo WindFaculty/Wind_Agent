@@ -1,5 +1,4 @@
 //! Host-side Git operations and AI-assisted Git features (TASK-ORCH-019).
-#![allow(clippy::result_large_err)]
 //!
 //! The pure helpers (`exec`, `template`, `prompt`, `ai`, `ci`) live here so
 //! unit tests need no host; `rpc/handlers/git.rs` maps them to protocol v3
@@ -15,44 +14,18 @@ use windagent_scm_api::{
     GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry, GitOperationKind,
     GitPushMode,
 };
-use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
+use windagent_types::{ErrorCode, Failure, SafeU64, WorkspaceId};
 
 use crate::exec;
 use crate::host::ScmHost;
 use crate::types::{Commit, Continue, Push, Status};
 
-/// Error carrying the protocol code and a user-facing message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GitError {
-    pub code: ErrorCode,
-    pub message: String,
+pub(crate) fn invalid(message: impl Into<Box<str>>) -> Failure {
+    Failure::new(ErrorCode::InvalidParams, message)
 }
 
-impl GitError {
-    #[must_use]
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-
-    #[must_use]
-    pub fn invalid(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::InvalidParams, message)
-    }
-
-    #[must_use]
-    pub fn internal(message: impl Into<String>) -> Self {
-        Self::new(ErrorCode::Internal, message)
-    }
-}
-
-impl From<ErrorCode> for GitError {
-    fn from(code: ErrorCode) -> Self {
-        let message = code.as_str().to_string();
-        Self::new(code, message)
-    }
+pub(crate) fn internal(message: impl Into<Box<str>>) -> Failure {
+    Failure::new(ErrorCode::Internal, message)
 }
 
 /// Cached failure of the most recent commit attempt for one repository root.
@@ -146,7 +119,7 @@ impl Scm {
         status(self, workspace_id, root, timeout_s).await
     }
 
-    pub async fn commit(&self, root: &Path, message: &str) -> Result<Commit, GitError> {
+    pub async fn commit(&self, root: &Path, message: &str) -> Result<Commit, Failure> {
         let timeout_s = self.timeout_s();
         commit(self, root, message, timeout_s).await
     }
@@ -156,7 +129,7 @@ impl Scm {
         root: &Path,
         mode: GitPushMode,
         confirm: bool,
-    ) -> Result<Push, GitError> {
+    ) -> Result<Push, Failure> {
         let timeout_s = self.timeout_s();
         push(self, root, mode, confirm, timeout_s).await
     }
@@ -165,7 +138,7 @@ impl Scm {
         &self,
         workspace_id: WorkspaceId,
         root: &Path,
-    ) -> Result<Continue, GitError> {
+    ) -> Result<Continue, Failure> {
         let timeout_s = self.timeout_s();
         continue_operation(self, workspace_id, root, timeout_s).await
     }
@@ -440,14 +413,14 @@ pub async fn status(
     }
 }
 
-pub async fn staged_entries(root: &Path, timeout_s: u64) -> Result<Vec<GitFileEntry>, GitError> {
+pub async fn staged_entries(root: &Path, timeout_s: u64) -> Result<Vec<GitFileEntry>, Failure> {
     let output = exec::run_git(
         root,
         &["diff", "--cached", "--name-status", "-z"],
         timeout_s,
     )
     .await
-    .map_err(GitError::internal)?;
+    .map_err(internal)?;
     Ok(parse_name_status(&output.output))
 }
 
@@ -457,20 +430,20 @@ pub async fn commit(
     root: &Path,
     message: &str,
     timeout_s: u64,
-) -> Result<Commit, GitError> {
+) -> Result<Commit, Failure> {
     let message = message.trim();
     if message.is_empty() {
-        return Err(GitError::invalid("Commit message không được rỗng."));
+        return Err(invalid("Commit message không được rỗng."));
     }
     if message.len() > 16 * 1024 {
-        return Err(GitError::invalid("Commit message tối đa 16 KiB."));
+        return Err(invalid("Commit message tối đa 16 KiB."));
     }
     let _guard = service.lock_root(root).await;
     service.clear_failure(root);
     let staged_files = staged_entries(root, timeout_s).await?;
     let output = exec::run_git(root, &["commit", "-m", message], timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     if output.ok {
         let commit_sha = rev_parse(root, &["rev-parse", "HEAD"], timeout_s).await;
         service.clear_failure(root);
@@ -510,12 +483,12 @@ pub async fn commit(
 }
 
 /// Pure argument builder for `git push`: never emits plain `--force`.
-pub fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static str>, GitError> {
+pub fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static str>, Failure> {
     match mode {
         GitPushMode::Normal => Ok(vec!["push"]),
         GitPushMode::ForceWithLease => {
             if !confirm {
-                return Err(GitError::invalid(
+                return Err(invalid(
                     "force_with_lease cần confirm=true (xác nhận riêng trong UI).",
                 ));
             }
@@ -530,12 +503,12 @@ pub async fn push(
     mode: GitPushMode,
     confirm: bool,
     timeout_s: u64,
-) -> Result<Push, GitError> {
+) -> Result<Push, Failure> {
     let args = push_args(mode, confirm)?;
     let _guard = service.lock_root(root).await;
     let output = exec::run_git(root, &args, timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     let lower = output.output.to_ascii_lowercase();
     let rejected = !output.ok
         && (lower.contains("[rejected]")
@@ -557,16 +530,16 @@ pub async fn continue_operation(
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
-) -> Result<Continue, GitError> {
+) -> Result<Continue, Failure> {
     let _guard = service.lock_root(root).await;
     let before = status(service, workspace_id.clone(), root, timeout_s).await;
     let Some(operation) = before.operation else {
-        return Err(GitError::invalid(
+        return Err(invalid(
             "Không có merge/rebase/cherry-pick/revert/am nào đang dừng.",
         ));
     };
     if !before.conflicts.is_empty() {
-        return Err(GitError::invalid("Còn tệp xung đột chưa giải quyết."));
+        return Err(invalid("Còn tệp xung đột chưa giải quyết."));
     }
     let args: &[&str] = match operation {
         GitOperationKind::Merge => &["commit", "--no-edit", "--cleanup=strip"],
@@ -577,7 +550,7 @@ pub async fn continue_operation(
     };
     let output = exec::run_git(root, args, timeout_s)
         .await
-        .map_err(GitError::internal)?;
+        .map_err(internal)?;
     let after = status(service, workspace_id, root, timeout_s).await;
     Ok(Continue {
         ok: output.ok,

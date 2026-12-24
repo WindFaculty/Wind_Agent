@@ -10,7 +10,7 @@ use std::{
 };
 
 use windagent_company_api::ConnectorAccount;
-use windagent_protocol::redaction::register_secret;
+use windagent_redaction::register_secret;
 
 use crate::supervisor::{EnvCredentialResolver, SupervisorError};
 

@@ -5,9 +5,8 @@ use std::path::PathBuf;
 
 use serde_json::json;
 use windagent_extension_api::{HookSource, HookView};
-use windagent_protocol::v3::RpcError;
 use windagent_store::{AuditKind, AuditRecord};
-use windagent_types::{ErrorCode, WorkspaceId};
+use windagent_types::{ErrorCode, Failure, WorkspaceId};
 
 use super::Sessions;
 use super::skills_ops::workspace_root_for;
@@ -23,31 +22,6 @@ pub(crate) struct HookList {
 pub(crate) struct ApprovedHook {
     pub hook_id: String,
     pub hash: String,
-}
-
-/// Lỗi duyệt hook: script quá lớn có câu riêng, còn lại theo `ErrorCode`.
-pub(crate) enum HookError {
-    Code(ErrorCode),
-    OversizedScript,
-}
-
-impl HookError {
-    pub(crate) fn into_rpc(self) -> RpcError {
-        match self {
-            Self::Code(code) => RpcError::from_code(code),
-            Self::OversizedScript => {
-                let mut rpc = RpcError::from_code(ErrorCode::InvalidParams);
-                rpc.message = "Script của hook lớn hơn 1 MiB nên không thể duyệt: giảm kích thước script rồi thử lại.".to_string();
-                rpc
-            }
-        }
-    }
-}
-
-impl From<ErrorCode> for HookError {
-    fn from(code: ErrorCode) -> Self {
-        Self::Code(code)
-    }
 }
 
 pub(crate) fn list(state: &Sessions, workspace_id: &WorkspaceId) -> HookList {
@@ -96,7 +70,7 @@ pub(crate) fn approve(
     workspace_id: Option<&WorkspaceId>,
     hook_id: &str,
     approved_hash: &str,
-) -> Result<ApprovedHook, HookError> {
+) -> Result<ApprovedHook, Failure> {
     let settings = state.settings_snapshot();
 
     let (hook, ws_context) = match workspace_id {
@@ -142,7 +116,10 @@ pub(crate) fn approve(
     // Oversized scripts are never shown in full, so they cannot be approved:
     // fail before any hash comparison and store nothing.
     if analysis.oversized {
-        return Err(HookError::OversizedScript);
+        return Err(Failure::new(
+            ErrorCode::InvalidParams,
+            "Script của hook lớn hơn 1 MiB nên không thể duyệt: giảm kích thước script rồi thử lại.",
+        ));
     }
     let current_hash = hooks::compute_approval_hash(&hook_id, &analysis.scripts);
     if current_hash != approved_hash {

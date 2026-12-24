@@ -783,6 +783,7 @@ mod tests {
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(SystemClock::new()),
+            windagent_events::Events::default(),
         )
         .unwrap();
         (scheduler, dir)

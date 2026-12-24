@@ -11,10 +11,8 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
 };
-use windagent_protocol::{
-    Profile,
-    redaction::{redact_secrets, register_secret},
-};
+use windagent_redaction::{redact_secrets, register_secret};
+use windagent_types::Profile;
 
 use super::{
     credentials::{ConnectorCredentialScope, McpCredentialStore},

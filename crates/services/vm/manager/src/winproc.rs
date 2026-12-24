@@ -414,6 +414,59 @@ pub fn file_size_on_disk(path: &std::path::Path) -> u64 {
     file_disk_bytes(path)
 }
 
+/// Tên hệ điều hành của máy chủ để hiện cho người dùng, ví dụ `Windows 11`.
+#[must_use]
+pub fn os_name() -> String {
+    #[cfg(windows)]
+    {
+        const KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let build = registry_text(KEY, "CurrentBuildNumber").and_then(|text| text.parse().ok());
+        os_name_from(registry_text(KEY, "ProductName").as_deref(), build)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::consts::OS.to_owned()
+    }
+}
+
+/// Windows 11 vẫn ghi `ProductName` là "Windows 10 …"; chỉ số build mới cho
+/// biết đúng đời.
+#[cfg(any(windows, test))]
+fn os_name_from(product: Option<&str>, build: Option<u32>) -> String {
+    match (product, build) {
+        (Some(product), _) if !product.starts_with("Windows 1") => product.to_owned(),
+        (_, Some(build)) if build >= 22_000 => "Windows 11".to_owned(),
+        (_, Some(_)) => "Windows 10".to_owned(),
+        _ => "Windows".to_owned(),
+    }
+}
+
+#[cfg(windows)]
+fn registry_text(key: &str, value: &str) -> Option<String> {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut buffer = [0u16; 128];
+    let mut bytes = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: hai chuỗi kết thúc bằng 0 và sống qua lời gọi; `bytes` là đúng
+    // kích thước của `buffer`.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(key).as_ptr(),
+            wide(value).as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|unit| *unit == 0)?;
+    Some(String::from_utf16_lossy(&buffer[..end]))
+}
+
 /// Dung lượng trên đĩa của cả cây thư mục, KHÔNG đi theo junction/symlink.
 #[must_use]
 pub fn dir_disk_bytes(root: &std::path::Path) -> u64 {
@@ -580,6 +633,25 @@ pub fn quota_decision(used_bytes: u64, limit_bytes: u64) -> QuotaDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ten_he_dieu_hanh_theo_so_build_chu_khong_theo_product_name() {
+        assert_eq!(
+            os_name_from(Some("Windows 10 Home"), Some(26_300)),
+            "Windows 11"
+        );
+        assert_eq!(
+            os_name_from(Some("Windows 10 Pro"), Some(19_045)),
+            "Windows 10"
+        );
+        assert_eq!(
+            os_name_from(Some("Windows Server 2022 Standard"), Some(20_348)),
+            "Windows Server 2022 Standard"
+        );
+        assert_eq!(os_name_from(None, None), "Windows");
+        #[cfg(windows)]
+        assert!(os_name().starts_with("Windows "), "{}", os_name());
+    }
 
     #[test]
     fn quota_cac_nguong() {

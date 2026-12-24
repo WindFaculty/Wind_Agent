@@ -28,16 +28,14 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock, broadcast};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::Tool;
-use windagent_policy::{McpApprovalKey, canonical_schema_hash};
-use windagent_protocol::{
-    Profile,
-    redaction::redact_secrets,
-    v3::{
-        ErrorCode, McpServerConfig, McpServerState, McpServerView, McpStatusNotification,
-        McpTransport,
-    },
+use windagent_extension_api::{
+    McpServerConfig, McpServerState, McpServerView, McpStatusNotification, McpTransport,
 };
+use windagent_policy::{McpApprovalKey, canonical_schema_hash};
+use windagent_redaction::redact_secrets;
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
+use windagent_types::ErrorCode;
+use windagent_types::Profile;
 
 use crate::supervisor::{
     LongLivedSpec, ManagedEnv, ManagedProcess, ProcessKey, ProcessState, ProcessStateEvent,

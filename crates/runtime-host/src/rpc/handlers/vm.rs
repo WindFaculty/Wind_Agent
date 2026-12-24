@@ -481,7 +481,7 @@ fn shared_resource_rpc_error(message: String) -> RpcError {
 
 /// Bật/tắt tự co giãn của AgentVm: lưu bền vào `HostSettings.agent_vm` và
 /// cập nhật cờ trong bộ nhớ cho vòng tự co giãn đang chạy.
-async fn persist_agent_vm_autoscale(
+pub(crate) async fn persist_agent_vm_autoscale(
     state: &crate::vm::Machines,
     cpu: Option<bool>,
     memory: Option<bool>,

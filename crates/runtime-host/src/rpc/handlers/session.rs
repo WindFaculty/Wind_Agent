@@ -328,6 +328,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if let Some(model) = &params.model_ref {
         validate_model(state, model).await?;
     }
+    actor.name_after(&params.content).await?;
     if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
         if let Some(model) = &params.model_ref {
             state
@@ -940,11 +941,11 @@ mod tests {
 
     use futures_util::future::BoxFuture;
     use tokio::sync::mpsc;
-    use windagent_protocol::Profile;
     use windagent_protocol::v3::guest_runtime::GuestInitializeResult;
     use windagent_protocol::v3::{
         HostPermissionMode, ModelRef, SessionExecution, StorageMode, WorkspaceId,
     };
+    use windagent_types::Profile;
 
     use crate::memory::HostPaths;
     use crate::sessions::WorkspaceActor;

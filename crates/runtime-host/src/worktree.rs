@@ -1492,7 +1492,7 @@ mod tests {
     use crate::state::HostState;
     use crate::subagents::{create_worktree_from_head, remove_worktree};
     use std::sync::Arc;
-    use windagent_protocol::Profile;
+    use windagent_types::Profile;
 
     fn warning_codes(warnings: &[WorktreeConfigWarning], field: &str, path: &str) -> Vec<String> {
         warnings

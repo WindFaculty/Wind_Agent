@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use windagent_company_api::TaskKind;
 use windagent_run_api::{RunIsolation, RunState};
 use windagent_session_api::SessionMode;
-use windagent_types::{EmployeeId, ModelRef, SafeU64, ScheduleId, WorkspaceId, optional};
+use windagent_types::{EmployeeId, Event, ModelRef, SafeU64, ScheduleId, WorkspaceId, optional};
 
 const fn zero_safe() -> SafeU64 {
     SafeU64::new(0)
@@ -171,3 +171,13 @@ pub struct Schedule {
     #[serde(default)]
     pub session_reuse: SessionReuse,
 }
+
+/// Host-to-UI notification: a schedule was created/edited/removed/paused
+/// or its next due time changed (DES-G5-314). Refresh via `schedule/list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SchedulesChangedNotification {
+    pub schedule_id: ScheduleId,
+}
+
+impl Event for SchedulesChangedNotification {}

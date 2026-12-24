@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun, OrchTask};
-use windagent_protocol::redaction::register_secret;
+use windagent_redaction::register_secret;
 use windagent_schedule_api::TriggerKind;
 use windagent_session_api::SessionMode;
 use windagent_store::eventlog::now_ms;
@@ -439,7 +439,7 @@ pub(crate) async fn create_run_for_claimed(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn trigger_secret_target(
-    profile: windagent_protocol::Profile,
+    profile: windagent_types::Profile,
     trigger_id: &TriggerId,
 ) -> Result<String, String> {
     if !template::valid_trigger_id(trigger_id.as_str()) {

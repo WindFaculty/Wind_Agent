@@ -6,7 +6,7 @@ use std::sync::Arc;
 use windagent_orchestration_api::OrchIsolation;
 use windagent_policy::GitGuard;
 use windagent_session_api::{ContentBlock, SessionMode};
-use windagent_types::{ErrorCode, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
+use windagent_types::{ErrorCode, Failure, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
 
 use crate::ports::scm::{git_timeout_s, require_git_ai_enabled, resolve_git_ai_model};
 use crate::scheduler::trigger::run as trigger_run;
@@ -20,7 +20,7 @@ use windagent_scm::prompt::{
     build_ci_fix_task_spec, build_fix_commit_failure_prompt, build_resolve_conflicts_prompt,
 };
 use windagent_scm::types::{AiSession, CiFixTask};
-use windagent_scm::{GitError, conflict_kind_key, current_branch, operation_key, status};
+use windagent_scm::{conflict_kind_key, current_branch, operation_key, status};
 
 async fn open_ai_git_session(
     state: &Arc<HostState>,
@@ -29,7 +29,7 @@ async fn open_ai_git_session(
     title: String,
     prompt: String,
     guard: GitGuard,
-) -> Result<(SessionId, TurnId), GitError> {
+) -> Result<(SessionId, TurnId), Failure> {
     let actor = SessionActor::create(
         Arc::clone(state),
         Arc::clone(workspace),
@@ -38,18 +38,18 @@ async fn open_ai_git_session(
         Some(SessionMode::Normal),
     )
     .await
-    .map_err(|code| GitError::new(code, "Không tạo được phiên AI cho Git."))?;
+    .map_err(|code| Failure::new(code, "Không tạo được phiên AI cho Git."))?;
     let mut rules = actor
         .session
         .rules()
-        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
+        .map_err(|error| Failure::new(error.code(), error.to_string()))?;
     rules.git_guard = guard;
     rules.git_guard_paths =
         git_guard_paths(workspace.workspace.display_root(), git_timeout_s(state)).await;
     actor
         .session
         .set_rules(rules)
-        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
+        .map_err(|error| Failure::new(error.code(), error.to_string()))?;
     if let Ok(registry) = actor.session.tool_registry() {
         let restricted = registry.without("spawn_agent");
         let _ = actor.session.set_tools(restricted);
@@ -59,7 +59,7 @@ async fn open_ai_git_session(
         .session
         .prompt_with_parent(vec![ContentBlock::Text { text: prompt }], None, None)
         .await
-        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
+        .map_err(|error| Failure::new(error.code(), error.to_string()))?;
     if let Some(workspace_actor) = state.workspace(&actor.workspace_id) {
         workspace_actor.begin_turn(&turn_id).await;
     }
@@ -75,12 +75,13 @@ pub async fn open_hook_fix_session(
     state: &Arc<HostState>,
     workspace: &Arc<WorkspaceActor>,
     model_ref: Option<&ModelRef>,
-) -> Result<AiSession, GitError> {
+) -> Result<AiSession, Failure> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
     let root = workspace.workspace.display_root().to_path_buf();
     let Some(failure) = state.git.cached_failure(&root) else {
-        return Err(GitError::invalid(
+        return Err(Failure::new(
+            ErrorCode::InvalidParams,
             "Chưa có lỗi commit gần đây để sửa. Hãy thử commit lại.",
         ));
     };
@@ -124,17 +125,23 @@ pub async fn open_resolve_conflicts_session(
     workspace: &Arc<WorkspaceActor>,
     workspace_id: WorkspaceId,
     model_ref: Option<&ModelRef>,
-) -> Result<AiSession, GitError> {
+) -> Result<AiSession, Failure> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
     let root = workspace.workspace.display_root().to_path_buf();
     let timeout_s = git_timeout_s(state);
     let current = status(&state.git, workspace_id, &root, timeout_s).await;
     let Some(operation) = current.operation else {
-        return Err(GitError::invalid("Không có xung đột để giải."));
+        return Err(Failure::new(
+            ErrorCode::InvalidParams,
+            "Không có xung đột để giải.",
+        ));
     };
     if current.conflicts.is_empty() {
-        return Err(GitError::invalid("Không có xung đột để giải."));
+        return Err(Failure::new(
+            ErrorCode::InvalidParams,
+            "Không có xung đột để giải.",
+        ));
     }
     let model = resolve_git_ai_model(state, &settings, model_ref).await?;
     let conflicts: Vec<ConflictLine> = current
@@ -180,10 +187,10 @@ pub(crate) async fn create_ci_fix_task(
     run_id: String,
     model_ref: Option<&ModelRef>,
     title: Option<String>,
-) -> Result<CiFixTask, GitError> {
+) -> Result<CiFixTask, Failure> {
     let settings = state.settings_snapshot();
     if !settings.effective_orchestration_enabled() {
-        return Err(GitError::new(
+        return Err(Failure::new(
             ErrorCode::PolicyDenied,
             "orchestration đang tắt (orchestration.enabled=false)",
         ));
@@ -212,7 +219,7 @@ pub(crate) async fn create_ci_fix_task(
         .unwrap_or_else(|| format!("Sửa CI run {run_id}"));
     let spec = build_ci_fix_task_spec(&run_id, &branch, &log_text);
     let claim = trigger_run::claim_ci_fix(&state.work, &workspace_id, &run_id)
-        .map_err(GitError::internal)?;
+        .map_err(|error| Failure::new(ErrorCode::Internal, error))?;
     match claim {
         trigger_run::CiFixClaim::Existing {
             session_id,
@@ -225,7 +232,7 @@ pub(crate) async fn create_ci_fix_task(
             task_id,
             dispatch_id,
         }),
-        trigger_run::CiFixClaim::InProgress => Err(GitError::new(
+        trigger_run::CiFixClaim::InProgress => Err(Failure::new(
             ErrorCode::LifecycleConflict,
             "CI fix task cho run này đang được tạo",
         )),
@@ -254,7 +261,7 @@ pub(crate) async fn create_ci_fix_task(
                 }),
                 Err(error) => {
                     let _ = trigger_run::fail_ci_fix(&state.work, &event_id, &error);
-                    Err(GitError::internal(error))
+                    Err(Failure::new(ErrorCode::Internal, error))
                 }
             }
         }
