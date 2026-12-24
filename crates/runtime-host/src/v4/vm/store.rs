@@ -1,5 +1,5 @@
-//! Kho bền của máy ảo đứng riêng, kho ảnh của nhật ký hoạt động và nguồn đo
-//! số liệu cho `windagent-vm-metrics`.
+//! Kho bền của máy ảo đứng riêng và nguồn đo số liệu cho
+//! `windagent-vm-metrics`; kho nhật ký hoạt động nằm ở `crate::vm_activity`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,10 +10,8 @@ use sha2::{Digest, Sha256};
 use windagent_agent::plan::write_atomic;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
-use windagent_store::{ObjectStore, Sha256Hex};
 use windagent_vm::winproc;
 use windagent_vm::{VmManager, VmSpec, VmState};
-use windagent_vm_activity::{ActivityStore, FrameStore};
 use windagent_vm_metrics::{Reading, Source};
 
 use crate::state::HostState;
@@ -197,43 +195,8 @@ pub fn network_name(value: q::VmNetworkPreset) -> &'static str {
     }
 }
 
-/// Ảnh chụp của nhật ký hoạt động nằm trong object store của hồ sơ.
-pub struct ObjectFrames {
-    objects: ObjectStore,
-}
-
-impl ObjectFrames {
-    pub fn new(objects: ObjectStore) -> Self {
-        Self { objects }
-    }
-}
-
-impl FrameStore for ObjectFrames {
-    fn put(&self, bytes: &[u8]) -> io::Result<String> {
-        self.objects
-            .put_bytes(bytes)
-            .map(|hash| hash.as_str().to_owned())
-            .map_err(io::Error::other)
-    }
-
-    fn remove(&self, id: &str) {
-        if let Ok(hash) = Sha256Hex::parse(id) {
-            let _ = self.objects.remove(&hash);
-        }
-    }
-}
-
-pub fn open_activities(state: &HostState) -> io::Result<Arc<ActivityStore>> {
-    let root = state.profile_root.root();
-    std::fs::create_dir_all(root)?;
-    let frames = Arc::new(ObjectFrames::new(state.objects.clone())) as Arc<dyn FrameStore>;
-    let store =
-        ActivityStore::open(root.join("vm-activity.sqlite"), frames).map_err(io::Error::other)?;
-    Ok(Arc::new(store))
-}
-
-/// Đo máy tính chạy host: RAM, đĩa; không có tổng thời gian CPU tích lũy nên
-/// `cpu_ratio` để trống.
+/// Đo máy tính chạy host: thời gian CPU tích lũy lấy từ `GetSystemTimes` (để
+/// bộ ghi tính `cpu_ratio` giữa hai mẫu), RAM và đĩa.
 pub struct HostSource {
     pub root: PathBuf,
 }
@@ -243,7 +206,7 @@ impl Source for HostSource {
         let memory = winproc::host_memory();
         let (disk_total, disk_free) = disk_space(&self.root);
         Some(Reading {
-            cpu_time: None,
+            cpu_time: windagent_platform::system_cpu_time(),
             processors: memory.logical_cpus.max(1),
             memory_used_bytes: (memory.total_mib > 0)
                 .then(|| memory.total_mib.saturating_sub(memory.available_mib) * MIB),

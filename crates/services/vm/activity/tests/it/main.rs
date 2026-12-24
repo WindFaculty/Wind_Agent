@@ -97,6 +97,7 @@ fn activity(at_ms: u64, kind: Kind) -> NewActivity {
         ok: None,
         tool_call_id: None,
         exec_id: None,
+        exit_code: None,
     }
 }
 
@@ -124,7 +125,9 @@ fn activities_are_newest_first_and_filtered() {
     command.worker = Some("Bình".into());
     command.text = Some("ls -la".into());
     command.exec_id = Some("exe_1".into());
+    command.exit_code = Some(7);
     let a2 = store.add("vm1", command, None).unwrap();
+    assert_eq!(a2.exit_code, Some(7));
     let mut typed = activity(200, Kind::Type { secret: false });
     typed.text = Some("xin chào".into());
     let a3 = store.add("vm1", typed, None).unwrap();

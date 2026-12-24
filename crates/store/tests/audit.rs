@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex};
+
 use serde_json::json;
 use tempfile::tempdir;
 use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot};
@@ -105,5 +107,38 @@ async fn audit_kinds_use_the_documented_snake_case_names() {
             "hook",
             "memory"
         ]
+    );
+}
+
+#[tokio::test]
+async fn sinks_observe_redacted_records_before_they_are_written() {
+    let dir = tempdir().unwrap();
+    let profile = ProfileRoot::new(dir.path());
+    let log = AuditLog::open(profile).unwrap();
+    let seen: Arc<Mutex<Vec<AuditRecord>>> = Arc::default();
+    let target = Arc::clone(&seen);
+    log.add_sink(Arc::new(move |record| {
+        target.lock().unwrap().push(record);
+    }));
+    log.append(AuditRecord::new(
+        AuditKind::Command,
+        json!({
+            "command": "echo sk-proj-1234567890abcdef",
+            "session_id": "ses_1",
+            "exit_code": 0,
+        }),
+    ))
+    .unwrap();
+    log.close().await.unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].kind, AuditKind::Command);
+    assert_eq!(seen[0].data["session_id"], "ses_1");
+    assert!(
+        !seen[0].data["command"]
+            .as_str()
+            .unwrap()
+            .contains("sk-proj-1234567890abcdef")
     );
 }

@@ -38,6 +38,7 @@ pub mod tool;
 pub mod usage_ledger;
 pub mod v4;
 pub mod vm;
+pub mod vm_activity;
 pub mod vm_autoscale;
 pub mod vm_display;
 pub mod vm_features;

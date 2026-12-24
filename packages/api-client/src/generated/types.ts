@@ -5757,6 +5757,10 @@ export interface VmActivity {
    */
   exec_id?: string;
   /**
+   * Exit code of a command; `None` while it runs or when it did not exit.
+   */
+  exit_code?: number;
+  /**
    * The screen at this action.
    */
   frame?: BlobId;

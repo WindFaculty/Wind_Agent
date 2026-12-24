@@ -73,7 +73,7 @@ pub mod index;
 pub mod paths;
 pub mod retention;
 
-pub use audit::{AuditKind, AuditLog, AuditRecord};
+pub use audit::{AuditKind, AuditLog, AuditRecord, AuditSink};
 pub use budget::BudgetLedger;
 pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
 pub use eventlog::{

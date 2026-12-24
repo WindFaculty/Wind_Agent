@@ -16533,6 +16533,11 @@
           "description": "Set for a command; see `vm.exec.output`.",
           "type": "string"
         },
+        "exit_code": {
+          "description": "Exit code of a command; `None` while it runs or when it did not exit.",
+          "format": "int32",
+          "type": "integer"
+        },
         "frame": {
           "$ref": "#/$defs/BlobId",
           "description": "The screen at this action."

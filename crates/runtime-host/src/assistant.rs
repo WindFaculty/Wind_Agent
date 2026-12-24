@@ -923,7 +923,7 @@ pub(crate) fn truncate_for_error(value: &str) -> String {
     truncate_chars(value.trim(), 240)
 }
 
-fn resolve_gemini_provider(state: &HostState) -> Provider {
+pub(crate) fn resolve_gemini_provider(state: &HostState) -> Provider {
     state
         .gateway
         .providers()
@@ -1134,7 +1134,7 @@ pub(crate) fn ensure_rustls_crypto_provider() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
-fn build_ws_request(
+pub(crate) fn build_ws_request(
     provider: &Provider,
     key: &str,
 ) -> Result<async_tungstenite::tungstenite::http::Request<()>, String> {
