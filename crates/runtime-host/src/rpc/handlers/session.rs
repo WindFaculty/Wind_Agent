@@ -328,6 +328,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if let Some(model) = &params.model_ref {
         validate_model(state, model).await?;
     }
+    actor.name_after(&params.content).await?;
     if let Some(proxy) = state.vm_sessions.get(&params.session_id).await {
         if let Some(model) = &params.model_ref {
             state
