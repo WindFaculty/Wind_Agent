@@ -465,7 +465,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "provider.enabled.set": { kind: "command", group: "A", timeout_ms: 60000 },
   "provider.test": { kind: "command", group: "A", timeout_ms: 60000 },
   "credential.status": { kind: "query", group: "A", timeout_ms: 30000 },
-  "credential.prompt": { kind: "command", group: "A", timeout_ms: 60000 },
+  "credential.prompt": { kind: "command", group: "A", timeout_ms: 300000 },
   "credential.delete": { kind: "command", group: "A", timeout_ms: 60000 },
   "model.local.status": { kind: "query", group: "A", timeout_ms: 30000 },
   "model.local.pull": { kind: "job", group: "A", timeout_ms: 30000 },
@@ -1178,12 +1178,12 @@ export interface Api {
   credential: {
     /** Says which providers have a stored key; the key itself is never returned. */
     status(params?: T.Empty, options?: CallOptions): Promise<T.CredentialStatusResult>;
-    /** Opens the operating system dialog to enter a key; the key never passes through this API. */
+    /** Opens the operating system dialog to enter a key; the key never passes through this API. A provider with `auth` `account` opens its sign-in page in the browser instead. */
     prompt(
       params: T.CredentialPromptParams,
       options?: CallOptions,
     ): Promise<T.CredentialPromptResult>;
-    /** Deletes the stored key of a provider. */
+    /** Deletes the stored key of a provider, or signs its account out. */
     delete(params: T.CredentialDeleteParams, options?: CallOptions): Promise<T.CredentialStatus>;
   };
   setting: {

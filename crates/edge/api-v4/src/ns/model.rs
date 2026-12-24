@@ -30,8 +30,9 @@ crate::methods! {
     /// Says which providers have a stored key; the key itself is never returned.
     query "credential.status" CredentialStatusGet(Empty) -> CredentialStatusResult, v3 ["credentials/status"];
     /// Opens the operating system dialog to enter a key; the key never passes through this API.
-    command "credential.prompt" CredentialPrompt(CredentialPromptParams) -> CredentialPromptResult, v3 ["credentials/prompt"];
-    /// Deletes the stored key of a provider.
+    /// A provider with `auth` `account` opens its sign-in page in the browser instead.
+    command "credential.prompt" CredentialPrompt(CredentialPromptParams) -> CredentialPromptResult, v3 ["credentials/prompt"], timeout_ms 300_000;
+    /// Deletes the stored key of a provider, or signs its account out.
     command "credential.delete" CredentialDelete(CredentialDeleteParams) -> CredentialStatus, v3 ["credentials/delete"];
     /// Reports whether the local runtime runs and which models are loaded.
     query "model.local.status" ModelLocalStatus(Empty) -> LocalModelStatus, v3 ["ollama/status"];
@@ -60,6 +61,9 @@ pub enum AuthKind {
     Bearer,
     XApiKey,
     XGoogApiKey,
+    /// A subscription account signed in through the browser, such as ChatGPT for
+    /// Codex; `credential.prompt` signs in. Only built-in providers use it.
+    Account,
     /// The provider needs no key, such as a local runtime.
     None,
 }
@@ -237,7 +241,7 @@ pub struct Provider {
     pub health: Health,
     /// Last probe round trip in milliseconds; omitted until tested.
     pub latency_ms: Option<SafeU64>,
-    /// `true` when a key is stored, or the provider needs none.
+    /// `true` when a key is stored, the account is signed in, or the provider needs neither.
     pub credential_saved: bool,
     /// Omitted when the provider reports no limit.
     pub quota: Option<ProviderQuota>,
@@ -315,7 +319,7 @@ pub struct ProviderTestResult {
 #[dto]
 pub struct CredentialStatus {
     pub provider_id: ProviderId,
-    /// `true` when a key is stored, or the provider needs none.
+    /// `true` when a key is stored, the account is signed in, or the provider needs neither.
     pub has_key: bool,
 }
 
@@ -339,12 +343,27 @@ pub enum CredentialPromptError {
     DoubledPaste,
     /// The value is not a key for this provider; nothing was stored.
     BadFormat,
+    /// The account sign-in was refused or left unfinished.
+    SignInFailed,
+    /// The program that signs the account in is not installed.
+    SignInMissing,
+    /// The program that signs the account in did not start.
+    SignInStart,
+    /// The browser page was not completed in time.
+    SignInTimeout,
+    /// Another sign-in of this provider is still open.
+    SignInBusy,
+    /// The browser could not be opened.
+    SignInBrowser,
+    /// Signed in, but the account's model list could not be read; `stored` is `true`.
+    CatalogUnavailable,
 }
 
 #[dto]
 pub struct CredentialPromptResult {
     pub stored: bool,
-    /// Why the entered value was rejected and removed; omitted when stored or cancelled.
+    /// Why the key was rejected and removed, or the sign-in did not finish;
+    /// omitted when it worked or the user cancelled.
     pub error_code: Option<CredentialPromptError>,
 }
 

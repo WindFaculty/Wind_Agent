@@ -1614,6 +1614,11 @@
           "type": "string"
         },
         {
+          "const": "account",
+          "description": "A subscription account signed in through the browser, such as ChatGPT for\nCodex; `credential.prompt` signs in. Only built-in providers use it.",
+          "type": "string"
+        },
+        {
           "const": "none",
           "description": "The provider needs no key, such as a local runtime.",
           "type": "string"
@@ -3978,6 +3983,41 @@
           "const": "bad_format",
           "description": "The value is not a key for this provider; nothing was stored.",
           "type": "string"
+        },
+        {
+          "const": "sign_in_failed",
+          "description": "The account sign-in was refused or left unfinished.",
+          "type": "string"
+        },
+        {
+          "const": "sign_in_missing",
+          "description": "The program that signs the account in is not installed.",
+          "type": "string"
+        },
+        {
+          "const": "sign_in_start",
+          "description": "The program that signs the account in did not start.",
+          "type": "string"
+        },
+        {
+          "const": "sign_in_timeout",
+          "description": "The browser page was not completed in time.",
+          "type": "string"
+        },
+        {
+          "const": "sign_in_busy",
+          "description": "Another sign-in of this provider is still open.",
+          "type": "string"
+        },
+        {
+          "const": "sign_in_browser",
+          "description": "The browser could not be opened.",
+          "type": "string"
+        },
+        {
+          "const": "catalog_unavailable",
+          "description": "Signed in, but the account's model list could not be read; `stored` is `true`.",
+          "type": "string"
         }
       ]
     },
@@ -4004,7 +4044,7 @@
       "properties": {
         "error_code": {
           "$ref": "#/$defs/CredentialPromptError",
-          "description": "Why the entered value was rejected and removed; omitted when stored or cancelled."
+          "description": "Why the key was rejected and removed, or the sign-in did not finish;\nomitted when it worked or the user cancelled."
         },
         "stored": {
           "type": "boolean"
@@ -4019,7 +4059,7 @@
       "additionalProperties": false,
       "properties": {
         "has_key": {
-          "description": "`true` when a key is stored, or the provider needs none.",
+          "description": "`true` when a key is stored, the account is signed in, or the provider needs neither.",
           "type": "boolean"
         },
         "provider_id": {
@@ -11901,7 +11941,7 @@
           "type": "boolean"
         },
         "credential_saved": {
-          "description": "`true` when a key is stored, or the provider needs none.",
+          "description": "`true` when a key is stored, the account is signed in, or the provider needs neither.",
           "type": "boolean"
         },
         "enabled": {
@@ -21714,7 +21754,7 @@
       "timeout_ms": 30000
     },
     {
-      "doc": " Opens the operating system dialog to enter a key; the key never passes through this API.",
+      "doc": " Opens the operating system dialog to enter a key; the key never passes through this API. A provider with `auth` `account` opens its sign-in page in the browser instead.",
       "group": "A",
       "kind": "command",
       "name": "credential.prompt",
@@ -21723,10 +21763,10 @@
         "credentials/prompt"
       ],
       "result": "CredentialPromptResult",
-      "timeout_ms": 60000
+      "timeout_ms": 300000
     },
     {
-      "doc": " Deletes the stored key of a provider.",
+      "doc": " Deletes the stored key of a provider, or signs its account out.",
       "group": "A",
       "kind": "command",
       "name": "credential.delete",

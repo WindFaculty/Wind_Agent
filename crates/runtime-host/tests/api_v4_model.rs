@@ -600,7 +600,7 @@ fn model_list_answers_from_cache_before_a_slow_ollama_answers() {
 }
 
 #[test]
-fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
+fn refresh_turns_nothing_on_and_keeps_manual_choices() {
     let models = json!([
         {
             "id": "lab-chat:free",
@@ -637,6 +637,15 @@ fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
     ]);
     let port = start_catalog_server(models);
     let profile = profile_with_provider("lab", port);
+    let known = profile.root().join("catalog").join("models.user.json");
+    let mut catalog: Value =
+        serde_json::from_slice(&std::fs::read(&known).expect("read catalog")).expect("catalog");
+    catalog["models"] = json!([{
+        "provider_id": "lab",
+        "model_id": "known-chat:free",
+        "display_name": "Known Chat",
+    }]);
+    std::fs::write(&known, catalog.to_string()).expect("write catalog");
     let (mut client, _) = Client::open(&profile);
     run_refresh(&mut client, "lab");
     let listed = client.call("model.list", json!({ "provider_id": "lab" }));
@@ -648,7 +657,8 @@ fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
             .find(|item| item["model_id"] == id)
             .and_then(|item| item["enabled"].as_bool())
     };
-    assert_eq!(enabled("lab-chat:free"), Some(true), "{listed}");
+    assert_eq!(enabled("known-chat:free"), Some(true), "{listed}");
+    assert_eq!(enabled("lab-chat:free"), Some(false), "{listed}");
     assert_eq!(enabled("looks-like-chat"), Some(false), "{listed}");
     assert_eq!(
         enabled("text-embedding-3-small:free"),
@@ -684,7 +694,10 @@ fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
         "model.enabled.set",
         json!({
             "provider_id": "lab",
-            "models": [{ "model_id": "lab-chat:free", "enabled": false }],
+            "models": [
+                { "model_id": "known-chat:free", "enabled": false },
+                { "model_id": "lab-chat:free", "enabled": true },
+            ],
         }),
     );
     assert_eq!(
@@ -692,7 +705,7 @@ fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
             .as_array()
             .and_then(|items| items
                 .iter()
-                .find(|item| item["model_id"] == "lab-chat:free"))
+                .find(|item| item["model_id"] == "known-chat:free"))
             .and_then(|item| item["enabled"].as_bool()),
         Some(false),
         "{disabled_manual}"
@@ -713,7 +726,8 @@ fn refresh_leaves_non_chat_models_off_and_keeps_manual_choices() {
         Some(true),
         "{after}"
     );
-    assert_eq!(enabled_after("lab-chat:free"), Some(false), "{after}");
+    assert_eq!(enabled_after("lab-chat:free"), Some(true), "{after}");
+    assert_eq!(enabled_after("known-chat:free"), Some(false), "{after}");
     assert_eq!(enabled_after("looks-like-chat"), Some(false), "{after}");
     assert_eq!(enabled_after("whisper-1:free"), Some(false), "{after}");
     client.close();

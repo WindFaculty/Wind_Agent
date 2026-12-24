@@ -260,7 +260,7 @@ function markScheduleOutcome(
   const state = stateOf(store);
   const schedule = state.schedules.get(scheduleId);
   if (!schedule) return;
-  state.schedules.set(scheduleId, {
+  putSchedule(store, {
     ...schedule,
     last_outcome: outcome,
     last_run_at_ms: at,
@@ -925,6 +925,10 @@ export const runHandlers = {
   },
 
   "insight.run_now": (_, { host }) => {
+    const { insight, orchestration } = currentSetting(host.store);
+    if (!orchestration.enabled || !insight.enabled) {
+      fail("invalid_state", "Quan sát định kỳ đang tắt. Hãy bật trong Cài đặt rồi chạy lại.");
+    }
     const job_id = host.jobs.start("insight.run_now", "Xem trước việc đang chờ", () => {
       const report = createInsight(host.store);
       return report as unknown as Record<string, unknown>;

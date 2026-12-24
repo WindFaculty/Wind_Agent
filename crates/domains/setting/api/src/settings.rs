@@ -122,9 +122,9 @@ const fn default_orch_min_free_disk_gb() -> SafeU64 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OrchestrationSettings {
-    /// Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;
-    /// khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
-    #[serde(default)]
+    /// Cờ bật orchestration (DES-ORCH-011): mặc định bật; khi tắt, chế độ Điều
+    /// phối và tool `orch_*` không khả dụng.
+    #[serde(default = "default_true")]
     pub enabled: bool,
     /// Số dispatch `failed`/`circuit_broken` liên tiếp của một task trước khi
     /// circuit breaker ngắt task (mặc định 3).
@@ -166,7 +166,7 @@ fn default_coordinator_can_approve() -> bool {
 impl Default for OrchestrationSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             circuit_breaker_failures: default_circuit_breaker_failures(),
             max_depth: default_max_depth(),
             max_parallel_workers: default_orch_max_parallel_workers(),
@@ -413,12 +413,13 @@ impl HostSettings {
         self.default_execution.unwrap_or(SessionExecution::Vm)
     }
 
-    /// Orchestration có đang bật không (DES-ORCH-011: mặc định tắt).
+    /// Orchestration có đang bật không (DES-ORCH-011: mặc định bật, kể cả khi
+    /// `orchestration` vắng).
     #[must_use]
     pub fn effective_orchestration_enabled(&self) -> bool {
         self.orchestration
             .as_ref()
-            .is_some_and(|settings| settings.enabled)
+            .is_none_or(|settings| settings.enabled)
     }
 
     /// Worker có được điều khiển ứng dụng Windows không: cần cả orchestration

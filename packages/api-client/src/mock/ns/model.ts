@@ -50,6 +50,9 @@ interface ModelState {
 
 const states = new WeakMap<Store, ModelState>();
 
+/** Signs in with a ChatGPT account; its models exist only while signed in. */
+const CODEX = "openai-codex";
+
 const keyOf = (providerId: string, modelId: string): string => `${providerId}/${modelId}`;
 
 function defaultAuto(): AutoModel {
@@ -276,6 +279,16 @@ export function seedModels(store: Store): void {
     builtin: true,
     latency_ms: 940,
     quota: { used_ratio: 0.41, window: "week", resets_ms: dayReset + 5 * 86_400_000 },
+  });
+  addProvider({
+    provider_id: CODEX,
+    name: "OpenAI Codex",
+    protocol: "openai_responses",
+    protocols: ["openai_responses"],
+    base_url: "https://chatgpt.com/backend-api/codex",
+    auth: "account",
+    builtin: true,
+    credential_saved: false,
   });
   addProvider({
     provider_id: "openrouter",
@@ -526,6 +539,9 @@ export const modelHandlers = {
       invalid("provider_id", "Mã provider chỉ gồm chữ thường, số, dấu chấm, gạch ngang.");
     }
     if (!params.name.trim()) invalid("name", "Tên provider không được để trống.");
+    if (params.auth === "account") {
+      invalid("auth", "Chỉ provider có sẵn mới đăng nhập bằng tài khoản.");
+    }
     if (!/^https?:\/\//.test(params.base_url.trim())) {
       invalid("base_url", "Địa chỉ gốc phải bắt đầu bằng http:// hoặc https://.");
     }
@@ -644,6 +660,22 @@ export const modelHandlers = {
     if (record.auth === "none") invalid("provider_id", "Provider này không cần khóa.");
     // Bản giả lập không mở hộp thoại hệ điều hành: coi như người dùng đã nhập khóa hợp lệ.
     record.credential_saved = true;
+    if (provider_id === CODEX) {
+      const model: Model = {
+        provider_id,
+        model_id: "gpt-6.3-astra",
+        display_name: "GPT-6.3 Astra (Codex)",
+        protocol: "openai_responses",
+        context_window: 400_000,
+        supports_tools: true,
+        supports_reasoning: true,
+        free: false,
+        local: false,
+        enabled: true,
+      };
+      stateOf(host.store).models.set(keyOf(provider_id, model.model_id), model);
+      publishModel(host, model);
+    }
     host.bus.publish("model", {
       type: "credential.changed",
       data: credentialView(record),
@@ -661,6 +693,13 @@ export const modelHandlers = {
     const record = provider(host, provider_id);
     if (record.auth === "none") invalid("provider_id", "Provider này không cần khóa.");
     record.credential_saved = false;
+    if (provider_id === CODEX) {
+      const state = stateOf(host.store);
+      for (const { model_id } of modelsOfProvider(state, provider_id)) {
+        state.models.delete(keyOf(provider_id, model_id));
+        host.bus.publish("model", { type: "model.removed", data: { provider_id, model_id } });
+      }
+    }
     const status = credentialView(record);
     host.bus.publish("model", { type: "credential.changed", data: status });
     publishProvider(host, record);

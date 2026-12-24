@@ -10,13 +10,6 @@ use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
 use windagent_types::{OrchGateId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
-fn enable_orchestration(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
 fn orch_updates(frames: &[Value]) -> Vec<Value> {
     frames
         .iter()
@@ -152,13 +145,14 @@ fn gate_resolve_rpc_is_receipted_unblocks_the_task_and_pushes_updates() {
     assert!(orch_updates(&host.received_frames()).is_empty());
 
     // Disabled orchestration rejects the action.
+    host.set_orchestration(false);
     let disabled = host.request(
         "orch/gate.resolve",
         json!({ "gate_id": "gate_seed", "resolution": "PostgreSQL", "request_id": "gate-req-0" }),
     );
     assert_eq!(error_code(&disabled), "policy_denied", "{disabled}");
 
-    enable_orchestration(&mut host);
+    host.set_orchestration(true);
     assert_eq!(task_state(&mut host, &run_id, &task_id), "blocked");
 
     let resolved = host.request(

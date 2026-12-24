@@ -158,7 +158,7 @@ export type AttentionOutcome = "succeeded" | "failed";
  */
 export type TriggerId = string;
 export type TriggerKind = "github_poll" | "webhook";
-export type AuthKind = ("bearer" | "x_api_key" | "x_goog_api_key") | "none";
+export type AuthKind = ("bearer" | "x_api_key" | "x_goog_api_key") | "account" | "none";
 export type DecisionBackend = "ollama" | "openrouter" | "gemini";
 export type AutoModelMode = "tiers" | "rules";
 /**
@@ -351,7 +351,16 @@ export type ImageSource =
       path: string;
     };
 export type ContextProfile = ("interactive" | "autonomous") | "auto";
-export type CredentialPromptError = "doubled_paste" | "bad_format";
+export type CredentialPromptError =
+  | "doubled_paste"
+  | "bad_format"
+  | "sign_in_failed"
+  | "sign_in_missing"
+  | "sign_in_start"
+  | "sign_in_timeout"
+  | "sign_in_busy"
+  | "sign_in_browser"
+  | "catalog_unavailable";
 export type EmployeeDocKind = "soul" | "memory";
 export type ExtensionEvent =
   | {
@@ -2368,14 +2377,15 @@ export interface CredentialPromptParams {
 }
 export interface CredentialPromptResult {
   /**
-   * Why the entered value was rejected and removed; omitted when stored or cancelled.
+   * Why the key was rejected and removed, or the sign-in did not finish;
+   * omitted when it worked or the user cancelled.
    */
   error_code?: CredentialPromptError;
   stored: boolean;
 }
 export interface CredentialStatus {
   /**
-   * `true` when a key is stored, or the provider needs none.
+   * `true` when a key is stored, the account is signed in, or the provider needs neither.
    */
   has_key: boolean;
   provider_id: string;
@@ -4043,7 +4053,7 @@ export interface Provider {
    */
   builtin: boolean;
   /**
-   * `true` when a key is stored, or the provider needs none.
+   * `true` when a key is stored, the account is signed in, or the provider needs neither.
    */
   credential_saved: boolean;
   enabled: boolean;

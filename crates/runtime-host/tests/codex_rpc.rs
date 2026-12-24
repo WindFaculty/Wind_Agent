@@ -1,7 +1,8 @@
 mod common;
 
+use common::v4::Client;
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{path::Path, process::Command, time::Duration};
 
 #[test]
@@ -33,13 +34,8 @@ fn codex_is_a_builtin_and_never_inherits_an_openai_api_key() {
     assert_eq!(host.shutdown().code(), Some(0));
 }
 
-#[test]
-#[ignore = "compiles a local Codex stdio fixture using the repo Bun toolchain"]
-fn codex_sign_in_catalog_quota_chat_and_logout_are_isolated() {
-    let profile = ProfileFixture::new();
-    let workspace = WorkspaceFixture::new(&[("README.md", "wind-fixture-contents")]);
-    let fallback = MockProvider::start(vec![MockStep::Text("unexpected paid request".into())]);
-    profile.write_catalog(&[("mock".to_string(), fallback.port)]);
+/// Puts a signed-out Codex stand-in on the host's PATH.
+fn codex_fixture(profile: &ProfileFixture) -> [(&'static str, String); 3] {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let file = profile
         .root()
@@ -56,15 +52,21 @@ fn codex_sign_in_catalog_quota_chat_and_logout_are_isolated() {
         .status()
         .expect("Bun");
     assert!(build.success() && file.is_file());
-    let mut host = HostProcess::spawn_with_env(
-        &profile,
-        true,
-        &[
-            ("PATH", profile.root().display().to_string()),
-            ("OPENAI_API_KEY", "api-canary".into()),
-            ("CODEX_API_KEY", "api-canary".into()),
-        ],
-    );
+    [
+        ("PATH", profile.root().display().to_string()),
+        ("OPENAI_API_KEY", "api-canary".into()),
+        ("CODEX_API_KEY", "api-canary".into()),
+    ]
+}
+
+#[test]
+#[ignore = "compiles a local Codex stdio fixture using the repo Bun toolchain"]
+fn codex_sign_in_catalog_quota_chat_and_logout_are_isolated() {
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[("README.md", "wind-fixture-contents")]);
+    let fallback = MockProvider::start(vec![MockStep::Text("unexpected paid request".into())]);
+    profile.write_catalog(&[("mock".to_string(), fallback.port)]);
+    let mut host = HostProcess::spawn_with_env(&profile, true, &codex_fixture(&profile));
     host.initialize();
     let provider = json!({"provider_id":"openai-codex"});
     let sign_in = host.request(
@@ -140,4 +142,40 @@ fn codex_sign_in_catalog_quota_chat_and_logout_are_isolated() {
             .any(|m| m["provider_id"] == "openai-codex")
     );
     assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
+#[ignore = "compiles a local Codex stdio fixture using the repo Bun toolchain"]
+fn v4_shows_the_codex_account_and_its_models_while_signed_in() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open_with_env(&profile, &codex_fixture(&profile));
+    let codex = json!({ "provider_id": "openai-codex" });
+    let provider = |client: &mut Client| -> Value {
+        let listed = client.call("provider.list", json!({}));
+        listed["items"]
+            .as_array()
+            .expect("providers")
+            .iter()
+            .find(|item| item["provider_id"] == "openai-codex")
+            .expect("codex")
+            .clone()
+    };
+    let before = provider(&mut client);
+    assert_eq!(before["auth"], "account", "{before}");
+    assert_eq!(before["credential_saved"], false, "{before}");
+
+    let signed_in = client.call("credential.prompt", codex.clone());
+    assert_eq!(signed_in["stored"], true, "{signed_in}");
+    assert!(signed_in["error_code"].is_null(), "{signed_in}");
+    let after = provider(&mut client);
+    assert_eq!(after["credential_saved"], true, "{after}");
+    let models = client.call("model.list", codex.clone());
+    assert_eq!(models["items"][0]["model_id"], "fixture-gpt", "{models}");
+
+    let signed_out = client.call("credential.delete", codex.clone());
+    assert_eq!(signed_out["has_key"], false, "{signed_out}");
+    assert_eq!(provider(&mut client)["credential_saved"], false);
+    let models = client.call("model.list", codex);
+    assert_eq!(models["items"], json!([]), "{models}");
+    client.close();
 }
