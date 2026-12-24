@@ -47,6 +47,7 @@ import { settingScenarios } from "./suite/setting";
 import { codeScenarios } from "./suite/code";
 import { browserScenarios } from "./suite/browser";
 import { overviewScenarios } from "./suite/overview";
+import { orchestrationScenarios } from "./suite/orchestration";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -451,6 +452,7 @@ const SCENARIOS: Scenario[] = [
   ...modelScenarios,
   ...settingScenarios,
   ...overviewScenarios,
+  ...orchestrationScenarios,
   ...extensionScenarios,
   ...memoryScenarios,
   {

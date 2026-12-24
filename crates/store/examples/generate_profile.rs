@@ -153,6 +153,7 @@ fn session_events(
                 text_preview: format!("bench question {index}/{turn}"),
                 content: Vec::<ContentBlock>::new(),
                 system: None,
+                activity_title: None,
             }),
             &mut events,
         );

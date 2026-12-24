@@ -125,12 +125,21 @@
       "type": "string"
     },
     "ActivityKind": {
-      "enum": [
-        "hook",
-        "skill",
-        "memory"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "hook",
+            "skill",
+            "memory"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "orchestration",
+          "description": "Host-written turns such as an orchestration wake mail batch.",
+          "type": "string"
+        }
+      ]
     },
     "Agent": {
       "additionalProperties": false,

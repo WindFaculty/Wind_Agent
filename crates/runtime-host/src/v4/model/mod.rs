@@ -9,7 +9,7 @@ use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::model::{
     AuthKind, CredentialDelete, CredentialDeleteParams, CredentialPrompt, CredentialPromptError,
     CredentialPromptParams, CredentialPromptResult, CredentialStatus, CredentialStatusGet,
-    CredentialStatusResult, GpuInfo, HealthState, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
+    CredentialStatusResult, GpuInfo, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
     ModelAutoSet, ModelEnabledSet, ModelEnabledSetParams, ModelEnabledSetResult, ModelEvent,
     ModelList, ModelListParams, ModelListResult, ModelLocalPull, ModelLocalPullParams,
     ModelLocalStatus, ModelRefresh, ModelRefreshParams, ModelRefreshResult, ModelTopic, Provider,
@@ -39,21 +39,16 @@ impl Models {
     }
 }
 
-/// Enabled providers and the enabled ones not known to be failing, for the
-/// overview: a provider that was never probed yet still counts as healthy.
+/// Enabled providers and the healthy enabled ones, for the overview. A
+/// provider that was never probed still counts when it has its credentials;
+/// one that needs a key and has none never does.
 pub(super) fn overview_counts(state: &HostState) -> (u32, u32) {
     let models = view::models_from_gateway(state);
     let providers = view::provider_views(state, &models);
     let enabled = providers.iter().filter(|provider| provider.enabled).count();
     let healthy = providers
         .iter()
-        .filter(|provider| {
-            provider.enabled
-                && matches!(
-                    provider.health.state,
-                    HealthState::Healthy | HealthState::Unknown
-                )
-        })
+        .filter(|provider| provider.enabled && view::provider_is_healthy(provider))
         .count();
     (
         u32::try_from(enabled).unwrap_or(u32::MAX),

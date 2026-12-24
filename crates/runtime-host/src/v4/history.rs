@@ -146,19 +146,35 @@ impl History {
                 item_id,
                 content,
                 system,
-            } => log.add(
-                item_id.0,
-                true,
-                ItemBody::UserMessage {
-                    content: convert::content(content),
-                    origin: if system.unwrap_or(false) {
-                        MessageOrigin::System
-                    } else {
-                        MessageOrigin::User
-                    },
-                    spoken: false,
-                },
-            ),
+                activity_title,
+            } => {
+                if let Some(title) = activity_title {
+                    log.add(
+                        item_id.0,
+                        true,
+                        ItemBody::Activity {
+                            kind: ActivityKind::Orchestration,
+                            title: title.clone(),
+                            detail: None,
+                            ok: true,
+                        },
+                    );
+                } else {
+                    log.add(
+                        item_id.0,
+                        true,
+                        ItemBody::UserMessage {
+                            content: convert::content(content),
+                            origin: if system.unwrap_or(false) {
+                                MessageOrigin::System
+                            } else {
+                                MessageOrigin::User
+                            },
+                            spoken: false,
+                        },
+                    );
+                }
+            }
             SessionUpdate::AgentMessageChunk { item_id, text } => log.text(
                 item_id.0,
                 text,

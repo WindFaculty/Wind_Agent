@@ -19,9 +19,9 @@ use super::lifecycle::{
 };
 use super::mailbox::{SendMessage, SendOptions, run_mailbox, send_message_tx};
 use super::store::{
-    bare, fetch_orch_dispatch, fetch_orch_dispatches_for_task, fetch_orch_gate, fetch_orch_run,
-    fetch_orch_task, insert_orch_dispatch_row, insert_orch_gate_row, new_orch_dispatch_id,
-    new_orch_gate_id, to_i64,
+    StopCause, bare, fetch_orch_dispatch, fetch_orch_dispatches_for_task, fetch_orch_gate,
+    fetch_orch_run, fetch_orch_task, insert_orch_dispatch_row, insert_orch_gate_row,
+    new_orch_dispatch_id, new_orch_gate_id, to_i64,
 };
 use super::tokens::{self, WorkerToken};
 use crate::scheduler::store::SchedulerStore;
@@ -349,6 +349,7 @@ pub(crate) fn stop_dispatch_tx(
     dispatch_id: &OrchDispatchId,
     breaker_threshold: u32,
     now_ms: SafeU64,
+    cause: StopCause,
 ) -> Result<OrchDispatch, LifecycleError> {
     let dispatch = fetch_orch_dispatch(tx, dispatch_id)?.ok_or_else(|| {
         lerr(
@@ -374,8 +375,12 @@ pub(crate) fn stop_dispatch_tx(
                 ));
             }
             tx.execute(
-                "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
-                params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopping)],
+                "UPDATE orch_workers SET state=?2, stop_cause=?3 WHERE dispatch_id=?1",
+                params![
+                    dispatch.id.as_str(),
+                    bare(&OrchWorkerState::Stopping),
+                    cause.as_str()
+                ],
             )?;
             super::store::set_worker_activity(tx, &dispatch.id, "Đang dừng")?;
             super::worker_log::append_worker_log_tx(
@@ -441,8 +446,12 @@ pub(crate) fn stop_dispatch_tx(
         ));
     }
     tx.execute(
-        "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
-        params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopped)],
+        "UPDATE orch_workers SET state=?2, stop_cause=?3 WHERE dispatch_id=?1",
+        params![
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::Stopped),
+            cause.as_str()
+        ],
     )?;
     tokens::revoke_tx(tx, &dispatch.id, now_ms)?;
     let task = fetch_orch_task(tx, &dispatch.task_id)?;
@@ -503,12 +512,16 @@ pub(crate) fn stop_dispatch_tx(
     updated.worker.state = OrchWorkerState::Stopped;
     updated.updated_ms = now_ms;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now_ms)?;
+    let stopped_text = match cause {
+        StopCause::User | StopCause::Coordinator => cause.stop_text(),
+        StopCause::Reassign | StopCause::Other => "Đã dừng trước khi bắt đầu",
+    };
     super::worker_log::finish_worker_tx(
         tx,
         &updated.id,
         &updated.run_id,
-        "Đã dừng trước khi bắt đầu",
-        "Đã dừng trước khi bắt đầu",
+        stopped_text,
+        stopped_text,
         now_ms,
     )?;
     Ok(updated)
@@ -596,7 +609,7 @@ mod tests {
         now: SafeU64,
     ) -> Result<OrchDispatch, LifecycleError> {
         run_in_tx(store, |tx| {
-            stop_dispatch_tx(tx, dispatch_id, breaker_threshold, now)
+            stop_dispatch_tx(tx, dispatch_id, breaker_threshold, now, StopCause::Other)
         })
     }
 

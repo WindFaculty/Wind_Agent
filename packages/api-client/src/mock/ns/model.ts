@@ -138,6 +138,18 @@ function stateOf(store: Store): ModelState {
   return state;
 }
 
+export function providerIsHealthy(provider: Provider): boolean {
+  const hasKey = provider.auth === "none" || provider.credential_saved;
+  return (
+    hasKey && provider.health.state !== "open" && provider.health.state !== "degraded"
+  );
+}
+
+export function providersOf(store: Store): Provider[] {
+  const state = stateOf(store);
+  return [...state.providers.values()].map((record) => providerView(store, record));
+}
+
 function providerView(store: Store, record: ProviderRecord): Provider {
   const base = store.providers.get(record.provider_id);
   const healthy = base?.healthy ?? true;
@@ -499,13 +511,10 @@ export const modelHandlers = {
     host.bus.publish("model", { type: "auto_model.updated", data: next });
     return next;
   },
-  "provider.list": (_, { host }) => {
-    const state = stateOf(host.store);
-    return {
-      items: [...state.providers.values()].map((record) => providerView(host.store, record)),
-      watermark: host.bus.watermark("model"),
-    };
-  },
+  "provider.list": (_, { host }) => ({
+    items: providersOf(host.store),
+    watermark: host.bus.watermark("model"),
+  }),
   "provider.upsert": (params, { host }) => {
     const state = stateOf(host.store);
     if (!/^[a-z0-9][a-z0-9_.-]*$/.test(params.provider_id)) {

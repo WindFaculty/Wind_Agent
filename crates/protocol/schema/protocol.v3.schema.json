@@ -12802,6 +12802,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "description": "Readable title when the host started the turn itself; API v4\nshows such a prompt as an activity rather than a user message.",
+              "type": "string"
+            },
             "content": {
               "items": {
                 "$ref": "#/$defs/ContentBlock"

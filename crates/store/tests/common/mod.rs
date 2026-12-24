@@ -68,6 +68,7 @@ pub fn user_message(
             text_preview: text.to_string(),
             content: Vec::new(),
             system: None,
+            activity_title: None,
         }),
         ts,
     )

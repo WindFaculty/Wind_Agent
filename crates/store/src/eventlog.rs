@@ -145,6 +145,10 @@ pub struct UserMessage {
     /// so replay and UI do not treat them as human-typed prompts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<bool>,
+    /// Readable title when the host started the turn itself (e.g. an
+    /// orchestration wake batch); the model still receives `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

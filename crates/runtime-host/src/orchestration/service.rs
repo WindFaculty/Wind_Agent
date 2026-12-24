@@ -839,7 +839,15 @@ pub(crate) fn stop_in_store(
         &dispatch.run_id,
         &payload,
         now,
-        |tx| commands::stop_dispatch_tx(tx, &dispatch_id, breaker_threshold, now),
+        |tx| {
+            commands::stop_dispatch_tx(
+                tx,
+                &dispatch_id,
+                breaker_threshold,
+                now,
+                super::store::StopCause::Coordinator,
+            )
+        },
     )?;
     let _ = lifecycle::detect_stuck(store, &stopped.run_id, now);
     Ok(stopped)
@@ -1109,9 +1117,15 @@ impl OrchestrationService for HostOrchestrationService {
                 now,
                 breaker_threshold,
             )?;
-            let outcome = super::workers::finish_stop(&state, dispatch, now, breaker_threshold)
-                .await
-                .map_err(|error| error.to_string());
+            let outcome = super::workers::finish_stop(
+                &state,
+                dispatch,
+                now,
+                breaker_threshold,
+                super::store::StopCause::Coordinator,
+            )
+            .await
+            .map_err(|error| error.to_string());
             if let Ok(dispatch) = &outcome {
                 state.orchestration_tokens.remove(&dispatch.id);
                 state

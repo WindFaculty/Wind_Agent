@@ -1231,6 +1231,7 @@ mod tests {
                     text: text.to_string(),
                 }],
                 system: None,
+                activity_title: None,
             }),
         );
         record.turn_id = Some(turn.clone());

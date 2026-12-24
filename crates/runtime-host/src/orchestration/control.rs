@@ -444,7 +444,14 @@ pub async fn reassign_worker(
                 // Live runner: stop it cooperatively; its worktree is kept.
                 executor.request_keep_worktree();
                 stop_begin(state, &old.id, threshold, now)?;
-                workers::stop_tree_and_wait(state, &old.id, now, threshold).await?;
+                workers::stop_tree_and_wait(
+                    state,
+                    &old.id,
+                    now,
+                    threshold,
+                    crate::orchestration::store::StopCause::Reassign,
+                )
+                .await?;
                 let settled = store
                     .get_orch_dispatch(&old.id)
                     .map_err(LifecycleError::from)?
@@ -503,7 +510,13 @@ fn stop_begin(
     let store = state.scheduler.store();
     store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let outcome = commands::stop_dispatch_tx(&tx, worker_id, threshold, now);
+        let outcome = commands::stop_dispatch_tx(
+            &tx,
+            worker_id,
+            threshold,
+            now,
+            crate::orchestration::store::StopCause::Reassign,
+        );
         match outcome {
             Ok(dispatch) => {
                 tx.commit()?;
