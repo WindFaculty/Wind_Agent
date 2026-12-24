@@ -296,6 +296,7 @@ fn code_graph_queries_traces_and_jobs() {
 
     // The graph is derived from the workspace; it is indexed again after a restart.
     let (mut client, _) = Client::open(&profile);
+    wait_ready(&mut client, &id);
     let map = client.call("code.graph.map", json!({ "workspace_id": id }));
     assert!(
         map["files"]
