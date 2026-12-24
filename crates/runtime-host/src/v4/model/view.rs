@@ -408,7 +408,7 @@ pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
             provider_id: provider.id.0.into(),
         })
         .collect();
-    for name in crate::rpc::handlers::KEY_ONLY_CREDENTIALS {
+    for name in crate::models::ops::KEY_ONLY_CREDENTIALS {
         let provider_id = v3::ProviderId::from(name);
         statuses.push(CredentialStatus {
             has_key: state.credentials.exists(&provider_id),

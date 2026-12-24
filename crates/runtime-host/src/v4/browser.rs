@@ -85,9 +85,7 @@ fn run(bridge: &Bridge, info: v3::BrowserRunInfo) -> BrowserRun {
 
 async fn status(bridge: &Bridge) -> Result<BrowserStatusResult> {
     let watermark = bridge.hub.watermark::<BrowserTopic>(None);
-    let result: v3::BrowserStatusResult = bridge
-        .v3("browser/status", &v3::BrowserStatusParams {})
-        .await?;
+    let result = bridge.state.browser.status().await;
     Ok(BrowserStatusResult {
         installed: result.installed,
         edge_path: result.edge_path,
@@ -103,29 +101,24 @@ async fn status(bridge: &Bridge) -> Result<BrowserStatusResult> {
 }
 
 async fn open_profile(bridge: &Bridge) -> Result<BrowserStatusResult> {
-    bridge
-        .v3::<_, v3::BrowserOpenProfileResult>(
-            "browser/open_profile",
-            &v3::BrowserOpenProfileParams {},
-        )
-        .await?;
+    crate::browser::ops::open_profile(bridge.state.browser.as_ref())
+        .await
+        .map_err(error::from_code)?;
     status(bridge).await
 }
 
 async fn control(bridge: &Bridge, params: BrowserRunParams, method: &str) -> Result<BrowserRun> {
     let run_id = params.browser_run_id.0;
-    bridge
-        .v3::<_, v3::BrowserRunResult>(
-            method,
-            &v3::BrowserRunParams {
-                run_id: run_id.clone(),
-            },
-        )
-        .await?;
+    let browser = bridge.state.browser.as_ref();
+    let outcome = match method {
+        "browser/takeover" => crate::browser::ops::takeover(browser, &run_id).await,
+        "browser/resume" => crate::browser::ops::resume(browser, &run_id).await,
+        "browser/stop" => crate::browser::ops::stop(browser, &run_id).await,
+        _ => return Err(error::internal("unknown browser control")),
+    };
+    outcome.map_err(error::from_code)?;
     bridge.settled().await;
-    let result: v3::BrowserStatusResult = bridge
-        .v3("browser/status", &v3::BrowserStatusParams {})
-        .await?;
+    let result = bridge.state.browser.status().await;
     result
         .runs
         .into_iter()

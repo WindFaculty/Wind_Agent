@@ -16,14 +16,14 @@ use windagent_api_v4::ns::workspace::{
     WorkspaceStorageSet, WorkspaceStorageSetParams, WorkspaceTopic, WorkspaceWriteGrant,
     WorkspaceWriteRevoke, WorkspaceWriteRevokeResult, WorkspacesEvent, WorkspacesTopic,
 };
-use windagent_protocol::v3::{self, GraphSemanticState, GraphState, RunState, SandboxMode};
+use windagent_protocol::v3::{self, GraphSemanticState, GraphState, RunState};
 use windagent_rpc::Router;
 use windagent_store::index::{IndexReader, SessionRow};
 
 use super::{Bridge, Result, convert, error};
-use crate::base::Base;
 use crate::base::notify::HostEvent;
 use crate::base::settings::WorkspaceRecord;
+use crate::workspace::ops;
 
 /// What the topic `workspaces` last said.
 #[derive(Default)]
@@ -175,51 +175,31 @@ async fn open(bridge: &Bridge, params: WorkspaceOpenParams) -> Result<Workspace>
             "Đường dẫn workspace phải là đường dẫn tuyệt đối.",
         ));
     }
-    let (is_folder, existed) = {
-        let state = Arc::clone(&bridge.state);
+    let is_folder = {
         let probe = path.clone();
-        tokio::task::spawn_blocking(move || {
-            if !Path::new(&probe).is_dir() {
-                return (false, false);
-            }
-            let id = windagent_platform::fs::final_path(Path::new(&probe))
-                .and_then(|root| windagent_platform::fs::final_path_display(&root))
-                .map(|display| windagent_workspace::workspace_id_for(&display));
-            (true, id.is_ok_and(|id| state.record(&id).is_some()))
-        })
-        .await
-        .map_err(error::internal)?
+        tokio::task::spawn_blocking(move || Path::new(&probe).is_dir())
+            .await
+            .map_err(error::internal)?
     };
     if !is_folder {
         return Err(error::invalid("path", "Không tìm thấy thư mục này."));
     }
-    let opened: v3::WorkspaceOpenResult = bridge
-        .v3("workspace/open", &v3::WorkspaceOpenParams { path })
-        .await?;
+    bridge.state.wait_journals().await;
+    let opened = ops::open(&bridge.state, &path)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
-    let record = bridge
-        .state
-        .record(&opened.workspace_id)
-        .ok_or_else(|| error::internal("workspace record is missing after open"))?;
-    Ok(publish_view(bridge, &record, !existed).await)
+    publish_current(bridge, &opened.workspace_id, opened.created).await
 }
 
 async fn close(bridge: &Bridge, params: WorkspaceIdParams) -> Result<Workspace> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
-    bridge
-        .v3::<_, v3::WorkspaceCloseResult>(
-            "workspace/close",
-            &v3::WorkspaceCloseParams {
-                workspace_id: workspace_id.clone(),
-            },
-        )
-        .await?;
+    bridge.state.wait_journals().await;
+    ops::close(&bridge.state, &workspace_id)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
-    let record = bridge
-        .state
-        .record(&workspace_id)
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
-    Ok(publish_view(bridge, &record, false).await)
+    publish_current(bridge, &workspace_id, false).await
 }
 
 async fn list(bridge: &Bridge) -> Result<WorkspaceListResult> {
@@ -237,39 +217,23 @@ async fn list(bridge: &Bridge) -> Result<WorkspaceListResult> {
 
 async fn set_storage(bridge: &Bridge, params: WorkspaceStorageSetParams) -> Result<Workspace> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
-    bridge
-        .v3::<_, v3::WorkspaceSetStorageResult>(
-            "workspace/set_storage",
-            &v3::WorkspaceSetStorageParams {
-                workspace_id: workspace_id.clone(),
-                mode: convert::v3_storage_mode(params.mode),
-            },
-        )
-        .await?;
+    bridge.state.wait_journals().await;
+    ops::set_storage(
+        &bridge.state,
+        &workspace_id,
+        convert::v3_storage_mode(params.mode),
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
-    let record = bridge
-        .state
-        .record(&workspace_id)
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
-    Ok(publish_view(bridge, &record, false).await)
+    publish_current(bridge, &workspace_id, false).await
 }
 
 async fn grant_write(bridge: &Bridge, params: WorkspaceIdParams) -> Result<Workspace> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
-    bridge
-        .v3::<_, v3::WorkspaceGrantWriteResult>(
-            "workspace/grant_write",
-            &v3::WorkspaceGrantWriteParams {
-                workspace_id: workspace_id.clone(),
-            },
-        )
-        .await?;
+    ops::grant_write(&bridge.state, &workspace_id).map_err(error::from_code)?;
     bridge.settled().await;
-    let record = bridge
-        .state
-        .record(&workspace_id)
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
-    Ok(publish_view(bridge, &record, false).await)
+    publish_current(bridge, &workspace_id, false).await
 }
 
 async fn revoke_write(
@@ -277,42 +241,56 @@ async fn revoke_write(
     params: WorkspaceIdParams,
 ) -> Result<WorkspaceWriteRevokeResult> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
-    let revoked: v3::WorkspaceRevokeWriteResult = bridge
-        .v3(
-            "workspace/revoke_write",
-            &v3::WorkspaceRevokeWriteParams {
-                workspace_id: workspace_id.clone(),
-            },
-        )
-        .await?;
+    let revoked = ops::revoke_write(&bridge.state, &workspace_id).map_err(error::from_code)?;
     bridge.settled().await;
-    let record = bridge
-        .state
-        .record(&workspace_id)
-        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
-    let workspace = publish_view(bridge, &record, false).await;
+    let workspace = publish_current(bridge, &workspace_id, false).await?;
     Ok(WorkspaceWriteRevokeResult {
         workspace,
         active_runs: u32::try_from(revoked.active_runs.get()).unwrap_or(u32::MAX),
     })
 }
 
-/// Publishes the view when it changed; `created` always publishes as a new one.
-async fn publish_view(bridge: &Bridge, record: &WorkspaceRecord, created: bool) -> Workspace {
-    let mut published = bridge.workspaces.published.lock().await;
-    let view = view_of(&bridge.state, record).await;
+fn publish_locked(
+    bridge: &Bridge,
+    published: &mut HashMap<String, String>,
+    view: Workspace,
+    created: bool,
+) {
     let text = serde_json::to_string(&view).unwrap_or_default();
     let known = published.insert(view.workspace_id.0.clone(), text.clone());
     if created {
         bridge
             .hub
-            .publish::<WorkspacesTopic>(None, &WorkspacesEvent::Created(view.clone()));
+            .publish::<WorkspacesTopic>(None, &WorkspacesEvent::Created(view));
     } else if known.as_ref() != Some(&text) {
         bridge
             .hub
-            .publish::<WorkspacesTopic>(None, &WorkspacesEvent::Updated(view.clone()));
+            .publish::<WorkspacesTopic>(None, &WorkspacesEvent::Updated(view));
     }
+}
+
+/// Publishes the view when it changed; `created` always publishes as a new one.
+async fn publish_view(bridge: &Bridge, record: &WorkspaceRecord, created: bool) -> Workspace {
+    let mut published = bridge.workspaces.published.lock().await;
+    let view = view_of(&bridge.state, record).await;
+    publish_locked(bridge, &mut published, view.clone(), created);
     view
+}
+
+/// Takes the lock, reads the record again, then publishes the current view.
+async fn publish_current(
+    bridge: &Bridge,
+    workspace_id: &v3::WorkspaceId,
+    created: bool,
+) -> Result<Workspace> {
+    let mut published = bridge.workspaces.published.lock().await;
+    let record = bridge
+        .state
+        .record(workspace_id)
+        .ok_or_else(|| error::from_code(v3::ErrorCode::NotFound))?;
+    let view = view_of(&bridge.state, &record).await;
+    publish_locked(bridge, &mut published, view.clone(), created);
+    Ok(view)
 }
 
 async fn view_of(state: &crate::scheduler::Schedules, record: &WorkspaceRecord) -> Workspace {
@@ -324,34 +302,13 @@ async fn view_of(state: &crate::scheduler::Schedules, record: &WorkspaceRecord) 
         name: record.name.clone(),
         storage_mode: convert::storage_mode(record.storage_mode),
         is_open: state.workspace(&record.workspace_id).is_some(),
-        write_grant: write_grant(state, &record.root),
+        write_grant: convert::write_grant(ops::write_grant(
+            state.models().base().as_ref(),
+            &record.root,
+        )),
         session_count: u32::try_from(sessions).unwrap_or(u32::MAX),
         running_worker_count: u32::try_from(workers).unwrap_or(u32::MAX),
     }
-}
-
-fn write_grant(state: &Base, root: &str) -> windagent_api_v4::ns::workspace::WriteGrant {
-    let mode = state
-        .settings_snapshot()
-        .sandbox
-        .map_or(SandboxMode::Restricted, |sandbox| sandbox.mode);
-    let grant = match mode {
-        SandboxMode::Restricted => {
-            if windagent_platform::sandbox::is_workspace_write_revoked(
-                state.profile_root.root(),
-                Path::new(root),
-            )
-            // Unknown state is shown as revoked, as in `workspace/list` of v3.
-            .unwrap_or(true)
-            {
-                v3::WriteGrant::Revoked
-            } else {
-                v3::WriteGrant::Granted
-            }
-        }
-        SandboxMode::JobOnly => v3::WriteGrant::NotApplicable,
-    };
-    convert::write_grant(grant)
 }
 
 async fn session_count(state: &crate::sessions::Sessions, workspace_id: &v3::WorkspaceId) -> usize {

@@ -1,6 +1,8 @@
 //! Everything that reaches a model: gateway, credentials, usage of calls and
 //! the outcome of provider tests.
 
+pub(crate) mod ops;
+
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::Deref;

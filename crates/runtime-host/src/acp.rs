@@ -27,6 +27,8 @@ use windagent_protocol::v3::{
 use windagent_store::{ProfileRoot, now_ms};
 
 /// ACP Registry v1 CDN endpoint, overridable with `WINDAGENT_ACP_REGISTRY_URL`.
+pub(crate) mod ops;
+
 pub const ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// How long a cached registry counts as fresh before a refetch is attempted.

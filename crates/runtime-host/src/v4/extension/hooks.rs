@@ -12,6 +12,7 @@ use windagent_rpc::Router;
 use super::super::{Bridge, Result, convert, error};
 use super::{PROFILE_SCOPE, publish, record_hook, workspace_root};
 use crate::hooks::{build_hook_view, load_merged_hooks};
+use crate::sessions::hooks_ops;
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<HookList, _, _>(|b, p| async move { list(&b, p).await });
@@ -112,11 +113,11 @@ fn sync_scope(bridge: &Bridge, key: &str, workspace_id: Option<WorkspaceId>, cur
 
 async fn list(bridge: &Bridge, params: HookListParams) -> Result<HookListResult> {
     let _sending = bridge.extensions.sending.lock().await;
-    let request = v3::HooksListParams {
-        workspace_id: v3::WorkspaceId::from(params.workspace_id.0.clone()),
-    };
-    let result: v3::HooksListResult = bridge.v3("hooks/list", &request).await?;
-    let hooks: Vec<Hook> = result.hooks.into_iter().map(hook_view).collect();
+    let listed = hooks_ops::list(
+        &bridge.state,
+        &v3::WorkspaceId::from(params.workspace_id.0.clone()),
+    );
+    let hooks: Vec<Hook> = listed.hooks.into_iter().map(hook_view).collect();
     let workspace = WorkspaceId::from(params.workspace_id.0);
     let (profile, workspace_hooks): (Vec<Hook>, Vec<Hook>) = hooks
         .iter()
@@ -128,7 +129,7 @@ async fn list(bridge: &Bridge, params: HookListParams) -> Result<HookListResult>
     let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
     Ok(HookListResult {
         items: hooks,
-        warnings: result.warnings,
+        warnings: listed.warnings,
         watermark,
     })
 }
@@ -138,12 +139,13 @@ async fn approve(bridge: &Bridge, params: HookApproveParams) -> Result<Hook> {
         .workspace_id
         .as_ref()
         .map(|id| v3::WorkspaceId::from(id.0.clone()));
-    let request = v3::HooksApproveParams {
-        workspace_id: workspace_id.clone(),
-        hook_id: params.hook_id.clone(),
-        approved_hash: params.approved_hash,
-    };
-    let _: v3::HooksApproveResult = bridge.v3("hooks/approve", &request).await?;
+    hooks_ops::approve(
+        &bridge.state,
+        workspace_id.as_ref(),
+        &params.hook_id,
+        &params.approved_hash,
+    )
+    .map_err(|failure| error::from_v3(failure.into_rpc()))?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
     let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)
@@ -165,12 +167,14 @@ async fn set_enabled(bridge: &Bridge, params: HookEnabledSetParams) -> Result<Ho
         .workspace_id
         .as_ref()
         .map(|id| v3::WorkspaceId::from(id.0.clone()));
-    let request = v3::HooksSetEnabledParams {
-        workspace_id: workspace_id.clone(),
-        hook_id: params.hook_id.clone(),
-        enabled: params.enabled,
-    };
-    let _: v3::HooksSetEnabledResult = bridge.v3("hooks/set_enabled", &request).await?;
+    hooks_ops::set_enabled(
+        &bridge.state,
+        workspace_id.as_ref(),
+        &params.hook_id,
+        params.enabled,
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
     let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)

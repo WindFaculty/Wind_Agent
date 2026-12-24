@@ -5,7 +5,10 @@
 //! a session through [`SessionHooks`]; nothing here names them.
 
 pub(crate) mod checkpoint_ops;
+pub(crate) mod hooks_ops;
+pub(crate) mod mcp_ops;
 mod session;
+pub(crate) mod skills_ops;
 mod workspace;
 
 use std::{
