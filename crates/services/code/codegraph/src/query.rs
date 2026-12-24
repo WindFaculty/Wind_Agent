@@ -6,6 +6,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
+pub use windagent_code_api::QueryError;
 use windagent_code_api::*;
 use windagent_types::SafeU64;
 
@@ -19,17 +20,6 @@ pub type Observed = HashSet<(Node, Node)>;
 const MAP_JSON_LIMIT: usize = 900_000;
 /// Edges listed per direction by `inspect`; totals stay exact.
 const INSPECT_EDGE_LIMIT: usize = 200;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryError {
-    /// No such file or symbol, or a short name that fits several. At most
-    /// five ids that the caller probably meant.
-    UnknownTarget {
-        target: String,
-        suggestions: Vec<String>,
-    },
-    InvalidParams(String),
-}
 
 fn s64(value: u64) -> SafeU64 {
     SafeU64::saturating(value)

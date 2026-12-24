@@ -13,7 +13,6 @@ windagent-agent-context.workspace = true
 windagent-api-v4.workspace = true
 windagent-assistant.workspace = true
 windagent-assistant-api = { path = "../../domains/assistant/api" }
-windagent-code.workspace = true
 windagent-code-api.workspace = true
 windagent-company.workspace = true
 windagent-company-api = { path = "../../domains/company/api" }
@@ -36,6 +35,7 @@ windagent-notification.workspace = true
 windagent-orchestration.workspace = true
 windagent-orchestration-api = { path = "../../domains/orchestration/api" }
 windagent-platform.workspace = true
+windagent-service-process.workspace = true
 windagent-policy.workspace = true
 windagent-policy-api = { path = "../../domains/policy/api" }
 windagent-preview.workspace = true

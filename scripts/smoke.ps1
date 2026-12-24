@@ -49,6 +49,10 @@ function Get-Hosts([int]$Parent) {
     @(Get-CimInstance Win32_Process -Filter "Name = 'windagent-runtime-host.exe' AND ParentProcessId = $Parent")
 }
 
+function Get-Services([int]$Parent) {
+    @(Get-CimInstance Win32_Process -Filter "Name LIKE 'windagent-%-service.exe' AND ParentProcessId = $Parent")
+}
+
 function Wait-Pages($App) {
     Wait-Until {
         if ($App.HasExited) { throw "Desktop exited early with code $($App.ExitCode)." }
@@ -77,6 +81,7 @@ function Invoke-AppCycle([string]$Path, [string]$Label) {
         $hosts = Wait-Until { Get-Hosts $app.Id } 'the runtime host'
         if (@($hosts).Count -ne 1) { throw "Expected one runtime host, saw $(@($hosts).Count)." }
         $expected = Join-Path (Split-Path -Parent $Path) 'windagent-runtime-host.exe'
+        $hostPid = @($hosts)[0].ProcessId
         if (@($hosts)[0].ExecutablePath -ne $expected) { throw 'Runtime host did not come from the application directory.' }
 
         $null = [Smoke.Native]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -93,6 +98,7 @@ function Invoke-AppCycle([string]$Path, [string]$Label) {
         if (-not $app.WaitForExit(15000)) { throw 'Desktop did not quit from the tray.' }
         if ($app.ExitCode -ne 0) { throw "Desktop quit with code $($app.ExitCode)." }
         $null = Wait-Until { @(Get-Hosts $app.Id).Count -eq 0 } 'the runtime host to exit' 5
+        $null = Wait-Until { -not (Get-Services $hostPid) } 'the services of the host to exit' 5
 
         $log = Join-Path $profileRoot 'logs\windagent.jsonl'
         $events = @(Get-Content -LiteralPath $log -Encoding UTF8 | ForEach-Object { ConvertFrom-Json -InputObject $_ })
@@ -154,6 +160,7 @@ try {
             if ($removed.ExitCode -ne 0) { throw "Uninstaller exited with $($removed.ExitCode)." }
             $null = Wait-Until { -not (Test-Path -LiteralPath $Exe) -and
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-runtime-host.exe')) -and
+                -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-code-service.exe')) -and
                 -not (Test-Path -LiteralPath $uninstaller) -and -not (Test-Path -LiteralPath $uninstallKey) -and
                 -not (Test-Path -LiteralPath $startMenu)
             } 'installer files and registration to be removed'

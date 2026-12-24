@@ -1,6 +1,7 @@
 import type {
   Approval,
   ApprovalState,
+  HostStatus,
   Item,
   ItemBody,
   Job,
@@ -11,7 +12,6 @@ import type {
   ServiceStatus,
   Session,
   Spec,
-  SystemStatusResult,
   Todo,
   Turn,
   UsageCall,
@@ -98,7 +98,7 @@ export class Store {
     return `${prefix}_${String(++this.counter).padStart(6, "0")}`;
   }
 
-  status(): SystemStatusResult {
+  status(): HostStatus {
     return {
       phase: this.shuttingDown ? "shutting_down" : "ready",
       host_version: HOST_VERSION,

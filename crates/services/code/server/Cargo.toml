@@ -1,0 +1,16 @@
+[package]
+name = "windagent-code-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The code service as a program of its own, started by the host."
+
+[dependencies]
+serde_json.workspace = true
+futures-util.workspace = true
+windagent-code.workspace = true
+windagent-code-api.workspace = true
+windagent-platform.workspace = true
+windagent-service.workspace = true
+windagent-service-process.workspace = true

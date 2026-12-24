@@ -953,7 +953,7 @@ export type VmTemplateState = "missing" | "building" | "ready" | "failed";
 export type StorageMode = "app_data" | "workspace";
 export type SystemEvent =
   | {
-      data: SystemStatusResult;
+      data: HostStatus;
       type: "status.changed";
     }
   | {
@@ -3508,6 +3508,26 @@ export interface HostMachine {
   memory_mib: number;
   os: string;
 }
+export interface HostStatus {
+  host_version: string;
+  phase: HostPhase;
+  /**
+   * Set while recovering or indexing.
+   */
+  progress?: Progress;
+  services: ServiceStatus[];
+}
+export interface Progress {
+  done: number;
+  /**
+   * What is being done, in Vietnamese.
+   */
+  label?: string;
+  /**
+   * Omitted while the total is unknown.
+   */
+  total?: number;
+}
 export interface InsightDismissParams {
   insight_id: string;
 }
@@ -3612,17 +3632,6 @@ export interface Job {
   };
   state: JobState;
   title: string;
-}
-export interface Progress {
-  done: number;
-  /**
-   * What is being done, in Vietnamese.
-   */
-  label?: string;
-  /**
-   * Omitted while the total is unknown.
-   */
-  total?: number;
 }
 /**
  * Accepted long-running work: follow topic `job:<job_id>` or call `job.get`.
@@ -5449,13 +5458,8 @@ export interface StreamTicket {
   url: string;
 }
 export interface SystemStatusResult {
-  host_version: string;
-  phase: HostPhase;
-  /**
-   * Set while recovering or indexing.
-   */
-  progress?: Progress;
-  services: ServiceStatus[];
+  status: HostStatus;
+  watermark: Watermark;
 }
 export interface TeamInfo {
   description: string;

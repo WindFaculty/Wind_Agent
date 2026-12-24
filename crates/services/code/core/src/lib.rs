@@ -5,4 +5,6 @@
 pub mod codegraph;
 pub mod host;
 pub mod lsp;
+pub mod remote;
+pub mod service;
 pub mod session_graph;

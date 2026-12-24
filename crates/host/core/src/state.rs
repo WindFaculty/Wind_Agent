@@ -39,6 +39,8 @@ pub struct HostState {
     pub recovery: RwLock<RecoveryView>,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<windagent_assistant::Assistant>,
+    /// Services that run in a process of their own.
+    pub services: Vec<Arc<windagent_service_process::Service>>,
 }
 
 // The target is the `Arc`, so a function that keeps the layer (`&Arc<Schedules>`)

@@ -299,6 +299,11 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 
 async fn lsp_install(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: LspInstallParams = parse(params).map_err(RpcError::from_code)?;
-    let result = crate::lsp::install(ctx.state(), &ctx.state().lsp, params.language).await?;
+    let result = windagent_host_sessions::code::install_server(
+        ctx.state(),
+        &ctx.state().code,
+        params.language,
+    )
+    .await?;
     to_value(result).map_err(RpcError::from_code)
 }

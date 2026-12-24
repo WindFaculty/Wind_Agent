@@ -13,14 +13,21 @@ use windagent_session_api::log::SessionKind;
 use windagent_types::{ModelRef, SafeU64, ToolCallId, TurnId};
 
 use super::*;
+use crate::code::{CodeFiles, CodeUpdates};
+use serde_json::Value;
+use std::sync::RwLock;
 use windagent_audit::AuditLog;
+use windagent_code::lsp::{LspManager, TestLaunch, language_name_for_test, node_on_path_for_test};
+use windagent_code::service::CodeCore;
 use windagent_code_api::{LspLanguage, LspServerState, LspSettings, LspStatusNotification};
 use windagent_platform::supervisor::ProcessSupervisor;
 use windagent_workspace::WorkspaceRegistry;
 use windagent_workspace::registry::Workspace;
 
 struct Fixture {
-    manager: Arc<LspManager>,
+    manager: Arc<Code>,
+    servers: Arc<LspManager>,
+    supervisor: Arc<ProcessSupervisor>,
     workspace: Arc<Workspace>,
     registry: Arc<WorkspaceRegistry>,
     status: mpsc::UnboundedReceiver<LspStatusNotification>,
@@ -38,29 +45,39 @@ impl Fixture {
         let workspace = registry.open(&repo).unwrap();
         let (tx, status) = mpsc::unbounded_channel();
         let supervisor = Arc::new(ProcessSupervisor::with_audit(audit.clone()));
-        let manager = LspManager::new(
-            supervisor,
+        let settings = LspSettings {
+            idle_stop_s: SafeU64::new(if fake { 1 } else { 300 }),
+            ..LspSettings::default()
+        };
+        let files = CodeFiles::for_test(
             Arc::clone(&registry),
             audit,
-            LspSettings {
-                idle_stop_s: SafeU64::new(if fake { 1 } else { 300 }),
-                ..LspSettings::default()
+            CodeUpdates {
+                lsp: tx,
+                graph: mpsc::unbounded_channel().0,
             },
-            tx,
         );
+        let core = CodeCore::new(
+            Arc::clone(&files) as _,
+            Arc::clone(&supervisor),
+            settings.clone(),
+        );
+        let servers = Arc::clone(core.servers());
+        let manager = Code::new(core, files, Arc::new(RwLock::new(settings)), None);
         if fake {
-            let node = LspManager::node_on_path_for_test()
-                .expect("Node on PATH for network-free fake LSP");
+            let node = node_on_path_for_test().expect("Node on PATH for network-free fake LSP");
             let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../services/code/core/src/lsp/fake_server.cjs");
-            assert!(manager.set_test_launch(
-                node,
-                vec![script.to_string_lossy().into_owned()],
-                script,
-            ));
+            assert!(servers.set_test_launch(TestLaunch {
+                program: node,
+                args: vec![script.to_string_lossy().into_owned()],
+                path: script,
+            }));
         }
         Self {
             manager,
+            servers,
+            supervisor,
             workspace,
             registry,
             status,
@@ -181,7 +198,7 @@ async fn fake_lsp_round_trips_and_sessions_share_one_server_until_idle() {
     // DES-G5-208: LSP results are workspace data, not wrapped in <untrusted>.
     assert_eq!(a.untrusted_source, None);
     assert_eq!(a.text.len(), 4096);
-    assert_eq!(fixture.manager.supervisor.active_count(), 1);
+    assert_eq!(fixture.supervisor.active_count(), 1);
     let ready = fixture.wait_for(LspServerState::Ready).await;
     assert_eq!(ready.version.as_deref(), Some("fixture"));
 
@@ -216,7 +233,7 @@ async fn fake_lsp_round_trips_and_sessions_share_one_server_until_idle() {
     assert!(out.text.contains("searched"));
     fixture.wait_for(LspServerState::Stopped).await;
     dead(pid).await;
-    assert_eq!(fixture.manager.supervisor.active_count(), 0);
+    assert_eq!(fixture.supervisor.active_count(), 0);
     assert!(fixture.workspace.root().join("lsp-closed.txt").is_file());
 }
 
@@ -244,7 +261,7 @@ async fn fake_rust_crash_restarts_once_then_waits_for_explicit_retry() {
     fixture.file("a.rs", "foo\n");
     let blocked = hover(&session, "a.rs").await;
     assert!(blocked.is_error && blocked.text.contains("twice in 60 seconds"));
-    assert_eq!(fixture.manager.supervisor.active_count(), 0);
+    assert_eq!(fixture.supervisor.active_count(), 0);
 
     fixture.manager.install(LspLanguage::Rust).await.unwrap();
     let restarted = hover_pid(&hover(&session, "a.rs").await);
@@ -367,14 +384,14 @@ async fn real_lsp_diagnostics_timing_when_locally_available() {
     ] {
         let fixture = Fixture::new(false);
         let Some(launch_path) = fixture
-            .manager
-            .discover_test_path(&fixture.workspace, language)
+            .servers
+            .discover_test_path(Some(&workspace_ref(&*fixture.workspace)), language)
             .await
             .unwrap_or(None)
         else {
             println!(
                 "[NFR-M3A-003] SKIPPED {}: no local language server on PATH or in the test profile; P3 external installations are outside this worktree",
-                LspManager::language_name_for_test(language)
+                language_name_for_test(language)
             );
             continue;
         };
@@ -416,7 +433,7 @@ async fn real_lsp_diagnostics_timing_when_locally_available() {
         sorted.sort_by(f64::total_cmp);
         println!(
             "[NFR-M3A-003] {} ({}) ms: {measurements:.1?}; min={:.1} median={:.1} max={:.1}",
-            LspManager::language_name_for_test(language),
+            language_name_for_test(language),
             launch_path.display(),
             sorted[0],
             sorted[2],

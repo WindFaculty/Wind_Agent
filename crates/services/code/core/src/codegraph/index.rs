@@ -235,6 +235,11 @@ impl WorkspaceIndex {
         &self.cache_dir
     }
 
+    /// The workspace was closed: the graph is no longer kept up to date.
+    pub(crate) fn ended(&self) -> bool {
+        self.commands.is_closed()
+    }
+
     /// Ends the task even while a type check still holds this handle.
     pub(super) fn stop(&self) {
         self.cancel.cancel();
@@ -1072,18 +1077,6 @@ mod tests {
     impl WorkspaceHost for TestHost {
         fn profile_root(&self) -> PathBuf {
             self.root.join("profile")
-        }
-        fn workspace(&self, _id: &windagent_types::WorkspaceId) -> Option<WorkspaceRef> {
-            None
-        }
-        fn workspaces(&self) -> Vec<WorkspaceRef> {
-            Vec::new()
-        }
-        fn ensure_workspace<'a>(
-            &'a self,
-            _id: &'a windagent_types::WorkspaceId,
-        ) -> BoxFuture<'a, Option<WorkspaceRef>> {
-            Box::pin(async { None })
         }
         fn list_files(&self, _workspace: &WorkspaceRef) -> Result<Vec<String>, String> {
             self.list_calls

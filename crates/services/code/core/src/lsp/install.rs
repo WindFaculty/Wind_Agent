@@ -11,7 +11,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
-use windagent_code_api::{LspArtifact, LspArtifactKind, LspCatalogEntry, LspLanguage};
+use windagent_code_api::{
+    InstallError, InstallErrorCode, LspArtifact, LspArtifactKind, LspCatalogEntry, LspLanguage,
+};
 
 use crate::host::CodeHost;
 
@@ -30,38 +32,6 @@ pub(super) fn catalog(language: LspLanguage) -> Option<&'static LspCatalogEntry>
         })
         .iter()
         .find(|entry| entry.language == language)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallErrorCode {
-    Internal,
-    NotFound,
-    DownloadFailed,
-    HashMismatch,
-}
-
-#[derive(Debug)]
-pub struct InstallError {
-    pub code: InstallErrorCode,
-    pub message: String,
-}
-
-impl InstallError {
-    pub fn new(code: InstallErrorCode, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-}
-
-impl From<io::Error> for InstallError {
-    fn from(error: io::Error) -> Self {
-        Self::new(
-            InstallErrorCode::Internal,
-            format!("Cannot stage language server: {error}"),
-        )
-    }
 }
 
 pub(super) fn verified_install(root: &Path, entry: &LspCatalogEntry) -> bool {

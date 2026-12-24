@@ -2,6 +2,7 @@
 //! background loops. The only place that knows all of them.
 
 mod loops;
+mod services;
 mod usage;
 
 use std::{
@@ -37,6 +38,8 @@ use windagent_host_orchestration::orchestration::Orchestrator;
 use windagent_host_orchestration::ports::assistant::AssistantPort;
 use windagent_host_orchestration::runs::Runs;
 use windagent_host_schedules::scheduler::Schedules;
+use windagent_host_sessions::code::{CodeFiles, CodeUpdates};
+use windagent_host_sessions::ports::code::forward_graph_changes;
 use windagent_host_sessions::ports::extension::ExtensionPort;
 use windagent_host_sessions::sessions::Sessions;
 use windagent_platform::supervisor::ProcessSupervisor;
@@ -55,7 +58,7 @@ impl HostState {
         prepare_profile(&profile_root)?;
         let settings = load_settings(&profile_root);
         let records = load_workspace_records(&profile_root);
-        let base = Base::open(paths, settings.clone(), validate_settings)?;
+        let base = Base::open(paths.clone(), settings.clone(), validate_settings)?;
         let events = base.events.clone();
         let audit = Arc::clone(&base.audit);
         let shutdown = base.shutdown.clone();
@@ -106,14 +109,6 @@ impl HostState {
             profile_root.clone(),
             Arc::clone(&audit),
         ));
-        let (lsp_tx, lsp_updates) = mpsc::unbounded_channel();
-        let lsp = windagent_host_sessions::lsp::LspManager::new(
-            Arc::clone(&supervisor),
-            Arc::clone(&registry),
-            Arc::clone(&audit),
-            settings.lsp.clone().unwrap_or_default(),
-            lsp_tx,
-        );
         let vm_service = Arc::new(windagent_vm_service::service::VmService::from_settings(
             settings.vm.as_ref(),
             settings.agent_vm.as_ref(),
@@ -165,6 +160,24 @@ impl HostState {
         )?;
 
         let git = windagent_scm::Scm::open(Arc::clone(&models));
+        let (lsp, lsp_updates) = mpsc::unbounded_channel();
+        let (graph, graph_changes) = mpsc::unbounded_channel();
+        let mut services = services::Services {
+            paths,
+            base: &models,
+            supervisor: &supervisor,
+            processes: Vec::new(),
+        };
+        let code = services.code(
+            CodeFiles::new(
+                Arc::clone(&registry),
+                Arc::clone(&audit),
+                Arc::clone(&git),
+                CodeUpdates { lsp, graph },
+            ),
+            settings.lsp.clone().unwrap_or_default(),
+        );
+        let services = services.processes;
         let extension_port = Arc::new(ExtensionPort::default());
         let extension = Extension::open(ExtensionParts {
             db: Arc::clone(&models.library),
@@ -185,8 +198,7 @@ impl HostState {
             sessions: RwLock::new(HashMap::new()),
             subagent_lock: tokio::sync::Mutex::new(()),
             browser,
-            lsp,
-            codegraph: Default::default(),
+            code,
             checkpoints,
             git,
             extension,
@@ -270,6 +282,7 @@ impl HostState {
             maintenance: Arc::new(windagent_host_machines::maintenance::MaintenanceService::new()),
             recovery: RwLock::new(RecoveryView::default()),
             assistant: Arc::new(assistant),
+            services,
         });
 
         let _ = state
@@ -297,6 +310,10 @@ impl HostState {
         tokio::spawn(usage::route(Arc::clone(sessions), usage_events));
         tokio::spawn(loops::forward(events.clone(), browser_updates));
         tokio::spawn(loops::forward(events, lsp_updates));
+        tokio::spawn(forward_graph_changes(
+            Arc::downgrade(sessions),
+            graph_changes,
+        ));
         let mcp_updates = state.extension.mcp().subscribe_status();
         tokio::spawn(loops::follow_mcp(Arc::clone(&state), mcp_updates));
         tokio::spawn(loops::report_orphan_machines(Arc::clone(&state)));

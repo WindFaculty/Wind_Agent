@@ -8,18 +8,17 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use windagent_code_api::{
-    CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodegraphImpactParams,
-    EntryPoint, GraphSemanticState, GraphState, NamedCalls,
+    AgentGraph, CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest,
+    CodegraphImpactParams, EntryPoint, GraphSemanticState, GraphState, NamedCalls,
 };
 use windagent_codegraph::entry_points::{EntryPoint as GraphEntryPoint, entry_points};
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::query::{self, QueryError};
-use windagent_platform::supervisor::ProcessSupervisor;
-use windagent_types::{SafeU64, WorkspaceId};
+use windagent_types::SafeU64;
 
 use crate::codegraph::{
-    CodegraphService, GraphOwner, Limits, Pipeline, View, WorkspaceIndex, is_excluded, observed,
+    CodegraphService, Limits, Pipeline, View, WorkspaceIndex, is_excluded, observed,
 };
 use crate::host::{CodeHost, WorkspaceRef};
 
@@ -30,31 +29,12 @@ const FRESH_POLL: Duration = Duration::from_millis(100);
 /// agent a whole model turn, so this is longer than waiting for a refresh.
 const FIRST_GRAPH_WAIT: Duration = Duration::from_secs(8);
 
-struct SessionOwner {
-    host: Arc<dyn CodeHost>,
-    workspace: WorkspaceRef,
-    supervisor: Arc<ProcessSupervisor>,
-}
-
-impl GraphOwner for SessionOwner {
-    fn workspace(&self) -> WorkspaceRef {
-        self.workspace.clone()
-    }
-
-    fn host(&self) -> Arc<dyn CodeHost> {
-        Arc::clone(&self.host)
-    }
-
-    fn supervisor(&self) -> Arc<ProcessSupervisor> {
-        Arc::clone(&self.supervisor)
-    }
-}
-
 pub struct SessionGraph {
     host: Arc<dyn CodeHost>,
-    workspace_id: WorkspaceId,
-    codegraph: CodegraphService,
-    supervisor: Arc<ProcessSupervisor>,
+    workspace: WorkspaceRef,
+    codegraph: Arc<CodegraphService>,
+    /// Works on the index the UI shows, not on one of its own.
+    shared: bool,
     /// Index of an execution workspace (a worktree) the host does not list.
     private: Mutex<Option<Arc<WorkspaceIndex>>>,
     /// Written paths the index never lists (ignored by Git, too large):
@@ -66,43 +46,33 @@ impl SessionGraph {
     #[must_use]
     pub fn new(
         host: Arc<dyn CodeHost>,
-        workspace_id: WorkspaceId,
-        codegraph: CodegraphService,
-        supervisor: Arc<ProcessSupervisor>,
+        graph: AgentGraph,
+        codegraph: Arc<CodegraphService>,
     ) -> Arc<Self> {
         Arc::new(Self {
             host,
-            workspace_id,
+            workspace: graph.workspace,
             codegraph,
-            supervisor,
+            shared: graph.shared,
             private: Mutex::default(),
             unlisted: Mutex::default(),
         })
     }
 
-    fn workspace(&self) -> Result<WorkspaceRef, CodeGraphError> {
-        self.host
-            .workspace(&self.workspace_id)
-            .ok_or_else(|| CodeGraphError::Unavailable("the host is shutting down".into()))
-    }
-
     /// Builds the graph while the model thinks about its first step.
-    pub async fn warm(&self) {
-        let _ = self.index().await;
+    pub fn warm(&self) {
+        let _ = self.index();
     }
 
-    /// The index the UI uses when the session works in an open workspace.
-    async fn index(&self) -> Result<Arc<WorkspaceIndex>, CodeGraphError> {
-        let workspace = self.workspace()?;
-        if let Some(open) = self.host.ensure_workspace(&self.workspace_id).await
-            && open.opening == workspace.opening
-        {
-            let owner = Arc::new(SessionOwner {
-                host: Arc::clone(&self.host),
-                workspace: open,
-                supervisor: Arc::clone(&self.supervisor),
-            });
-            return Ok(self.codegraph.index(&owner));
+    /// The workspace of an index of its own was closed.
+    pub(crate) fn ended(&self) -> bool {
+        let private = self.private.lock().unwrap_or_else(PoisonError::into_inner);
+        private.as_ref().is_some_and(|index| index.ended())
+    }
+
+    fn index(&self) -> Arc<WorkspaceIndex> {
+        if self.shared {
+            return self.codegraph.index(&self.workspace);
         }
         let mut private = self.private.lock().unwrap_or_else(PoisonError::into_inner);
         let index = private.get_or_insert_with(|| {
@@ -112,21 +82,21 @@ impl SessionGraph {
                 .host
                 .profile_root()
                 .join("codegraph")
-                .join(self.workspace_id.as_str());
+                .join(self.workspace.id.as_str());
             WorkspaceIndex::open(
                 Arc::clone(&self.host),
-                workspace.clone(),
+                self.workspace.clone(),
                 cache,
                 Pipeline::default(),
                 Limits::default(),
                 changes,
             )
         });
-        Ok(Arc::clone(index))
+        Arc::clone(index)
     }
 
     /// Paths whose content the graph does not show yet.
-    fn missing(&self, view: &View, workspace: &WorkspaceRef, paths: &[String]) -> Vec<String> {
+    fn missing(&self, view: &View, paths: &[String]) -> Vec<String> {
         let unlisted = self.unlisted.lock().unwrap_or_else(PoisonError::into_inner);
         paths
             .iter()
@@ -138,7 +108,7 @@ impl SessionGraph {
                     .binary_search_by(|file| file.path.as_str().cmp(path))
                     .ok()
                     .map(|i| view.graph.files[i].content_hash.as_str());
-                let on_disk = std::fs::read(workspace.root.join(path))
+                let on_disk = std::fs::read(self.workspace.root.join(path))
                     .ok()
                     .map(|bytes| hex(&Sha256::digest(&bytes)));
                 indexed != on_disk.as_deref()
@@ -148,13 +118,13 @@ impl SessionGraph {
     }
 
     /// The current graph; waits for the first one of a workspace.
-    async fn view(&self) -> Result<View, CodeGraphError> {
-        let index = self.index().await?;
+    async fn view(&self) -> View {
+        let index = self.index();
         let deadline = Instant::now() + FIRST_GRAPH_WAIT;
         loop {
             let view = index.sync().await;
             if view.snapshot > 0 || view.state == GraphState::Failed || Instant::now() >= deadline {
-                return Ok(view);
+                return view;
             }
             tokio::time::sleep(FRESH_POLL).await;
         }
@@ -163,8 +133,8 @@ impl SessionGraph {
     async fn answer_from_view(
         &self,
         view: View,
-        workspace: &WorkspaceRef,
         request: CodeGraphRequest,
+        traced: &[String],
     ) -> Result<CodeGraphAnswer, CodeGraphError> {
         if view.snapshot == 0 || view.state == GraphState::Failed {
             return Err(CodeGraphError::Unavailable(
@@ -177,11 +147,13 @@ impl SessionGraph {
             CodeGraphRequest::Search(p) => {
                 query::search(graph, snapshot, &p).map(CodeGraphReply::Search)
             }
-            CodeGraphRequest::Inspect(p) => query::inspect(graph, snapshot, &p, &observed(graph))
-                .map(|r| CodeGraphReply::Inspect(Box::new(r))),
+            CodeGraphRequest::Inspect(p) => {
+                query::inspect(graph, snapshot, &p, &observed(graph, traced))
+                    .map(|r| CodeGraphReply::Inspect(Box::new(r)))
+            }
             CodeGraphRequest::Neighbors { params, tests } => {
-                query::neighbors_with(graph, snapshot, &params, &observed(graph), tests).map(
-                    |found| CodeGraphReply::Neighbors {
+                query::neighbors_with(graph, snapshot, &params, &observed(graph, traced), tests)
+                    .map(|found| CodeGraphReply::Neighbors {
                         result: found.result,
                         hidden_tests: found.hidden_tests,
                         test_nodes: found.test_nodes,
@@ -192,14 +164,13 @@ impl SessionGraph {
                             open: calls.open,
                             related: calls.related,
                         }),
-                    },
-                )
+                    })
             }
             CodeGraphRequest::Flow(p) => {
-                query::flow(graph, snapshot, &p, &observed(graph)).map(CodeGraphReply::Flow)
+                query::flow(graph, snapshot, &p, &observed(graph, traced)).map(CodeGraphReply::Flow)
             }
             CodeGraphRequest::Impact(mut p) => {
-                self.fill_changed(workspace, graph, &mut p).await;
+                self.fill_changed(graph, &mut p).await;
                 query::impact(graph, snapshot, &p).map(CodeGraphReply::Impact)
             }
             CodeGraphRequest::EntryPoints(target) => entry_points(graph, &target).map(|found| {
@@ -222,6 +193,7 @@ impl SessionGraph {
                 suggestions,
             },
             QueryError::InvalidParams(message) => CodeGraphError::Invalid(message),
+            QueryError::Unavailable(message) => CodeGraphError::Unavailable(message),
         })?;
         Ok(CodeGraphAnswer {
             reply,
@@ -230,18 +202,13 @@ impl SessionGraph {
     }
 
     /// Impact without targets means the uncommitted changes.
-    async fn fill_changed(
-        &self,
-        workspace: &WorkspaceRef,
-        graph: &Graph,
-        params: &mut CodegraphImpactParams,
-    ) {
+    async fn fill_changed(&self, graph: &Graph, params: &mut CodegraphImpactParams) {
         if !params.targets.is_empty() {
             return;
         }
         params.targets = self
             .host
-            .uncommitted_files(workspace)
+            .uncommitted_files(&self.workspace)
             .await
             .into_iter()
             .filter(|path| {
@@ -256,7 +223,7 @@ impl SessionGraph {
     /// Remembers only paths the index will never list: ignored files, build
     /// output, and files it skipped. A path that is in the graph but differs
     /// on disk is a pending edit, kept for the next freshness check.
-    async fn remember_unlisted(&self, view: &View, workspace: &WorkspaceRef, missing: &[String]) {
+    async fn remember_unlisted(&self, view: &View, missing: &[String]) {
         let indexed = |path: &str| {
             view.graph
                 .files
@@ -277,7 +244,7 @@ impl SessionGraph {
         }
         if !check_walk.is_empty() {
             let host = Arc::clone(&self.host);
-            let workspace = workspace.clone();
+            let workspace = self.workspace.clone();
             let listed = tokio::task::spawn_blocking(move || host.list_files(&workspace).ok())
                 .await
                 .ok()
@@ -299,33 +266,27 @@ impl SessionGraph {
         }
     }
 
+    /// The answer and, with `fresh`, whether the graph used covers these paths.
     pub async fn query(
         &self,
         request: CodeGraphRequest,
-    ) -> Result<CodeGraphAnswer, CodeGraphError> {
-        let workspace = self.workspace()?;
-        let view = self.view().await?;
-        self.answer_from_view(view, &workspace, request).await
-    }
-
-    pub async fn query_fresh(
-        &self,
-        request: CodeGraphRequest,
-        paths: Vec<String>,
+        traced: &[String],
+        fresh: Option<&[String]>,
     ) -> Result<(CodeGraphAnswer, Option<bool>), CodeGraphError> {
-        let workspace = self.workspace()?;
-        let view = self.view().await?;
-        let fresh = view.state == GraphState::Ready
-            && view.snapshot > 0
-            && self.missing(&view, &workspace, &paths).is_empty();
-        let answer = self.answer_from_view(view, &workspace, request).await?;
-        Ok((answer, Some(fresh)))
+        let view = self.view().await;
+        let fresh = fresh.map(|paths| {
+            view.state == GraphState::Ready
+                && view.snapshot > 0
+                && self.missing(&view, paths).is_empty()
+        });
+        let answer = self.answer_from_view(view, request, traced).await?;
+        Ok((answer, fresh))
     }
 
     /// Test-only access to the index the session uses.
     #[doc(hidden)]
-    pub async fn index_for_test(&self) -> Result<Arc<WorkspaceIndex>, CodeGraphError> {
-        self.index().await
+    pub fn index_for_test(&self) -> Arc<WorkspaceIndex> {
+        self.index()
     }
 
     /// Test-only check of paths remembered as unlisted.
@@ -337,23 +298,18 @@ impl SessionGraph {
             .contains(path)
     }
 
-    pub async fn ensure_fresh(&self, paths: Vec<String>) -> bool {
-        let Ok(workspace) = self.workspace() else {
-            return false;
-        };
-        let Ok(index) = self.index().await else {
-            return false;
-        };
+    pub async fn ensure_fresh(&self, paths: &[String]) -> bool {
+        let index = self.index();
         let deadline = Instant::now() + FRESH_WAIT;
         loop {
             let view = index.sync().await;
-            let missing = self.missing(&view, &workspace, &paths);
+            let missing = self.missing(&view, paths);
             if view.state == GraphState::Ready && view.snapshot > 0 && missing.is_empty() {
                 return true;
             }
             if Instant::now() >= deadline {
                 if view.state == GraphState::Ready {
-                    self.remember_unlisted(&view, &workspace, &missing).await;
+                    self.remember_unlisted(&view, &missing).await;
                 }
                 return false;
             }

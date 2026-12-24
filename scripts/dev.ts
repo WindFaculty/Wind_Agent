@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { watchDevInputs } from "./dev-inputs";
+import { packageArgs, PROGRAMS } from "./programs";
 
 export async function dev(root: string, desktop: string, bun: string, env: NodeJS.ProcessEnv) {
   const children = new Set<Bun.Subprocess>();
@@ -39,7 +40,7 @@ export async function dev(root: string, desktop: string, bun: string, env: NodeJ
           previous.kill();
           await previous.exited;
         }
-        const build = start(["cargo", "build", "--locked", "-p", "windagent-desktop", "-p", "windagent-runtime-host"]);
+        const build = start(["cargo", "build", "--locked", ...packageArgs(["windagent-desktop", ...PROGRAMS])]);
         if (await build.exited !== 0) {
           if (!done) console.error("Rust build failed. Save a fix to retry, or press Ctrl+C.");
           continue;

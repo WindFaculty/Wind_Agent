@@ -5,13 +5,14 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::system::{
-    BlobEncoding, BlobRead, BlobReadParams, BlobReadResult, HostPhase, NoticeLevel, Progress,
-    ServiceName, ServiceState, ServiceStatus, SystemEvent, SystemHealth, SystemShutdown,
+    BlobEncoding, BlobRead, BlobReadParams, BlobReadResult, HostPhase, HostStatus, NoticeLevel,
+    Progress, ServiceName, ServiceState, ServiceStatus, SystemEvent, SystemHealth, SystemShutdown,
     SystemStatus, SystemStatusResult, SystemTopic,
 };
 use windagent_api_v4::value::{Empty, SafeU64};
 use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
+use windagent_host_core::state::HostState;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error};
@@ -32,7 +33,7 @@ pub struct SystemFeed {
 
 impl SystemFeed {
     #[must_use]
-    pub fn new(state: &windagent_host_machines::vm::Machines) -> Self {
+    pub fn new(state: &HostState) -> Self {
         Self {
             services: Mutex::new(services(state)),
         }
@@ -41,7 +42,7 @@ impl SystemFeed {
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<SystemHealth, _, _>(|_, _| async { Ok(Empty {}) });
-    router.handle::<SystemStatus, _, _>(|bridge, _| async move { Ok(status(&bridge)) });
+    router.handle::<SystemStatus, _, _>(|bridge, _| async move { Ok(status_result(&bridge)) });
     router.handle::<SystemShutdown, _, _>(|bridge, _| async move {
         bridge.shut_down().await;
         let stop = bridge.stop.clone();
@@ -114,6 +115,21 @@ pub fn sync_services(bridge: &Bridge) {
 
 /// Checks service state on events and every few seconds while the host runs.
 pub fn spawn(bridge: Arc<Bridge>) {
+    for service in &bridge.state.services {
+        let mut status = service.status();
+        let bridge = Arc::clone(&bridge);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = bridge.stop.cancelled() => break,
+                    changed = status.changed() => match changed {
+                        Ok(()) => sync_services(&bridge),
+                        Err(_) => break,
+                    },
+                }
+            }
+        });
+    }
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(SERVICE_CHECK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -140,7 +156,35 @@ pub fn build_id() -> String {
     .clone()
 }
 
-pub fn services(state: &windagent_host_machines::vm::Machines) -> Vec<ServiceStatus> {
+/// A service with a process of its own, in the words of v4. One that is started
+/// when it is needed counts as ready while it is stopped.
+fn process_status(
+    name: ServiceName,
+    status: &windagent_service_process::ServiceStatus,
+) -> ServiceStatus {
+    use windagent_service_process::ServiceState as Process;
+    let (state, reason) = match status.state {
+        Process::Stopped | Process::Running => (ServiceState::Ready, None),
+        Process::Starting => (ServiceState::Starting, None),
+        Process::Restarting => (
+            ServiceState::Restarting,
+            Some("Dịch vụ vừa dừng đột ngột và đang được khởi động lại."),
+        ),
+        Process::Failed => (
+            ServiceState::Failed,
+            Some(
+                "Dịch vụ dừng đột ngột nhiều lần liên tiếp. Host vẫn thử lại, cách quãng dài hơn.",
+            ),
+        ),
+    };
+    ServiceStatus {
+        name,
+        state,
+        reason: reason.map(str::to_owned),
+    }
+}
+
+pub fn services(state: &HostState) -> Vec<ServiceStatus> {
     let ready = |name| ServiceStatus {
         name,
         state: ServiceState::Ready,
@@ -155,17 +199,34 @@ pub fn services(state: &windagent_host_machines::vm::Machines) -> Vec<ServiceSta
             reason: Some(reason.to_owned()),
         },
     };
-    // The rest runs inside this process.
+    // Without a process of its own a service runs inside this one.
+    let of = |name: ServiceName, process: &str| {
+        let status = state
+            .services
+            .iter()
+            .map(|service| service.status().borrow().clone())
+            .find(|status| status.name == process);
+        status.map_or_else(|| ready(name), |status| process_status(name, &status))
+    };
     vec![
         vm,
-        ready(ServiceName::Code),
+        of(ServiceName::Code, "code"),
         ready(ServiceName::Desktop),
         ready(ServiceName::Gateway),
     ]
 }
 
-fn status(bridge: &Bridge) -> SystemStatusResult {
+fn status_result(bridge: &Bridge) -> SystemStatusResult {
     sync_services(bridge);
+    // Taken first: a change while the status is read is then sent as well.
+    let watermark = bridge.hub.watermark::<SystemTopic>(None);
+    SystemStatusResult {
+        status: status(bridge),
+        watermark,
+    }
+}
+
+fn status(bridge: &Bridge) -> HostStatus {
     let state = &bridge.state;
     let recovery = state.recovery_view();
     let (index, percent) = state.index.state();
@@ -188,7 +249,7 @@ fn status(bridge: &Bridge) -> SystemStatusResult {
         };
         (HostPhase::Recovering, Some(progress))
     };
-    SystemStatusResult {
+    HostStatus {
         phase,
         progress,
         host_version: env!("CARGO_PKG_VERSION").to_owned(),

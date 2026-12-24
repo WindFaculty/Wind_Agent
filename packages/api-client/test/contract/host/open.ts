@@ -212,7 +212,7 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
 }
 
 /** A repository whose remote is a bare one beside it, so pushing is harmless. */
-async function makeWorkspace(root: string): Promise<string> {
+export async function makeWorkspace(root: string): Promise<string> {
   const remote = join(root, "remote.git");
   const workspace = join(root, "workspace");
   await mkdir(remote);

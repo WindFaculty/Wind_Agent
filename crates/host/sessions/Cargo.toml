@@ -31,6 +31,7 @@ windagent-redaction.workspace = true
 windagent-run.workspace = true
 windagent-scm.workspace = true
 windagent-scm-api = { path = "../../domains/scm/api" }
+windagent-service-process.workspace = true
 windagent-session-api = { path = "../../domains/session/api" }
 windagent-session-store.workspace = true
 windagent-setting-api = { path = "../../domains/setting/api" }

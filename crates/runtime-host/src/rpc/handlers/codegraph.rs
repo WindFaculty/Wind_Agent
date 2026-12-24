@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_code::codegraph::QueryError;
+use windagent_code_api::QueryError;
 use windagent_protocol::v3::{
     CODEGRAPH_FLOW, CODEGRAPH_IMPACT, CODEGRAPH_INSPECT, CODEGRAPH_MAP, CODEGRAPH_NEIGHBORS,
     CODEGRAPH_SEARCH, CODEGRAPH_SEMANTIC_REFRESH, CODEGRAPH_STATUS, CodegraphFlowParams,
@@ -51,13 +51,15 @@ pub(crate) fn register(router: &mut Router) {
 async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CodegraphStatusParams = parse(params)?;
     let actor = require_workspace(ctx.state(), &params.workspace_id).await?;
-    to_value(ctx.state().codegraph.status(&actor))
+    let status = ctx.state().code.status(&actor.workspace).await;
+    to_value(status.map_err(|_| ErrorCode::Internal)?)
 }
 
 async fn semantic_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CodegraphSemanticRefreshParams = parse(params)?;
     let actor = require_workspace(ctx.state(), &params.workspace_id).await?;
-    let semantic = ctx.state().codegraph.refresh_semantic(&actor).await;
+    let semantic = ctx.state().code.refresh_semantic(&actor.workspace).await;
+    let semantic = semantic.map_err(|_| ErrorCode::Internal)?;
     to_value(CodegraphSemanticRefreshResult { semantic })
 }
 
@@ -86,6 +88,11 @@ fn answer<T: serde::Serialize>(result: Result<T, QueryError>) -> QueryResult {
             suggestions.join(", ")
         ),
         Err(QueryError::InvalidParams(message)) => message,
+        Err(QueryError::Unavailable(message)) => {
+            let mut error = RpcError::from_code(ErrorCode::Internal);
+            error.message = message;
+            return Err(error);
+        }
     };
     let mut error = RpcError::from_code(ErrorCode::InvalidParams);
     error.message = message;
@@ -95,35 +102,35 @@ fn answer<T: serde::Serialize>(result: Result<T, QueryError>) -> QueryResult {
 async fn map(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphMapParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(ctx.state().codegraph.map(&owner, &params).await)
+    answer(ctx.state().code.map(&owner.workspace, params).await)
 }
 
 async fn search(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphSearchParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(ctx.state().codegraph.search(&owner, &params).await)
+    answer(ctx.state().code.search(&owner.workspace, params).await)
 }
 
 async fn inspect(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphInspectParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(ctx.state().codegraph.inspect(&owner, &params).await)
+    answer(ctx.state().code.inspect(&owner.workspace, params).await)
 }
 
 async fn neighbors(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphNeighborsParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(ctx.state().codegraph.neighbors(&owner, &params).await)
+    answer(ctx.state().code.neighbors(&owner.workspace, params).await)
 }
 
 async fn flow(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphFlowParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(ctx.state().codegraph.flow(&owner, &params).await)
+    answer(ctx.state().code.flow(&owner.workspace, params).await)
 }
 
 async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphImpactParams = parse_query(params)?;
     let owner = owner(&ctx, &params.workspace_id).await?;
-    answer(crate::workspace::graph::impact(ctx.state(), &owner, params).await)
+    answer(ctx.state().code.impact(&owner.workspace, params).await)
 }

@@ -2,7 +2,7 @@
 
 use windagent_api_macros::dto;
 
-use crate::value::{BlobId, Empty, SafeU64};
+use crate::value::{BlobId, Empty, SafeU64, Watermark};
 
 crate::methods! {
     group A;
@@ -85,6 +85,12 @@ pub enum HostPhase {
 
 #[dto]
 pub struct SystemStatusResult {
+    pub status: HostStatus,
+    pub watermark: Watermark,
+}
+
+#[dto]
+pub struct HostStatus {
     pub phase: HostPhase,
     /// Set while recovering or indexing.
     pub progress: Option<Progress>,
@@ -134,7 +140,7 @@ pub enum NoticeLevel {
 #[dto(tag = "type", content = "data")]
 pub enum SystemEvent {
     #[serde(rename = "status.changed")]
-    StatusChanged(SystemStatusResult),
+    StatusChanged(HostStatus),
     #[serde(rename = "service.changed")]
     ServiceChanged(ServiceStatus),
     #[serde(rename = "notice")]

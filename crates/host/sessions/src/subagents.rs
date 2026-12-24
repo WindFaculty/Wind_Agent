@@ -1201,7 +1201,7 @@ async fn keep_unmerged_worktree(
     worktree: &Worktree,
     error: &str,
 ) {
-    state.lsp.close_workspace(&worktree.workspace_id).await;
+    state.code.close_workspace(&worktree.workspace_id).await;
     state
         .supervisor
         .stop_workspace(worktree.workspace_id.as_str());
@@ -1250,8 +1250,7 @@ pub async fn remove_worktree(
     path: &Path,
     workspace_id: &WorkspaceId,
 ) -> Result<(), String> {
-    state.lsp.close_workspace(workspace_id).await;
-    state.codegraph.close(workspace_id);
+    state.code.close_workspace(workspace_id).await;
     state.supervisor.stop_workspace(workspace_id.as_str());
     let host: &Base = state;
     let result =

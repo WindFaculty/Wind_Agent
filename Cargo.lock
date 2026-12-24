@@ -6265,9 +6265,25 @@ dependencies = [
 name = "windagent-code-api"
 version = "0.1.0"
 dependencies = [
+ "lsp-types",
  "schemars 1.2.3",
  "serde",
+ "serde_json",
+ "windagent-service",
  "windagent-types",
+]
+
+[[package]]
+name = "windagent-code-service"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+ "windagent-code",
+ "windagent-code-api",
+ "windagent-platform",
+ "windagent-service",
+ "windagent-service-process",
 ]
 
 [[package]]
@@ -6660,6 +6676,7 @@ dependencies = [
  "windagent-policy-api",
  "windagent-redaction",
  "windagent-scm",
+ "windagent-service-process",
  "windagent-session-api",
  "windagent-session-store",
  "windagent-setting-api",
@@ -6868,6 +6885,7 @@ dependencies = [
  "windagent-run",
  "windagent-scm",
  "windagent-scm-api",
+ "windagent-service-process",
  "windagent-session-api",
  "windagent-session-store",
  "windagent-setting-api",
@@ -6902,7 +6920,6 @@ dependencies = [
  "windagent-api-v4",
  "windagent-assistant",
  "windagent-assistant-api",
- "windagent-code",
  "windagent-code-api",
  "windagent-company",
  "windagent-company-api",
@@ -6935,6 +6952,7 @@ dependencies = [
  "windagent-schedule-api",
  "windagent-scm",
  "windagent-scm-api",
+ "windagent-service-process",
  "windagent-session-api",
  "windagent-session-store",
  "windagent-setting-api",
@@ -7351,6 +7369,29 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "windagent-types",
+]
+
+[[package]]
+name = "windagent-service"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "windagent-service-process"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "windagent-ipc",
+ "windagent-platform",
+ "windagent-service",
 ]
 
 [[package]]

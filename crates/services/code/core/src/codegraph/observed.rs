@@ -1,36 +1,21 @@
 //! Joins recorded runtime traces to the code graph by RPC method name.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use windagent_code_api::{GraphEdgeKind, GraphNodeRef};
 use windagent_codegraph::facts::ChannelRole;
 use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::query::Observed;
-use windagent_platform::trace::GLOBAL;
 use windagent_types::SafeU64;
 
-/// RPC edges the recorded traces confirm.
+/// RPC edges that recorded traces with these methods confirm.
 ///
 /// A trace knows which method ran, not who called it, so an edge counts only
 /// when its method has exactly one caller in the graph. With two or more
 /// callers none of them is marked.
-pub fn observed(graph: &Graph) -> Observed {
-    let mut methods = BTreeSet::new();
-    for summary in GLOBAL.summaries() {
-        if let Some((_, spans)) = GLOBAL.trace(&summary.trace_id) {
-            methods.extend(
-                spans
-                    .into_iter()
-                    .filter(|span| span.category == "rpc")
-                    .map(|span| span.name),
-            );
-        }
-    }
-    observed_for(graph, methods.iter().map(String::as_str))
-}
-
-fn observed_for<'a>(graph: &Graph, methods: impl Iterator<Item = &'a str>) -> Observed {
+pub fn observed(graph: &Graph, methods: &[String]) -> Observed {
     methods
+        .iter()
         .filter_map(|method| match rpc_edges(graph, method)[..] {
             [edge] => Some(edge),
             _ => None,
@@ -143,8 +128,8 @@ async fn ping(_ctx: Ctx, _params: Value) {}
     #[test]
     fn a_method_with_one_caller_is_observed_and_resolves_to_its_handler() {
         let graph = graph(&[HOST, ONE]);
-        assert_eq!(observed_for(&graph, ["demo/ping"].into_iter()).len(), 1);
-        assert!(observed_for(&graph, ["demo/other"].into_iter()).is_empty());
+        assert_eq!(observed(&graph, &["demo/ping".into()]).len(), 1);
+        assert!(observed(&graph, &["demo/other".into()]).is_empty());
         let node = handler_node(&graph, "demo/ping").expect("handler");
         assert_eq!(
             (node.file.as_str(), node.name.as_str()),
@@ -157,7 +142,7 @@ async fn ping(_ctx: Ctx, _params: Value) {}
     fn a_method_with_two_callers_marks_neither() {
         let graph = graph(&[HOST, ONE, TWO]);
         assert_eq!(rpc_edges(&graph, "demo/ping").len(), 2);
-        assert!(observed_for(&graph, ["demo/ping"].into_iter()).is_empty());
+        assert!(observed(&graph, &["demo/ping".into()]).is_empty());
         assert!(handler_node(&graph, "demo/ping").is_some());
     }
 }

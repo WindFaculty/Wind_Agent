@@ -1,5 +1,5 @@
 {
   "bundle": {
-    "externalBin": ["binaries/windagent-runtime-host"]
+    "externalBin": ["binaries/windagent-runtime-host", "binaries/windagent-code-service"]
   }
 }

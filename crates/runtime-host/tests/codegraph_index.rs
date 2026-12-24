@@ -18,21 +18,29 @@ use windagent_codegraph::graph::Graph;
 use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
 use windagent_disk::ProfileRoot;
+use windagent_runtime_host::code::{CodeFiles, CodeUpdates, workspace_ref};
 use windagent_runtime_host::codegraph::{Change, Limits, Pipeline, View, WorkspaceIndex};
 use windagent_workspace::{ChangeSetDraft, Edit, Workspace, WorkspaceRegistry, read_text, resolve};
 
 const SETTLE: Duration = Duration::from_secs(5);
 
 fn open_index(
-    workspace: Arc<Workspace>,
+    registry: &Arc<WorkspaceRegistry>,
+    workspace: &Workspace,
     cache: PathBuf,
     pipeline: Pipeline,
     limits: Limits,
     changes: tokio::sync::mpsc::UnboundedSender<Change>,
 ) -> Arc<WorkspaceIndex> {
-    windagent_runtime_host::ports::code::workspace_index(
-        workspace, cache, pipeline, limits, changes,
-    )
+    let profile = registry.profile().clone();
+    let audit = Arc::new(windagent_audit::AuditLog::open(profile).expect("audit"));
+    let updates = CodeUpdates {
+        lsp: unbounded_channel().0,
+        graph: unbounded_channel().0,
+    };
+    let files = CodeFiles::for_test(Arc::clone(registry), audit, updates);
+    let workspace = workspace_ref(workspace);
+    WorkspaceIndex::open(files, workspace, cache, pipeline, limits, changes)
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -73,13 +81,15 @@ const STAND_IN: Pipeline = Pipeline {
 
 struct Fixture {
     dir: tempfile::TempDir,
-    registry: WorkspaceRegistry,
+    registry: Arc<WorkspaceRegistry>,
 }
 
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
-        let registry = WorkspaceRegistry::new(ProfileRoot::new(dir.path().join("profile")));
+        let registry = Arc::new(WorkspaceRegistry::new(ProfileRoot::new(
+            dir.path().join("profile"),
+        )));
         Self { dir, registry }
     }
 
@@ -93,7 +103,8 @@ impl Fixture {
         let (changes, published) = unbounded_channel();
         let cache = self.dir.path().join("cache");
         let index = open_index(
-            Arc::clone(workspace),
+            &self.registry,
+            workspace,
             cache,
             STAND_IN,
             Limits::default(),
@@ -408,7 +419,14 @@ async fn a_failed_build_stays_visible() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(
+        &fixture.registry,
+        &workspace,
+        cache,
+        pipeline,
+        limits,
+        changes,
+    );
     assert_eq!(index.sync().await.state, GraphState::Failed);
 
     // Long enough for the next query to look at the files again.
@@ -430,7 +448,14 @@ async fn a_repository_over_the_limit_says_what_it_left_out() {
         bytes: 1024,
     };
     let cache = fixture.dir.path().join("cache");
-    let index = open_index(Arc::clone(&workspace), cache, STAND_IN, limits, changes);
+    let index = open_index(
+        &fixture.registry,
+        &workspace,
+        cache,
+        STAND_IN,
+        limits,
+        changes,
+    );
 
     let view = ready(&index).await;
 
@@ -475,7 +500,14 @@ async fn slow_rebuilds_are_spaced_and_do_not_block_queries() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(
+        &fixture.registry,
+        &workspace,
+        cache,
+        pipeline,
+        limits,
+        changes,
+    );
     while index.sync().await.snapshot == 0 {}
 
     let started = Instant::now();
@@ -528,7 +560,14 @@ async fn a_query_during_the_first_scan_says_so_and_a_change_follows() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(
+        &fixture.registry,
+        &workspace,
+        cache,
+        pipeline,
+        limits,
+        changes,
+    );
 
     let early = index.sync().await;
 
@@ -577,7 +616,14 @@ async fn manifests_reach_the_resolver_and_their_changes_rebuild() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(
+        &fixture.registry,
+        &workspace,
+        cache,
+        pipeline,
+        limits,
+        changes,
+    );
     let view = ready(&index).await;
     published.recv().await.expect("first scan");
     let seen = || MANIFESTS_SEEN.lock().expect("lock").clone();
@@ -679,7 +725,8 @@ async fn real_analysis_matches_a_clean_scan_after_edit_sequences() {
         let cache = fixture.dir.path().join(name);
         let pipeline = Pipeline::default();
         let index = open_index(
-            Arc::clone(&workspace),
+            &fixture.registry,
+            &workspace,
             cache,
             pipeline,
             Limits::default(),

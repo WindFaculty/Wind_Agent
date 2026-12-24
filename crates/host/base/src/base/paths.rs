@@ -13,9 +13,27 @@ pub struct HostPaths {
     pub log_dir: PathBuf,
     pub sessions_dir: PathBuf,
     pub default_workspace_dir: PathBuf,
+    /// Where the service programs are. Without it, or without a program, the
+    /// service runs inside the host.
+    pub programs_dir: Option<PathBuf>,
 }
 
 impl HostPaths {
+    /// Runs the services whose program is in `folder` as processes.
+    #[must_use]
+    pub fn with_programs(mut self, folder: Option<PathBuf>) -> Self {
+        self.programs_dir = folder;
+        self
+    }
+
+    /// The program of a service, such as `code`, when it is installed.
+    #[must_use]
+    pub fn service_program(&self, name: &str) -> Option<PathBuf> {
+        let file = format!("windagent-{name}-service{}", std::env::consts::EXE_SUFFIX);
+        let program = self.programs_dir.as_ref()?.join(file);
+        program.is_file().then_some(program)
+    }
+
     pub fn from_root(profile: Profile, base_root: &Path) -> io::Result<Self> {
         let id = profile.app_identifier();
         let config_dir = base_root.join(id).join("config");
@@ -62,6 +80,7 @@ impl HostPaths {
             log_dir,
             sessions_dir,
             default_workspace_dir,
+            programs_dir: None,
         })
     }
 

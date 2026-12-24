@@ -15,10 +15,11 @@ use windagent_api_v4::ns::code::{
     TraceGet, TraceGetParams, TraceGetResult, TraceList, TraceListResult, TraceSpan, TraceSummary,
 };
 use windagent_api_v4::value::{JobAccepted, TraceId};
-use windagent_code::codegraph::{QueryError, record_traces, traces};
+use windagent_code_api::QueryError;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
+use windagent_host_sessions::code::{record_traces, traces};
 use windagent_host_sessions::sessions::WorkspaceActor;
 use windagent_host_sessions::workspace::graph;
 
@@ -84,6 +85,7 @@ fn readable(error: QueryError) -> ApiError {
             return ApiError::new(ErrorCode::InvalidParams, text);
         }
         QueryError::InvalidParams(message) => message,
+        QueryError::Unavailable(reason) => return error::service_unavailable("code", &reason),
     };
     match message.as_str() {
         "query is empty" => {
@@ -168,7 +170,12 @@ fn language_stats(stats: windagent_code_api::graph::GraphLanguageStats) -> Graph
 
 async fn status(bridge: &Bridge, params: GraphWorkspaceParams) -> Result<GraphStatusResult> {
     let owner = owner(bridge, &workspace_id(&params.workspace_id)).await?;
-    let result = bridge.state.codegraph.status(&owner);
+    let result = bridge
+        .state
+        .code
+        .status(&owner.workspace)
+        .await
+        .map_err(readable)?;
     Ok(GraphStatusResult {
         state: convert::graph_state(result.state),
         snapshot: convert::num(result.snapshot),
@@ -200,8 +207,8 @@ async fn map(bridge: &Bridge, params: GraphMapParams) -> Result<GraphMapResult> 
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
         .state
-        .codegraph
-        .map(&owner, &request)
+        .code
+        .map(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphMapResult {
@@ -232,8 +239,8 @@ async fn search(bridge: &Bridge, params: GraphSearchParams) -> Result<GraphSearc
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
         .state
-        .codegraph
-        .search(&owner, &request)
+        .code
+        .search(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphSearchResult {
@@ -261,8 +268,8 @@ async fn inspect(bridge: &Bridge, params: GraphInspectParams) -> Result<GraphIns
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
         .state
-        .codegraph
-        .inspect(&owner, &request)
+        .code
+        .inspect(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphInspectResult {
@@ -295,8 +302,8 @@ async fn neighbors(bridge: &Bridge, params: GraphNeighborsParams) -> Result<Grap
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
         .state
-        .codegraph
-        .neighbors(&owner, &request)
+        .code
+        .neighbors(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphNeighborsResult {
@@ -319,8 +326,8 @@ async fn flow(bridge: &Bridge, params: GraphFlowParams) -> Result<GraphFlowResul
     let owner = owner(bridge, &request.workspace_id).await?;
     let result = bridge
         .state
-        .codegraph
-        .flow(&owner, &request)
+        .code
+        .flow(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphFlowResult {
@@ -367,7 +374,10 @@ async fn impact(bridge: &Bridge, params: GraphImpactParams) -> Result<GraphImpac
         limit: domain_limit(params.limit),
     };
     let owner = owner(bridge, &request.workspace_id).await?;
-    let result = graph::impact(&bridge.state, &owner, request)
+    let result = bridge
+        .state
+        .code
+        .impact(&owner.workspace, request)
         .await
         .map_err(readable)?;
     Ok(GraphImpactResult {
@@ -397,7 +407,12 @@ async fn refresh(bridge: &Arc<Bridge>, params: GraphWorkspaceParams) -> Result<J
     Ok(jobs.start::<GraphRefresh, _, _>(
         "Phân tích kiểu cho đồ thị mã",
         move |_handle| async move {
-            let semantic = worker.state.codegraph.refresh_semantic(&owner).await;
+            let semantic = worker
+                .state
+                .code
+                .refresh_semantic(&owner.workspace)
+                .await
+                .map_err(readable)?;
             Ok(GraphRefreshResult {
                 semantic: convert::graph_semantic_state(semantic),
             })
@@ -463,9 +478,9 @@ async fn lsp_install(bridge: &Arc<Bridge>, params: LspInstallParams) -> Result<J
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
         jobs.start::<LspInstall, _, _>("Cài máy chủ ngôn ngữ", move |_handle| async move {
-            let result = windagent_host_sessions::lsp::install(
+            let result = windagent_host_sessions::code::install_server(
                 &worker.state,
-                &worker.state.lsp,
+                &worker.state.code,
                 convert::domain_lsp_language(language),
             )
             .await
