@@ -4,7 +4,9 @@
 
 use std::path::Path;
 
-use windagent_protocol::v3::{GitCiFailuresResult, GitCiLogResult, GitCiRun};
+use windagent_protocol::v3::GitCiRun;
+
+use super::types::{CiFailures, CiLog};
 
 use super::exec;
 use super::{GitError, value_string};
@@ -70,7 +72,7 @@ pub(crate) async fn ci_failures(
     branch: Option<&str>,
     limit: u32,
     timeout_s: u64,
-) -> GitCiFailuresResult {
+) -> CiFailures {
     let limit_string = limit.clamp(1, 30).to_string();
     let mut args: Vec<String> = vec![
         "run".to_string(),
@@ -89,7 +91,7 @@ pub(crate) async fn ci_failures(
     let output = match exec::run_gh(root, &args_ref, timeout_s).await {
         Ok(output) => output,
         Err(error) => {
-            return GitCiFailuresResult {
+            return CiFailures {
                 available: false,
                 error: Some(error),
                 runs: Vec::new(),
@@ -97,19 +99,19 @@ pub(crate) async fn ci_failures(
         }
     };
     if !output.ok {
-        return GitCiFailuresResult {
+        return CiFailures {
             available: true,
             error: Some(output.output),
             runs: Vec::new(),
         };
     }
     match parse_ci_runs(&output.output) {
-        Ok(runs) => GitCiFailuresResult {
+        Ok(runs) => CiFailures {
             available: true,
             error: None,
             runs,
         },
-        Err(error) => GitCiFailuresResult {
+        Err(error) => CiFailures {
             available: true,
             error: Some(error),
             runs: Vec::new(),
@@ -118,16 +120,12 @@ pub(crate) async fn ci_failures(
 }
 
 /// Fetches `gh run view <run_id> --log-failed`.
-pub(crate) async fn ci_log(
-    root: &Path,
-    run_id: &str,
-    timeout_s: u64,
-) -> Result<GitCiLogResult, GitError> {
+pub(crate) async fn ci_log(root: &Path, run_id: &str, timeout_s: u64) -> Result<CiLog, GitError> {
     require_run_id(run_id)?;
     let output = exec::run_gh(root, &["run", "view", run_id, "--log-failed"], timeout_s)
         .await
         .map_err(|error| GitError::internal(format!("Không chạy được gh: {error}")))?;
-    Ok(GitCiLogResult {
+    Ok(CiLog {
         ok: output.ok,
         output: output.output,
         output_truncated: output.truncated,

@@ -1,5 +1,7 @@
 //! `git.*`: host-run Git actions, AI-assisted drafts and GitHub Actions CI.
 
+use std::sync::Arc;
+
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::git::{
     GitAiSessionResult, GitCiConclusion, GitCiFix, GitCiFixParams, GitCiFixResult, GitCiList,
@@ -16,6 +18,9 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
+use crate::git::{GitError, ops};
+use crate::git_sessions;
+use crate::sessions::WorkspaceActor;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<GitStatus, _, _>(|bridge, params| async move { status(&bridge, params).await });
@@ -46,12 +51,11 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// Workspace must exist before the Git handler runs, so a missing one gets a
 /// readable message instead of the short error code.
-async fn workspace(bridge: &Bridge, id: &WorkspaceId) -> Result<v3::WorkspaceId> {
+async fn workspace(bridge: &Bridge, id: &WorkspaceId) -> Result<Arc<WorkspaceActor>> {
     let workspace_id = v3::WorkspaceId::from(id.0.clone());
     crate::rpc::handlers::require_workspace(&bridge.state, &workspace_id)
         .await
-        .map_err(error::from_code)?;
-    Ok(workspace_id)
+        .map_err(error::from_code)
 }
 
 async fn blob(bridge: &Bridge, text: String) -> Result<BlobId> {
@@ -91,7 +95,7 @@ fn conflict(entry: v3::GitConflictEntry) -> GitConflictEntry {
     }
 }
 
-fn ai_session(result: v3::GitAiSessionResult) -> GitAiSessionResult {
+fn ai_session(result: crate::git::types::AiSession) -> GitAiSessionResult {
     GitAiSessionResult {
         session_id: result.session_id.as_str().into(),
         turn_id: result.turn_id.as_str().into(),
@@ -101,14 +105,26 @@ fn ai_session(result: v3::GitAiSessionResult) -> GitAiSessionResult {
     }
 }
 
+fn git_error(failure: GitError) -> ApiError {
+    let code = failure.code;
+    error::from_v3(v3::RpcError {
+        code: code.rpc_code(),
+        message: failure.message,
+        data: code,
+    })
+}
+
 async fn status(bridge: &Bridge, params: GitStatusParams) -> Result<GitStatusResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
     let watermark = bridge
         .hub
         .watermark::<WorkspaceTopic>(Some(params.workspace_id.as_str()));
-    let result: v3::GitStatusResult = bridge
-        .v3("git/status", &v3::GitStatusParams { workspace_id })
-        .await?;
+    let result = ops::status(
+        &bridge.state.git,
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+    )
+    .await;
     Ok(GitStatusResult {
         workspace_id: result.workspace_id.as_str().into(),
         is_repo: result.is_repo,
@@ -134,16 +150,15 @@ async fn status(bridge: &Bridge, params: GitStatusParams) -> Result<GitStatusRes
 }
 
 async fn commit(bridge: &Bridge, params: GitCommitCreateParams) -> Result<GitCommitResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitCommitResult = bridge
-        .v3(
-            "git/commit",
-            &v3::GitCommitParams {
-                workspace_id,
-                message: params.message,
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let result = ops::commit(
+        &bridge.state.git,
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+        &params.message,
+    )
+    .await
+    .map_err(git_error)?;
     if !result.ok && result.staged_files.is_empty() {
         let not_repo = result
             .output
@@ -182,17 +197,16 @@ async fn push(bridge: &Bridge, params: GitPushParams) -> Result<GitPushResult> {
             "force_with_lease cần confirm=true (xác nhận riêng trong UI).",
         ));
     }
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitPushResult = bridge
-        .v3(
-            "git/push",
-            &v3::GitPushParams {
-                workspace_id,
-                mode: convert::v3_push_mode(mode),
-                confirm,
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let result = ops::push(
+        &bridge.state.git,
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+        convert::v3_push_mode(mode),
+        confirm,
+    )
+    .await
+    .map_err(git_error)?;
     let output = blob(bridge, result.output).await?;
     Ok(GitPushResult {
         ok: result.ok,
@@ -207,14 +221,17 @@ async fn continue_operation(
     bridge: &Bridge,
     params: GitContinueParams,
 ) -> Result<GitContinueResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitContinueResult = match bridge
-        .v3::<_, v3::GitContinueResult>("git/continue", &v3::GitContinueParams { workspace_id })
-        .await
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let result = match ops::continue_operation(
+        &bridge.state.git,
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+    )
+    .await
     {
         Ok(result) => result,
         Err(error)
-            if error.code == ErrorCode::InvalidParams
+            if error.code == v3::ErrorCode::InvalidParams
                 && (error.message.starts_with("Không có merge/rebase")
                     || error.message.starts_with("Còn tệp xung đột")) =>
         {
@@ -230,7 +247,7 @@ async fn continue_operation(
                 }),
             );
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(git_error(error)),
     };
     let output = blob(bridge, result.output).await?;
     Ok(GitContinueResult {
@@ -247,17 +264,16 @@ async fn commit_draft(
     bridge: &Bridge,
     params: GitCommitDraftParams,
 ) -> Result<GitCommitDraftResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitGenerateCommitResult = bridge
-        .v3(
-            "git/generate_commit",
-            &v3::GitGenerateCommitParams {
-                workspace_id,
-                template: params.template,
-                model_ref: params.model_ref.map(convert::v3_model_ref),
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let result = ops::generate_commit(
+        bridge.state.models().as_ref(),
+        &workspace.workspace,
+        params.template,
+        model_ref.as_ref(),
+    )
+    .await
+    .map_err(git_error)?;
     Ok(GitCommitDraftResult {
         message: result.message,
         prompt: result.prompt,
@@ -270,20 +286,19 @@ async fn pr_draft(bridge: &Bridge, params: GitPrDraftParams) -> Result<GitPrDraf
     if params.base.trim().is_empty() {
         return Err(error::invalid("base", "Nhánh đích không được để trống."));
     }
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitGeneratePrResult = bridge
-        .v3(
-            "git/generate_pr",
-            &v3::GitGeneratePrParams {
-                workspace_id,
-                base: params.base,
-                current_title: params.current_title,
-                current_body: params.current_body,
-                template: params.template,
-                model_ref: params.model_ref.map(convert::v3_model_ref),
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let result = ops::generate_pr(
+        bridge.state.models().as_ref(),
+        &workspace.workspace,
+        &params.base,
+        params.current_title,
+        params.current_body,
+        params.template,
+        model_ref.as_ref(),
+    )
+    .await
+    .map_err(git_error)?;
     Ok(GitPrDraftResult {
         title: result.title,
         body: result.body,
@@ -294,47 +309,37 @@ async fn pr_draft(bridge: &Bridge, params: GitPrDraftParams) -> Result<GitPrDraf
 }
 
 async fn fix_commit(bridge: &Bridge, params: GitFixParams) -> Result<GitAiSessionResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitAiSessionResult = bridge
-        .v3(
-            "git/fix_commit_failure",
-            &v3::GitFixCommitFailureParams {
-                workspace_id,
-                model_ref: params.model_ref.map(convert::v3_model_ref),
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let result = git_sessions::open_hook_fix_session(&bridge.state, &workspace, model_ref.as_ref())
+        .await
+        .map_err(git_error)?;
     Ok(ai_session(result))
 }
 
 async fn fix_conflict(bridge: &Bridge, params: GitFixParams) -> Result<GitAiSessionResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitAiSessionResult = bridge
-        .v3(
-            "git/resolve_conflicts",
-            &v3::GitResolveConflictsParams {
-                workspace_id,
-                model_ref: params.model_ref.map(convert::v3_model_ref),
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let workspace_id = workspace.workspace.id().clone();
+    let result = git_sessions::open_resolve_conflicts_session(
+        &bridge.state,
+        &workspace,
+        workspace_id,
+        model_ref.as_ref(),
+    )
+    .await
+    .map_err(git_error)?;
     Ok(ai_session(result))
 }
 
 async fn ci_list(bridge: &Bridge, params: GitCiListParams) -> Result<GitCiListResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let limit = params
-        .limit
-        .map(|limit| v3::SafeU64::saturating(u64::from(limit)));
-    let result: v3::GitCiFailuresResult = bridge
-        .v3(
-            "git/ci_failures",
-            &v3::GitCiFailuresParams {
-                workspace_id,
-                limit,
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let result = ops::ci_failures(
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+        params.limit,
+    )
+    .await;
     let (available, error) = match result.error {
         None => (result.available, None),
         Some(raw) => {
@@ -422,16 +427,14 @@ fn created_ms(raw: &str) -> Option<SafeU64> {
 }
 
 async fn ci_log(bridge: &Bridge, params: GitCiLogParams) -> Result<GitCiLogResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitCiLogResult = bridge
-        .v3(
-            "git/ci_log",
-            &v3::GitCiLogParams {
-                workspace_id,
-                run_id: params.run_id.0,
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let result = ops::ci_log(
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+        &params.run_id.0,
+    )
+    .await
+    .map_err(git_error)?;
     let output = blob(bridge, result.output).await?;
     Ok(GitCiLogResult {
         ok: result.ok,
@@ -441,18 +444,19 @@ async fn ci_log(bridge: &Bridge, params: GitCiLogParams) -> Result<GitCiLogResul
 }
 
 async fn ci_fix(bridge: &Bridge, params: GitCiFixParams) -> Result<GitCiFixResult> {
-    let workspace_id = workspace(bridge, &params.workspace_id).await?;
-    let result: v3::GitCiFixResult = bridge
-        .v3(
-            "git/ci_fix_task",
-            &v3::GitCiFixTaskParams {
-                workspace_id,
-                run_id: params.run_id.0,
-                model_ref: params.model_ref.map(convert::v3_model_ref),
-                title: params.title,
-            },
-        )
-        .await?;
+    let workspace = workspace(bridge, &params.workspace_id).await?;
+    let model_ref = params.model_ref.map(convert::v3_model_ref);
+    let workspace_id = workspace.workspace.id().clone();
+    let result = git_sessions::create_ci_fix_task(
+        &bridge.state,
+        &workspace,
+        workspace_id,
+        params.run_id.0,
+        model_ref.as_ref(),
+        params.title,
+    )
+    .await
+    .map_err(git_error)?;
     Ok(GitCiFixResult {
         session_id: result.session_id.as_str().into(),
         run_id: result.run_id.as_str().into(),

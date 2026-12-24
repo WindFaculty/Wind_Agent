@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use windagent_policy::GitGuard;
 use windagent_protocol::v3::{
-    ContentBlock, ErrorCode, GitAiSessionResult, GitCiFixResult, GitCiFixTaskParams, ModelRef,
-    OrchIsolation, SessionId, SessionMode, TriggerId, TurnId,
+    ContentBlock, ErrorCode, ModelRef, OrchIsolation, SessionId, SessionMode, TriggerId, TurnId,
+    WorkspaceId,
 };
 
 use crate::git::ai::{git_guard_paths, require_git_ai_enabled, resolve_git_ai_model};
@@ -15,6 +15,7 @@ use crate::git::prompt::{
     ConflictLine, FixCommitFailureInput, ResolveConflictsInput, StagedFileLine,
     build_ci_fix_task_spec, build_fix_commit_failure_prompt, build_resolve_conflicts_prompt,
 };
+use crate::git::types::{AiSession, CiFixTask};
 use crate::git::{
     GitError, conflict_kind_key, current_branch, git_timeout_s, operation_key, status,
 };
@@ -70,7 +71,7 @@ pub async fn open_hook_fix_session(
     state: &Arc<HostState>,
     workspace: &Arc<WorkspaceActor>,
     model_ref: Option<&ModelRef>,
-) -> Result<GitAiSessionResult, GitError> {
+) -> Result<AiSession, GitError> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
     let root = workspace.workspace.display_root().to_path_buf();
@@ -103,7 +104,7 @@ pub async fn open_hook_fix_session(
         GitGuard::HookFix,
     )
     .await?;
-    Ok(GitAiSessionResult {
+    Ok(AiSession {
         session_id,
         turn_id,
         prompt,
@@ -117,9 +118,9 @@ pub async fn open_hook_fix_session(
 pub async fn open_resolve_conflicts_session(
     state: &Arc<HostState>,
     workspace: &Arc<WorkspaceActor>,
-    workspace_id: windagent_protocol::v3::WorkspaceId,
+    workspace_id: WorkspaceId,
     model_ref: Option<&ModelRef>,
-) -> Result<GitAiSessionResult, GitError> {
+) -> Result<AiSession, GitError> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
     let root = workspace.workspace.display_root().to_path_buf();
@@ -155,7 +156,7 @@ pub async fn open_resolve_conflicts_session(
         GitGuard::ConflictResolve,
     )
     .await?;
-    Ok(GitAiSessionResult {
+    Ok(AiSession {
         session_id,
         turn_id,
         prompt,
@@ -171,8 +172,11 @@ pub async fn open_resolve_conflicts_session(
 pub(crate) async fn create_ci_fix_task(
     state: &Arc<HostState>,
     workspace: &Arc<WorkspaceActor>,
-    params: GitCiFixTaskParams,
-) -> Result<GitCiFixResult, GitError> {
+    workspace_id: WorkspaceId,
+    run_id: String,
+    model_ref: Option<&ModelRef>,
+    title: Option<String>,
+) -> Result<CiFixTask, GitError> {
     let settings = state.settings_snapshot();
     if !settings.effective_orchestration_enabled() {
         return Err(GitError::new(
@@ -180,31 +184,30 @@ pub(crate) async fn create_ci_fix_task(
             "orchestration đang tắt (orchestration.enabled=false)",
         ));
     }
-    require_run_id(&params.run_id)?;
+    require_run_id(&run_id)?;
     let root = workspace.workspace.display_root().to_path_buf();
     let timeout_s = git_timeout_s(state);
-    let log_text = match ci_log(&root, &params.run_id, timeout_s).await {
+    let log_text = match ci_log(&root, &run_id, timeout_s).await {
         Ok(log) if log.ok => log.output,
         Ok(log) => format!(
             "CI log unavailable: gh run view {} --log-failed thất bại: {}",
-            params.run_id,
+            run_id,
             sanitize_line(&log.output, 500)
         ),
         Err(error) => format!("CI log unavailable: {}", sanitize_line(&error.message, 500)),
     };
-    let model = resolve_git_ai_model(state, &settings, params.model_ref.as_ref()).await?;
+    let model = resolve_git_ai_model(state, &settings, model_ref).await?;
     let branch = current_branch(&root, timeout_s)
         .await
         .unwrap_or_else(|| "HEAD".to_string());
-    let title = params
-        .title
+    let title = title
         .as_deref()
         .map(str::trim)
         .filter(|title| !title.is_empty())
         .map(str::to_string)
-        .unwrap_or_else(|| format!("Sửa CI run {}", params.run_id));
-    let spec = build_ci_fix_task_spec(&params.run_id, &branch, &log_text);
-    let claim = trigger_run::claim_ci_fix(&state.work, &params.workspace_id, &params.run_id)
+        .unwrap_or_else(|| format!("Sửa CI run {run_id}"));
+    let spec = build_ci_fix_task_spec(&run_id, &branch, &log_text);
+    let claim = trigger_run::claim_ci_fix(&state.work, &workspace_id, &run_id)
         .map_err(GitError::internal)?;
     match claim {
         trigger_run::CiFixClaim::Existing {
@@ -212,7 +215,7 @@ pub(crate) async fn create_ci_fix_task(
             run_id,
             task_id,
             dispatch_id,
-        } => Ok(GitCiFixResult {
+        } => Ok(CiFixTask {
             session_id,
             run_id,
             task_id,
@@ -226,11 +229,11 @@ pub(crate) async fn create_ci_fix_task(
             let trigger_id = TriggerId::from(trigger_run::MANUAL_CI_FIX_TRIGGER_ID);
             match trigger_run::create_run_with_spec(
                 state,
-                &params.workspace_id,
+                &workspace_id,
                 model.clone(),
                 "internal".to_string(),
                 Some(model),
-                format!("Sửa CI lỗi cho run {}", params.run_id),
+                format!("Sửa CI lỗi cho run {run_id}"),
                 title,
                 spec,
                 OrchIsolation::Worktree,
@@ -239,7 +242,7 @@ pub(crate) async fn create_ci_fix_task(
             )
             .await
             {
-                Ok((run_id, session_id, task_id, dispatch_id)) => Ok(GitCiFixResult {
+                Ok((run_id, session_id, task_id, dispatch_id)) => Ok(CiFixTask {
                     session_id,
                     run_id,
                     task_id,

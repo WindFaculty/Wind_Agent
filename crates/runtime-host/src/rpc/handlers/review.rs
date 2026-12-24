@@ -21,9 +21,9 @@ use windagent_workspace::paths::path_string;
 use windagent_workspace::review_notes::{make_anchor, relocate_anchor};
 use windagent_workspace::{ChangeSetOp, StoredChangeSet};
 
-use super::changeset::find_stored;
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::base::Base;
+use crate::changeset::ops::find_stored;
 use crate::rpc::Router;
 use crate::sessions::WorkspaceActor;
 use crate::state::HostState;

@@ -11,6 +11,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
+use crate::checkpoints::ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<CheckpointList, _, _>(
@@ -25,18 +26,18 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 async fn list(bridge: &Bridge, params: CheckpointListParams) -> Result<CheckpointListResult> {
-    let result: v3::CheckpointListResult = bridge
-        .v3(
-            "checkpoint/list",
-            &v3::CheckpointListParams {
-                workspace_id: v3::WorkspaceId::from(params.workspace_id.0),
-                limit: None,
-            },
-        )
-        .await?;
+    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    bridge.state.wait_journals().await;
+    let workspace = bridge
+        .state
+        .ensure_workspace(&workspace_id)
+        .await
+        .map_err(error::from_code)?;
+    let checkpoints = ops::list(&bridge.state.checkpoints, &workspace.workspace, None)
+        .await
+        .map_err(error::from_code)?;
     Ok(CheckpointListResult {
-        items: result
-            .checkpoints
+        items: checkpoints
             .into_iter()
             .map(|checkpoint| Checkpoint {
                 checkpoint_id: CheckpointId::from(checkpoint.checkpoint_id),
@@ -58,19 +59,24 @@ async fn diff(bridge: &Bridge, params: CheckpointDiffParams) -> Result<Checkpoin
         Some(CheckpointBaseline::WorkingTree) => Some("working_tree".to_owned()),
         Some(CheckpointBaseline::Checkpoint { checkpoint_id }) => Some(checkpoint_id.0),
     };
-    let result: v3::CheckpointDiffResult = bridge
-        .v3(
-            "checkpoint/diff",
-            &v3::CheckpointDiffParams {
-                workspace_id: v3::WorkspaceId::from(params.workspace_id.0),
-                checkpoint_id: params.checkpoint_id.0,
-                against,
-            },
-        )
-        .await?;
+    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    bridge.state.wait_journals().await;
+    let workspace = bridge
+        .state
+        .ensure_workspace(&workspace_id)
+        .await
+        .map_err(error::from_code)?;
+    let files = ops::diff(
+        &bridge.state.checkpoints,
+        bridge.state.models().base().as_ref(),
+        &workspace.workspace,
+        &params.checkpoint_id.0,
+        against.as_deref(),
+    )
+    .await
+    .map_err(error::from_code)?;
     Ok(CheckpointDiffResult {
-        files: result
-            .files
+        files: files
             .into_iter()
             .map(|file| FileChange {
                 path: file.path,
@@ -103,21 +109,23 @@ async fn restore(
             "Cần session_id khi khôi phục hội thoại.",
         ));
     }
-    let result: v3::CheckpointRestoreResult = bridge
-        .v3(
-            "checkpoint/restore",
-            &v3::CheckpointRestoreParams {
-                workspace_id: v3::WorkspaceId::from(params.workspace_id.0),
-                checkpoint_id: params.checkpoint_id.0,
-                scope: convert::v3_rewind_scope(params.scope),
-                session_id: params.session_id.map(|id| v3::SessionId::from(id.0)),
-                files: params.files,
-            },
-        )
-        .await?;
+    let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
+    bridge.state.wait_journals().await;
+    let outcome = crate::sessions::checkpoint_ops::restore(
+        &bridge.state,
+        ops::RestoreInput {
+            workspace_id,
+            checkpoint_id: params.checkpoint_id.0,
+            scope: convert::v3_rewind_scope(params.scope),
+            session_id: params.session_id.map(|id| v3::SessionId::from(id.0)),
+            files: params.files,
+        },
+    )
+    .await
+    .map_err(error::from_code)?;
     bridge.settled().await;
     Ok(CheckpointRestoreResult {
-        rescue_checkpoint_id: CheckpointId::from(result.rescue_checkpoint_id),
-        cutoff_seq: result.cutoff_seq.map(convert::num),
+        rescue_checkpoint_id: CheckpointId::from(outcome.rescue_checkpoint_id),
+        cutoff_seq: outcome.cutoff_seq.map(convert::num),
     })
 }

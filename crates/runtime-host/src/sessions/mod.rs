@@ -4,6 +4,7 @@
 //! The modules above (sub-agents, orchestration, virtual machines, memory) reach
 //! a session through [`SessionHooks`]; nothing here names them.
 
+pub(crate) mod checkpoint_ops;
 mod session;
 mod workspace;
 

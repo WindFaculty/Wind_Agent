@@ -5,6 +5,7 @@ pub mod auto_routing;
 pub mod base;
 mod boot;
 pub mod budget;
+pub(crate) mod changeset;
 pub mod checkpoints;
 mod code_graph_agent;
 pub mod codegraph;
