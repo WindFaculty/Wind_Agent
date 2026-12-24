@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     AgentVmSettings, ErrorCode, RpcError, SessionId, VM_DELETE, VM_EXPORT, VM_IMPORT, VM_KILL,
     VM_LIST, VM_LOG, VM_RESIZE, VM_RESOLVE_CONFLICT, VM_RESOURCES, VM_RESOURCES_SET,

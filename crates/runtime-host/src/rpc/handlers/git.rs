@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ErrorCode, GIT_CI_FAILURES, GIT_CI_FIX_TASK, GIT_CI_LOG, GIT_COMMIT, GIT_CONTINUE,
     GIT_FIX_COMMIT_FAILURE, GIT_GENERATE_COMMIT, GIT_GENERATE_PR, GIT_PUSH, GIT_RESOLVE_CONFLICTS,

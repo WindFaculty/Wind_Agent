@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use windagent_guestd_proto::SHARE_BINARY_REL;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ErrorCode, RpcError, VM_DISPLAY_CLOSE, VM_DISPLAY_LEASE, VM_DISPLAY_OPEN, VM_DISPLAY_STATUS,
     VM_DISPLAY_TICKET, VmDisplayCloseParams, VmDisplayCloseResult, VmDisplayLeaseHolder,

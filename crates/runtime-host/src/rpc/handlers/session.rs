@@ -5,6 +5,7 @@ use crate::state::spawn_turn;
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ContentBlock, ErrorCode, ModeSource, PERMISSION_RESPOND, PLAN_EXECUTE, PermissionDecision,
     PermissionRespondParams, PermissionRespondResult, PlanExecuteParams, PlanExecutePlace,
