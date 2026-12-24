@@ -1,4 +1,4 @@
-import { QuotaMeter, trouble, useModelName, type Catalog } from "@/entities/catalog";
+import { providersInUse, QuotaMeter, trouble, useModelName, type Catalog } from "@/entities/catalog";
 import { tokenCount, useUsage } from "@/entities/usage";
 import type { UsageDayTotals } from "@/shared/api";
 import { useNow } from "@/shared/lib/clock";
@@ -43,12 +43,7 @@ export function Dashboard({ catalog, onProvider }: { catalog: Catalog; onProvide
   if (today.status === "loading" || recent.status === "loading") return <p className={css.muted}>Đang tính số liệu.</p>;
 
   const { totals, models } = today.data;
-  const { providers } = catalog;
-  const calls = new Set(catalog.models.filter((model) => model.enabled).map((model) => model.provider_id));
-  // The host knows many providers; those without a key and without a model in use were never set up.
-  const enabled = providers.filter(
-    ({ enabled, credential_saved, provider_id }) => enabled && (credential_saved || calls.has(provider_id)),
-  );
+  const enabled = providersInUse(catalog);
   const healthy = enabled.filter((provider) => trouble(provider) === undefined);
   const latencies = enabled.flatMap((provider) => provider.latency_ms ?? []);
   const lead = [

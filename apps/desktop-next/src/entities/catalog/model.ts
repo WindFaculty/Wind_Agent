@@ -68,3 +68,11 @@ export function trouble({ health, credential_saved }: Provider): string | undefi
   if (health.state === "healthy" || health.state === "unknown") return undefined;
   return health.reason ?? (health.state === "open" ? "Đang tạm nghỉ vì lỗi" : "Hoạt động không ổn định");
 }
+
+/** Providers that are on and set up. The host knows many more, without a key or a model in use. */
+export function providersInUse({ providers, models }: Catalog): Provider[] {
+  const called = new Set(models.filter((model) => model.enabled).map((model) => model.provider_id));
+  return providers.filter(
+    ({ enabled, credential_saved, provider_id }) => enabled && (credential_saved || called.has(provider_id)),
+  );
+}

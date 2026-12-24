@@ -1,6 +1,7 @@
 import { MonitorPlay, Network } from "lucide-react";
 import { useEffect, useState } from "react";
 import { callPartner, callWords, useCalls, useMicrophone } from "@/entities/call";
+import { providersInUse, trouble, useCatalog } from "@/entities/catalog";
 import { useOverview } from "@/entities/overview";
 import { useClient, type Overview } from "@/shared/api";
 import { formatCount, formatGib, formatPercent, formatUsd } from "@/shared/lib/format";
@@ -59,6 +60,21 @@ function CallState() {
   );
 }
 
+function Providers() {
+  const go = useNavigation((navigation) => navigation.go);
+  const catalog = useCatalog();
+  if (catalog.status !== "ready") return null;
+  const used = providersInUse(catalog.data);
+  const healthy = used.filter((provider) => trouble(provider) === undefined).length;
+  return (
+    <button type="button" onClick={() => go("gateway")}>
+      <State tone={healthy < used.length ? "need" : "done"}>
+        {healthy} trên {used.length} provider hoạt động
+      </State>
+    </button>
+  );
+}
+
 /** The whole picture on one line; each part opens the page behind it. */
 export function StatusBar() {
   const connection = useClientStatus();
@@ -88,17 +104,11 @@ export function StatusBar() {
           {machine.name}: CPU {formatPercent(machine.cpu_ratio)}, RAM {formatGib(machine.memory_used_mib)}
         </button>
       )}
+      <Providers />
       {overview && (
-        <>
-          <button type="button" onClick={() => go("gateway")}>
-            <State tone={overview.providers_healthy < overview.providers_enabled ? "need" : "done"}>
-              {overview.providers_healthy} trên {overview.providers_enabled} provider hoạt động
-            </State>
-          </button>
-          <button type="button" onClick={() => go("gateway")}>
-            Hôm nay {formatCount(overview.tokens_today)} token, {formatUsd(overview.cost_today_usd)}
-          </button>
-        </>
+        <button type="button" onClick={() => go("gateway")}>
+          Hôm nay {formatCount(overview.tokens_today)} token, {formatUsd(overview.cost_today_usd)}
+        </button>
       )}
     </footer>
   );

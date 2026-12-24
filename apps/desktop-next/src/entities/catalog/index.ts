@@ -4,7 +4,7 @@ import { modelKey, sameModel } from "@/shared/lib/model";
 import { serial } from "@/shared/lib/serial";
 import { applyCatalogEvent, type Catalog } from "./model";
 
-export { chatModels, trouble, unusable, type Catalog } from "./model";
+export { chatModels, providersInUse, trouble, unusable, type Catalog } from "./model";
 export { QuotaMeter } from "./QuotaMeter";
 
 export const catalogLive = defineLive<null, Catalog, "model">({

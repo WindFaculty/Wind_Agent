@@ -319,7 +319,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <h2>Các giai đoạn</h2>
 <p>Mỗi trang có hai mốc: chạy trên host giả, và chạy trên host thật. Phần «Xong khi» dưới đây là tiêu chí nghiệm thu trên host thật, trừ khi ghi khác.</p>
 <section id="TASK-UI-001" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-001 · UI1 · Khung app và trang Agent</h3><span class="chip" data-state="planned">Đã chạy trên host thật, còn chọn model và thanh trạng thái</span></div>
+<div class="entity-head"><h3>TASK-UI-001 · UI1 · Khung app và trang Agent</h3><span class="chip" data-state="planned">Đã chạy trên host thật, còn chọn model cho hội thoại</span></div>
 <p>Phần dùng nhiều nhất, và cũng là nơi thử khung dữ liệu.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -339,6 +339,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 </ul>
 <p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>4eda0add</code>, hồ sơ tạm và model giả: tạo hội thoại, chữ hiện dần, chia bước, cho phép và từ chối, dừng, nhắn thêm giữa lượt, ngắt rồi nối lại giữa lượt, đổi quyền. Với host tại <code>33364fc2</code>: mức chỉ đọc, số worker cùng lúc còn nguyên sau khi tải lại trang, gửi lại tin chưa đọc. Với host tại <code>54669808</code>: chuông báo yêu cầu quyền và lượt lỗi, bấm thông báo thì mở đúng hội thoại. Chưa thử: luôn cho phép, phần cũ hơn của hội thoại dài, bộ gõ. Các lần thử trước <code>4a89e6b9</code> dùng một cầu tạm trả lời <code>workspace.list</code>; từ bản này app nối thẳng.</p>
 <p>Cách chạy với host thật: chạy bản debug với <code>--dev-api 0</code>, đặt nguyên dòng JSON nó in ra vào biến <code>VITE_DEV_HOST</code> rồi chạy <code>bun run dev</code> trong <code>apps/desktop-next</code>. Không đặt biến này thì app dùng host giả. Trong app desktop, giao diện tự nối qua <code>api_open</code>; đường này mới qua typecheck, chưa chạy trong cửa sổ Tauri.</p>
+<p>Thanh trạng thái đã thử trên host tại <code>af263a0c</code>. Chờ host sửa: CPU của máy luôn là 0%, tiến độ kế hoạch tính sai, hội thoại đang chạy tính cả phiên của worker.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc nhóm A của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
 <section id="TASK-UI-002" class="entity" data-type="task" data-status="draft">
@@ -416,7 +417,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-006" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</h3><span class="chip" data-state="planned">Mới thử cài đặt chung, chờ skill, MCP và khóa Gemini</span></div>
+<div class="entity-head"><h3>TASK-UI-006 · UI6 · Trợ lý ảo, giọng nói, cài đặt</h3><span class="chip" data-state="planned">Cài đặt đã chạy trên host thật, chờ khóa Gemini</span></div>
 <p>Phần dùng ở mọi trang.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -431,7 +432,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Tắt micro thì không còn âm thanh nào được gửi đi.</li>
   <li>Việc cần xác nhận không chạy trước khi người dùng đồng ý.</li>
 </ul>
-<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giọng đọc, quyền mặc định, worker, thông báo; còn nguyên sau khi tải lại trang. Trợ lý ảo mở được và báo thiếu khóa Gemini. Chưa thử: hỏi trợ lý, gọi thoại, <code>skill.*</code> và <code>mcp.*</code> (host chưa có).</p>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: giọng đọc, quyền mặc định, worker, thông báo; còn nguyên sau khi tải lại trang. Trợ lý ảo mở được và báo thiếu khóa Gemini. Trên host tại <code>af263a0c</code>: xem, bật tắt skill và báo lỗi khi địa chỉ cài không tải được; thêm, bật, mở thử, tắt, xóa server MCP chạy lệnh. Chưa thử: hỏi trợ lý, cài skill thật, server MCP qua mạng có đăng nhập. Gọi thoại với hội thoại: host chưa có, hai ca kiểm thử liên quan đang tạm bỏ qua.</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-007" class="entity" data-type="task" data-status="draft">

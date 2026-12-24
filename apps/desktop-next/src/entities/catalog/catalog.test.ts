@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { liveOf, type LiveState } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { catalogLive, changeAuto, chatModels, modelOptions, trouble, unusable, type Catalog } from ".";
+import { catalogLive, changeAuto, chatModels, modelOptions, providersInUse, trouble, unusable, type Catalog } from ".";
 
 const data = (live: { store: { getState(): LiveState<Catalog> } }): Catalog => {
   const state = live.store.getState();
@@ -66,4 +66,16 @@ test("the same model from two providers can be told apart", () => {
   const ref = (provider_id: string, model_id: string) => ({ provider_id, model_id });
   const options = modelOptions([ref("a", "glm"), ref("b", "glm"), ref("b", "gpt")], ref("a", "glm"), ({ model_id }) => model_id);
   expect(options.map(([, name]) => name)).toEqual(["glm (a)", "glm (b)", "gpt"]);
+});
+
+test("a provider without a key and without a model in use does not count", async () => {
+  const { live } = await open();
+  const known = data(live);
+  const first = known.providers[0]!;
+  const spare = { ...first, provider_id: "spare", enabled: true, credential_saved: false };
+  const ids = (catalog: Catalog) => providersInUse(catalog).map((provider) => provider.provider_id);
+  expect(ids({ ...known, providers: [spare] })).toEqual([]);
+  expect(ids({ ...known, providers: [{ ...spare, credential_saved: true }] })).toEqual(["spare"]);
+  const model = { ...known.models[0]!, provider_id: "spare", enabled: true };
+  expect(ids({ ...known, providers: [spare], models: [model] })).toEqual(["spare"]);
 });

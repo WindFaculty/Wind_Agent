@@ -12,3 +12,12 @@ export function toInput({ server_id, transport, timeouts }: McpServer, enabled: 
         : { ...transport, env: transport.env.map(({ name }) => name) },
   };
 }
+
+export function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

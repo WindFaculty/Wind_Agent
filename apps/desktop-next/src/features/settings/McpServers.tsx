@@ -6,13 +6,14 @@ import { Button } from "@/shared/ui/Button";
 import { Field } from "@/shared/ui/Field";
 import { State, type Tone } from "@/shared/ui/State";
 import { Switch } from "@/shared/ui/Switch";
-import { toInput } from "./mcp";
+import { isJson, toInput } from "./mcp";
 import css from "./Settings.module.css";
 
 const STATES: Record<McpServerState, readonly [string, Tone]> = {
   ready: ["Đang chạy", "done"],
   starting: ["Đang mở", "run"],
-  stopped: ["Đang dừng", "idle"],
+  // Started by the first call to one of its tools.
+  stopped: ["Mở khi agent cần", "idle"],
   failed: ["Có lỗi", "stop"],
   needs_auth: ["Cần đăng nhập", "need"],
   disabled: ["Đang tắt", "idle"],
@@ -59,7 +60,7 @@ function ServerRow({ server }: { server: McpServer }) {
               )}
               {enabled && state !== "needs_auth" && (
                 <button type="button" data-link disabled={busy} onClick={() => run("restart")}>
-                  Mở lại
+                  {state === "stopped" ? "Mở thử" : "Mở lại"}
                 </button>
               )}
               {transport.type === "http" && state === "ready" && (
@@ -93,7 +94,11 @@ function Add() {
   const [config, setConfig] = useState("");
   const add = async (event: FormEvent) => {
     event.preventDefault();
-    if (await act(() => client.mcp.import({ config_json: config }))) setConfig("");
+    const added = await act(async () => {
+      if (!isJson(config)) throw new Error("Đoạn này chưa phải JSON đúng. Kiểm tra dấu ngoặc và dấu phẩy.");
+      await client.mcp.import({ config_json: config });
+    });
+    if (added) setConfig("");
   };
   return (
     <section>
@@ -109,7 +114,7 @@ function Add() {
             onChange={(event) => setConfig(event.target.value)}
           />
         </Field>
-        <p>Server chạy lệnh trên máy bạn, chỉ thêm server bạn tin. Khóa trong cấu hình được cất riêng, không hiện lại.</p>
+        <p>Server chạy lệnh trên máy bạn, chỉ bật server bạn tin. Server mới thêm ở trạng thái tắt. Khóa trong cấu hình được cất riêng, không hiện lại.</p>
         {problem && <p role="alert">{problem}</p>}
         <div className={css.actions}>
           <Button type="submit" tone="primary" disabled={busy || config.trim() === ""}>
