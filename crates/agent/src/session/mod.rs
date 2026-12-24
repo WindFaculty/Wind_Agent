@@ -5317,12 +5317,12 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => return Ok(summary),
             Err(error)
                 if attempt + 1 < MAX_ATTEMPTS
                     && !source.is_empty()
-                    && crate::loop_::is_context_overflow(&error) =>
+                    && crate::loop_::summary::is_context_overflow(&error) =>
             {
                 let drop_count = (source.len() / 4).max(1).min(source.len());
                 source.drain(..drop_count);
@@ -5379,7 +5379,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5412,7 +5412,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::is_context_overflow(&error)
+                if crate::loop_::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !current_messages.is_empty() =>
             {
@@ -5474,7 +5474,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5507,7 +5507,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::is_context_overflow(&error)
+                if crate::loop_::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !source.is_empty() =>
             {
@@ -6509,7 +6509,7 @@ impl Session {
         call_id: &CallId,
         model: &ModelRef,
         protocol: windagent_protocol::v3::Protocol,
-        snapshot: &crate::loop_::ModelCallReport,
+        snapshot: &crate::loop_::types::ModelCallReport,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
         let model_id = model.model_id.clone();
