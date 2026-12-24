@@ -134,7 +134,7 @@ mod tests {
 
     fn test_workspace() -> (
         tempfile::TempDir,
-        Arc<windagent_workspace::registry::Workspace>,
+        Arc<dyn windagent_workspace_api::Workspace>,
     ) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
@@ -146,7 +146,7 @@ mod tests {
     }
 
     async fn test_session(
-        workspace: Arc<windagent_workspace::registry::Workspace>,
+        workspace: Arc<dyn windagent_workspace_api::Workspace>,
         log_path: PathBuf,
         mode: SessionMode,
     ) -> Arc<Session> {
@@ -177,7 +177,7 @@ mod tests {
 
     fn tool_context(
         session: Arc<Session>,
-        workspace: Arc<windagent_workspace::registry::Workspace>,
+        workspace: Arc<dyn windagent_workspace_api::Workspace>,
     ) -> ToolContext {
         ToolContext {
             session,

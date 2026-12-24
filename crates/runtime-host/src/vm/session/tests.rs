@@ -421,7 +421,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     };
     let session = Session::create(SessionParams {
         services: crate::sessions::services(),
-        workspace: Arc::clone(&workspace),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: Some("Phiên proxy test".to_string()),
         kind: SessionKind::Main,
@@ -551,7 +551,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         SessionLoadParams {
             services: crate::sessions::services(),
             log_path: log_path.clone(),
-            workspace: Arc::clone(&workspace),
+            workspace: workspace.clone(),
             sink: Arc::clone(&sink2) as Arc<dyn UpdateSink>,
             workspace_sink: Arc::new(NoopWorkspaceSink),
         },
@@ -663,7 +663,7 @@ async fn may_ao_tat_giua_luot_thi_luot_dung_va_phien_chay_tiep_duoc() {
     let sink = RecordingSink::new();
     let session = Session::create(SessionParams {
         services: crate::sessions::services(),
-        workspace: Arc::clone(&workspace),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: None,
         kind: SessionKind::Main,
@@ -858,7 +858,7 @@ async fn worker_trong_may_ao_hoi_roi_bao_xong_kem_thay_doi() {
     };
     let session = Session::create(SessionParams {
         services: crate::sessions::services(),
-        workspace: Arc::clone(&workspace),
+        workspace: workspace.clone(),
         model_ref: model.clone(),
         title: None,
         kind: SessionKind::Main,

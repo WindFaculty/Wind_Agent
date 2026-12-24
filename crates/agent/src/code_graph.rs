@@ -4,7 +4,7 @@
 //! shared tool-facing types in `windagent-code-api`.
 
 use futures_util::future::BoxFuture;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 pub use windagent_code_api::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, EntryPoint, NamedCalls,
@@ -44,7 +44,7 @@ impl CodeGraphToolMode {
 pub trait CodeGraphService: Send + Sync {
     fn query<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         request: CodeGraphRequest,
     ) -> BoxFuture<'a, Result<CodeGraphAnswer, CodeGraphError>>;
 
@@ -52,7 +52,7 @@ pub trait CodeGraphService: Send + Sync {
     /// separators) and any change already seen. `false` when it cannot.
     fn ensure_fresh<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         paths: Vec<String>,
     ) -> BoxFuture<'a, bool>;
 
@@ -60,7 +60,7 @@ pub trait CodeGraphService: Send + Sync {
     /// covers `paths`. `None` when the service does not know.
     fn query_fresh<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         request: CodeGraphRequest,
         _paths: Vec<String>,
     ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {

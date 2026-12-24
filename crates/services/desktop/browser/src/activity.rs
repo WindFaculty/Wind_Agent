@@ -26,6 +26,8 @@ use serde_json::Value;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use windagent_desktop_api::SettleReport;
+
 use crate::error::BrowserError;
 
 pub const NET_QUIET: Duration = Duration::from_millis(500);
@@ -45,15 +47,6 @@ pub struct Activity {
     pub net_events: AtomicU64,
     pub dom_events: AtomicU64,
     pub nav_epoch: AtomicU64,
-}
-
-#[derive(Debug, Clone)]
-pub struct SettleReport {
-    pub why: &'static str,
-    pub elapsed: Duration,
-    pub pending: usize,
-    pub net_events: u64,
-    pub dom_events: u64,
 }
 
 #[derive(Debug, Clone)]

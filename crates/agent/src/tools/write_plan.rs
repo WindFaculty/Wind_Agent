@@ -156,7 +156,7 @@ impl Tool for WritePlan {
         let parsed = parse_request(&params)?;
         let rel_path = match parsed {
             ParsedWritePlan::Plan { .. } => {
-                resolve_plan_target(&ctx.workspace, "plan.md")?;
+                resolve_plan_target(&*ctx.workspace, "plan.md")?;
                 format!("{PLANS_DIR_REL}/plan.md")
             }
             ParsedWritePlan::Spec {
@@ -166,14 +166,14 @@ impl Tool for WritePlan {
             } => {
                 let id = match spec_id {
                     Some(id) => id.to_string(),
-                    None => derive_spec_id(&ctx.workspace, content),
+                    None => derive_spec_id(&*ctx.workspace, content),
                 };
-                resolve_spec_target(&ctx.workspace, &id, file)?;
+                resolve_spec_target(&*ctx.workspace, &id, file)?;
                 format!("{SPECS_DIR_REL}/{id}/{}", file.file_name())
             }
         };
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &rel_path,
             FileActionKind::Write,
         )?])
@@ -194,7 +194,7 @@ impl Tool for WritePlan {
             };
             match parsed {
                 ParsedWritePlan::Plan { title, body } => {
-                    let written = match write_plan_file(&ctx.workspace, title, body) {
+                    let written = match write_plan_file(&*ctx.workspace, title, body) {
                         Ok(written) => written,
                         Err(error) => return ToolOutcome::error(error).without_untrusted(),
                     };
@@ -219,7 +219,7 @@ impl Tool for WritePlan {
                     file,
                     content,
                 } => {
-                    let written = match write_spec_file(&ctx.workspace, spec_id, file, content) {
+                    let written = match write_spec_file(&*ctx.workspace, spec_id, file, content) {
                         Ok(written) => written,
                         Err(error) => return ToolOutcome::error(error).without_untrusted(),
                     };

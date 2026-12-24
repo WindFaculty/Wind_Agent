@@ -32,10 +32,13 @@ export async function loadCrates(cwd = root): Promise<Crate[]> {
   return metadata.packages.map((item) => {
     const manifest = slash(item.manifest_path);
     if (!manifest.toLowerCase().startsWith(base)) throw new Error(`Crate ngoài repo: ${manifest}`);
+    const internal = item.dependencies.filter((d) => d.path);
+    const product = new Set(internal.filter((d) => d.kind !== "dev").map((d) => d.name));
     return {
       name: item.name,
       path: manifest.slice(base.length).replace(/\/Cargo\.toml$/, ""),
-      internal: item.dependencies.filter((d) => d.path).map((d) => d.name),
+      internal: internal.map((d) => d.name),
+      dev: internal.map((d) => d.name).filter((name) => !product.has(name)),
       external: item.dependencies.filter((d) => !d.path && d.kind !== "dev").map((d) => d.name),
     };
   });

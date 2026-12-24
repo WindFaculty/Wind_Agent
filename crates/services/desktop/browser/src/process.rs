@@ -197,14 +197,15 @@ pub async fn spawn_edge_cdp(options: &LaunchOptions) -> Result<SpawnedBrowser, B
         active_process_limit: None,
         job_memory_limit_bytes: None,
         ui_restrictions: false,
-    })?;
+    })
+    .map_err(crate::error::platform)?;
 
     let args = build_cdp_launch_args(options, &profile_dir);
     let mut spec = CommandSpec::new(&edge_path).args(args);
     spec.no_window = false;
 
     let started = Instant::now();
-    let process = spawn_process_in_job(&spec, &job)?;
+    let process = spawn_process_in_job(&spec, &job).map_err(crate::error::platform)?;
     let ws_url = match wait_for_devtools(&profile_dir, &process, DEVTOOLS_WAIT_TIMEOUT).await {
         Ok(ws_url) => ws_url,
         Err(error) => {

@@ -6,27 +6,31 @@ use futures_util::future::BoxFuture;
 use lsp_types::Diagnostic;
 use serde_json::Value;
 use windagent_code_api::LspLanguage;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 pub trait LspService: Send + Sync {
     fn request<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         request: LspRequest,
     ) -> BoxFuture<'a, Result<Value, String>>;
 
     fn diagnostics<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         path: &'a Path,
         text: String,
     ) -> BoxFuture<'a, Result<Vec<Diagnostic>, String>>;
 
-    fn close_document<'a>(&'a self, workspace: &'a Workspace, path: &'a Path) -> BoxFuture<'a, ()>;
+    fn close_document<'a>(
+        &'a self,
+        workspace: &'a dyn Workspace,
+        path: &'a Path,
+    ) -> BoxFuture<'a, ()>;
 
     fn sync_existing<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         path: &'a Path,
         text: String,
     ) -> BoxFuture<'a, ()>;

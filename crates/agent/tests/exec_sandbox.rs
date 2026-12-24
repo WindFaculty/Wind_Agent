@@ -12,9 +12,9 @@ use windagent_agent::sink::MemorySink;
 use windagent_policy_api::{PermissionDecision, SandboxMode};
 use windagent_session_api::ContentBlock;
 use windagent_types::RequestId;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
-fn spec(command: &str, shell: Shell, workspace: &Workspace, mode: SandboxMode) -> RunSpec {
+fn spec(command: &str, shell: Shell, workspace: &dyn Workspace, mode: SandboxMode) -> RunSpec {
     let mut spec = RunSpec::new(command, shell, workspace.root());
     spec.sandbox = Some(SandboxSpec {
         profile_root: workspace.profile().root().to_path_buf(),
@@ -32,7 +32,7 @@ async fn git_bash_job_only_runs_a_pipeline_with_spaces_and_utf8() {
     let run = spec(
         r#"grep 'hai' "two words.txt" | sed 's/hai/ba/' && git --version"#,
         Shell::Bash,
-        &fixture.workspace,
+        &*fixture.workspace,
         SandboxMode::JobOnly,
     );
     let result = run_command(run, None, CancellationToken::new(), |_| {})
@@ -58,7 +58,7 @@ async fn bash_does_not_downgrade_restricted_or_ignore_revocation() {
             )
             .expect("revoke");
         }
-        let mut run = spec(command, Shell::Bash, workspace, mode);
+        let mut run = spec(command, Shell::Bash, &**workspace, mode);
         run.sandbox.as_mut().unwrap().network = true;
         let err = run_command(run, None, CancellationToken::new(), |_| {})
             .await
@@ -75,7 +75,7 @@ async fn restricted_backend_runs_cmd_echo_and_git_version() {
         spec(
             "cmd /c echo ok",
             Shell::Cmd,
-            &fixture.workspace,
+            &*fixture.workspace,
             SandboxMode::Restricted,
         ),
         None,
@@ -101,7 +101,7 @@ async fn restricted_backend_runs_cmd_echo_and_git_version() {
         spec(
             "git --version",
             Shell::Cmd,
-            &fixture.workspace,
+            &*fixture.workspace,
             SandboxMode::Restricted,
         ),
         None,
@@ -134,7 +134,7 @@ async fn restricted_setup_failure_fails_closed_with_a_note() {
     let mut run = spec(
         "echo fallback",
         Shell::Cmd,
-        &fixture.workspace,
+        &*fixture.workspace,
         SandboxMode::Restricted,
     );
     run.sandbox

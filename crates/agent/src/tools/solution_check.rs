@@ -997,7 +997,7 @@ impl Tool for RunCommandWithCheck {
         root_cwd(args)?;
         let mut actions = Vec::new();
         if let Some(path) = &flags.examples_file {
-            actions.push(file_action(&ctx.workspace, path, FileActionKind::Read)?);
+            actions.push(file_action(&*ctx.workspace, path, FileActionKind::Read)?);
         }
         // Tệp bí mật chỉ đọc được sau khi duyệt, nên ở đây chưa mở ví dụ: các
         // lệnh chạy không phụ thuộc nội dung của nó.

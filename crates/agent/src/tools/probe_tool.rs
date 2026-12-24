@@ -1384,7 +1384,7 @@ mod tests {
 
     fn test_workspace(
         files: &[(&str, &str)],
-    ) -> (TempDir, Arc<windagent_workspace::registry::Workspace>) {
+    ) -> (TempDir, Arc<dyn windagent_workspace_api::Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
@@ -1400,7 +1400,7 @@ mod tests {
     }
 
     async fn test_session(
-        workspace: Arc<windagent_workspace::registry::Workspace>,
+        workspace: Arc<dyn windagent_workspace_api::Workspace>,
         log_path: PathBuf,
     ) -> Arc<Session> {
         Session::create(SessionParams {
@@ -1430,7 +1430,7 @@ mod tests {
 
     fn tool_context(
         session: Arc<Session>,
-        workspace: Arc<windagent_workspace::registry::Workspace>,
+        workspace: Arc<dyn windagent_workspace_api::Workspace>,
         vm: Option<Arc<dyn VmExec>>,
     ) -> ToolContext {
         ToolContext {
@@ -1964,9 +1964,8 @@ mod tests {
         let workspace = WorkspaceRegistry::new(profile.clone())
             .open(&repo)
             .expect("open workspace");
-        let workspace = Arc::new(workspace);
-        let session = test_session(Arc::clone(&workspace), dir.path().join("session.jsonl")).await;
-        let ctx = tool_context(Arc::clone(&session), Arc::clone(&workspace), None);
+        let session = test_session(workspace.clone(), dir.path().join("session.jsonl")).await;
+        let ctx = tool_context(Arc::clone(&session), workspace.clone(), None);
 
         let tree = ensure_pristine(&ctx).await.expect("host pristine");
         let PristineTree::Host { path, base_commit } = &tree else {

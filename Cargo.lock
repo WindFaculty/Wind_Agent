@@ -6115,6 +6115,7 @@ dependencies = [
  "tokio-util",
  "uuid",
  "windagent-desktop-api",
+ "windagent-disk",
  "windagent-platform",
  "windagent-types",
 ]
@@ -6271,9 +6272,12 @@ dependencies = [
 name = "windagent-desktop-api"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "schemars 1.2.3",
  "serde",
+ "serde_json",
  "tokio",
+ "tokio-util",
  "windagent-gateway-api",
  "windagent-types",
 ]
@@ -7035,6 +7039,7 @@ name = "windagent-workspace"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "futures-util",
  "ignore",
  "notify",
  "notify-debouncer-full",
@@ -7057,9 +7062,12 @@ dependencies = [
 name = "windagent-workspace-api"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "schemars 1.2.3",
  "serde",
+ "windagent-audit",
  "windagent-code-api",
+ "windagent-disk",
  "windagent-types",
 ]
 

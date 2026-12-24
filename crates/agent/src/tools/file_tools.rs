@@ -6,9 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
-use windagent_workspace::read::ReadResult;
-use windagent_workspace::search::{self, GrepOptions};
-use windagent_workspace::{MAX_TREE_DEPTH, read};
+use windagent_workspace_api::GrepOptions;
+use windagent_workspace_api::MAX_TREE_DEPTH;
+use windagent_workspace_api::ReadResult;
 use windagent_workspace_api::TreeEntryKind;
 
 use crate::tool_api::{
@@ -103,7 +103,7 @@ impl Tool for ReadFile {
             return Err(no_vm_absolute_path_error(&params.path));
         }
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &params.path,
             FileActionKind::Read,
         )?])
@@ -172,8 +172,7 @@ impl Tool for ReadFile {
                 return read_structured(ctx, &resolved, mode, params.anchor_line);
             }
             let start_line = params.start_line.unwrap_or(1).max(1);
-            let result = read::read_text_range(
-                ctx.workspace.as_ref(),
+            let result = ctx.workspace.as_ref().read_text_range(
                 &resolved,
                 Some(start_line),
                 Some(max_lines),
@@ -261,7 +260,7 @@ fn render_slice(text: &str, start_line: u64, total_lines: u64, truncated: bool) 
 /// Đọc toàn bộ tệp (trần 2 MiB) cho các chế độ outline/block.
 fn read_structured(
     ctx: &ToolContext,
-    resolved: &windagent_workspace::paths::ResolvedPath,
+    resolved: &windagent_workspace_api::ResolvedPath,
     mode: ReadMode,
     anchor_line: Option<u64>,
 ) -> ToolOutcome {
@@ -274,7 +273,7 @@ fn read_structured(
             resolved.display
         ));
     }
-    match read::read_text(ctx.workspace.as_ref(), resolved) {
+    match ctx.workspace.as_ref().read_text(resolved) {
         Ok(ReadResult::Text(read)) => {
             ctx.remember_version(&resolved.display, &read.version);
             match mode {
@@ -905,7 +904,7 @@ impl Tool for ReadMany {
         params
             .paths
             .iter()
-            .map(|path| file_action(&ctx.workspace, path, FileActionKind::Read))
+            .map(|path| file_action(&*ctx.workspace, path, FileActionKind::Read))
             .collect()
     }
 
@@ -927,12 +926,11 @@ impl Tool for ReadMany {
                 let mut chunk = format!("== {path} ==\n");
                 match ctx.resolve(path) {
                     Ok(resolved) => {
-                        match read::read_text_range(
-                            ctx.workspace.as_ref(),
-                            &resolved,
-                            None,
-                            max_lines,
-                        ) {
+                        match ctx
+                            .workspace
+                            .as_ref()
+                            .read_text_range(&resolved, None, max_lines)
+                        {
                             Ok(ReadResult::Text(read)) => {
                                 ctx.remember_version(&resolved.display, &read.version);
                                 chunk.push_str(&read.text);
@@ -1025,7 +1023,7 @@ impl Tool for ListDir {
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         let path = params.path.unwrap_or_else(|| ".".to_string());
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &path,
             FileActionKind::Read,
         )?])
@@ -1046,7 +1044,11 @@ impl Tool for ListDir {
             // FW10: tệp nháp bị `.gitignore` riêng bỏ qua để khỏi hiện trong
             // `git status`; hỏi đúng thư mục đó thì vẫn phải thấy.
             let include_ignored = is_scratch_dir(&resolved.relative);
-            match search::list_tree(ctx.workspace.as_ref(), &resolved, depth, include_ignored) {
+            match ctx
+                .workspace
+                .as_ref()
+                .list_tree(&resolved, depth, include_ignored)
+            {
                 Ok(entries) => {
                     let show_counts = params.counts.unwrap_or(true);
                     let mut counted = 0usize;
@@ -1115,7 +1117,7 @@ impl Tool for GlobTool {
         let params: GlobParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         let path = params.path.unwrap_or_else(|| ".".to_string());
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &path,
             FileActionKind::Read,
         )?])
@@ -1152,7 +1154,7 @@ impl Tool for GlobTool {
                 }
                 _ => params.pattern.clone(),
             };
-            match search::glob(ctx.workspace.as_ref(), &pattern) {
+            match ctx.workspace.as_ref().glob(&pattern) {
                 Ok(matches) => {
                     if matches.is_empty() {
                         ToolOutcome::ok("(không có tệp khớp)")
@@ -1205,7 +1207,7 @@ impl Tool for GrepTool {
         let params: GrepParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         let path = params.path.unwrap_or_else(|| ".".to_string());
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &path,
             FileActionKind::Read,
         )?])
@@ -1247,7 +1249,7 @@ impl Tool for GrepTool {
                 include_secret: false,
                 path_prefix: prefix.as_deref(),
             };
-            let (filtered, truncated) = match search::grep(ctx.workspace.as_ref(), &options) {
+            let (filtered, truncated) = match ctx.workspace.as_ref().grep(&options) {
                 Ok(result) => (result.matches, result.truncated),
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
@@ -1285,7 +1287,7 @@ impl Tool for GrepTool {
 }
 
 /// Tìm kiếm quá rộng sụp xuống số đếm theo tệp thay vì hàng trăm preview.
-fn render_broad_counts(matches: &[windagent_workspace::GrepMatch], truncated: bool) -> String {
+fn render_broad_counts(matches: &[windagent_workspace_api::GrepMatch], truncated: bool) -> String {
     use std::collections::BTreeMap;
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in matches {
@@ -1332,7 +1334,7 @@ fn clip_preview(preview: &str) -> std::borrow::Cow<'_, str> {
 
 fn render_with_context(
     ctx: &ToolContext,
-    matches: &[windagent_workspace::GrepMatch],
+    matches: &[windagent_workspace_api::GrepMatch],
     context_lines: usize,
 ) -> String {
     use std::collections::BTreeMap;
@@ -1350,9 +1352,7 @@ fn render_with_context(
         let Ok(resolved) = ctx.resolve(path) else {
             continue;
         };
-        let Ok(ReadResult::Text(read)) =
-            windagent_workspace::read::read_text(ctx.workspace.as_ref(), &resolved)
-        else {
+        let Ok(ReadResult::Text(read)) = ctx.workspace.as_ref().read_text(&resolved) else {
             continue;
         };
         let contents: Vec<String> = read

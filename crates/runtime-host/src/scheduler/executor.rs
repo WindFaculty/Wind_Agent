@@ -374,8 +374,7 @@ pub(crate) fn evaluate_background(
                         .get("cwd")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or(".");
-                    let cwd =
-                        windagent_workspace::paths::resolve(workspace, requested, None).ok()?;
+                    let cwd = workspace.resolve(requested, None).ok()?;
                     simple_delete_targets(
                         command_line,
                         *shell,

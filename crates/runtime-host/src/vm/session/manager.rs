@@ -136,7 +136,7 @@ impl VmSessionManager {
         let settings = state.settings_snapshot();
         let vm_name = Self::default_vm_name(&settings);
         let session_id = actor.session.id().clone();
-        let workspace = Arc::clone(actor.session.workspace());
+        let workspace = Arc::clone(&actor.workspace);
         let workspace_actor = state.workspace(&actor.workspace_id);
 
         #[cfg(test)]
@@ -382,7 +382,7 @@ impl VmSessionManager {
             Arc::clone(&agent_vm),
             meta.vm_name.clone(),
         ));
-        let workspace = Arc::clone(actor.session.workspace());
+        let workspace = Arc::clone(&actor.workspace);
         let workspace_actor = state.workspace(&actor.workspace_id);
 
         let proxy = VmSessionProxy::reattach(

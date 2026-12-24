@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::lsp::{LspRequest, LspService};
 use windagent_agent::{Session, ToolContext, ToolOutcome, ToolRegistry};
 use windagent_types::{ToolCallId, TurnId};
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 async fn run_tool(
     fixture: &Fixture,
@@ -420,7 +420,7 @@ struct FakeLsp;
 impl LspService for FakeLsp {
     fn request<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         request: LspRequest,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
@@ -437,7 +437,7 @@ impl LspService for FakeLsp {
 
     fn diagnostics<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn Workspace,
         _path: &'a Path,
         _text: String,
     ) -> BoxFuture<'a, Result<Vec<lsp_types::Diagnostic>, String>> {
@@ -446,7 +446,7 @@ impl LspService for FakeLsp {
 
     fn close_document<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn Workspace,
         _path: &'a Path,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
@@ -454,7 +454,7 @@ impl LspService for FakeLsp {
 
     fn sync_existing<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn Workspace,
         _path: &'a Path,
         _text: String,
     ) -> BoxFuture<'a, ()> {

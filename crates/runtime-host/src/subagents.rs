@@ -176,7 +176,7 @@ impl HostSubagents {
                 reference.provider_id, reference.model_id
             ));
         }
-        let base_workspace = Arc::clone(parent.workspace());
+        let base_workspace = Arc::clone(&parent_actor.workspace);
         let main_workspace_id = base_workspace.id().clone();
 
         // Worktree isolation: the child gets a temporary workspace.
@@ -588,7 +588,7 @@ impl HostSubagents {
             cancel: cancel.clone(),
             session: Arc::clone(&actor.session),
             turn_id: turn.clone(),
-            workspace: Arc::clone(workspace),
+            workspace: workspace.clone(),
             acp_options: windagent_agent::external::AcpRunOptions {
                 model: match &acp {
                     Some(_) => request

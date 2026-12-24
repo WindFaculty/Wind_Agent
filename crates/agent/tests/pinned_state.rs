@@ -198,7 +198,7 @@ fn pinned_task_survives_a_simulated_compaction_cut() {
     assert_eq!(pinned.task_seq, Some(2));
     assert!(pinned.render().contains(TASK), "{}", pinned.render());
 
-    let messages = context::build_messages(&fixture.workspace, &items, Some(&compaction(4)));
+    let messages = context::build_messages(&*fixture.workspace, &items, Some(&compaction(4)));
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert_eq!(messages[0].role, Role::User);
     assert!(
@@ -450,8 +450,8 @@ fn build_system_is_deterministic_and_unchanged_without_compaction() {
     ];
     let record = compaction(1);
 
-    let first = context::build_system(&fixture.workspace, &items, Some(&record), "");
-    let second = context::build_system(&fixture.workspace, &items, Some(&record), "");
+    let first = context::build_system(&*fixture.workspace, &items, Some(&record), "");
+    let second = context::build_system(&*fixture.workspace, &items, Some(&record), "");
     assert_eq!(first, second, "same items must render identical system");
     let summary_at = first.find("SUMMARY-TEXT").expect("summary");
     let pinned_at = first.find("## Pinned state").expect("pinned block");
@@ -461,11 +461,11 @@ fn build_system_is_deterministic_and_unchanged_without_compaction() {
     );
     assert!(first.contains(TASK), "{first}");
 
-    let without = context::build_system(&fixture.workspace, &items, None, "");
+    let without = context::build_system(&*fixture.workspace, &items, None, "");
     assert!(!without.contains("Pinned state"), "{without}");
     assert_eq!(
         without,
-        context::build_system(&fixture.workspace, &[], None, ""),
+        context::build_system(&*fixture.workspace, &[], None, ""),
         "no compaction record: items must not change the prompt"
     );
 }
@@ -608,7 +608,7 @@ fn last_review_survives_compaction() {
     // Compaction phủ đúng seq của review result: dòng review vẫn hiện trong
     // pinned block của system prompt.
     let record = compaction(3);
-    let system = context::build_system(&fixture.workspace, &items, Some(&record), "");
+    let system = context::build_system(&*fixture.workspace, &items, Some(&record), "");
     assert!(
         system.contains("### Review findings"),
         "review section phai song sot sau compaction:\n{system}"

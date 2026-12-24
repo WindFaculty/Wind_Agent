@@ -10,7 +10,7 @@ use windagent_policy_api::{Action, Decision, action_hash};
 use windagent_policy_api::{PermissionCategory, PermissionDecision, PermissionResolvedBy};
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::TurnId;
-use windagent_workspace::paths::PathError;
+use windagent_workspace_api::PathError;
 
 use crate::error::SessionError;
 use crate::hooks::ToolHookRunner;
@@ -153,20 +153,19 @@ fn category_rank(category: PermissionCategory) -> u8 {
 fn outside_target(
     action: &windagent_policy_api::Action,
     args: &Value,
-    workspace: &windagent_workspace::registry::Workspace,
+    workspace: &dyn windagent_workspace_api::Workspace,
 ) -> Option<String> {
     match action {
         windagent_policy_api::Action::ReadFile { path, .. }
         | windagent_policy_api::Action::WriteFile { path, .. }
         | windagent_policy_api::Action::DeleteFile { path, .. } => Some(path.as_str().to_string()),
-        windagent_policy_api::Action::RunCommand { cwd, .. } if !cwd.inside_workspace => {
-            args.get("cwd").and_then(Value::as_str).and_then(|cwd| {
-                match windagent_workspace::paths::resolve(workspace, cwd, None) {
-                    Err(PathError::OutsideWorkspace { path }) => Some(path),
-                    _ => None,
-                }
-            })
-        }
+        windagent_policy_api::Action::RunCommand { cwd, .. } if !cwd.inside_workspace => args
+            .get("cwd")
+            .and_then(Value::as_str)
+            .and_then(|cwd| match workspace.resolve(cwd, None) {
+                Err(PathError::OutsideWorkspace { path }) => Some(path),
+                _ => None,
+            }),
         _ => None,
     }
 }
@@ -480,7 +479,7 @@ impl Session {
                     category,
                     reason,
                     details,
-                    outside: outside_target(action, args, self.workspace()),
+                    outside: outside_target(action, args, &**self.workspace()),
                 });
             }
         }

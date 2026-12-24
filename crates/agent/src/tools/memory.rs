@@ -10,7 +10,7 @@ use windagent_policy_api::Action;
 use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind};
 use windagent_store::ProfileRoot;
 use windagent_types::ErrorCode;
-use windagent_workspace::Workspace;
+use windagent_workspace_api::Workspace;
 
 use crate::item::Item;
 use crate::tool_api::ToolSession;
@@ -45,7 +45,7 @@ pub struct MemoryTool;
 
 /// The folders that hold what is remembered for this workspace.
 #[must_use]
-pub fn memory_dirs(workspace: &Workspace) -> MemoryDirs {
+pub fn memory_dirs(workspace: &dyn Workspace) -> MemoryDirs {
     MemoryDirs {
         user: workspace.profile().memory_dir(),
         workspace: ProfileRoot::workspace_local(workspace.root()).memory_dir(),
@@ -108,7 +108,7 @@ impl Tool for MemoryTool {
                     return ToolOutcome::error(format!("Tham số không hợp lệ: {error}"));
                 }
             };
-            let dirs = memory_dirs(&ctx.workspace);
+            let dirs = memory_dirs(&*ctx.workspace);
             let memories = ctx.session.memories();
 
             match params.action {
@@ -246,7 +246,7 @@ fn resolve_target_scope(
     }
     ctx.session
         .memories()
-        .scope_of(&memory_dirs(&ctx.workspace), memory_id)
+        .scope_of(&memory_dirs(&*ctx.workspace), memory_id)
         .unwrap_or(MemoryScope::Workspace)
 }
 

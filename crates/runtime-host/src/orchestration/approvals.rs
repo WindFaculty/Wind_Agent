@@ -461,13 +461,11 @@ fn resolved_cwd(session: &Session, args: &Value) -> Option<String> {
     args["cwd"]
         .as_str()
         .filter(|path| !path.is_empty() && *path != ".")
-        .map(
-            |path| match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
-                Err(_) => path.into(),
-            },
-        )
+        .map(|path| match session.workspace().resolve(path, None) {
+            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+            Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
+            Err(_) => path.into(),
+        })
 }
 
 fn agent_note(args: &Value) -> Option<String> {

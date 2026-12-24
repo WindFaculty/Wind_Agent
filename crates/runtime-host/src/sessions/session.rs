@@ -96,6 +96,8 @@ impl UpdateSink for HostUpdateSink {
 pub struct SessionActor {
     pub state: Arc<Sessions>,
     pub session: Arc<Session>,
+    /// The folder itself, for host work the session's own view does not offer.
+    pub workspace: Arc<Workspace>,
     pub workspace_id: WorkspaceId,
     prompt_ids: Mutex<HashMap<String, TurnId>>,
     /// Kết quả đã trả cho từng `client_request_id` của `session/steer` (G6 V6-B).
@@ -282,7 +284,7 @@ impl SessionActor {
         });
         let session = Session::create(SessionParams {
             services: crate::sessions::services(),
-            workspace: Arc::clone(&workspace),
+            workspace: workspace.clone(),
             model_ref: model_ref.clone(),
             title,
             kind,
@@ -316,6 +318,7 @@ impl SessionActor {
             state,
             session,
             workspace_id: workspace.id().clone(),
+            workspace,
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
             config: Mutex::new(SessionConfig::default()),
@@ -367,7 +370,7 @@ impl SessionActor {
             SessionLoadParams {
                 services: crate::sessions::services(),
                 log_path: PathBuf::from(&row.log_path),
-                workspace: Arc::clone(&workspace.workspace),
+                workspace: workspace.workspace.clone(),
                 sink,
                 workspace_sink: Arc::new(NoopWorkspaceSink),
             },
@@ -396,6 +399,7 @@ impl SessionActor {
             state,
             session,
             workspace_id: workspace.workspace.id().clone(),
+            workspace: Arc::clone(&workspace.workspace),
             prompt_ids: Mutex::new(HashMap::new()),
             steer_ids: Mutex::new(HashMap::new()),
             config: Mutex::new(SessionConfig::default()),
@@ -692,7 +696,7 @@ async fn wire(
     session.set_skills_settings(settings.skills.clone());
     session.set_models(Arc::clone(&state.gateway) as _);
     session.set_browser_settings(settings.browser.clone());
-    session.set_browser_manager(Arc::clone(&state.browser));
+    session.set_browser(state.browser.shared());
     session.set_web_search(Arc::clone(&state.web_search));
     session.set_lsp_service(state.lsp.clone());
     let browser_enabled = settings

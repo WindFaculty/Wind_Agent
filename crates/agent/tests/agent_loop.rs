@@ -57,7 +57,7 @@ async fn one_turn_reads_searches_patches_runs_commands_and_updates_todos() {
     assert_eq!(readme, "hello world\n");
     assert!(fixture.workspace.root().join("src/added.rs").is_file());
 
-    let changesets = fixture.workspace.changesets();
+    let changesets = fixture.engine.changesets();
     assert!(
         changesets.iter().any(|stored| stored.changeset.source
             == windagent_workspace_api::ChangeSource::Agent
@@ -337,7 +337,7 @@ async fn vm_scratch_files_bypass_workspace_and_reject_invalid_paths() {
         "work a\n"
     );
     assert!(
-        fixture.workspace.changesets().iter().all(|stored| stored
+        fixture.engine.changesets().iter().all(|stored| stored
             .changeset
             .ops
             .iter()

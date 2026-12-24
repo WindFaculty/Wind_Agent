@@ -275,7 +275,7 @@ where
                 );
                 let policy = session.context_policy().unwrap_or_default();
                 base_request.messages = context::build_messages_with_policy(
-                    session.workspace(),
+                    &**session.workspace(),
                     &fresh_items,
                     fresh_compaction.as_ref(),
                     &policy,

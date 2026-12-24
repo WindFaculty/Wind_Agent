@@ -313,7 +313,7 @@ impl Workspace {
                     turn_id: job.changeset.turn_id.clone(),
                     tool_call_id: None,
                 };
-                let inverse = ChangeSet::new(self.id().clone(), meta, inverse_ops);
+                let inverse = crate::changeset::new_changeset(self.id().clone(), meta, inverse_ops);
                 self.commit(inverse).await?;
             }
         }

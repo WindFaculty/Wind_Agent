@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
-use windagent_workspace::{RepoMapOptions, build_repo_map};
+use windagent_workspace_api::RepoMapOptions;
 
 use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary,
@@ -66,7 +66,7 @@ impl Tool for RepoMapTool {
             .map(|path| normalize_vm_path(ctx, path))
             .unwrap_or_else(|| ".".to_string());
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &path,
             FileActionKind::Read,
         )?])
@@ -147,16 +147,13 @@ impl Tool for RepoMapTool {
                 .clamp(1, MAX_MAX_TOKENS);
 
             let (already_read, edited) = crate::item::repo_map_marker_paths(&items);
-            let map = match build_repo_map(
-                ctx.workspace.as_ref(),
-                &RepoMapOptions {
-                    query: &query,
-                    budget_tokens,
-                    path_prefix: prefix.as_deref(),
-                    already_read: &already_read,
-                    edited: &edited,
-                },
-            ) {
+            let map = match ctx.workspace.as_ref().repo_map(&RepoMapOptions {
+                query: &query,
+                budget_tokens,
+                path_prefix: prefix.as_deref(),
+                already_read: &already_read,
+                edited: &edited,
+            }) {
                 Ok(map) => map,
                 Err(error) => {
                     return ToolOutcome::error(format!(

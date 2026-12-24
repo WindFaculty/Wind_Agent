@@ -26,7 +26,6 @@ tokio-util.workspace = true
 uuid.workspace = true
 unicode-normalization = "=0.1.26"
 url.workspace = true
-windagent-browser.workspace = true
 windagent-platform.workspace = true
 windagent-store.workspace = true
 windagent-workspace.workspace = true
@@ -46,6 +45,7 @@ windagent-types = { path = "../foundation/types" }
 windagent-workspace-api = { path = "../domains/workspace/api" }
 
 [dev-dependencies]
+windagent-browser.workspace = true
 windagent-memory.workspace = true
 windagent-policy.workspace = true
 windagent-skill.workspace = true

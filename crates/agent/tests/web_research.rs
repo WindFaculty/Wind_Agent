@@ -276,7 +276,7 @@ async fn web_research_reads_organic_results_and_reports_each_failure() {
     let profile = tempdir().expect("profile");
     let edge_profile = profile.path().join("edge-profile");
     let manager = BrowserManager::new(LaunchOptions::headless(edge_profile.clone()));
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
     session
         .register_tool(Arc::new(WebResearch::with_search_url(format!(
             "{base}/search"
@@ -370,7 +370,7 @@ async fn web_research_keeps_code_layout_and_cites_the_final_url() {
     approve_private(Arc::clone(&session), Arc::clone(&sink));
     let profile = tempdir().expect("profile");
     let manager = BrowserManager::new(LaunchOptions::headless(profile.path().join("edge-profile")));
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
     session
         .register_tool(Arc::new(WebResearch::with_search_url(format!(
             "{base}/search"
@@ -413,7 +413,7 @@ async fn web_research_live_duckduckgo() {
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     let profile = tempdir().expect("profile");
     let manager = BrowserManager::new(LaunchOptions::headless(profile.path().join("edge-profile")));
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
 
     for args in [
         json!({"query": "rust tokio select cancellation safety"}),
@@ -472,7 +472,7 @@ async fn web_research_search_page_problems_and_cancel() {
     let profile = tempdir().expect("profile");
     let edge_profile = profile.path().join("edge-profile");
     let manager = BrowserManager::new(LaunchOptions::headless(edge_profile.clone()));
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
     let register = |path: &str| {
         session
             .register_tool(Arc::new(WebResearch::with_search_url(format!(

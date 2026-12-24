@@ -18,8 +18,7 @@ use super::State;
 use crate::orchestration::lifecycle::LifecycleError;
 use crate::orchestration::orch_view::{
     OrchFileChange, OrchFileKind, OrchRunView, OrchRunViewState, OrchTaskView, OrchTaskViewState,
-    OrchWorkerPlace, OrchWorkerView, OrchWorkerViewState, SessionFacts, read_run_with_facts,
-    read_tasks_with_facts,
+    OrchWorkerPlace, OrchWorkerView, OrchWorkerViewState, SessionFacts, read_run_and_tasks,
 };
 
 /// Everything of one run that API v4 shows in a snapshot or sends as events.
@@ -83,10 +82,11 @@ pub(super) async fn snapshot_run(
         return Ok(None);
     }
     ensure_facts(bridge, state, run_id).await?;
-    let Some(run_data) = read_run_with_facts(&bridge.state, run_id, &state.facts).await? else {
+    let Some((run_data, task_views)) =
+        read_run_and_tasks(&bridge.state, run_id, &state.facts).await?
+    else {
         return Ok(None);
     };
-    let task_views = read_tasks_with_facts(&bridge.state, run_id, &state.facts).await?;
     let gates = store
         .list_orch_gates(run_id)
         .map_err(LifecycleError::from)?

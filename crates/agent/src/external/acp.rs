@@ -19,7 +19,7 @@ use super::{
     acp_spawn, command_spec, kind_of, pin_matches, resolve_acp_command,
     resolve_acp_command_current, status_of, unpinned_package_spec_error,
 };
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 /// Capability-based negotiation outcome (DES-G5-311): any negotiated
 /// protocol version is accepted; there is no strict `protocolVersion == 1`.
@@ -102,7 +102,7 @@ pub enum AcpPermissionClass {
 }
 
 #[must_use]
-pub fn classify_acp_permission(tool_call: &Value, workspace: &Workspace) -> AcpPermissionClass {
+pub fn classify_acp_permission(tool_call: &Value, workspace: &dyn Workspace) -> AcpPermissionClass {
     let kind = tool_call
         .get("kind")
         .and_then(Value::as_str)
@@ -121,7 +121,7 @@ pub fn classify_acp_permission(tool_call: &Value, workspace: &Workspace) -> AcpP
         let Some(path) = location.get("path").and_then(Value::as_str) else {
             return AcpPermissionClass::NeedsApproval;
         };
-        match windagent_workspace::paths::resolve(workspace, path, None) {
+        match workspace.resolve(path, None) {
             Ok(resolved) if !resolved.secret => {}
             _ => return AcpPermissionClass::NeedsApproval,
         }
@@ -201,7 +201,7 @@ fn acp_locations(tool_call: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn acp_path_protected(workspace: &Workspace, path: &str) -> bool {
+fn acp_path_protected(workspace: &dyn Workspace, path: &str) -> bool {
     let raw = std::path::Path::new(path);
     let absolute = if raw.is_absolute() {
         raw.to_path_buf()
@@ -232,7 +232,7 @@ fn bounded_redacted(value: &str) -> String {
 pub fn map_acp_permission(
     policy: &dyn windagent_policy_api::Policy,
     tool_call: &Value,
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     agent: &str,
 ) -> AcpPermissionAsk {
     let kind = tool_call
@@ -1283,7 +1283,7 @@ impl Client {
     ) -> Result<Option<bool>, ExternalError> {
         if let Some(background) = &ctx.acp_options.background {
             let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-            let class = classify_acp_permission(&tool_call, &ctx.workspace);
+            let class = classify_acp_permission(&tool_call, &*ctx.workspace);
             if background.declared && class == AcpPermissionClass::AutoAllowable {
                 return Ok(Some(true));
             }
@@ -1307,7 +1307,12 @@ impl Client {
         ctx: &ExternalContext,
     ) -> Result<Option<bool>, ExternalError> {
         let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-        let ask = map_acp_permission(ctx.session.policy(), &tool_call, &ctx.workspace, &ctx.agent);
+        let ask = map_acp_permission(
+            ctx.session.policy(),
+            &tool_call,
+            &*ctx.workspace,
+            &ctx.agent,
+        );
         if ask.hard_deny.is_some() {
             return Ok(Some(false));
         }
@@ -1412,7 +1417,7 @@ impl Client {
             .get("path")
             .and_then(Value::as_str)
             .ok_or_else(|| "ACP fs/read_text_file thiếu path.".to_string())?;
-        let action = crate::tool_api::file_action(&ctx.workspace, path, FileActionKind::Read)?;
+        let action = crate::tool_api::file_action(&*ctx.workspace, path, FileActionKind::Read)?;
         if !self.approve(&action, params, ctx).await? {
             return Err("Người dùng từ chối đọc tệp.".to_string());
         }
@@ -1425,17 +1430,22 @@ impl Client {
                     ctx.workspace.root().join(candidate)
                 };
                 Some(
-                    windagent_workspace::paths::OutsideApproval::new(&candidate)
+                    ctx.workspace
+                        .approve_outside(&candidate)
                         .map_err(|error| error.to_string())?,
                 )
             }
             _ => None,
         };
-        let resolved = windagent_workspace::paths::resolve(&ctx.workspace, path, approval.as_ref())
+        let resolved = ctx
+            .workspace
+            .resolve(path, approval.as_ref())
             .map_err(|error| error.to_string())?;
-        let read = windagent_workspace::read::read_text(&ctx.workspace, &resolved)
+        let read = ctx
+            .workspace
+            .read_text(&resolved)
             .map_err(|error| error.to_string())?;
-        let windagent_workspace::read::ReadResult::Text(text) = read else {
+        let windagent_workspace_api::ReadResult::Text(text) = read else {
             return Err("Tệp nhị phân không đọc được qua ACP.".to_string());
         };
         let lines: Vec<&str> = text.text.split('\n').collect();
@@ -1461,7 +1471,7 @@ impl Client {
     }
 
     async fn write_text(&mut self, params: &Value, ctx: &ExternalContext) -> Result<(), String> {
-        use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
+        use windagent_workspace_api::{ChangeSetMeta, Edit, FileEdit};
         let path = params
             .get("path")
             .and_then(Value::as_str)
@@ -1471,32 +1481,45 @@ impl Client {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let action = crate::tool_api::file_action(&ctx.workspace, path, FileActionKind::Write)?;
+        let action = crate::tool_api::file_action(&*ctx.workspace, path, FileActionKind::Write)?;
         if !self.approve(&action, params, ctx).await? {
             return Err("Người dùng từ chối ghi tệp.".to_string());
         }
-        let resolved = windagent_workspace::paths::resolve(&ctx.workspace, path, None)
+        let resolved = ctx
+            .workspace
+            .resolve(path, None)
             .map_err(|error| error.to_string())?;
-        let draft = ChangeSetDraft::new(Arc::clone(&ctx.workspace)).meta(ChangeSetMeta {
+        let meta = ChangeSetMeta {
             source: windagent_workspace_api::ChangeSource::ExternalAgent,
             session_id: Some(ctx.session.id().clone()),
             turn_id: Some(ctx.turn_id.clone()),
             tool_call_id: None,
-        });
+        };
         let added_lines = content.lines().count() as u64;
-        let draft = if resolved.absolute.exists() {
-            let read = windagent_workspace::read::read_text(&ctx.workspace, &resolved)
+        let edit = if resolved.absolute.exists() {
+            let read = ctx
+                .workspace
+                .read_text(&resolved)
                 .map_err(|error| error.to_string())?;
-            let version = match read {
-                windagent_workspace::read::ReadResult::Text(text) => text.version,
-                windagent_workspace::read::ReadResult::Binary(binary) => binary.version,
+            let base = match read {
+                windagent_workspace_api::ReadResult::Text(text) => text.version,
+                windagent_workspace_api::ReadResult::Binary(binary) => binary.version,
             };
-            draft.update(path, &version, Edit::Text(content))
+            FileEdit::Update {
+                path: path.to_string(),
+                base,
+                edit: Edit::Text(content),
+            }
         } else {
-            draft.create(path, content)
-        }
-        .map_err(|error| error.to_string())?;
-        let changeset = draft.build().map_err(|error| error.to_string())?;
+            FileEdit::Create {
+                path: path.to_string(),
+                text: content,
+            }
+        };
+        let changeset = ctx
+            .workspace
+            .draft(meta, vec![edit])
+            .map_err(|error| error.to_string())?;
         ctx.workspace
             .commit(changeset.clone())
             .await
@@ -1854,7 +1877,7 @@ mod tests {
     use windagent_store::ProfileRoot;
     use windagent_workspace::registry::WorkspaceRegistry;
 
-    fn test_workspace() -> (tempfile::TempDir, Arc<Workspace>) {
+    fn test_workspace() -> (tempfile::TempDir, Arc<dyn Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(repo.join("src")).expect("repo dir");
@@ -1952,7 +1975,7 @@ mod tests {
         for kind in ["execute", "fetch", "delete", "move", "think", "other", ""] {
             let call = tool_call(kind, json!([{ "path": inside.to_string_lossy() }]));
             assert_eq!(
-                classify_acp_permission(&call, &workspace),
+                classify_acp_permission(&call, &*workspace),
                 AcpPermissionClass::NeedsApproval,
                 "kind {kind:?} must never auto-allow"
             );
@@ -1966,7 +1989,7 @@ mod tests {
         for kind in ["read", "edit", "search"] {
             let call = tool_call(kind, json!([{ "path": inside.to_string_lossy() }]));
             assert_eq!(
-                classify_acp_permission(&call, &workspace),
+                classify_acp_permission(&call, &*workspace),
                 AcpPermissionClass::AutoAllowable,
                 "kind {kind:?} inside the workspace"
             );
@@ -1975,18 +1998,18 @@ mod tests {
         let outside = dir.path().join("outside.txt");
         let call = tool_call("read", json!([{ "path": outside.to_string_lossy() }]));
         assert_eq!(
-            classify_acp_permission(&call, &workspace),
+            classify_acp_permission(&call, &*workspace),
             AcpPermissionClass::NeedsApproval
         );
         // Missing or empty locations never auto-allow.
         let missing = json!({ "toolCallId": "t1", "kind": "read" });
         assert_eq!(
-            classify_acp_permission(&missing, &workspace),
+            classify_acp_permission(&missing, &*workspace),
             AcpPermissionClass::NeedsApproval
         );
         let empty = tool_call("read", json!([]));
         assert_eq!(
-            classify_acp_permission(&empty, &workspace),
+            classify_acp_permission(&empty, &*workspace),
             AcpPermissionClass::NeedsApproval
         );
         // One outside location poisons the whole request.
@@ -1998,7 +2021,7 @@ mod tests {
             ]),
         );
         assert_eq!(
-            classify_acp_permission(&mixed, &workspace),
+            classify_acp_permission(&mixed, &*workspace),
             AcpPermissionClass::NeedsApproval
         );
     }
@@ -2034,7 +2057,7 @@ mod tests {
         let through_link = junction.join("secret.txt");
         let call = tool_call("read", json!([{ "path": through_link.to_string_lossy() }]));
         assert_eq!(
-            classify_acp_permission(&call, &workspace),
+            classify_acp_permission(&call, &*workspace),
             AcpPermissionClass::NeedsApproval
         );
     }
@@ -2153,7 +2176,7 @@ mod tests {
                 json!([{ "path": inside.to_string_lossy() }]),
                 json!({ "path": inside.to_string_lossy() }),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(matches!(
@@ -2173,7 +2196,7 @@ mod tests {
         let ask_retry = map_acp_permission(
             &windagent_policy::BuiltinPolicy,
             &retry,
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert_eq!(ask.identity, ask_retry.identity);
@@ -2186,7 +2209,7 @@ mod tests {
                 json!([{ "path": outside.to_string_lossy() }]),
                 json!({}),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(matches!(
@@ -2213,7 +2236,7 @@ mod tests {
                     json!([{ "path": path }]),
                     json!({}),
                 ),
-                &workspace,
+                &*workspace,
                 "acp:opencode",
             );
             assert!(ask.hard_deny.is_some(), "{path}");
@@ -2227,7 +2250,7 @@ mod tests {
                 json!([{ "path": outside.to_string_lossy() }]),
                 json!({}),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(matches!(
@@ -2245,7 +2268,7 @@ mod tests {
                 json!([{ "path": outside.to_string_lossy() }]),
                 json!({}),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(ask.hard_deny.is_some());
@@ -2259,7 +2282,7 @@ mod tests {
                 json!([]),
                 json!({ "command": "cargo test" }),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(matches!(ask.action, windagent_policy::Action::Other));
@@ -2284,7 +2307,7 @@ mod tests {
                 ]),
                 json!({}),
             ),
-            &workspace,
+            &*workspace,
             "acp:opencode",
         );
         assert!(matches!(ask.action, windagent_policy::Action::Other));
@@ -2294,7 +2317,7 @@ mod tests {
             let ask = map_acp_permission(
                 &windagent_policy::BuiltinPolicy,
                 &call(kind, "t", json!([]), json!({})),
-                &workspace,
+                &*workspace,
                 "acp:opencode",
             );
             assert_eq!(ask.category, PermissionCategory::ExternalAgent, "{kind}");

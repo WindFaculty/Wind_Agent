@@ -48,6 +48,12 @@ test("forbidden layer edges are reported with both crate names", () => {
   }
 });
 
+test("only test code may use the real cores of other domains", () => {
+  const core = (dev: string[]): Crate => ({ ...crate("crates/domains/memory/core", ["domains-run-core", "services-code-server"]), dev });
+  expect(checkDependencies([...base, core(["domains-run-core", "services-code-server"])], rules)).toEqual([]);
+  expect(checkDependencies([...base, core(["services-code-server"])], rules)).toHaveLength(1);
+});
+
 test("api crates stay free of heavy libraries and unknown paths are rejected", () => {
   expect(checkDependencies([crate("crates/domains/memory/api", [], ["serde", "rusqlite"])], rules)).toHaveLength(1);
   expect(checkDependencies([crate("crates/misc")], rules)[0]).toContain("không thuộc tầng nào");

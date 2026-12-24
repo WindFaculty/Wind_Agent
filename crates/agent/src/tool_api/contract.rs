@@ -11,9 +11,9 @@ use windagent_policy_api::PermissionCategory;
 use windagent_policy_api::{Action, CanonicalPath};
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::{ContentRef, ToolCallId, TurnId, VersionToken};
-use windagent_workspace::error::WorkspaceError;
-use windagent_workspace::paths::{OutsideApproval, ResolvedPath};
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::ResolvedPath;
+use windagent_workspace_api::Workspace;
+use windagent_workspace_api::WorkspaceError;
 
 use super::helpers::{vm_relative_id, vm_relative_path, vm_scratch_edit_error, vm_scratch_path};
 use super::session::ToolSession;
@@ -303,7 +303,7 @@ impl ToolOutcome {
 /// Everything a tool may touch. Cancellation is the turn's child token.
 pub struct ToolContext {
     pub session: Arc<dyn ToolSession>,
-    pub workspace: Arc<Workspace>,
+    pub workspace: Arc<dyn Workspace>,
     pub turn_id: TurnId,
     pub tool_call_id: ToolCallId,
     pub cancel: CancellationToken,
@@ -407,12 +407,16 @@ impl ToolContext {
     /// outside approval only for the exact path the policy approved.
     pub fn resolve(&self, input: &str) -> Result<ResolvedPath, WorkspaceError> {
         let approval = match &self.outside_approved {
-            Some(approved) => Some(OutsideApproval::new(approved)?),
+            Some(approved) => Some(
+                self.workspace
+                    .approve_outside(std::path::Path::new(approved))?,
+            ),
             None => None,
         };
-        let resolved =
-            windagent_workspace::paths::resolve(&self.workspace, input, approval.as_ref())
-                .map_err(WorkspaceError::from)?;
+        let resolved = self
+            .workspace
+            .resolve(input, approval.as_ref())
+            .map_err(WorkspaceError::from)?;
         if resolved.secret && !self.secret_approved {
             return Err(WorkspaceError::InvalidParams(format!(
                 "tệp bí mật cần được phê duyệt: {}",
@@ -444,7 +448,7 @@ impl ToolContext {
     /// `changeset_applied` plus a workspace update.
     pub fn record_changeset<'a>(
         &'a self,
-        changeset: &'a windagent_workspace::ChangeSet,
+        changeset: &'a windagent_workspace_api::ChangeSet,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let _ = self.session.record_changeset(changeset).await;
@@ -453,7 +457,7 @@ impl ToolContext {
 
     #[must_use]
     pub fn secret_dirs(&self) -> Vec<CanonicalPath> {
-        windagent_workspace::SECRET_DIRS
+        windagent_workspace_api::SECRET_DIRS
             .iter()
             .map(|name| CanonicalPath::new(&self.workspace.root().join(name).to_string_lossy()))
             .collect()

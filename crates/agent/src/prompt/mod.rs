@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use windagent_session_api::SessionMode;
 use windagent_types::TurnId;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 /// Vietnamese system prompt, loaded at compile time.
 pub const SYSTEM_PROMPT: &str = include_str!("system_vi.md");
@@ -235,7 +235,7 @@ const INSTRUCTION_FILES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 /// `AGENTS.md` wins over `CLAUDE.md`; the file is truncated on a UTF-8 boundary
 /// at [`MAX_INSTRUCTIONS_BYTES`].
 #[must_use]
-pub fn workspace_instructions(workspace: &Workspace) -> Option<String> {
+pub fn workspace_instructions(workspace: &dyn Workspace) -> Option<String> {
     for name in INSTRUCTION_FILES {
         let path = workspace.root().join(name);
         let Ok(bytes) = fs::read(&path) else {
@@ -252,7 +252,7 @@ pub fn workspace_instructions(workspace: &Workspace) -> Option<String> {
 
 /// Composes the model system prompt: base rules plus workspace instructions.
 #[must_use]
-pub fn compose_system(workspace: &Workspace) -> String {
+pub fn compose_system(workspace: &dyn Workspace) -> String {
     let mut system = String::with_capacity(SYSTEM_PROMPT.len() + 1024);
     system.push_str(SYSTEM_PROMPT);
     if let Some(instructions) = workspace_instructions(workspace) {

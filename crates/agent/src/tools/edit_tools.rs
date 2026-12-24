@@ -6,13 +6,13 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use windagent_disk::path_string;
 use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::VersionToken;
-use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
-use windagent_workspace::paths::path_string;
-use windagent_workspace::read::ReadResult;
-use windagent_workspace::{ChangeSet, WorkspaceError, read};
+use windagent_workspace_api::ReadResult;
+use windagent_workspace_api::{ChangeSet, WorkspaceError};
+use windagent_workspace_api::{ChangeSetMeta, Edit, FileEdit};
 
 use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
@@ -54,7 +54,7 @@ impl Tool for ApplyPatch {
         }
         targets
             .iter()
-            .map(|(path, kind)| file_action(&ctx.workspace, path, *kind))
+            .map(|(path, kind)| file_action(&*ctx.workspace, path, *kind))
             .collect()
     }
 
@@ -78,22 +78,13 @@ impl Tool for ApplyPatch {
                 }
             }
             let known: HashMap<String, VersionToken> = ctx.session.version_map();
-            let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: ctx
-                    .session
-                    .change_source()
-                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
-                session_id: Some(ctx.session.id().clone()),
-                turn_id: Some(ctx.turn_id.clone()),
-                tool_call_id: Some(ctx.tool_call_id.clone()),
-            });
-            let draft = match draft.apply_patch_checked(&params.patch, &known) {
-                Ok(draft) => draft,
-                Err(error) => return ToolOutcome::error(patch_error(error)),
+            let edit = FileEdit::Patch {
+                text: params.patch,
+                known,
             };
-            let changeset = match draft.build() {
+            let changeset = match ctx.workspace.draft(edit_meta(ctx), vec![edit]) {
                 Ok(changeset) => changeset,
-                Err(error) => return ToolOutcome::error(error.to_string()),
+                Err(error) => return ToolOutcome::error(patch_error(error)),
             };
             let summary = changeset_summary(&changeset);
             let mut text = format!(
@@ -143,7 +134,7 @@ impl Tool for EditTool {
         let params: EditParams = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         check_edit_target(ctx, &params.path)?;
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &params.path,
             FileActionKind::Write,
         )?])
@@ -170,24 +161,17 @@ impl Tool for EditTool {
                     "Chưa đọc tệp này trong phiên; hãy read_file trước khi sửa.".to_string(),
                 );
             };
-            let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: ctx
-                    .session
-                    .change_source()
-                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
-                session_id: Some(ctx.session.id().clone()),
-                turn_id: Some(ctx.turn_id.clone()),
-                tool_call_id: Some(ctx.tool_call_id.clone()),
-            });
             let edit = Edit::StrReplace {
                 old: params.old_string,
                 new: params.new_string,
                 replace_all: params.replace_all.unwrap_or(false),
             };
-            let changeset = match draft
-                .update(&params.path, &base, edit)
-                .and_then(|draft| draft.build())
-            {
+            let edit = FileEdit::Update {
+                path: params.path.clone(),
+                base,
+                edit,
+            };
+            let changeset = match ctx.workspace.draft(edit_meta(ctx), vec![edit]) {
                 Ok(changeset) => changeset,
                 Err(error) => return ToolOutcome::error(commit_error(error)),
             };
@@ -255,7 +239,7 @@ impl Tool for WriteFile {
             return Err(no_vm_absolute_path_error(&params.path));
         }
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &params.path,
             FileActionKind::Write,
         )?])
@@ -292,26 +276,24 @@ impl Tool for WriteFile {
                 Ok(resolved) => resolved,
                 Err(error) => return ToolOutcome::error(error.to_string()),
             };
-            let draft = ChangeSetDraft::new(ctx.workspace.clone()).meta(ChangeSetMeta {
-                source: ctx
-                    .session
-                    .change_source()
-                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
-                session_id: Some(ctx.session.id().clone()),
-                turn_id: Some(ctx.turn_id.clone()),
-                tool_call_id: Some(ctx.tool_call_id.clone()),
-            });
-            let changeset = if resolved.absolute.exists() {
+            let edit = if resolved.absolute.exists() {
                 let Some(base) = ctx.version(&resolved.display) else {
                     return ToolOutcome::error(
                         "Tệp đã tồn tại; hãy read_file trước khi ghi đè.".to_string(),
                     );
                 };
-                draft.update(&params.path, &base, Edit::Text(params.content))
+                FileEdit::Update {
+                    path: params.path.clone(),
+                    base,
+                    edit: Edit::Text(params.content),
+                }
             } else {
-                draft.create(&params.path, params.content)
+                FileEdit::Create {
+                    path: params.path.clone(),
+                    text: params.content,
+                }
             };
-            let changeset = match changeset.and_then(|draft| draft.build()) {
+            let changeset = match ctx.workspace.draft(edit_meta(ctx), vec![edit]) {
                 Ok(changeset) => changeset,
                 Err(error) => return ToolOutcome::error(commit_error(error)),
             };
@@ -542,6 +524,19 @@ const MAX_DIFF_LINES: usize = 60;
 const MAX_DIFF_HUNKS_PER_OP: usize = 3;
 const MAX_DIFF_LINE_CHARS: usize = 240;
 
+/// Who made an edit through this call.
+pub(super) fn edit_meta(ctx: &ToolContext) -> ChangeSetMeta {
+    ChangeSetMeta {
+        source: ctx
+            .session
+            .change_source()
+            .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
+        session_id: Some(ctx.session.id().clone()),
+        turn_id: Some(ctx.turn_id.clone()),
+        tool_call_id: Some(ctx.tool_call_id.clone()),
+    }
+}
+
 fn changeset_summary(changeset: &ChangeSet) -> Summary {
     let mut paths = Vec::new();
     let mut text = String::new();
@@ -562,7 +557,7 @@ fn changeset_summary(changeset: &ChangeSet) -> Summary {
             op.added,
             op.removed
         ));
-        if op.kind == windagent_workspace::OpKind::Delete {
+        if op.kind == windagent_workspace_api::OpKind::Delete {
             notice = Some("Tệp đã bị xoá theo yêu cầu.".to_string());
         }
         let (diff, op_truncated) = render_op_diff(op, &path, &mut diff_budget);
@@ -592,7 +587,7 @@ fn changeset_summary(changeset: &ChangeSet) -> Summary {
 }
 
 fn removal_warning(op: &windagent_workspace::ChangeSetOp, path: &str) -> Option<String> {
-    if op.kind == windagent_workspace::OpKind::Delete || op.removed == 0 {
+    if op.kind == windagent_workspace_api::OpKind::Delete || op.removed == 0 {
         return None;
     }
     let post_lines = op.new_bytes.as_ref().map_or(0, |bytes| {
@@ -746,7 +741,7 @@ fn refresh_versions(ctx: &ToolContext, paths: &[String]) {
         let Ok(resolved) = ctx.resolve(path) else {
             continue;
         };
-        if let Ok(ReadResult::Text(read)) = read::read_text(ctx.workspace.as_ref(), &resolved) {
+        if let Ok(ReadResult::Text(read)) = ctx.workspace.as_ref().read_text(&resolved) {
             ctx.remember_version(&resolved.display, &read.version);
         }
     }

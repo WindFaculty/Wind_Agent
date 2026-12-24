@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_browser::{BrowserError, BrowserManager, RunWaitOutcome, SnapEntry};
+use windagent_desktop_api::{Browser, BrowserError, RunWaitOutcome, SnapEntry};
 use windagent_gateway_api::DecisionBackend;
 use windagent_gateway_api::UNTRUSTED_HEADER;
 use windagent_gateway_api::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
@@ -307,13 +307,13 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         .filter(|u| !u.is_empty())
     {
         let open_args = json!({ "url": start_url });
-        match open_checked(ctx, &manager, start_url, "browser_task", &open_args).await {
+        match open_checked(ctx, &*manager, start_url, "browser_task", &open_args).await {
             BrowserExecOutcome::Page(res) => {
                 steps_done += 1;
                 last_url = res.url.clone();
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&res.run_id),
                         action: "open",
@@ -334,7 +334,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 last_url = dl.url.clone();
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&dl.run_id),
                         action: "open",
@@ -356,7 +356,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
             BrowserExecOutcome::PolicyDenied { origin, reason } => {
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "open",
@@ -387,7 +387,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
             BrowserExecOutcome::BrowserErr { origin, error } => {
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "open",
@@ -456,7 +456,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 consecutive_failures += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "snapshot",
@@ -569,7 +569,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 consecutive_failures += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: "decide",
@@ -601,7 +601,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 consecutive_failures += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: "decide",
@@ -627,7 +627,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 consecutive_failures += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: "decide",
@@ -656,7 +656,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
             steps_done += 1;
             emit_step(
                 ctx,
-                &manager,
+                &*manager,
                 StepInfo {
                     run_id_hint: Some(&snap.run_id),
                     action: &chosen_action,
@@ -680,7 +680,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 steps_done += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: "done",
@@ -707,7 +707,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 steps_done += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: "need_parent",
@@ -745,7 +745,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                         steps_done += 1;
                         emit_step(
                             ctx,
-                            &manager,
+                            &*manager,
                             StepInfo {
                                 run_id_hint: Some(&snap.run_id),
                                 action: &chosen_action,
@@ -770,7 +770,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                             format!("Ref '{choice}' không hợp lệ hoặc không có trong snapshot.");
                         emit_step(
                             ctx,
-                            &manager,
+                            &*manager,
                             StepInfo {
                                 run_id_hint: Some(&snap.run_id),
                                 action: &chosen_action,
@@ -802,7 +802,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                     let note = "Thiếu target cho hành động cần phần tử.".to_string();
                     emit_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         StepInfo {
                             run_id_hint: Some(&snap.run_id),
                             action: &chosen_action,
@@ -839,7 +839,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                     format!("Không có giá trị nào trong `fields` cho hành động {chosen_action}.");
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: &chosen_action,
@@ -941,7 +941,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                             steps_done += 1;
                             emit_step(
                                 ctx,
-                                &manager,
+                                &*manager,
                                 StepInfo {
                                     run_id_hint: Some(&snap.run_id),
                                     action: &chosen_action,
@@ -968,7 +968,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                     consecutive_failures += 1;
                     emit_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         StepInfo {
                             run_id_hint: Some(&snap.run_id),
                             action: &chosen_action,
@@ -1001,7 +1001,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                     format!("Từ chối giá trị vì khóa '{field_key}' không có trong `fields`.");
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: &chosen_action,
@@ -1033,7 +1033,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         // 4. Act through the same code paths and policy checks as the F7a tools.
         let step_result = execute_browser_action(
             ctx,
-            &manager,
+            &*manager,
             &chosen_action,
             chosen_target.as_deref(),
             chosen_field_value.as_ref(),
@@ -1059,7 +1059,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                     .or_else(|| chosen_target.clone());
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: &chosen_action,
@@ -1083,7 +1083,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 consecutive_failures += 1;
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: &chosen_action,
@@ -1113,7 +1113,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
                 last_title = title.clone();
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: Some(&snap.run_id),
                         action: &chosen_action,
@@ -1242,7 +1242,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
 
 async fn execute_browser_action(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     action_name: &str,
     target_ref: Option<&str>,
     field: Option<&(String, String)>,

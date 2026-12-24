@@ -18,11 +18,14 @@ use windagent_gateway::{
 use windagent_session_api::{SessionUpdate, SessionUpdateNotification, TurnState};
 use windagent_store::ProfileRoot;
 use windagent_types::ModelRef;
-use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
+use windagent_workspace::registry::WorkspaceRegistry;
+use windagent_workspace_api::Workspace;
 
 pub struct Fixture {
     _dir: TempDir,
-    pub workspace: Arc<Workspace>,
+    pub workspace: Arc<dyn Workspace>,
+    /// The same workspace with everything the engine can do.
+    pub engine: Arc<windagent_workspace::Workspace>,
     pub log_path: PathBuf,
 }
 
@@ -50,7 +53,8 @@ pub fn fixture(files: &[(&str, &str)]) -> Fixture {
     let log_path = dir.path().join("session.jsonl");
     Fixture {
         _dir: dir,
-        workspace,
+        workspace: workspace.clone(),
+        engine: workspace,
         log_path,
     }
 }

@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 pub use windagent_clock::new_ulid;
+use windagent_disk::relative_under;
 pub use windagent_disk::write_atomic;
 use windagent_session_api::{SpecTask, SpecTaskStatus};
 use windagent_types::ErrorCode;
-use windagent_workspace::paths::relative_under;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 /// Maximum content size accepted by a single `write_plan` call (DES-G5-014).
 pub const MAX_WRITE_PLAN_BYTES: usize = 128 * 1024;
@@ -153,7 +153,7 @@ pub fn validate_spec_id(spec_id: &str) -> Result<(), String> {
 /// Derives a unique `spec_id` slug from the title of `requirements.md`
 /// (DES-G5-203: lowercase, digits, hyphens, max 48 chars, numeric suffix on collision).
 #[must_use]
-pub fn derive_spec_id(workspace: &Workspace, requirements_content: &str) -> String {
+pub fn derive_spec_id(workspace: &dyn Workspace, requirements_content: &str) -> String {
     let raw_title = extract_heading_title(requirements_content)
         .or_else(|| {
             requirements_content
@@ -251,7 +251,7 @@ fn fold_ascii_char(ch: char) -> char {
 /// Resolves and verifies that a plan file path stays canonically inside
 /// `<workspace>/.windagent/plans/` (including symlink/junction checks).
 pub fn resolve_plan_target(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     file_name: &str,
 ) -> Result<(PathBuf, String), String> {
     if file_name.is_empty()
@@ -273,7 +273,7 @@ pub fn resolve_plan_target(
 /// Resolves and verifies that a spec file path stays canonically inside
 /// `<workspace>/.windagent/specs/<spec_id>/` (including symlink/junction checks).
 pub fn resolve_spec_target(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: &str,
     file: SpecFile,
 ) -> Result<(PathBuf, String), String> {
@@ -288,11 +288,12 @@ pub fn resolve_spec_target(
 }
 
 fn resolve_confined(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     rel: &str,
     expected_root: &Path,
 ) -> Result<(PathBuf, String), String> {
-    let resolved = windagent_workspace::paths::resolve(workspace, rel, None)
+    let resolved = workspace
+        .resolve(rel, None)
         .map_err(|error| format!("Đường dẫn vượt khỏi gốc plan/spec: {error}"))?;
     if resolved.outside {
         return Err("Đường dẫn nằm ngoài workspace.".to_string());
@@ -312,7 +313,7 @@ fn resolve_confined(
 
 /// Writes a lightweight plan to `.windagent/plans/<plan_id>.md` atomically.
 pub fn write_plan_file(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     title: Option<&str>,
     body: &str,
 ) -> Result<PlanWriteResult, String> {
@@ -366,7 +367,7 @@ pub fn write_plan_file(
 /// Writes one of `requirements.md`, `design.md`, or `tasks.md` under
 /// `.windagent/specs/<spec_id>/` atomically.
 pub fn write_spec_file(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: Option<&str>,
     file: SpecFile,
     content: &str,
@@ -420,7 +421,7 @@ pub fn write_spec_file(
 }
 
 /// Loads a spec from `<workspace>/.windagent/specs/<spec_id>/`.
-pub fn load_spec(workspace: &Workspace, spec_id: &str) -> Result<SpecRecord, ErrorCode> {
+pub fn load_spec(workspace: &dyn Workspace, spec_id: &str) -> Result<SpecRecord, ErrorCode> {
     if validate_spec_id(spec_id).is_err() {
         return Err(ErrorCode::NotFound);
     }
@@ -460,7 +461,7 @@ pub fn load_spec(workspace: &Workspace, spec_id: &str) -> Result<SpecRecord, Err
 /// Refuses marking a task `Done` when any dependency in `depends_on` is not
 /// `Done` (`ErrorCode::DependencyUnmet { task_ids }`).
 pub fn update_spec_task(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: &str,
     task_id: &str,
     status: SpecTaskStatus,
@@ -510,7 +511,7 @@ pub fn unmet_dependencies(all_tasks: &[SpecTask], task: &SpecTask) -> Vec<String
 
 /// Marks a spec task `Running` when `plan/execute` launches it.
 pub fn mark_spec_task_running(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: &str,
     task_id: &str,
 ) -> Result<SpecRecord, ErrorCode> {
@@ -520,7 +521,7 @@ pub fn mark_spec_task_running(
 /// If a spec task is still `Running` when its turn finishes, resets it back to
 /// `Pending` (DES-G5-203) and returns the updated `SpecRecord`.
 pub fn reset_running_spec_task(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: &str,
     task_id: &str,
 ) -> Result<Option<SpecRecord>, ErrorCode> {
@@ -789,7 +790,7 @@ fn split_depends_suffix(text: &str) -> (String, Vec<String>) {
     (title, deps)
 }
 
-fn load_spec_tasks_if_present(workspace: &Workspace, spec_id: &str) -> Vec<SpecTask> {
+fn load_spec_tasks_if_present(workspace: &dyn Workspace, spec_id: &str) -> Vec<SpecTask> {
     let Ok((tasks_abs, _)) = resolve_spec_target(workspace, spec_id, SpecFile::Tasks) else {
         return Vec::new();
     };
@@ -799,7 +800,11 @@ fn load_spec_tasks_if_present(workspace: &Workspace, spec_id: &str) -> Vec<SpecT
     load_tasks_with_state(workspace, spec_id, &markdown)
 }
 
-fn load_tasks_with_state(workspace: &Workspace, spec_id: &str, markdown: &str) -> Vec<SpecTask> {
+fn load_tasks_with_state(
+    workspace: &dyn Workspace,
+    spec_id: &str,
+    markdown: &str,
+) -> Vec<SpecTask> {
     let state_path = spec_state_path(workspace, spec_id);
     if let Ok(raw) = fs::read_to_string(&state_path)
         && let Ok(state) = serde_json::from_str::<PersistedSpecState>(&raw)
@@ -811,7 +816,7 @@ fn load_tasks_with_state(workspace: &Workspace, spec_id: &str, markdown: &str) -
 }
 
 fn save_spec_state(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     spec_id: &str,
     markdown: &str,
     tasks: &[SpecTask],
@@ -826,7 +831,7 @@ fn save_spec_state(
     write_atomic(&state_path, &bytes)
 }
 
-fn spec_state_path(workspace: &Workspace, spec_id: &str) -> PathBuf {
+fn spec_state_path(workspace: &dyn Workspace, spec_id: &str) -> PathBuf {
     workspace
         .root()
         .join(".windagent")
@@ -899,7 +904,7 @@ mod tests {
     use windagent_store::ProfileRoot;
     use windagent_workspace::registry::WorkspaceRegistry;
 
-    fn test_workspace() -> (tempfile::TempDir, Arc<Workspace>) {
+    fn test_workspace() -> (tempfile::TempDir, Arc<dyn Workspace>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let repo = dir.path().join("repo");
         fs::create_dir_all(&repo).expect("repo");
@@ -923,10 +928,10 @@ mod tests {
         assert!(validate_spec_id("con").is_err());
         assert!(validate_spec_id(&"a".repeat(49)).is_err());
 
-        let first = derive_spec_id(&ws, "# Chế độ Plan & Spec\n\nChi tiết");
+        let first = derive_spec_id(&*ws, "# Chế độ Plan & Spec\n\nChi tiết");
         assert_eq!(first, "che-do-plan-spec");
         fs::create_dir_all(ws.root().join(".windagent/specs").join(&first)).expect("mkdir");
-        let second = derive_spec_id(&ws, "# Chế độ Plan & Spec\n\nChi tiết");
+        let second = derive_spec_id(&*ws, "# Chế độ Plan & Spec\n\nChi tiết");
         assert_eq!(second, "che-do-plan-spec-2");
     }
 
@@ -1022,8 +1027,8 @@ not a task line
     fn write_plan_enforces_128_kib_limit_and_rejects_disallowed_spec_files() {
         let (_dir, ws) = test_workspace();
         let oversized = "a".repeat(MAX_WRITE_PLAN_BYTES + 1);
-        assert!(write_plan_file(&ws, Some("Big"), &oversized).is_err());
-        assert!(write_spec_file(&ws, Some("demo"), SpecFile::Design, &oversized).is_err());
+        assert!(write_plan_file(&*ws, Some("Big"), &oversized).is_err());
+        assert!(write_spec_file(&*ws, Some("demo"), SpecFile::Design, &oversized).is_err());
         assert!(SpecFile::parse("other.md").is_err());
         assert!(SpecFile::parse("../tasks.md").is_err());
         assert!(SpecFile::parse("tasks.md").is_ok());

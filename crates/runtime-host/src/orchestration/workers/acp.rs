@@ -501,7 +501,7 @@ pub(super) async fn run_external_worker(
         cancel: executor.cancel.clone(),
         session: Arc::clone(&actor.session),
         turn_id: TurnId::from("unused"),
-        workspace: Arc::clone(&workspace),
+        workspace: workspace.clone(),
         acp: Some(config),
         acp_options: AcpRunOptions {
             model,

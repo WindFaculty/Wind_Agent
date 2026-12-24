@@ -105,7 +105,7 @@ struct TestOwner {
 
 impl windagent_code::codegraph::GraphOwner for TestOwner {
     fn workspace(&self) -> WorkspaceRef {
-        workspace_ref(&self.workspace)
+        workspace_ref(&*self.workspace)
     }
 
     fn host(&self) -> Arc<dyn CodeHost> {

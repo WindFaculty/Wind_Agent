@@ -2292,7 +2292,7 @@ async fn merge_worktree_slot(
             ..WorkerMerge::default()
         };
     };
-    let main_workspace = Arc::clone(coordinator.session.workspace());
+    let main_workspace = Arc::clone(&coordinator.workspace);
     match merge_worktree_changes(state, &main_workspace, &slot.worktree, meta).await {
         Ok(merged) => {
             let changeset_id = merged

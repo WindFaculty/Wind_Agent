@@ -64,9 +64,9 @@ async fn prepared_summary_is_reused_when_it_still_covers_a_prefix() {
         .filter(|(seq, _)| *seq > compaction.covers_until_seq)
         .count();
     assert!(after_covers < items.len(), "nothing was covered");
-    let system = context::build_system(&fixture.workspace, &items, Some(&compaction), "");
+    let system = context::build_system(&*fixture.workspace, &items, Some(&compaction), "");
     assert!(system.contains("MỤC TIÊU: đọc tệp"), "{system}");
-    let messages = context::build_messages(&fixture.workspace, &items, Some(&compaction));
+    let messages = context::build_messages(&*fixture.workspace, &items, Some(&compaction));
     let expected: usize = items
         .iter()
         .filter(|(seq, _)| *seq > compaction.covers_until_seq)
@@ -371,7 +371,7 @@ async fn post_compaction_estimate_includes_system_and_tools_overhead() {
         .filter(|(_, item)| !matches!(item, windagent_agent::Item::Compaction { .. }))
         .map(|(_, item)| item.context_bytes())
         .sum();
-    let system_bytes = context::build_system(&fixture.workspace, &items, None, "").len() as u64;
+    let system_bytes = context::build_system(&*fixture.workspace, &items, None, "").len() as u64;
     let tools_bytes: u64 = session
         .tool_specs()
         .expect("specs")
@@ -437,10 +437,10 @@ async fn summary_request_reuses_the_main_prefix() {
         1_048_576,
     );
     let system_main =
-        context::build_system_projected(&fixture.workspace, &items, None, "", &policy);
+        context::build_system_projected(&*fixture.workspace, &items, None, "", &policy);
     let mut state = context::ProjectionState::default();
     let messages_main = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,

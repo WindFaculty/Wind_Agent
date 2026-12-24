@@ -119,7 +119,7 @@ struct MarkerLsp;
 impl LspService for MarkerLsp {
     fn request<'a>(
         &'a self,
-        _workspace: &'a windagent_workspace::registry::Workspace,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
         _request: windagent_agent::lsp::LspRequest,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async { Ok(Value::Null) })
@@ -127,7 +127,7 @@ impl LspService for MarkerLsp {
 
     fn diagnostics<'a>(
         &'a self,
-        _workspace: &'a windagent_workspace::registry::Workspace,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
         _path: &'a Path,
         text: String,
     ) -> BoxFuture<'a, Result<Vec<lsp_types::Diagnostic>, String>> {
@@ -161,7 +161,7 @@ impl LspService for MarkerLsp {
 
     fn close_document<'a>(
         &'a self,
-        _workspace: &'a windagent_workspace::registry::Workspace,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
         _path: &'a Path,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
@@ -169,7 +169,7 @@ impl LspService for MarkerLsp {
 
     fn sync_existing<'a>(
         &'a self,
-        _workspace: &'a windagent_workspace::registry::Workspace,
+        _workspace: &'a dyn windagent_workspace_api::Workspace,
         _path: &'a Path,
         _text: String,
     ) -> BoxFuture<'a, ()> {
@@ -376,7 +376,7 @@ async fn edit_blocks_new_lsp_errors_without_writing() {
         outcome.text
     );
     assert_eq!(disk(&fixture, "a.ts"), "good\n");
-    assert!(fixture.workspace.changesets().is_empty());
+    assert!(fixture.engine.changesets().is_empty());
 }
 
 #[tokio::test]

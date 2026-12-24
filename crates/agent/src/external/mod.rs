@@ -391,7 +391,7 @@ pub struct ExternalContext {
     pub cancel: CancellationToken,
     pub session: Arc<Session>,
     pub turn_id: TurnId,
-    pub workspace: Arc<windagent_workspace::registry::Workspace>,
+    pub workspace: Arc<dyn windagent_workspace_api::Workspace>,
     pub acp: Option<AcpAgentConfig>,
     /// ACP session options (model choice, background declaration); default
     /// is an interactive session. Ignored by the direct CLI adapters.

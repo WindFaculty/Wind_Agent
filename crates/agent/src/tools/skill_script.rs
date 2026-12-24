@@ -152,8 +152,8 @@ fn refuse_outside(ctx: &ToolContext, args: &[String]) -> Result<(), String> {
             .any(|part| part == std::path::Component::ParentDir);
         if (path.has_root() || climbs || root.join(path).exists())
             && matches!(
-                windagent_workspace::paths::resolve(&ctx.workspace, arg, None),
-                Err(windagent_workspace::PathError::OutsideWorkspace { .. })
+                ctx.workspace.resolve(arg, None),
+                Err(windagent_workspace_api::PathError::OutsideWorkspace { .. })
             )
         {
             return Err(format!("Đường dẫn nằm ngoài workspace: {arg}"));

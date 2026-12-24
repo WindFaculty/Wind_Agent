@@ -9,8 +9,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
-use windagent_workspace::paths::ResolvedPath;
-use windagent_workspace::search::{self, GrepMatch, GrepOptions, truncate_preview};
+use windagent_workspace_api::ResolvedPath;
+use windagent_workspace_api::{GrepMatch, GrepOptions, truncate_preview};
 
 use super::file_tools::declaration_name;
 use super::lsp::{collect_rows, read_document, resolve as lsp_resolve, workspace_languages};
@@ -77,7 +77,7 @@ impl Tool for SearchSymbol {
             .filter(|path| !path.is_empty())
             .unwrap_or_else(|| ".".to_string());
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &path,
             FileActionKind::Read,
         )?])
@@ -312,7 +312,11 @@ fn grep_occurrences(
         include_secret: false,
         path_prefix: prefix,
     };
-    let result = search::grep(ctx.workspace.as_ref(), &options).map_err(|e| e.to_string())?;
+    let result = ctx
+        .workspace
+        .as_ref()
+        .grep(&options)
+        .map_err(|e| e.to_string())?;
     Ok(result
         .matches
         .into_iter()
@@ -395,7 +399,7 @@ async fn lsp_reference_rows(
         let file = read_document(ctx, &anchor.resolved).ok()?;
         let response = service
             .request(
-                &ctx.workspace,
+                &*ctx.workspace,
                 LspRequest {
                     language,
                     document: Some((anchor.resolved.absolute.clone(), file.text)),
@@ -479,7 +483,7 @@ async fn reference_anchors(
     for language in languages {
         let response = service
             .request(
-                &ctx.workspace,
+                &*ctx.workspace,
                 LspRequest {
                     language,
                     document: document.clone(),

@@ -84,7 +84,7 @@ impl SessionRecorder for Session {
 
     fn record_changeset<'a>(
         &'a self,
-        changeset: &'a windagent_workspace::ChangeSet,
+        changeset: &'a windagent_workspace_api::ChangeSet,
     ) -> BoxFuture<'a, Result<(), SessionError>> {
         Box::pin(async move { Session::record_changeset(self, changeset).await })
     }
@@ -220,8 +220,8 @@ impl ToolServices for Session {
         Session::lsp_service(self)
     }
 
-    fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
-        Session::browser_manager(self)
+    fn browser(&self) -> Option<Arc<dyn windagent_desktop_api::Browser>> {
+        Session::browser(self)
     }
 
     fn browser_settings(&self) -> Option<BrowserSettings> {

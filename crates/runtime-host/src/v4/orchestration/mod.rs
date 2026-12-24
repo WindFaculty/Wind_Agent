@@ -376,7 +376,7 @@ async fn run_list(
         view::ensure_facts(bridge, &mut state, &run.id)
             .await
             .map_err(lifecycle_error)?;
-        if let Some(view) = orch_view::read_run_with_facts(&bridge.state, &run.id, &state.facts)
+        if let Some((view, _)) = orch_view::read_run_and_tasks(&bridge.state, &run.id, &state.facts)
             .await
             .map_err(lifecycle_error)?
         {
@@ -449,9 +449,10 @@ pub(super) async fn overview_runs(bridge: &Bridge) -> Result<Vec<OrchestrationOv
         view::ensure_facts(bridge, &mut state, &run.id)
             .await
             .map_err(lifecycle_error)?;
-        let Some(run_view) = orch_view::read_run_with_facts(&bridge.state, &run.id, &state.facts)
-            .await
-            .map_err(lifecycle_error)?
+        let Some((run_view, tasks)) =
+            orch_view::read_run_and_tasks(&bridge.state, &run.id, &state.facts)
+                .await
+                .map_err(lifecycle_error)?
         else {
             continue;
         };
@@ -461,9 +462,6 @@ pub(super) async fn overview_runs(bridge: &Bridge) -> Result<Vec<OrchestrationOv
         let Some(workspace_id) = run_view.workspace_id else {
             continue;
         };
-        let tasks = orch_view::read_tasks_with_facts(&bridge.state, &run.id, &state.facts)
-            .await
-            .map_err(lifecycle_error)?;
         let (mut running, mut waiting, mut queued) = (0u32, 0u32, 0u32);
         for task in &tasks {
             for worker in &task.workers {

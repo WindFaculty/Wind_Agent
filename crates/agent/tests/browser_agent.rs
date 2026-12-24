@@ -19,7 +19,7 @@ use windagent_agent::browser_agent::{
     DECISION_SNAPSHOT_CHARS, MAX_TARGET_CRITERIA, OLLAMA_MAX_TARGET_CRITERIA,
     filter_target_criteria,
 };
-use windagent_agent::tools::browser::StoreFrameStore;
+use windagent_browser::StoreFrameStore;
 use windagent_browser::{BrowserManager, BrowserUpdateSink, LaunchOptions, SnapEntry};
 use windagent_desktop_api::{BrowserRunState, BrowserSettings, BrowserUpdate};
 use windagent_gateway::decision::DecisionFuture;
@@ -346,7 +346,7 @@ async fn browser_task_without_driver_returns_clear_vietnamese_error() {
     let manager = BrowserManager::new(LaunchOptions::headless(
         temp_profile.path().join("edge-profile"),
     ));
-    session.set_browser_manager(manager);
+    session.set_browser(manager.shared());
     session.set_browser_enabled(true).expect("enable browser");
 
     let gateway_dir = tempdir().expect("gw dir");
@@ -452,7 +452,7 @@ async fn browser_agent_end_to_end_flows_policy_takeover_and_screencast() {
     manager.set_sink(Arc::clone(&browser_sink) as Arc<dyn BrowserUpdateSink>);
     manager.set_frame_store(StoreFrameStore::new(fixture.workspace.objects().clone()));
 
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
     session.set_browser_enabled(true).expect("enable browser");
 
     let decision = MockDecisionClient::new();
@@ -888,7 +888,7 @@ async fn browser_task_start_url_consults_background_guard_before_launch() {
     let temp_profile = tempdir().expect("temp profile");
     let browser_path = temp_profile.path().join("edge-profile");
     let manager = BrowserManager::new(LaunchOptions::headless(browser_path.clone()));
-    session.set_browser_manager(manager.clone());
+    session.set_browser(manager.shared());
     session.set_browser_enabled(true).unwrap();
     session.set_browser_decision_client(MockDecisionClient::new());
     session.set_background_options(windagent_agent::BackgroundOptions {

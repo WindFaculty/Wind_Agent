@@ -9,9 +9,9 @@ use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
 pub use windagent_text::estimate_tokens;
 use windagent_types::{CallId, ContentRef, ModelRef, SafeU64, TurnId};
-use windagent_workspace::paths;
-use windagent_workspace::read::{ReadResult, read_text, read_text_range};
-use windagent_workspace::registry::Workspace;
+
+use windagent_workspace_api::ReadResult;
+use windagent_workspace_api::Workspace;
 
 use crate::item::Item;
 use crate::verification::{VerificationEntry, session_edited_paths, session_verification_entries};
@@ -1269,7 +1269,7 @@ pub fn replay_context(entries: &[ContextLogEntry]) -> ReplayedContext {
 /// session log in order (DES-G5-211).
 #[must_use]
 pub fn build_messages_from_log(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     entries: &[ContextLogEntry],
 ) -> (Option<CompactionRecord>, Vec<Message>) {
     let replayed = replay_context(entries);
@@ -1462,7 +1462,7 @@ pub fn plan_compaction_with(
 /// task message is kept even when covered (Brief K); see module docs of
 /// [`pinned_state`].
 pub fn build_messages(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
 ) -> Vec<Message> {
@@ -1479,7 +1479,7 @@ pub fn build_messages(
 /// đính kèm, ghi chú hệ thống) cho cả đường interactive.
 #[must_use]
 pub fn build_messages_with_policy(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     policy: &ContextPolicy,
@@ -1556,7 +1556,7 @@ fn pair_tool_results<'a>(
 }
 
 fn render_messages(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     projection: Option<&RenderProjection<'_>>,
@@ -2383,7 +2383,7 @@ fn turns_before_last_two(items: &[(u64, Item)]) -> std::collections::BTreeSet<Tu
 
 /// Byte ước lượng của phần nhìn thấy được (sau compaction, gồm pinned task).
 fn visible_item_bytes(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     policy: &ContextPolicy,
@@ -2415,7 +2415,7 @@ fn visible_item_bytes(
 /// khối pinned (CT-7: đứng đầu tiên của hậu tố ephemeral) kèm dòng marker
 /// số lượng đã che khi có.
 pub fn build_messages_projected(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     policy: &ContextPolicy,
@@ -2680,17 +2680,16 @@ pub(crate) fn render_note_len(text: &str, max_note_bytes: u64) -> usize {
 /// Tách phần đọc tệp khỏi bước render để cả `render_file` và ước lượng byte
 /// (`rendered_file_len`) dùng cùng một nguồn.
 fn read_file_text_or_placeholder(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     path: &str,
     range: Option<windagent_workspace_api::LineRange>,
 ) -> Result<String, String> {
-    let resolved = match paths::resolve(workspace, path, None) {
+    let resolved = match workspace.resolve(path, None) {
         Ok(resolved) => resolved,
         Err(error) => return Err(format!("[không đọc được tệp {path}: {error}]")),
     };
     let result = match range {
-        Some(range) => read_text_range(
-            workspace,
+        Some(range) => workspace.read_text_range(
             &resolved,
             Some(range.start_line.get()),
             Some(
@@ -2701,7 +2700,7 @@ fn read_file_text_or_placeholder(
                     .saturating_add(1),
             ),
         ),
-        None => read_text(workspace, &resolved),
+        None => workspace.read_text(&resolved),
     };
     match result {
         Ok(ReadResult::Text(read)) => Ok(read.text),
@@ -2786,7 +2785,7 @@ fn cap_file_rendered(
 }
 
 fn render_file_text(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     path: &str,
     range: Option<windagent_workspace_api::LineRange>,
     raw_text: &str,
@@ -2817,7 +2816,7 @@ fn render_file_text(
 }
 
 fn render_file(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     path: &str,
     range: Option<windagent_workspace_api::LineRange>,
     max_attachment_bytes: u64,
@@ -2831,7 +2830,7 @@ fn render_file(
 /// Độ dài byte của nội dung `render_file` sẽ sinh ra (kể cả wrapper và trần
 /// CT1), không ghi CAS: dùng cho ước lượng `context_bytes_with_workspace`.
 pub(crate) fn rendered_file_len(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     path: &str,
     range: Option<windagent_workspace_api::LineRange>,
     max_attachment_bytes: u64,
@@ -2920,7 +2919,7 @@ pub fn build_system_extra(segments: &SystemExtraSegments<'_>) -> String {
 /// Đây là đường interactive (và wrapper `Full`): byte-identical với hôm nay.
 #[must_use]
 pub fn build_system(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
@@ -2934,7 +2933,7 @@ pub fn build_system(
 /// giữ nguyên tiền tố cache; interactive giữ `true` như hôm nay.
 #[must_use]
 pub fn build_system_with_pinned(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
@@ -2947,7 +2946,7 @@ pub fn build_system_with_pinned(
 /// interactive giữ nguyên hành vi cũ.
 #[must_use]
 pub fn build_system_projected(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
@@ -2963,7 +2962,7 @@ pub fn build_system_projected(
 }
 
 fn build_system_inner(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     extra: &str,
@@ -3385,7 +3384,7 @@ impl Item {
     #[must_use]
     pub fn context_bytes_with_workspace(
         &self,
-        workspace: &windagent_workspace::registry::Workspace,
+        workspace: &dyn windagent_workspace_api::Workspace,
         policy: &crate::context::ContextPolicy,
     ) -> u64 {
         match self {
@@ -3415,7 +3414,7 @@ impl Item {
 /// CT1 attachment limit), or the placeholder text length for binary/unreadable
 /// files and for resolve errors.
 fn rendered_file_bytes(
-    workspace: &windagent_workspace::registry::Workspace,
+    workspace: &dyn windagent_workspace_api::Workspace,
     path: &str,
     range: Option<windagent_workspace_api::LineRange>,
     policy: &crate::context::ContextPolicy,
@@ -4262,7 +4261,7 @@ mod spec_tests {
         };
 
         // Không compaction: result của "missing" bị bỏ, result A còn nguyên.
-        let messages = build_messages(&workspace, &items, None);
+        let messages = build_messages(&*workspace, &items, None);
         assert!(has_result(&messages, "ok-a"), "{messages:?}");
         assert!(!has_result(&messages, "orphan"), "{messages:?}");
 
@@ -4274,7 +4273,7 @@ mod spec_tests {
             tokens_before: 10,
             tokens_after: 1,
         };
-        let compacted = build_messages(&workspace, &items, Some(&record));
+        let compacted = build_messages(&*workspace, &items, Some(&record));
         assert!(!has_result(&compacted, "ok-a"), "{compacted:?}");
         assert!(!has_result(&compacted, "orphan"), "{compacted:?}");
     }
@@ -4372,7 +4371,7 @@ mod spec_tests {
         )
     }
 
-    fn ctx_workspace() -> (tempfile::TempDir, std::sync::Arc<Workspace>) {
+    fn ctx_workspace() -> (tempfile::TempDir, std::sync::Arc<dyn Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
@@ -4569,7 +4568,7 @@ mod spec_tests {
         let policy = ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576);
         let mut state = ProjectionState::default();
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy,
@@ -4860,7 +4859,7 @@ mod projection_tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    fn test_workspace() -> (tempfile::TempDir, std::sync::Arc<Workspace>) {
+    fn test_workspace() -> (tempfile::TempDir, std::sync::Arc<dyn Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
@@ -5002,7 +5001,7 @@ mod projection_tests {
         let mut state = ProjectionState::default();
         // 100k: qua prepare (90k) nhưng dưới compact (130k) → L1.
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy(),
@@ -5055,7 +5054,7 @@ mod projection_tests {
 
         // Dưới prepare: chưa che gì.
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy,
@@ -5069,7 +5068,7 @@ mod projection_tests {
 
         // Qua prepare + đủ lớn hơn tranche 64 KiB: tính lại, che các cũ.
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy,
@@ -5088,7 +5087,7 @@ mod projection_tests {
         // không bao giờ được gỡ che.
         let items13 = tranche_items(13);
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items13,
             None,
             &policy,
@@ -5108,7 +5107,7 @@ mod projection_tests {
         // tập che chỉ lớn lên (đơn điệu).
         let items21 = tranche_items(21);
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items21,
             None,
             &policy,
@@ -5197,7 +5196,7 @@ mod projection_tests {
         let mut state = ProjectionState::default();
         // 200k ≥ hard 150k → L3, rơi cặp cũ nhất ngoài tập bảo vệ.
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy(),
@@ -5291,13 +5290,13 @@ mod projection_tests {
         let expected_small =
             format!("<untrusted source=\"user:file\" path=\"small.txt\">\n{small}\n</untrusted>");
         let default_messages =
-            build_messages_with_policy(&workspace, &small_items, None, &ContextPolicy::default());
+            build_messages_with_policy(&*workspace, &small_items, None, &ContextPolicy::default());
         assert_eq!(single_part_text(&default_messages[0]), expected_small);
         let off = ContextPolicy {
             max_attachment_bytes: 0,
             ..ContextPolicy::default()
         };
-        let off_messages = build_messages_with_policy(&workspace, &small_items, None, &off);
+        let off_messages = build_messages_with_policy(&*workspace, &small_items, None, &off);
         assert_eq!(
             single_part_text(&off_messages[0]),
             expected_small,
@@ -5313,14 +5312,14 @@ mod projection_tests {
         let big_items = vec![file_user(1, "big.txt")];
         let full_rendered =
             format!("<untrusted source=\"user:file\" path=\"big.txt\">\n{big}\n</untrusted>");
-        let full_messages = build_messages_with_policy(&workspace, &big_items, None, &off);
+        let full_messages = build_messages_with_policy(&*workspace, &big_items, None, &off);
         assert_eq!(single_part_text(&full_messages[0]), full_rendered);
 
         let capped = ContextPolicy {
             max_attachment_bytes: 1024,
             ..ContextPolicy::default()
         };
-        let capped_messages = build_messages_with_policy(&workspace, &big_items, None, &capped);
+        let capped_messages = build_messages_with_policy(&*workspace, &big_items, None, &capped);
         let text = single_part_text(&capped_messages[0]);
         assert!(
             text.len() <= 1024,
@@ -5350,16 +5349,16 @@ mod projection_tests {
         assert_eq!(
             big_items[0]
                 .1
-                .context_bytes_with_workspace(&workspace, &capped),
+                .context_bytes_with_workspace(&*workspace, &capped),
             text.len() as u64
         );
         assert!(
             big_items[0]
                 .1
-                .context_bytes_with_workspace(&workspace, &capped)
+                .context_bytes_with_workspace(&*workspace, &capped)
                 < big_items[0]
                     .1
-                    .context_bytes_with_workspace(&workspace, &off)
+                    .context_bytes_with_workspace(&*workspace, &off)
         );
 
         // Trần rất nhỏ: kẹp lên sàn wrapper + marker đầy đủ, không vỡ
@@ -5368,7 +5367,7 @@ mod projection_tests {
             max_attachment_bytes: 128,
             ..ContextPolicy::default()
         };
-        let tiny_messages = build_messages_with_policy(&workspace, &big_items, None, &tiny);
+        let tiny_messages = build_messages_with_policy(&*workspace, &big_items, None, &tiny);
         let tiny_text = single_part_text(&tiny_messages[0]);
         assert!(
             tiny_text.starts_with("<untrusted source=\"user:file\" path=\"big.txt\">"),
@@ -5394,7 +5393,7 @@ mod projection_tests {
         assert_eq!(
             big_items[0]
                 .1
-                .context_bytes_with_workspace(&workspace, &tiny),
+                .context_bytes_with_workspace(&*workspace, &tiny),
             tiny_text.len() as u64,
             "ước lượng cũng khớp khi trần bị kẹp lên sàn"
         );
@@ -5409,7 +5408,7 @@ mod projection_tests {
             text: "xong".to_string(),
         };
         let messages =
-            build_messages_with_policy(&workspace, &[(1, short)], None, &ContextPolicy::default());
+            build_messages_with_policy(&*workspace, &[(1, short)], None, &ContextPolicy::default());
         assert_eq!(single_part_text(&messages[0]), "[ghi chú hệ thống] xong");
 
         let long = format!("HEAD_NOTE {} TAIL_NOTE", "n".repeat(20_000));
@@ -5422,7 +5421,7 @@ mod projection_tests {
             max_note_bytes: 1024,
             ..ContextPolicy::default()
         };
-        let messages = build_messages_with_policy(&workspace, &[(2, note.clone())], None, &capped);
+        let messages = build_messages_with_policy(&*workspace, &[(2, note.clone())], None, &capped);
         let text = single_part_text(&messages[0]);
         assert!(text.starts_with("[ghi chú hệ thống] "), "{text}");
         assert!(text.contains("HEAD_NOTE"), "{text}");
@@ -5442,23 +5441,23 @@ mod projection_tests {
         };
         assert_eq!(stored, &long, "không sửa nội dung đã lưu trong item");
         assert_eq!(
-            note.context_bytes_with_workspace(&workspace, &capped),
+            note.context_bytes_with_workspace(&*workspace, &capped),
             text.len() as u64,
             "hạch toán Note phải khớp độ dài render đã cap"
         );
         assert!(
-            note.context_bytes_with_workspace(&workspace, &capped) < long.len() as u64,
+            note.context_bytes_with_workspace(&*workspace, &capped) < long.len() as u64,
             "không được tính full text của Note lớn"
         );
         let off = ContextPolicy {
             max_note_bytes: 0,
             ..capped
         };
-        let messages = build_messages_with_policy(&workspace, &[(2, note.clone())], None, &off);
+        let messages = build_messages_with_policy(&*workspace, &[(2, note.clone())], None, &off);
         let off_text = single_part_text(&messages[0]);
         assert!(off_text.contains(&long), "0 = tắt trần");
         assert_eq!(
-            note.context_bytes_with_workspace(&workspace, &off),
+            note.context_bytes_with_workspace(&*workspace, &off),
             off_text.len() as u64
         );
     }
@@ -5477,7 +5476,7 @@ mod projection_tests {
         ));
         let mut state = ProjectionState::default();
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &policy(),
@@ -5506,7 +5505,7 @@ mod projection_tests {
         };
         let mut state = ProjectionState::default();
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             Some(&record),
             &policy(),
@@ -5523,7 +5522,7 @@ mod projection_tests {
         no_dedupe.dedupe_pinned = false;
         let mut state = ProjectionState::default();
         let messages = build_messages_projected(
-            &workspace,
+            &*workspace,
             &items,
             None,
             &no_dedupe,

@@ -6,14 +6,13 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_browser::{
-    ActionPageResult, BrowserError, BrowserManager, CompletedDownload, DownloadRecord,
-    DownloadRetrigger, FrameStore, TabCommand,
+use windagent_desktop_api::{
+    ActionPageResult, Browser, BrowserError, CompletedDownload, DownloadRecord, DownloadRetrigger,
+    TabCommand,
 };
 use windagent_gateway_api::UNTRUSTED_HEADER;
 use windagent_policy_api::{Action, BrowserActionKind, Decision};
 use windagent_session_api::{SessionUpdate, ToolKind};
-use windagent_store::{ObjectStore, Sha256Hex};
 use windagent_types::{ContentRef, SafeU64};
 
 use crate::tool_api::ApproveOutcome;
@@ -36,33 +35,6 @@ pub const BROWSER_TOOL_NAMES: [&str; 10] = [
 ];
 
 pub const BROWSER_TASK_TOOL_NAME: &str = "browser_task";
-
-/// [`FrameStore`] backed by WindAgent's [`ObjectStore`] CAS.
-pub struct StoreFrameStore {
-    objects: ObjectStore,
-}
-
-impl StoreFrameStore {
-    #[must_use]
-    pub fn new(objects: ObjectStore) -> Arc<Self> {
-        Arc::new(Self { objects })
-    }
-}
-
-impl FrameStore for StoreFrameStore {
-    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String> {
-        self.objects
-            .put_bytes(bytes)
-            .map(|hash| Some(ContentRef::new(hash.as_str())))
-            .map_err(|error| error.to_string())
-    }
-
-    fn remove_frame(&self, content_ref: &ContentRef) {
-        if let Ok(hash) = Sha256Hex::parse(content_ref.as_str()) {
-            let _ = self.objects.remove(&hash);
-        }
-    }
-}
 
 pub fn register_all(registry: &mut crate::tool_api::ToolRegistry) {
     registry.register(Arc::new(BrowserOpen));
@@ -183,8 +155,8 @@ pub struct BrowserBack;
 pub struct BrowserScreenshot;
 pub struct BrowserTabs;
 
-pub(crate) fn require_manager(ctx: &ToolContext) -> Result<Arc<BrowserManager>, Box<ToolOutcome>> {
-    ctx.session.browser_manager().ok_or_else(|| {
+pub(crate) fn require_manager(ctx: &ToolContext) -> Result<Arc<dyn Browser>, Box<ToolOutcome>> {
+    ctx.session.browser().ok_or_else(|| {
         Box::new(ToolOutcome::error(
             "Trình duyệt điều khiển chưa được bật hoặc khởi tạo.",
         ))
@@ -215,7 +187,7 @@ pub(crate) struct StepInfo<'a> {
     pub(crate) note: Option<String>,
 }
 
-pub(crate) async fn emit_step(ctx: &ToolContext, manager: &BrowserManager, info: StepInfo<'_>) {
+pub(crate) async fn emit_step(ctx: &ToolContext, manager: &dyn Browser, info: StepInfo<'_>) {
     let (session_run_id, step) = manager.next_step(ctx.session.id()).await;
     let run_id = info
         .run_id_hint
@@ -237,7 +209,7 @@ pub(crate) async fn emit_step(ctx: &ToolContext, manager: &BrowserManager, info:
 
 pub(crate) async fn fail_step(
     ctx: &ToolContext,
-    manager: &BrowserManager,
+    manager: &dyn Browser,
     action: &str,
     target: Option<String>,
     url: &str,
@@ -270,7 +242,7 @@ struct ActionFollowUp<'a> {
 
 async fn finish_with_snapshot(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     follow_up: ActionFollowUp<'_>,
 ) -> ToolOutcome {
     match manager.snapshot(ctx.session.id(), None, &ctx.cancel).await {
@@ -322,7 +294,7 @@ pub(crate) enum PolicyCheck {
 
 pub(crate) async fn check_browser_policy(
     ctx: &ToolContext,
-    manager: &BrowserManager,
+    manager: &dyn Browser,
     tool_name: &str,
     tool_args: &Value,
     action: &Action,
@@ -406,7 +378,7 @@ pub(crate) fn browser_open_action(raw: &str) -> Result<Action, String> {
 
 pub(crate) async fn open_checked(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     url: &str,
     tool_name: &str,
     tool_args: &Value,
@@ -465,7 +437,7 @@ pub(crate) async fn open_checked(
 
 pub(crate) async fn click_checked(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     element_ref: &str,
     tool_name: &str,
     tool_args: &Value,
@@ -526,7 +498,7 @@ pub(crate) async fn click_checked(
 
 pub(crate) async fn type_checked(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     element_ref: &str,
     text: &str,
     submit: bool,
@@ -589,7 +561,7 @@ pub(crate) async fn type_checked(
 
 async fn complete_checked_download(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     tool_name: &str,
     tool_args: &Value,
     first: &DownloadRecord,
@@ -670,7 +642,7 @@ struct DownloadCheck<'a> {
 
 async fn handle_downloads(
     ctx: &ToolContext,
-    manager: &Arc<BrowserManager>,
+    manager: &dyn Browser,
     check: DownloadCheck<'_>,
 ) -> Option<ToolOutcome> {
     let first = check.downloads.first()?;
@@ -827,7 +799,7 @@ impl Tool for BrowserOpen {
                 Err(error) => {
                     return fail_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         "open",
                         Some(params.url.clone()),
                         &params.url,
@@ -839,7 +811,7 @@ impl Tool for BrowserOpen {
             if !res.downloads.is_empty()
                 && let Some(outcome) = handle_downloads(
                     ctx,
-                    &manager,
+                    &*manager,
                     DownloadCheck {
                         tool_name: "browser_open",
                         tool_args: &args,
@@ -857,7 +829,7 @@ impl Tool for BrowserOpen {
             }
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "open",
@@ -914,7 +886,7 @@ impl Tool for BrowserSnapshot {
                 Ok(snap) => {
                     emit_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         StepInfo {
                             run_id_hint: Some(&snap.run_id),
                             action: "snapshot",
@@ -932,7 +904,7 @@ impl Tool for BrowserSnapshot {
                         &snap.snapshot.text,
                     )
                 }
-                Err(error) => fail_step(ctx, &manager, "snapshot", None, "", error).await,
+                Err(error) => fail_step(ctx, &*manager, "snapshot", None, "", error).await,
             }
         })
     }
@@ -975,7 +947,7 @@ impl Tool for BrowserClick {
             {
                 Ok(res) => res,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "click", Some(params.element_ref), "", error)
+                    return fail_step(ctx, &*manager, "click", Some(params.element_ref), "", error)
                         .await;
                 }
             };
@@ -985,11 +957,11 @@ impl Tool for BrowserClick {
                 target: facts,
             };
             if let Some(outcome) = policy_check_to_outcome(
-                check_browser_policy(ctx, &manager, "browser_click", &args, &action).await,
+                check_browser_policy(ctx, &*manager, "browser_click", &args, &action).await,
             ) {
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "click",
@@ -1011,7 +983,7 @@ impl Tool for BrowserClick {
                 Err(error) => {
                     return fail_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         "click",
                         Some(params.element_ref),
                         &origin,
@@ -1023,7 +995,7 @@ impl Tool for BrowserClick {
             if !res.downloads.is_empty()
                 && let Some(outcome) = handle_downloads(
                     ctx,
-                    &manager,
+                    &*manager,
                     DownloadCheck {
                         tool_name: "browser_click",
                         tool_args: &args,
@@ -1042,7 +1014,7 @@ impl Tool for BrowserClick {
 
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "click",
@@ -1094,7 +1066,7 @@ impl Tool for BrowserType {
             {
                 Ok(res) => res,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "type", Some(params.element_ref), "", error)
+                    return fail_step(ctx, &*manager, "type", Some(params.element_ref), "", error)
                         .await;
                 }
             };
@@ -1105,11 +1077,11 @@ impl Tool for BrowserType {
                 target: facts,
             };
             if let Some(outcome) = policy_check_to_outcome(
-                check_browser_policy(ctx, &manager, "browser_type", &args, &action).await,
+                check_browser_policy(ctx, &*manager, "browser_type", &args, &action).await,
             ) {
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "type",
@@ -1137,7 +1109,7 @@ impl Tool for BrowserType {
                 Err(error) => {
                     return fail_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         "type",
                         Some(params.element_ref),
                         &origin,
@@ -1149,7 +1121,7 @@ impl Tool for BrowserType {
             if !res.downloads.is_empty()
                 && let Some(outcome) = handle_downloads(
                     ctx,
-                    &manager,
+                    &*manager,
                     DownloadCheck {
                         tool_name: "browser_type",
                         tool_args: &args,
@@ -1168,7 +1140,7 @@ impl Tool for BrowserType {
 
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "type",
@@ -1229,11 +1201,11 @@ impl Tool for BrowserPress {
                     target: facts,
                 };
                 if let Some(outcome) = policy_check_to_outcome(
-                    check_browser_policy(ctx, &manager, "browser_press", &args, &action).await,
+                    check_browser_policy(ctx, &*manager, "browser_press", &args, &action).await,
                 ) {
                     emit_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         StepInfo {
                             run_id_hint: None,
                             action: "press",
@@ -1254,13 +1226,13 @@ impl Tool for BrowserPress {
             {
                 Ok(res) => res,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "press", Some(params.key), "", error).await;
+                    return fail_step(ctx, &*manager, "press", Some(params.key), "", error).await;
                 }
             };
             if !res.downloads.is_empty()
                 && let Some(outcome) = handle_downloads(
                     ctx,
-                    &manager,
+                    &*manager,
                     DownloadCheck {
                         tool_name: "browser_press",
                         tool_args: &args,
@@ -1279,7 +1251,7 @@ impl Tool for BrowserPress {
 
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "press",
@@ -1332,8 +1304,15 @@ impl Tool for BrowserSelect {
             {
                 Ok(res) => res,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "select", Some(params.element_ref), "", error)
-                        .await;
+                    return fail_step(
+                        ctx,
+                        &*manager,
+                        "select",
+                        Some(params.element_ref),
+                        "",
+                        error,
+                    )
+                    .await;
                 }
             };
             let origin = facts.origin.clone();
@@ -1342,11 +1321,11 @@ impl Tool for BrowserSelect {
                 target: facts,
             };
             if let Some(outcome) = policy_check_to_outcome(
-                check_browser_policy(ctx, &manager, "browser_select", &args, &action).await,
+                check_browser_policy(ctx, &*manager, "browser_select", &args, &action).await,
             ) {
                 emit_step(
                     ctx,
-                    &manager,
+                    &*manager,
                     StepInfo {
                         run_id_hint: None,
                         action: "select",
@@ -1370,14 +1349,21 @@ impl Tool for BrowserSelect {
             {
                 Ok(res) => res,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "select", Some(params.element_ref), "", error)
-                        .await;
+                    return fail_step(
+                        ctx,
+                        &*manager,
+                        "select",
+                        Some(params.element_ref),
+                        "",
+                        error,
+                    )
+                    .await;
                 }
             };
             let chosen = res.selected.clone().unwrap_or_else(|| params.value.clone());
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "select",
@@ -1435,7 +1421,7 @@ impl Tool for BrowserScroll {
                 Err(error) => {
                     return fail_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         "scroll",
                         Some(dir_name.to_string()),
                         "",
@@ -1447,7 +1433,7 @@ impl Tool for BrowserScroll {
             let y = res.scroll.map(|s| s.scroll_y as i64).unwrap_or(0);
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "scroll",
@@ -1492,11 +1478,11 @@ impl Tool for BrowserBack {
             };
             let res = match manager.back(ctx.session.id(), &ctx.cancel).await {
                 Ok(res) => res,
-                Err(error) => return fail_step(ctx, &manager, "back", None, "", error).await,
+                Err(error) => return fail_step(ctx, &*manager, "back", None, "", error).await,
             };
             finish_with_snapshot(
                 ctx,
-                &manager,
+                &*manager,
                 ActionFollowUp {
                     run_id: &res.run_id,
                     action: "back",
@@ -1542,7 +1528,7 @@ impl Tool for BrowserScreenshot {
             let shot = match manager.screenshot(ctx.session.id(), &ctx.cancel).await {
                 Ok(shot) => shot,
                 Err(error) => {
-                    return fail_step(ctx, &manager, "screenshot", None, "", error).await;
+                    return fail_step(ctx, &*manager, "screenshot", None, "", error).await;
                 }
             };
             let hash = match ctx.workspace.objects().put_bytes(&shot.png_bytes) {
@@ -1556,7 +1542,7 @@ impl Tool for BrowserScreenshot {
             let content_ref = ContentRef::new(hash.as_str());
             emit_step(
                 ctx,
-                &manager,
+                &*manager,
                 StepInfo {
                     run_id_hint: Some(&shot.run_id),
                     action: "screenshot",
@@ -1636,7 +1622,7 @@ impl Tool for BrowserTabs {
                 Err(error) => {
                     return fail_step(
                         ctx,
-                        &manager,
+                        &*manager,
                         "tabs",
                         Some(action_label.to_string()),
                         "",
@@ -1667,7 +1653,7 @@ impl Tool for BrowserTabs {
             }
             emit_step(
                 ctx,
-                &manager,
+                &*manager,
                 StepInfo {
                     run_id_hint: Some(&tabs_res.run_id),
                     action: "tabs",

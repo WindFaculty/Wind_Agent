@@ -452,7 +452,7 @@ fn check_brief_for_dispatch(
             .map_err(|error| format!("internal: {error}"))?,
     };
     let instructions =
-        workspace_instructions(actor.session.workspace()).map_or(0, |text| text.len() as u64);
+        workspace_instructions(&**actor.session.workspace()).map_or(0, |text| text.len() as u64);
     let settings = state.settings_snapshot();
     if kind == WorkerKind::Desktop && !settings.effective_worker_desktop_enabled() {
         return Err(format!("invalid_params: {DESKTOP_KIND_DISABLED}"));

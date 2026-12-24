@@ -53,7 +53,7 @@ impl VmSession for MachineSession {
     }
 
     fn folder(&self) -> Arc<dyn VmFolder> {
-        folder(self.actor.session.workspace())
+        folder(&self.actor.workspace)
     }
 
     fn has_commands(&self) -> bool {

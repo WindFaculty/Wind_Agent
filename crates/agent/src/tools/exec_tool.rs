@@ -13,8 +13,8 @@ use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_setting_api::HostSettings;
 use windagent_store::ObjectStore;
 use windagent_types::ContentRef;
-use windagent_workspace::PathError;
-use windagent_workspace::error::WorkspaceError;
+use windagent_workspace_api::PathError;
+use windagent_workspace_api::WorkspaceError;
 
 use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
@@ -873,7 +873,7 @@ fn cwd_facts(ctx: &ToolContext, cwd: Option<&str>) -> Result<(std::path::PathBuf
         Some(path) if path.is_empty() || path == "." => {
             Ok((ctx.workspace.display_root().to_path_buf(), true))
         }
-        Some(path) => match windagent_workspace::paths::resolve(&ctx.workspace, path, None) {
+        Some(path) => match ctx.workspace.resolve(path, None) {
             Ok(resolved) => Ok((display_path(&resolved.absolute), true)),
             Err(PathError::OutsideWorkspace { path }) => {
                 Ok((std::path::PathBuf::from(path), false))

@@ -2,7 +2,7 @@
 
 use windagent_store::StoreError;
 use windagent_types::{ErrorCode, TurnId};
-use windagent_workspace::WorkspaceError;
+use windagent_workspace_api::WorkspaceError;
 
 use crate::wire::WireCode as _;
 

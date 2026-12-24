@@ -77,7 +77,7 @@ impl HostState {
             windagent_browser::LaunchOptions::persistent(browser_profile),
         );
         browser.set_sink(Arc::new(BrowserQueue(browser_tx)));
-        browser.set_frame_store(windagent_agent::tools::browser::StoreFrameStore::new(
+        browser.set_frame_store(windagent_browser::StoreFrameStore::new(
             base.objects.clone(),
         ));
         let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(

@@ -137,7 +137,7 @@ impl Session {
             return Ok(true);
         }
         let workspace = self.workspace();
-        let Ok(files) = windagent_workspace::search::glob(workspace, "**/*") else {
+        let Ok(files) = workspace.glob("**/*") else {
             return Ok(false);
         };
         Ok(files.iter().any(|file| {

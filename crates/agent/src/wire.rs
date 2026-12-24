@@ -7,8 +7,8 @@ use crate::tokens::TokenError;
 use windagent_gateway_api::CallFailure;
 use windagent_gateway_api::GatewayError;
 use windagent_types::ErrorCode;
-use windagent_workspace::paths::PathError;
-use windagent_workspace::{WorkspaceError, slash_path};
+use windagent_workspace_api::PathError;
+use windagent_workspace_api::{WorkspaceError, slash_path};
 
 /// The stable v3 code of an error.
 pub trait WireCode {

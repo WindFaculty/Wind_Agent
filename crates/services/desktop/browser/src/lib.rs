@@ -10,11 +10,12 @@ pub mod manager;
 pub mod process;
 pub mod research;
 pub mod screencast;
+mod service;
 pub mod snapshot;
 pub mod update;
 
 pub use actions::ACTION_TIMEOUT;
-pub use activity::{DOM_QUIET, NET_QUIET, ReadyInfo, SETTLE_CAP, SettleReport};
+pub use activity::{DOM_QUIET, NET_QUIET, ReadyInfo, SETTLE_CAP};
 pub use error::BrowserError;
 pub use manager::{
     ActionPageResult, BrowserManager, BrowserSearchItem, CompletedDownload, DEFAULT_IDLE_TIMEOUT,
@@ -28,7 +29,8 @@ pub use process::{
 pub use research::{RequestGuard, ResearchTab, page_content_script, search_results_script};
 pub use screencast::{
     FRAME_TTL, FrameStore, MAX_FRAMES_PER_RUN, MAX_SCREENCAST_FPS, MIN_FRAME_INTERVAL,
-    MemoryFrameStore, NoopFrameStore, SCREENCAST_MAX_WIDTH,
+    MemoryFrameStore, NoopFrameStore, SCREENCAST_MAX_WIDTH, StoreFrameStore,
 };
 pub use snapshot::{DEFAULT_MAX_SNAPSHOT_CHARS, SnapEntry, Snapshot, cap_text};
 pub use update::{BrowserUpdateSink, NoopBrowserUpdateSink};
+pub use windagent_desktop_api::{ScrollInfo, SettleReport};

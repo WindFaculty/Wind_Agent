@@ -51,7 +51,7 @@ pub(super) fn verify(statements: &[Vec<String>], cwd: &Path, root: &Path) -> boo
             let path = cwd.join(word);
             match path.canonicalize() {
                 Ok(real) => {
-                    real.starts_with(&real_root) && !windagent_workspace::is_secret_file(&real)
+                    real.starts_with(&real_root) && !windagent_workspace_api::is_secret_file(&real)
                 }
                 // Not a file (an option, a pattern, a commit); a dangling link asks.
                 Err(_) => path.symlink_metadata().is_err(),
@@ -122,7 +122,7 @@ fn shows_no_keys(words: &[String], cwd: &Path) -> bool {
     listed.is_some_and(|names| {
         names
             .split('\0')
-            .all(|name| !windagent_workspace::is_secret_file(Path::new(name)))
+            .all(|name| !windagent_workspace_api::is_secret_file(Path::new(name)))
     })
 }
 

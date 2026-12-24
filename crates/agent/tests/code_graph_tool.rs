@@ -28,7 +28,7 @@ use windagent_gateway::{
 use windagent_gateway_api::DecisionBackend;
 use windagent_session_api::ContentBlock;
 use windagent_types::{SafeU64, ToolCallId, TurnId};
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::Workspace;
 
 fn n(value: u64) -> SafeU64 {
     SafeU64::saturating(value)
@@ -102,7 +102,7 @@ struct Fake {
 impl CodeGraphService for Fake {
     fn query<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn Workspace,
         request: CodeGraphRequest,
     ) -> BoxFuture<'a, Result<CodeGraphAnswer, CodeGraphError>> {
         Box::pin(async move {
@@ -351,7 +351,7 @@ impl CodeGraphService for Fake {
 
     fn ensure_fresh<'a>(
         &'a self,
-        _workspace: &'a Workspace,
+        _workspace: &'a dyn Workspace,
         paths: Vec<String>,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
@@ -365,7 +365,7 @@ impl CodeGraphService for Fake {
 
     fn query_fresh<'a>(
         &'a self,
-        workspace: &'a Workspace,
+        workspace: &'a dyn Workspace,
         request: CodeGraphRequest,
         _paths: Vec<String>,
     ) -> BoxFuture<'a, Result<(CodeGraphAnswer, Option<bool>), CodeGraphError>> {

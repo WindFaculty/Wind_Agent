@@ -103,7 +103,7 @@ pub(super) async fn load(
                 orch_run.coordinator_session_id
             )
         })?;
-    let main_workspace = Arc::clone(coordinator.session.workspace());
+    let main_workspace = Arc::clone(&coordinator.workspace);
     let main_workspace_id = main_workspace.id().clone();
     let log_dir = state
         .workspace(&main_workspace_id)

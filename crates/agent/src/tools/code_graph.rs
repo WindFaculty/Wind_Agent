@@ -153,7 +153,7 @@ impl Tool for CodeGraph {
 
 /// Same visibility as `grep`: nothing from a secret file, not even a name.
 fn visible(ctx: &ToolContext, path: &str) -> bool {
-    !windagent_workspace::is_secret_file(&ctx.workspace.root().join(path))
+    !windagent_workspace_api::is_secret_file(&ctx.workspace.root().join(path))
 }
 
 fn file_of(id: &str) -> &str {
@@ -195,7 +195,7 @@ async fn ask(
     request: CodeGraphRequest,
 ) -> Result<(CodeGraphReply, bool), String> {
     let answer = service
-        .query(&ctx.workspace, request)
+        .query(&*ctx.workspace, request)
         .await
         .map_err(|error| error_text(ctx, error))?;
     Ok((answer.reply, answer.semantic_stale))
@@ -208,7 +208,7 @@ async fn ask_fresh(
     paths: Vec<String>,
 ) -> Result<(CodeGraphReply, bool, Option<bool>), String> {
     let (answer, fresh) = service
-        .query_fresh(&ctx.workspace, request, paths)
+        .query_fresh(&*ctx.workspace, request, paths)
         .await
         .map_err(|error| error_text(ctx, error))?;
     Ok((answer.reply, answer.semantic_stale, fresh))
@@ -695,7 +695,7 @@ async fn run(ctx: &ToolContext, mut args: Value, decide: bool) -> Result<String,
     let edited = ctx.session.take_code_graph_edits();
     let pre_fresh = tokio::time::timeout(
         FRESH_WAIT,
-        service.ensure_fresh(&ctx.workspace, edited.clone()),
+        service.ensure_fresh(&*ctx.workspace, edited.clone()),
     )
     .await
     .unwrap_or(false);

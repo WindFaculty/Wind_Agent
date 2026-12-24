@@ -25,13 +25,11 @@ pub(crate) fn prepare_judge(
     let resolved_cwd = args["cwd"]
         .as_str()
         .filter(|path| !path.is_empty() && *path != ".")
-        .map(
-            |path| match windagent_workspace::paths::resolve(session.workspace(), path, None) {
-                Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
-                Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
-                Err(_) => path.into(),
-            },
-        );
+        .map(|path| match session.workspace().resolve(path, None) {
+            Ok(resolved) => resolved.absolute.to_string_lossy().into_owned(),
+            Err(windagent_workspace::paths::PathError::OutsideWorkspace { path }) => path,
+            Err(_) => path.into(),
+        });
     let judge_action = describe(action, decision, args, tool, resolved_cwd.as_deref());
     let note = ["reason", "explanation", "justification"]
         .iter()

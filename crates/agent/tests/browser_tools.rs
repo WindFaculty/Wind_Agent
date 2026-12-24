@@ -343,7 +343,7 @@ async fn browser_tools_end_to_end_policy_gates_and_persisted_steps() {
     let manager = BrowserManager::new(LaunchOptions::headless(
         temp_profile.path().join("edge-profile"),
     ));
-    session.set_browser_manager(Arc::clone(&manager));
+    session.set_browser(manager.shared());
     session.set_browser_enabled(true).expect("enable browser");
 
     let gateway = DynamicGateway::new();

@@ -24,7 +24,7 @@ fn memory_md_text(dir: &std::path::Path) -> String {
 #[tokio::test]
 async fn memory_tool_executes_raw_args_and_only_logs_redacted_args() {
     let fx = fixture(&[]);
-    let workspace = memory_dirs(&fx.workspace).workspace;
+    let workspace = memory_dirs(&*fx.workspace).workspace;
     let (session, sink) = new_session(&fx, "mock").await;
     let gateway = ScriptedGateway::new();
     let secret = format!("ghp_{}", "a".repeat(36));
@@ -86,7 +86,7 @@ async fn memory_tool_executes_raw_args_and_only_logs_redacted_args() {
 #[tokio::test]
 async fn memory_markdown_reaches_the_system_prompt() {
     let fx = fixture(&[("README.md", "hi\n")]);
-    let fx_ws_mem = memory_dirs(&fx.workspace).workspace;
+    let fx_ws_mem = memory_dirs(&*fx.workspace).workspace;
     std::fs::create_dir_all(&fx_ws_mem).expect("create fx ws mem");
     std::fs::write(
         fx_ws_mem.join("MEMORY.md"),
@@ -120,8 +120,8 @@ async fn memory_markdown_reaches_the_system_prompt() {
 #[tokio::test]
 async fn memory_tool_actions_mode_gates_and_policy_decisions() {
     let fx = fixture(&[("README.md", "demo\n")]);
-    let ws_mem_dir = memory_dirs(&fx.workspace).workspace;
-    let user_mem_dir = memory_dirs(&fx.workspace).user;
+    let ws_mem_dir = memory_dirs(&*fx.workspace).workspace;
+    let user_mem_dir = memory_dirs(&*fx.workspace).user;
 
     // Part A: Mode gate in Plan and Spec blocks add/update/remove while allowing view.
     for mode in [SessionMode::Plan, SessionMode::Spec] {
@@ -350,7 +350,7 @@ async fn memory_tool_actions_mode_gates_and_policy_decisions() {
 #[tokio::test]
 async fn secrets_given_to_the_tool_reach_no_file() {
     let fx = fixture(&[("README.md", "hi\n")]);
-    let ws_mem_dir = memory_dirs(&fx.workspace).workspace;
+    let ws_mem_dir = memory_dirs(&*fx.workspace).workspace;
 
     let fake_sk = "sk-proj-secretvalue1234567890abcdef";
     let fake_ghp = "ghp_1234567890abcdef1234567890abcdef12";

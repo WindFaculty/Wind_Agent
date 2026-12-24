@@ -509,7 +509,7 @@ while ($null -ne ($line = $in.ReadLine())) {
     let content =
         std::fs::read_to_string(fixture.workspace.root().join("acp.txt")).expect("acp write");
     assert_eq!(content, "hello from acp");
-    let changesets = fixture.workspace.changesets();
+    let changesets = fixture.engine.changesets();
     assert!(changesets.iter().any(|stored| {
         stored.changeset.source == windagent_workspace_api::ChangeSource::ExternalAgent
             && stored

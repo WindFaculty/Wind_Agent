@@ -15,9 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
-use windagent_browser::{
-    BrowserManager, RequestGuard, ResearchTab, page_content_script, search_results_script,
-};
+use windagent_desktop_api::{Browser, RequestGuard, ResearchTab};
 use windagent_gateway_api::{SearchBackend, SearchCitation};
 use windagent_net::{IpClass, classify_ip};
 use windagent_policy_api::Action;
@@ -44,6 +42,13 @@ const TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
 /// Minimum gap between two page loads on one host, across all sessions.
 const HOST_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_CONCURRENT: usize = 2;
+
+/// What to read from a loaded page.
+#[derive(Clone, Copy)]
+enum Reading {
+    Results,
+    Article,
+}
 
 static SLOTS: Semaphore = Semaphore::const_new(MAX_CONCURRENT);
 /// Per-host pacing gate: the instant the last load on that host went out.
@@ -118,12 +123,12 @@ impl Tool for WebResearch {
             {
                 return ToolOutcome::error("Trình duyệt đang tắt trong Cài đặt.");
             }
-            let Some(manager) = ctx.session.browser_manager() else {
+            let Some(manager) = ctx.session.browser() else {
                 return ToolOutcome::error("Phiên này không có trình duyệt.");
             };
             // Dropping the run closes its tab and frees the slot.
             tokio::select! {
-                outcome = self.run(ctx, &manager, &request, &args) => outcome,
+                outcome = self.run(ctx, &*manager, &request, &args) => outcome,
                 () = ctx.cancel.cancelled() => ToolOutcome::cancelled(),
             }
         })
@@ -207,8 +212,8 @@ struct Source {
 
 struct Run<'a> {
     ctx: &'a ToolContext,
-    manager: &'a Arc<BrowserManager>,
-    tab: ResearchTab,
+    manager: &'a dyn Browser,
+    tab: Box<dyn ResearchTab>,
     /// `host:port` of private addresses the user approved for this call.
     approved: Arc<Mutex<BTreeSet<String>>>,
     deadline: Instant,
@@ -219,7 +224,7 @@ impl WebResearch {
     async fn run(
         &self,
         ctx: &ToolContext,
-        manager: &Arc<BrowserManager>,
+        manager: &dyn Browser,
         request: &Request,
         args: &Value,
     ) -> ToolOutcome {
@@ -249,7 +254,7 @@ impl WebResearch {
 
     async fn research(&self, run: &mut Run<'_>, request: &Request) -> ToolOutcome {
         let search_url = self.build_search_url(request);
-        let page = match run.load(&search_url, &search_results_script()).await {
+        let page = match run.load(&search_url, Reading::Results).await {
             Ok(page) => page,
             Err(PageFailure::NeedsUser(reason)) => {
                 return ToolOutcome::ok(format!(
@@ -290,7 +295,7 @@ impl WebResearch {
         let budget = OUTPUT_BYTES.saturating_sub(600) / hits.len();
         let mut sources = Vec::new();
         for (url, title) in hits {
-            let source = match run.load(&url, &page_content_script()).await {
+            let source = match run.load(&url, Reading::Article).await {
                 Ok(content) => run.read_source(url, title, &content, &terms, budget),
                 Err(failure) => Source {
                     url,
@@ -322,7 +327,7 @@ impl WebResearch {
 
 impl Run<'_> {
     /// Policy check, host pacing, navigation and one script, in that order.
-    async fn load(&mut self, url: &str, script: &str) -> Result<Value, PageFailure> {
+    async fn load(&mut self, url: &str, reading: Reading) -> Result<Value, PageFailure> {
         let skipped = |reason: String| PageFailure::Skipped(reason);
         if let Some(host) = denied_host(url) {
             return Err(skipped(format!("máy chủ {host} bị chặn bởi cấu hình")));
@@ -353,7 +358,10 @@ impl Run<'_> {
         }
         let loaded = tokio::time::timeout(limit, async {
             self.tab.navigate(url).await?;
-            self.tab.evaluate(script).await
+            match reading {
+                Reading::Results => self.tab.search_results().await,
+                Reading::Article => self.tab.page_content().await,
+            }
         })
         .await;
         if let Some(target) = self.tab.blocked().first() {

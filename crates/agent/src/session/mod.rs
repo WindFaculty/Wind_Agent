@@ -48,8 +48,8 @@ use windagent_types::{
     CallId, ErrorCode, HunkId, ItemId, ModelRef, RequestId, SafeU64, SessionId, ToolCallId, TurnId,
     VersionToken, WorkspaceId,
 };
-use windagent_workspace::ChangeSet;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::ChangeSet;
+use windagent_workspace_api::Workspace;
 use windagent_workspace_api::{ChangeSetFileChange, ChangeSource, WorkspaceUpdate};
 
 use crate::checkpoint::CheckpointService;
@@ -178,7 +178,7 @@ fn continuation_note_text(
 /// Parameters for [`Session::create`].
 pub struct SessionParams {
     pub services: SessionServices,
-    pub workspace: Arc<Workspace>,
+    pub workspace: Arc<dyn Workspace>,
     pub model_ref: ModelRef,
     pub title: Option<String>,
     pub kind: SessionKind,
@@ -215,7 +215,7 @@ pub struct SessionServices {
 pub struct SessionLoadParams {
     pub services: SessionServices,
     pub log_path: PathBuf,
-    pub workspace: Arc<Workspace>,
+    pub workspace: Arc<dyn Workspace>,
     pub sink: Arc<dyn UpdateSink>,
     pub workspace_sink: Arc<dyn WorkspaceSink>,
 }
@@ -345,7 +345,7 @@ pub const UNTITLED: &str = "Phiên mới";
 pub struct Session {
     id: SessionId,
     services: SessionServices,
-    workspace: Arc<Workspace>,
+    workspace: Arc<dyn Workspace>,
     log_path: PathBuf,
     writer: tokio::sync::Mutex<Option<BatchWriter>>,
     sink: Arc<dyn UpdateSink>,
@@ -404,7 +404,7 @@ pub struct Session {
     browser_settings: Mutex<Option<BrowserSettings>>,
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
     models: Mutex<Option<Arc<dyn ModelService>>>,
-    browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
+    browser: Mutex<Option<Arc<dyn windagent_desktop_api::Browser>>>,
     web_search: Mutex<Option<Arc<dyn WebSearch>>>,
     lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
     code_graph_service: Mutex<Option<Arc<dyn crate::code_graph::CodeGraphService>>>,
@@ -572,7 +572,7 @@ impl Session {
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             models: Mutex::new(None),
-            browser_manager: Mutex::new(None),
+            browser: Mutex::new(None),
             web_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             code_graph_service: Mutex::new(None),
@@ -830,7 +830,7 @@ impl Session {
             &inner.items,
             inner.compaction.as_ref(),
             SYSTEM_PROMPT.len() as u64,
-            &params.workspace,
+            &*params.workspace,
             &context_policy,
         );
         let writer = BatchWriter::open(&params.log_path)?;
@@ -885,7 +885,7 @@ impl Session {
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
             models: Mutex::new(None),
-            browser_manager: Mutex::new(None),
+            browser: Mutex::new(None),
             web_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             code_graph_service: Mutex::new(None),
@@ -960,7 +960,7 @@ impl Session {
         &self.id
     }
 
-    pub fn workspace(&self) -> &Arc<Workspace> {
+    pub fn workspace(&self) -> &Arc<dyn Workspace> {
         &self.workspace
     }
 
@@ -1890,7 +1890,7 @@ impl Session {
         let estimated = self.estimated_request_tokens()?;
         let mut state = self.lock(&self.projection)?;
         Ok(crate::context::build_messages_projected(
-            self.workspace(),
+            &**self.workspace(),
             items,
             compaction,
             &policy,
@@ -1924,7 +1924,7 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
-            let dirs = crate::tools::memory::memory_dirs(self.workspace());
+            let dirs = crate::tools::memory::memory_dirs(&**self.workspace());
             let about = policy.memory_relevance.then(|| {
                 crate::context::pinned_task(items)
                     .map(|(_, task)| task)
@@ -1946,18 +1946,16 @@ impl Session {
                 .map(|(_, task)| task)
                 .unwrap_or_default();
             let (already_read, edited) = crate::item::repo_map_marker_paths(items);
-            windagent_workspace::build_repo_map(
-                self.workspace(),
-                &windagent_workspace::RepoMapOptions {
+            self.workspace()
+                .repo_map(&windagent_workspace_api::RepoMapOptions {
                     query: &query,
                     budget_tokens: policy.repo_map_tokens,
                     path_prefix: None,
                     already_read: &already_read,
                     edited: &edited,
-                },
-            )
-            .ok()
-            .map(|map| map.text)
+                })
+                .ok()
+                .map(|map| map.text)
         } else {
             None
         };
@@ -1965,7 +1963,7 @@ impl Session {
             turn_id: Some(turn_id.clone()),
             mode,
             model_id,
-            workspace_instructions: crate::prompt::workspace_instructions(self.workspace()),
+            workspace_instructions: crate::prompt::workspace_instructions(&**self.workspace()),
             company_context: self.company_context().map(|ctx| ctx.text.clone()),
             max_company_context_bytes: policy.max_company_context_bytes,
             memory_segment,
@@ -2106,7 +2104,8 @@ impl Session {
             .await
             .map_err(|error| SessionError::Internal(error.to_string()));
         }
-        let item_bytes = |item: &Item| item.context_bytes_with_workspace(self.workspace(), &policy);
+        let item_bytes =
+            |item: &Item| item.context_bytes_with_workspace(&**self.workspace(), &policy);
         let tail_bytes: u64 = items
             .iter()
             .filter(|(seq, item)| {
@@ -2594,8 +2593,8 @@ impl Session {
             .and_then(|slot| slot.clone())
     }
 
-    pub fn set_browser_manager(&self, manager: Arc<windagent_browser::BrowserManager>) {
-        if let Ok(mut slot) = self.browser_manager.lock() {
+    pub fn set_browser(&self, manager: Arc<dyn windagent_desktop_api::Browser>) {
+        if let Ok(mut slot) = self.browser.lock() {
             *slot = Some(manager);
         }
     }
@@ -2652,11 +2651,8 @@ impl Session {
     }
 
     #[must_use]
-    pub fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>> {
-        self.browser_manager
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
+    pub fn browser(&self) -> Option<Arc<dyn windagent_desktop_api::Browser>> {
+        self.browser.lock().ok().and_then(|slot| slot.clone())
     }
 
     /// What `web_search` asks.
@@ -2872,7 +2868,7 @@ impl Session {
                     &inner.items,
                     inner.compaction.as_ref(),
                     self.fixed_overhead_bytes(),
-                    self.workspace(),
+                    &**self.workspace(),
                     &policy,
                 )
             };
@@ -4151,7 +4147,7 @@ impl Session {
         });
         if let Some((_, spec_id, task_id)) = pending_spec_reset
             && let Ok(Some(updated)) =
-                crate::plan::reset_running_spec_task(&self.workspace, &spec_id, &task_id)
+                crate::plan::reset_running_spec_task(&*self.workspace, &spec_id, &task_id)
         {
             let _ = self.emit_spec_updated(&updated, Some(turn_id)).await;
         }
@@ -4437,7 +4433,7 @@ impl Session {
             0
         } else {
             let policy = self.context_policy().unwrap_or_default();
-            item.context_bytes_with_workspace(self.workspace(), &policy)
+            item.context_bytes_with_workspace(&**self.workspace(), &policy)
         };
         let _guard = self.emit_lock.lock().await;
         let seq = self
@@ -4542,7 +4538,7 @@ impl Session {
         };
         let bytes = {
             let policy = self.context_policy().unwrap_or_default();
-            item.context_bytes_with_workspace(self.workspace(), &policy)
+            item.context_bytes_with_workspace(&**self.workspace(), &policy)
         };
         let _guard = self.emit_lock.lock().await;
         let seq = self
@@ -4584,18 +4580,18 @@ impl Session {
             self.add_code_graph_edits(changeset.ops.iter().flat_map(|op| {
                 std::iter::once(&op.path)
                     .chain(op.to.as_ref())
-                    .map(|path| windagent_workspace::paths::path_string(path))
+                    .map(|path| windagent_disk::path_string(path))
             }));
         }
         let files: Vec<ChangeSetFileEntry> = changeset
             .ops
             .iter()
             .map(|op| ChangeSetFileEntry {
-                path: windagent_workspace::paths::path_string(op.to.as_ref().unwrap_or(&op.path)),
+                path: windagent_disk::path_string(op.to.as_ref().unwrap_or(&op.path)),
                 old_path: op
                     .to
                     .as_ref()
-                    .map(|_| windagent_workspace::paths::path_string(&op.path)),
+                    .map(|_| windagent_disk::path_string(&op.path)),
                 op: op.kind.as_str().to_string(),
                 pre_hash: op.pre_hash.clone(),
                 post_hash: op.post_hash.clone(),
@@ -4607,7 +4603,7 @@ impl Session {
             .ops
             .iter()
             .map(|op| ChangeSetFileChange {
-                path: windagent_workspace::paths::path_string(op.to.as_ref().unwrap_or(&op.path)),
+                path: windagent_disk::path_string(op.to.as_ref().unwrap_or(&op.path)),
                 status: if op.to.is_some() {
                     windagent_workspace_api::FileChangeStatus::Renamed
                 } else {
@@ -4635,9 +4631,9 @@ impl Session {
             .ops
             .iter()
             .flat_map(|op| {
-                let mut paths = vec![windagent_workspace::paths::path_string(&op.path)];
+                let mut paths = vec![windagent_disk::path_string(&op.path)];
                 if let Some(to) = &op.to {
-                    paths.push(windagent_workspace::paths::path_string(to));
+                    paths.push(windagent_disk::path_string(to));
                 }
                 paths
             })
@@ -4850,7 +4846,8 @@ impl Session {
         let workspace = self.workspace();
         for (seq, item) in &items {
             if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
-                bytes = bytes.saturating_add(item.context_bytes_with_workspace(workspace, &policy));
+                bytes =
+                    bytes.saturating_add(item.context_bytes_with_workspace(&**workspace, &policy));
             }
         }
         let tokens_after = crate::context::estimate_tokens_with(bytes, policy.dense_estimate);
@@ -6246,7 +6243,7 @@ fn token_state_for(
     items: &[(u64, Item)],
     compaction: Option<&CompactionRecord>,
     overhead_bytes: u64,
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     policy: &ContextPolicy,
 ) -> TokenState {
     let item_bytes = |item: &Item| item.context_bytes_with_workspace(workspace, policy);
@@ -6302,7 +6299,7 @@ fn context_bytes_for_compaction(
             ..ProjectionState::default()
         };
         let messages = crate::context::build_messages_projected(
-            session.workspace(),
+            &**session.workspace(),
             &inner.items,
             Some(&record),
             &policy,
@@ -6318,7 +6315,7 @@ fn context_bytes_for_compaction(
     for (seq, item) in &inner.items {
         if *seq > covers_until_seq && !matches!(item, Item::Compaction { .. }) {
             bytes = bytes
-                .saturating_add(item.context_bytes_with_workspace(session.workspace(), &policy));
+                .saturating_add(item.context_bytes_with_workspace(&**session.workspace(), &policy));
         }
     }
     Ok(bytes)
@@ -6606,7 +6603,7 @@ mod tests {
     use windagent_types::{ModelId, ProviderId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
-    fn test_workspace() -> (TempDir, Arc<Workspace>) {
+    fn test_workspace() -> (TempDir, Arc<dyn Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let repo = dir.path().join("repo");
         std::fs::create_dir_all(&repo).expect("repo dir");
@@ -6624,7 +6621,7 @@ mod tests {
     }
 
     async fn create_test_session(
-        workspace: Arc<Workspace>,
+        workspace: Arc<dyn Workspace>,
         log_path: PathBuf,
         mode: Option<SessionMode>,
     ) -> (Arc<Session>, Arc<MemorySink>) {
@@ -7365,7 +7362,7 @@ mod tests {
         let log_path = dir.path().join("worker.jsonl");
         let session = Session::create(SessionParams {
             services: crate::test_services(),
-            workspace: Arc::clone(&worktree),
+            workspace: worktree.clone(),
             model_ref: test_model(),
             title: Some("worker".to_string()),
             kind: SessionKind::Subagent,
@@ -7390,7 +7387,7 @@ mod tests {
         let params = || SessionLoadParams {
             services: crate::test_services(),
             log_path: log_path.clone(),
-            workspace: Arc::clone(&worktree),
+            workspace: worktree.clone(),
             sink: Arc::new(MemorySink::new()),
             workspace_sink: Arc::new(MemoryWorkspaceSink::new()),
         };
@@ -7604,7 +7601,7 @@ mod tests {
     #[tokio::test]
     async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
         let (dir, workspace) = test_workspace();
-        let ws_mem = crate::tools::memory::memory_dirs(&workspace).workspace;
+        let ws_mem = crate::tools::memory::memory_dirs(&*workspace).workspace;
         std::fs::create_dir_all(&ws_mem).expect("mem dir");
         std::fs::write(
             ws_mem.join("MEMORY.md"),

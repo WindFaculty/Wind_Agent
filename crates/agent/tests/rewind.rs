@@ -175,7 +175,7 @@ fn replay_context_composes_multiple_rewinds_and_discards_covered_compaction() {
     assert_eq!(mid_seqs, vec![2, 3, 5, 6, 7, 12, 13]);
 
     // Check final replay after second rewind.
-    let (compaction, messages) = build_messages_from_log(&fixture.workspace, &entries);
+    let (compaction, messages) = build_messages_from_log(&*fixture.workspace, &entries);
     assert!(
         compaction.is_none(),
         "compaction covering rewound items must be discarded"
@@ -297,7 +297,7 @@ async fn session_rewind_continue_rewind_again_and_reload_rebuilds_exact_messages
     );
     let items = session.items().expect("items");
     let msgs = build_messages(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         session.compaction().expect("c").as_ref(),
     );
@@ -330,7 +330,7 @@ async fn session_rewind_continue_rewind_again_and_reload_rebuilds_exact_messages
 
     assert!(reloaded.compaction().expect("comp").is_none());
     let reloaded_items = reloaded.items().expect("reloaded items");
-    let reloaded_msgs = build_messages(&fixture.workspace, &reloaded_items, None);
+    let reloaded_msgs = build_messages(&*fixture.workspace, &reloaded_items, None);
     assert_eq!(reloaded_msgs, msgs);
     let _ = CancellationToken::new();
 }

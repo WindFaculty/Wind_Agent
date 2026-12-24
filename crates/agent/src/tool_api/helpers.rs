@@ -3,8 +3,8 @@
 use schemars::JsonSchema;
 use serde_json::Value;
 use windagent_policy_api::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
-use windagent_workspace::paths::PathError;
-use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::PathError;
+use windagent_workspace_api::Workspace;
 
 use super::contract::{ToolContext, ToolOutcome};
 
@@ -252,29 +252,28 @@ pub(crate) async fn run_vm_scratch_command(
 
 /// Builds a file policy action from workspace facts.
 pub fn file_action(
-    workspace: &Workspace,
+    workspace: &dyn Workspace,
     path: &str,
     kind: FileActionKind,
 ) -> Result<Action, String> {
     let profile_root = workspace.profile().root().to_string_lossy().into_owned();
     let workspace_root = workspace.display_root().to_string_lossy().into_owned();
-    let secret_dirs: Vec<CanonicalPath> = windagent_workspace::SECRET_DIRS
+    let secret_dirs: Vec<CanonicalPath> = windagent_workspace_api::SECRET_DIRS
         .iter()
         .map(|name| CanonicalPath::new(&workspace.root().join(name).to_string_lossy()))
         .collect();
-    let (canonical, inside, secret) =
-        match windagent_workspace::paths::resolve(workspace, path, None) {
-            Ok(resolved) => {
-                let canonical = resolved.absolute.to_string_lossy().into_owned();
-                let secret = resolved.secret || is_secret_path(&canonical, &secret_dirs);
-                (canonical, true, secret)
-            }
-            Err(PathError::OutsideWorkspace { path }) => {
-                let secret = is_secret_path(&path, &secret_dirs);
-                (path, false, secret)
-            }
-            Err(error) => return Err(error.to_string()),
-        };
+    let (canonical, inside, secret) = match workspace.resolve(path, None) {
+        Ok(resolved) => {
+            let canonical = resolved.absolute.to_string_lossy().into_owned();
+            let secret = resolved.secret || is_secret_path(&canonical, &secret_dirs);
+            (canonical, true, secret)
+        }
+        Err(PathError::OutsideWorkspace { path }) => {
+            let secret = is_secret_path(&path, &secret_dirs);
+            (path, false, secret)
+        }
+        Err(error) => return Err(error.to_string()),
+    };
     let facts = PathFacts {
         inside_workspace: inside,
         is_secret: secret,
@@ -373,8 +372,8 @@ pub fn head_tail(text: &str, limit: usize) -> String {
 
 /// Path displayed in untrusted blocks.
 #[must_use]
-pub fn display_path(workspace: &Workspace, path: &str) -> String {
-    match windagent_workspace::paths::resolve(workspace, path, None) {
+pub fn display_path(workspace: &dyn Workspace, path: &str) -> String {
+    match workspace.resolve(path, None) {
         Ok(resolved) => resolved.display,
         Err(_) => path.to_string(),
     }

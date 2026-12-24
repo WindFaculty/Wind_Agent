@@ -561,9 +561,9 @@ async fn scratch_files_cause_no_file_change_events() {
             (file, call(fixture.workspace.display_root(), &args))
         })
         .collect();
-    fixture.workspace.start_watcher().expect("watcher");
+    fixture.engine.start_watcher().expect("watcher");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    let mut events = fixture.workspace.subscribe();
+    let mut events = fixture.engine.subscribe();
     for (file, check) in checks {
         let outcome = RunCommandWithCheck.execute(&context(&session), check).await;
         eprintln!("empty run {file}: {}", outcome.text);
@@ -585,7 +585,7 @@ async fn scratch_files_cause_no_file_change_events() {
 async fn scratch_under_windagent_is_writable_and_never_merged() {
     let fixture = fixture(&[("main.txt", "a\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
-    let before = windagent_workspace::snapshot::snapshot(&fixture.workspace).expect("before");
+    let before = windagent_workspace::snapshot::snapshot(&fixture.engine).expect("before");
     let gateway = ScriptedGateway::new();
     for path in [".windagent/tmp/draft.py", "kept.py"] {
         gateway.push(tool_calls(&[(
@@ -614,7 +614,7 @@ async fn scratch_under_windagent_is_writable_and_never_merged() {
             .join(".windagent/tmp/draft.py")
             .is_file()
     );
-    let after = windagent_workspace::snapshot::snapshot(&fixture.workspace).expect("after");
+    let after = windagent_workspace::snapshot::snapshot(&fixture.engine).expect("after");
     let changed: Vec<String> = windagent_workspace::snapshot::diff(&before, &after)
         .into_iter()
         .map(|change| change.path)

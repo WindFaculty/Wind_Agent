@@ -750,15 +750,17 @@ pub async fn read_run(
     state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
 ) -> Result<Option<OrchRunView>, LifecycleError> {
-    read_run_with_facts(state, run_id, &HashMap::new()).await
+    Ok(read_run_and_tasks(state, run_id, &HashMap::new())
+        .await?
+        .map(|(run, _)| run))
 }
 
-/// Like [`read_run`], using the caller's cached session facts.
-pub async fn read_run_with_facts(
+/// One run together with the tasks its state and progress were taken from.
+pub async fn read_run_and_tasks(
     state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
-) -> Result<Option<OrchRunView>, LifecycleError> {
+) -> Result<Option<(OrchRunView, Vec<OrchTaskView>)>, LifecycleError> {
     let store = &state.work;
     let Some(run) = store.get_orch_run(run_id).map_err(LifecycleError::from)? else {
         return Ok(None);
@@ -838,7 +840,7 @@ pub async fn read_run_with_facts(
         let total: f64 = top.iter().map(|task| task.progress.unwrap_or(0.0)).sum();
         Some(round_progress(total / top.len() as f64))
     };
-    Ok(Some(OrchRunView {
+    let view = OrchRunView {
         run_id: run.id,
         objective: run.objective,
         workspace_id,
@@ -849,5 +851,6 @@ pub async fn read_run_with_facts(
         progress,
         created_ms: run.created_ms,
         updated_ms: run.updated_ms,
-    }))
+    };
+    Ok(Some((view, tasks)))
 }

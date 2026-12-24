@@ -504,7 +504,7 @@ async fn finish_stream_call(
     let mut displayed_text = acc.text.clone();
     let mut accepted_tag = false;
     if let Some((stripped, plan_body)) = fallback_plan
-        && let Ok(written) = crate::plan::write_plan_file(session.workspace(), None, &plan_body)
+        && let Ok(written) = crate::plan::write_plan_file(&**session.workspace(), None, &plan_body)
     {
         session.record_turn_plan(
             turn_id,

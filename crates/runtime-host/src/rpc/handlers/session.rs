@@ -721,7 +721,7 @@ async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             }
             // Prefer the file on disk in case the user edited the plan in the editor.
             let plan_text = windagent_agent::plan::resolve_plan_target(
-                &workspace.workspace,
+                &*workspace.workspace,
                 &format!("{plan_id}.md"),
             )
             .ok()
@@ -733,7 +733,7 @@ async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         }
         PlanTargetKind::Spec => {
             let spec_id = params.target.id.clone();
-            let spec = windagent_agent::plan::load_spec(&workspace.workspace, &spec_id).map_err(
+            let spec = windagent_agent::plan::load_spec(&*workspace.workspace, &spec_id).map_err(
                 |code| match code {
                     ErrorCode::NotFound => ErrorCode::PlanNotExecutable {
                         reason: PlanNotExecutableReason::NotFound,
@@ -796,7 +796,7 @@ async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 .map_err(|error| error.code())?;
             if let Some((ref spec_id, ref task_id)) = spec_task {
                 let updated = windagent_agent::plan::mark_spec_task_running(
-                    &workspace.workspace,
+                    &*workspace.workspace,
                     spec_id,
                     task_id,
                 )?;
@@ -844,7 +844,7 @@ async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 .map_err(|error| error.code())?;
             if let Some((ref spec_id, ref task_id)) = spec_task {
                 let updated = windagent_agent::plan::mark_spec_task_running(
-                    &workspace.workspace,
+                    &*workspace.workspace,
                     spec_id,
                     task_id,
                 )?;
@@ -910,7 +910,7 @@ async fn spec_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SpecGetParams = parse(params)?;
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
-    let record = windagent_agent::plan::load_spec(&workspace.workspace, &params.spec_id)?;
+    let record = windagent_agent::plan::load_spec(&*workspace.workspace, &params.spec_id)?;
     to_value(SpecGetResult {
         spec_id: record.spec_id,
         requirements_path: record.requirements_path,
@@ -925,7 +925,7 @@ async fn spec_update_task(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     let state = ctx.state();
     let workspace = require_workspace(state, &params.workspace_id).await?;
     let record = windagent_agent::plan::update_spec_task(
-        &workspace.workspace,
+        &*workspace.workspace,
         &params.spec_id,
         &params.task_id,
         params.status,

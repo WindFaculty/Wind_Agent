@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization as _;
 use windagent_session_api::ToolKind;
-use windagent_workspace::read::{ReadResult, read_text};
+use windagent_workspace_api::ReadResult;
 
 use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
@@ -532,7 +532,7 @@ impl TextCheck {
             (Some(text), None) => Ok(text.clone()),
             (None, Some(path)) => {
                 let resolved = ctx.resolve(path).map_err(|error| error.to_string())?;
-                match read_text(ctx.workspace.as_ref(), &resolved) {
+                match ctx.workspace.read_text(&resolved) {
                     Ok(ReadResult::Text(read)) => Ok(read.text),
                     Ok(_) => Err(format!("{path} is not a text file")),
                     Err(error) => Err(error.to_string()),
@@ -562,7 +562,7 @@ impl Tool for TextCheck {
     ) -> Result<Vec<windagent_policy_api::Action>, String> {
         match args.get("path").and_then(Value::as_str) {
             Some(path) => Ok(vec![file_action(
-                &ctx.workspace,
+                &*ctx.workspace,
                 path,
                 FileActionKind::Read,
             )?]),

@@ -1,7 +1,7 @@
 //! Model-facing LSP tools and the WorkspaceEdit policy boundary (DES-G5-208).
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use futures_util::future::BoxFuture;
@@ -12,13 +12,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_code_api::LspLanguage;
+use windagent_disk::path_string;
 use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
-use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
-use windagent_workspace::paths::{ResolvedPath, path_string};
-use windagent_workspace::read::{self, ReadResult, TextRead};
+use windagent_workspace_api::{ChangeSet, Edit, FileEdit, ReadResult, ResolvedPath, TextRead};
 
-use super::edit_tools::commit_edit;
+use super::edit_tools::{commit_edit, edit_meta};
 use crate::lsp::{LspRequest, file_uri, language_id, uri_path};
 use crate::tool_api::ApproveOutcome;
 use crate::tool_api::{
@@ -70,7 +69,7 @@ impl Tool for Lsp {
         params
             .path
             .iter()
-            .map(|path| file_action(&ctx.workspace, path, FileActionKind::Read))
+            .map(|path| file_action(&*ctx.workspace, path, FileActionKind::Read))
             .collect()
     }
 
@@ -125,7 +124,7 @@ async fn query(ctx: &ToolContext, args: Value) -> Result<String, String> {
                 method: "workspace/symbol",
                 params: json!({"query": p.query.as_deref().unwrap_or_default()}),
             };
-            match service.request(&ctx.workspace, request).await {
+            match service.request(&*ctx.workspace, request).await {
                 Ok(result) => collect_rows(&result, None, &mut rows, 100),
                 Err(error) => failures.push(error),
             }
@@ -142,7 +141,7 @@ async fn query(ctx: &ToolContext, args: Value) -> Result<String, String> {
     let file = read_document(ctx, &path)?;
     if matches!(p.action, ReadAction::Diagnostics) {
         let diagnostics = service
-            .diagnostics(&ctx.workspace, &path.absolute, file.text)
+            .diagnostics(&*ctx.workspace, &path.absolute, file.text)
             .await?;
         return Ok(render_rows(
             diagnostics
@@ -172,7 +171,7 @@ async fn query(ctx: &ToolContext, args: Value) -> Result<String, String> {
     }
     let response = service
         .request(
-            &ctx.workspace,
+            &*ctx.workspace,
             LspRequest {
                 language,
                 document: Some((path.absolute, file.text)),
@@ -244,7 +243,7 @@ impl Tool for Rename {
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
         let p: RenameParams = parse(args.clone())?;
         Ok(vec![file_action(
-            &ctx.workspace,
+            &*ctx.workspace,
             &p.path,
             FileActionKind::Write,
         )?])
@@ -279,7 +278,7 @@ async fn rename(ctx: &ToolContext, args: Value) -> Result<String, String> {
     let result = tokio::select! {
         biased;
         () = ctx.cancel.cancelled() => return Err("Rename cancelled".into()),
-        result = service.request(&ctx.workspace, LspRequest {
+        result = service.request(&*ctx.workspace, LspRequest {
             language,
             document: Some((anchor.absolute.clone(), file.text)),
             method: "textDocument/rename",
@@ -309,7 +308,7 @@ async fn rename(ctx: &ToolContext, args: Value) -> Result<String, String> {
     }
     // Authorize the complete set before reading or staging any target.
     for (path, _) in targets.values() {
-        let action = file_action(&ctx.workspace, &path.display, FileActionKind::Write)?;
+        let action = file_action(&*ctx.workspace, &path.display, FileActionKind::Write)?;
         match ctx
             .session
             .approve_action(
@@ -330,24 +329,26 @@ async fn rename(ctx: &ToolContext, args: Value) -> Result<String, String> {
             ApproveOutcome::Cancelled => return Err("Rename cancelled".into()),
         }
     }
-    let mut draft = ChangeSetDraft::new(Arc::clone(&ctx.workspace)).meta(ChangeSetMeta {
-        source: ctx
-            .session
-            .change_source()
-            .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
-        session_id: Some(ctx.session.id().clone()),
-        turn_id: Some(ctx.turn_id.clone()),
-        tool_call_id: Some(ctx.tool_call_id.clone()),
-    });
+    let mut changeset: Option<ChangeSet> = None;
     let mut failures = Vec::new();
     for (path, edits) in targets.values() {
         match verify_rename_target(ctx, path, &anchor, &file.version, started)
             .and_then(|target| Ok((apply_edits(&target.text, edits)?, target.version)))
         {
             Ok((text, version)) => {
-                draft = draft
-                    .update(&path.display, &version, Edit::Text(text))
+                let edit = FileEdit::Update {
+                    path: path.display.clone(),
+                    base: version,
+                    edit: Edit::Text(text),
+                };
+                let one = ctx
+                    .workspace
+                    .draft(edit_meta(ctx), vec![edit])
                     .map_err(|error| format!("Rename refused for {}: {error}", path.display))?;
+                match &mut changeset {
+                    Some(all) => all.ops.extend(one.ops),
+                    None => changeset = Some(one),
+                }
             }
             Err(error) => failures.push(format!("{}: {error}", path.display)),
         }
@@ -355,7 +356,7 @@ async fn rename(ctx: &ToolContext, args: Value) -> Result<String, String> {
     if !failures.is_empty() {
         return Err(format!("Rename refused:\n{}", failures.join("\n")));
     }
-    let changeset = draft.build().map_err(|error| error.to_string())?;
+    let changeset = changeset.ok_or("ChangeSet has no ops")?;
     let paths: Vec<_> = targets
         .into_values()
         .map(|(path, _)| path.display)
@@ -485,12 +486,17 @@ fn position_offset(text: &str, position: Position) -> Result<usize, String> {
 }
 
 pub(super) fn resolve(ctx: &ToolContext, path: &str) -> Result<ResolvedPath, String> {
-    windagent_workspace::paths::resolve(&ctx.workspace, path, None)
+    ctx.workspace
+        .resolve(path, None)
         .map_err(|error| error.to_string())
 }
 
 pub(super) fn read_document(ctx: &ToolContext, path: &ResolvedPath) -> Result<TextRead, String> {
-    match read::read_text(&ctx.workspace, path).map_err(|error| error.to_string())? {
+    match ctx
+        .workspace
+        .read_text(path)
+        .map_err(|error| error.to_string())?
+    {
         ReadResult::Text(file) => Ok(file),
         ReadResult::Binary(_) => Err(format!("{} is a binary file", path.display)),
     }

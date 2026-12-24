@@ -56,7 +56,7 @@ pub trait SessionRecorder {
     ) -> BoxFuture<'a, Result<u64, SessionError>>;
     fn record_changeset<'a>(
         &'a self,
-        changeset: &'a windagent_workspace::ChangeSet,
+        changeset: &'a windagent_workspace_api::ChangeSet,
     ) -> BoxFuture<'a, Result<(), SessionError>>;
     fn remember_version(&self, display: &str, version: &VersionToken);
     fn forget_versions(&self, paths: &[String]);
@@ -119,7 +119,7 @@ pub trait ToolServices {
     /// The skills this session may use.
     fn skills(&self) -> Result<SkillDiscovery, SessionError>;
     fn lsp_service(&self) -> Option<Arc<dyn crate::lsp::LspService>>;
-    fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>>;
+    fn browser(&self) -> Option<Arc<dyn windagent_desktop_api::Browser>>;
     fn browser_settings(&self) -> Option<BrowserSettings>;
     fn web_search(&self) -> Option<Arc<dyn WebSearch>>;
     fn browser_decision_client(&self) -> Option<Arc<dyn DecisionClient>>;

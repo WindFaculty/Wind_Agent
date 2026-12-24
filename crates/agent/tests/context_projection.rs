@@ -158,7 +158,7 @@ async fn request_prefix_is_stable_between_tranches() {
     let mut state = ProjectionState::default();
     let turn_id = TurnId::new("turn-1".to_string());
     let first = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -175,7 +175,7 @@ async fn request_prefix_is_stable_between_tranches() {
         &format!("MARK11 {}", "x".repeat(8_000)),
     ));
     let second = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -246,7 +246,7 @@ async fn artifact_tool_restores_masked_text_by_ref() {
     }
     let mut state = ProjectionState::default();
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &autonomous_policy(),
@@ -323,7 +323,7 @@ async fn file_content_block_counts_toward_the_estimate() {
         system: false,
     };
     let with_workspace =
-        item.context_bytes_with_workspace(&fixture.workspace, &ContextPolicy::default());
+        item.context_bytes_with_workspace(&*fixture.workspace, &ContextPolicy::default());
     assert!(
         with_workspace >= 5_000,
         "File block phải tính nội dung đã render, được {with_workspace}"
@@ -371,7 +371,7 @@ async fn large_note_estimate_matches_capped_render_length() {
         text: long.clone(),
     };
     let messages = context::build_messages_with_policy(
-        &fixture.workspace,
+        &*fixture.workspace,
         &[(1, note.clone())],
         None,
         &policy,
@@ -386,7 +386,7 @@ async fn large_note_estimate_matches_capped_render_length() {
         long.len()
     );
     assert_eq!(
-        note.context_bytes_with_workspace(&fixture.workspace, &policy),
+        note.context_bytes_with_workspace(&*fixture.workspace, &policy),
         rendered_len as u64,
         "context_bytes của Note phải khớp render đã cap"
     );
@@ -563,7 +563,7 @@ async fn collapse_write_arguments_collapses_only_applied_write_calls() {
     let mut state = ProjectionState::default();
     let turn = TurnId::new("turn-1".to_string());
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -635,7 +635,7 @@ async fn collapse_write_arguments_collapses_only_applied_write_calls() {
     // Cờ tắt: không thu gọn lời nào, byte-identical với hành vi cũ.
     let mut state_off = ProjectionState::default();
     let messages_off = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &base,
@@ -678,7 +678,7 @@ async fn collapse_write_arguments_is_monotonic_across_turns_and_tranches() {
     ));
 
     let first = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -700,7 +700,7 @@ async fn collapse_write_arguments_is_monotonic_across_turns_and_tranches() {
     ));
     // Cùng lượt, dưới prepare: không có recompute nên lời gọi mới chưa thu gọn.
     let same_turn = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -713,7 +713,7 @@ async fn collapse_write_arguments_is_monotonic_across_turns_and_tranches() {
 
     // Lượt mới: lời gọi của lượt trước được thu gọn, lời gọi cũ giữ nguyên.
     let next_turn = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -734,7 +734,7 @@ async fn collapse_write_arguments_is_monotonic_across_turns_and_tranches() {
 
     // Lần render sau không gỡ thu gọn.
     let repeat = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -773,7 +773,7 @@ async fn collapse_write_arguments_recomputes_on_a_new_tranche() {
     ));
 
     let first = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -796,7 +796,7 @@ async fn collapse_write_arguments_recomputes_on_a_new_tranche() {
     // Đủ tranche mới (estimated >= prepare và phần nhìn thấy tăng) → recompute
     // ngay trong lượt, lời gọi mới cũng được thu gọn.
     let second = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -808,7 +808,7 @@ async fn collapse_write_arguments_recomputes_on_a_new_tranche() {
     assert!(tool_call_arguments(&second, "b1").contains("_collapsed"));
 
     let repeat = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
@@ -893,7 +893,7 @@ async fn reasoning_from_l1_masks_only_old_turns_when_enabled() {
     };
     let mut state = ProjectionState::default();
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy_on,
@@ -918,7 +918,7 @@ async fn reasoning_from_l1_masks_only_old_turns_when_enabled() {
     // Cờ tắt ở L1: không che.
     let mut state_off = ProjectionState::default();
     let messages_off = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &base,
@@ -940,7 +940,7 @@ async fn reasoning_from_l1_masks_only_old_turns_when_enabled() {
     // Ở L2 như cũ: reasoning lượt cũ bị che kể cả khi cờ tắt.
     let mut state_l2 = ProjectionState::default();
     let messages_l2 = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &base,
@@ -1000,7 +1000,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     let turn = TurnId::new("turn-1".to_string());
     let mut state = ProjectionState::default();
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -1037,7 +1037,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     };
     let mut state_off = ProjectionState::default();
     let messages_off = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy_off,
@@ -1047,7 +1047,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     );
     assert_eq!(
         messages_off,
-        context::build_messages_with_policy(&fixture.workspace, &items, None, &policy_off)
+        context::build_messages_with_policy(&*fixture.workspace, &items, None, &policy_off)
     );
     assert!(tool_result_content(&messages_off, "c1").contains("OLD1_MARK"));
     assert!(tool_result_content(&messages_off, "c2").contains("OLD2_MARK"));
@@ -1061,7 +1061,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     };
     let mut state_zero = ProjectionState::default();
     let messages_zero = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy_zero,
@@ -1071,7 +1071,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     );
     assert_eq!(
         messages_zero,
-        context::build_messages_with_policy(&fixture.workspace, &items, None, &policy_zero)
+        context::build_messages_with_policy(&*fixture.workspace, &items, None, &policy_zero)
     );
     assert!(tool_result_content(&messages_zero, "c1").contains("OLD1_MARK"));
 
@@ -1083,7 +1083,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     };
     let mut auto_state_base = ProjectionState::default();
     let auto_messages_base = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &auto_base,
@@ -1093,7 +1093,7 @@ async fn interactive_masking_masks_old_results_without_autonomous_suffix() {
     );
     let mut auto_state_on = ProjectionState::default();
     let auto_messages_on = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &auto_on,
@@ -1150,7 +1150,7 @@ async fn dedupe_unchanged_reads_marks_identical_repeats_only_when_enabled() {
         ..ContextPolicy::default()
     };
     let messages =
-        context::build_messages_with_policy(&fixture.workspace, &items, None, &policy_on);
+        context::build_messages_with_policy(&*fixture.workspace, &items, None, &policy_on);
     assert_eq!(tool_result_content(&messages, "r1"), content);
     assert_eq!(
         tool_result_content(&messages, "r2"),
@@ -1172,14 +1172,14 @@ async fn dedupe_unchanged_reads_marks_identical_repeats_only_when_enabled() {
 
     // Cờ tắt: byte-identical với hành vi cũ.
     let messages_off = context::build_messages_with_policy(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &ContextPolicy::default(),
     );
     assert_eq!(
         messages_off,
-        context::build_messages(&fixture.workspace, &items, None)
+        context::build_messages(&*fixture.workspace, &items, None)
     );
     assert_eq!(tool_result_content(&messages_off, "r2"), content);
 
@@ -1211,7 +1211,7 @@ async fn dedupe_unchanged_reads_marks_identical_repeats_only_when_enabled() {
     };
     let mut state = ProjectionState::default();
     let projected = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &big_items,
         None,
         &projected_policy,
@@ -1290,7 +1290,7 @@ async fn collapse_write_arguments_pairs_results_by_call_occurrence_not_id() {
     };
     let mut state = ProjectionState::default();
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -1352,7 +1352,7 @@ async fn dedupe_unchanged_reads_pairs_reads_by_call_occurrence_not_id() {
         dedupe_unchanged_reads: true,
         ..ContextPolicy::default()
     };
-    let messages = context::build_messages_with_policy(&fixture.workspace, &items, None, &policy);
+    let messages = context::build_messages_with_policy(&*fixture.workspace, &items, None, &policy);
     let results: Vec<String> = messages
         .iter()
         .flat_map(|message| &message.parts)
@@ -1408,7 +1408,7 @@ async fn interactive_masking_below_prepare_is_byte_identical_and_waits_for_tranc
     let turn = TurnId::new("turn-1".to_string());
     let mut state = ProjectionState::default();
     let messages = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &below,
@@ -1418,7 +1418,7 @@ async fn interactive_masking_below_prepare_is_byte_identical_and_waits_for_tranc
     );
     assert_eq!(
         messages,
-        context::build_messages_with_policy(&fixture.workspace, &items, None, &below),
+        context::build_messages_with_policy(&*fixture.workspace, &items, None, &below),
         "dưới prepare phải byte-identical với đường interactive cũ"
     );
     assert_eq!(state.level, context::ProjectionLevel::Full);
@@ -1432,7 +1432,7 @@ async fn interactive_masking_below_prepare_is_byte_identical_and_waits_for_tranc
     };
     let mut state = ProjectionState::default();
     let first = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &items,
         None,
         &policy,
@@ -1456,7 +1456,7 @@ async fn interactive_masking_below_prepare_is_byte_identical_and_waits_for_tranc
         false,
     ));
     let second = context::build_messages_projected(
-        &fixture.workspace,
+        &*fixture.workspace,
         &grown,
         None,
         &policy,
