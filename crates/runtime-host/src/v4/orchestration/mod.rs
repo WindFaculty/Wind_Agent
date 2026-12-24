@@ -42,7 +42,7 @@ use crate::orchestration::orch_view::{
     self, OrchRunViewState, OrchWorkerPlace, OrchWorkerViewState, SessionFacts,
 };
 use crate::orchestration::worker_log;
-use crate::work::orchestration::WorkerLogNotice;
+use windagent_orchestration::store::WorkerLogNotice;
 
 /// State of the namespace: last published forms (to send only changes) and the
 /// per-session facts cache. Lives in the bridge, never in a static.

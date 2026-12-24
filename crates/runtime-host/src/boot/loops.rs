@@ -25,7 +25,7 @@ pub(super) async fn report_orphan_machines(state: Arc<HostState>) {
     state.vm.sweep_orphans_dry_run(&live).await;
 }
 
-/// PH22: host-owned coordinator sessions for migrated company Runs.
+/// PH22: host-owned coordinator sessions for company Runs.
 pub(super) async fn start_company_coordinators(state: Arc<HostState>) {
     if let Err(error) = crate::scheduler::company_orch::ensure_company_coordinators(&state).await {
         state

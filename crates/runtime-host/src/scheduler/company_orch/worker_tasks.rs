@@ -5,16 +5,17 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use windagent_agent::CompanyContext;
 use windagent_agent::company_review::CompanyReviewService;
+use windagent_company::prompt;
+use windagent_company::store::tasks::CompanyTaskMeta;
 use windagent_company_api::EmployeeProfile;
 use windagent_orchestration_api::{OrchDispatch, OrchOutcome};
-use windagent_types::{CompanyTaskId, EmployeeId, ModelRef, OrchDispatchId, SessionId};
+use windagent_types::{EmployeeId, ModelRef, OrchDispatchId, SessionId};
 
-use super::flow::{CoreCompanyReviewService, after_dispatch, sync_meta_after_settlement};
-use super::profile::{company_context_for_task, prompt_for_task, worker_profile_for};
+use super::flow::{ReviewService, after_dispatch, sync_meta_after_settlement};
+use super::profile::{company_context, worker_profile};
 use crate::orchestration::company::{CompanyTasks, CompanyWorkerProfile};
 use crate::orchestration::workers::WorkerExecutor;
 use crate::scheduler::Schedules;
-use crate::work::company_runs::CompanyTaskMeta;
 
 pub(crate) struct WorkerTasks(pub(crate) Weak<Schedules>);
 
@@ -25,27 +26,29 @@ impl CompanyTasks for WorkerTasks {
         model: Option<&ModelRef>,
     ) -> Result<CompanyWorkerProfile, String> {
         let state = self.0.upgrade().ok_or("runtime host đã đóng")?;
-        worker_profile_for(
-            &state.work,
-            &state.settings_snapshot(),
-            &EmployeeId::new(meta.assignee.clone().unwrap_or_default()),
-            meta.kind,
-            model,
-        )
+        let id = EmployeeId::new(meta.assignee.clone().unwrap_or_default());
+        let employee = state
+            .work
+            .company()
+            .get_employee(&id)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("not_found: employee {id} not found"))?;
+        let settings = state.settings_snapshot();
+        Ok(worker_profile(&employee, &settings, meta.kind, model))
     }
 
     fn context(&self, meta: &CompanyTaskMeta) -> Option<CompanyContext> {
         let state = self.0.upgrade()?;
-        company_context_for_task(&state, meta, &state.settings_snapshot())
+        company_context(&state, meta)
     }
 
     fn prompt(&self, meta: &CompanyTaskMeta, employee: &EmployeeProfile) -> String {
         let departments = self
             .0
             .upgrade()
-            .and_then(|state| state.work.list_departments().ok())
+            .and_then(|state| state.work.company().list_departments().ok())
             .unwrap_or_default();
-        prompt_for_task(meta, employee, &departments, "")
+        prompt::for_task(meta, employee, &departments)
     }
 
     fn review_service(
@@ -54,9 +57,9 @@ impl CompanyTasks for WorkerTasks {
         reviewer_model: Option<ModelRef>,
         session_id: SessionId,
     ) -> Arc<dyn CompanyReviewService> {
-        Arc::new(CoreCompanyReviewService {
+        Arc::new(ReviewService {
             state: self.0.clone(),
-            company_task_id: CompanyTaskId::new(meta.company_task_id.clone()),
+            company_task_id: meta.id(),
             reviewer: EmployeeId::new(meta.assignee.clone().unwrap_or_default()),
             claim_token: meta
                 .checkout

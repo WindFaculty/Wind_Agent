@@ -75,7 +75,8 @@ impl Scheduler {
         workspace_busy: &(dyn Fn(&WorkspaceId) -> bool + Sync),
     ) -> Result<TickReport, SchedulerError> {
         let due = self.maintain()?.due;
-        while self.has_executor() && self.store.count_runs_in_state(RunState::Running)? < cap {
+        while self.has_executor() && self.store.runs().count_runs_in_state(RunState::Running)? < cap
+        {
             let Some(claimed) = self.claim_next(workspace_busy)? else {
                 break;
             };

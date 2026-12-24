@@ -186,11 +186,23 @@ async fn unregister(scm: &Scm, from: &Path, path: &Path) -> Result<(), String> {
         )
         .await;
     }
-    match std::fs::remove_dir_all(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-        _ => Ok(()),
+    // Windows refuses while a program that just ended, or a virus scanner,
+    // still has a file of the directory open.
+    let mut wait = std::time::Duration::from_millis(50);
+    loop {
+        match std::fs::remove_dir_all(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                if wait > std::time::Duration::from_secs(2) {
+                    return Err(error.to_string());
+                }
+            }
+            _ => return Ok(()),
+        }
+        tokio::time::sleep(wait).await;
+        wait *= 2;
     }
 }
+
 #[derive(Debug, Clone, Default)]
 struct CreateApply {
     pub setup_state: SetupState,

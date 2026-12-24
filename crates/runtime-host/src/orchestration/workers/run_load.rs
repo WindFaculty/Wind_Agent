@@ -35,7 +35,7 @@ pub(super) async fn load(
     };
     if let Some(session_id) = &resumed_session {
         let paused = store
-            .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &dispatch_id))
+            .with_conn(|conn| windagent_orchestration::store::worker_is_paused(conn, &dispatch_id))
             .map_err(store_msg)?;
         if dispatch.state != OrchDispatchState::Dispatched
             || dispatch.worker.state != OrchWorkerState::Ready
@@ -61,7 +61,7 @@ pub(super) async fn load(
     // PH22: company tasks carry metadata in orch_company_task_meta; their
     // workers use the employee profile, company context and company prompts.
     let company_meta = store
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     if resumed_session.is_some() && company_meta.is_some() {
@@ -113,7 +113,9 @@ pub(super) async fn load(
         .effective_orchestration_max_depth();
     let depth = u32::try_from(dispatch.depth.get()).unwrap_or(u32::MAX);
     let vm_name = store
-        .with_conn(|conn| crate::work::orchestration::fetch_orch_worker_meta(conn, &dispatch_id))
+        .with_conn(|conn| {
+            windagent_orchestration::store::fetch_orch_worker_meta(conn, &dispatch_id)
+        })
         .map_err(store_msg)?
         .and_then(|meta| meta.vm_name);
     // Trong máy ảo worker không giao việc tiếp cho worker khác.
@@ -243,6 +245,7 @@ async fn create_new_worktree(
         .join(&worktree_id);
     state
         .work
+        .runs()
         .insert_worktree(&WorktreeRow {
             worktree_id: worktree_id.clone(),
             run_id: None,
@@ -260,11 +263,14 @@ async fn create_new_worktree(
             cleanup.new_worktree_id = Some(worktree_id.clone());
             let _ = state
                 .work
+                .runs()
                 .set_worktree_base_sha(&worktree_id, &created.base_head_sha);
-            let _ =
-                state
-                    .work
-                    .update_worktree_state(&worktree_id, WorktreeState::Ready, None, None);
+            let _ = state.work.runs().update_worktree_state(
+                &worktree_id,
+                WorktreeState::Ready,
+                None,
+                None,
+            );
             state.log.log(
                 "worktree_ready",
                 json!({
@@ -282,7 +288,7 @@ async fn create_new_worktree(
         }
         Err(error) => {
             if matches!(worktree_path.try_exists(), Ok(false)) {
-                let _ = state.work.delete_worktree(&worktree_id);
+                let _ = state.work.runs().delete_worktree(&worktree_id);
             } else {
                 let _ = discard_worktree_by_id(state, &worktree_id).await;
             }

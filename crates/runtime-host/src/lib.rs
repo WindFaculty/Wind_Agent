@@ -9,7 +9,6 @@ pub(crate) mod changeset;
 pub mod checkpoints;
 pub use windagent_code::codegraph;
 mod desktop;
-pub mod employee_docs;
 pub mod exec;
 pub(crate) mod files;
 mod git_sessions;

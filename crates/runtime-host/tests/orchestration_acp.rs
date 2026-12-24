@@ -2068,7 +2068,6 @@ fn write_company_settings(profile: &ProfileFixture, agents: Vec<AcpAgentConfig>)
     });
     settings.company = Some(CompanySettings {
         enabled: true,
-        orchestration_core: true,
         require_background_budget: true,
         review_rounds_before_escalation: SafeU64::new(2),
         require_independent_reviewer: true,

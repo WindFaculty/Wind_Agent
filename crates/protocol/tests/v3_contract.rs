@@ -1227,7 +1227,6 @@ fn m3a_host_settings_defaults_round_trip_and_backward_compat() {
             allow_same_model_review: false,
             require_background_budget: true,
             default_task_budget_usd: Some("10.00".to_string()),
-            orchestration_core: false,
         }),
         orchestration: Some(OrchestrationSettings {
             enabled: true,

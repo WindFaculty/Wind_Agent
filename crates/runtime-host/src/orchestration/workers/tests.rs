@@ -5,11 +5,11 @@ use super::*;
 use crate::orchestration::mailbox::{receive_batch, run_mailbox};
 use crate::orchestration::service::{plan_in_store, start_helper_in_store, start_in_store};
 use crate::work::WorkStore;
-use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
 use windagent_agent::orchestration::{
     OrchPlanParams, OrchPlanTask, OrchStartParams, OrchestrationWorkerContext,
 };
 use windagent_gateway::ReasoningEffort;
+use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};
 
 fn open_store() -> (WorkStore, tempfile::TempDir) {
     let dir = tempdir().unwrap();
@@ -63,7 +63,7 @@ fn start_dispatch_on(store: &WorkStore, task: &OrchTask) -> OrchDispatch {
     let mut task = task.clone();
     task.run_id = run.id.clone();
     store.insert_orch_task(&task).unwrap();
-    commands::start_dispatch(
+    commands::start_dispatch_issued(
         store,
         &task.id,
         worker_spec(OrchIsolation::Shared),
@@ -72,6 +72,7 @@ fn start_dispatch_on(store: &WorkStore, task: &OrchTask) -> OrchDispatch {
         SafeU64::new(2_000),
     )
     .unwrap()
+    .0
 }
 
 fn done_draft(

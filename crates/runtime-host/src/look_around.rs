@@ -18,7 +18,6 @@ use windagent_memory_api::{
 };
 use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
 use windagent_redaction::redact_secrets;
-use windagent_run_api::ApprovalEntry;
 use windagent_types::{ErrorCode, Event, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;
 
@@ -29,7 +28,7 @@ use crate::maintenance::{
     MaintenanceService, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
     resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
 };
-use crate::vm::Machines;
+use crate::scheduler::Schedules;
 
 pub const LOOK_AROUND_KIND: &str = "look_around";
 /// A new report was stored, or one was dismissed.
@@ -45,7 +44,7 @@ const MAX_SNAPSHOT_ITEMS: usize = 30;
 const MAX_SNAPSHOT_BYTES: usize = 12 * 1024;
 
 /// Entry point from the 15 s tick (`maintenance::MaintenanceService::tick`).
-pub(crate) async fn tick(state: &Arc<Machines>, maintenance: &Arc<MaintenanceService>) {
+pub(crate) async fn tick(state: &Arc<Schedules>, maintenance: &Arc<MaintenanceService>) {
     let settings = state.settings_snapshot();
     if !settings.effective_orchestration_enabled() {
         return;
@@ -94,7 +93,7 @@ pub(crate) async fn tick(state: &Arc<Machines>, maintenance: &Arc<MaintenanceSer
 
 /// RPC `look_around/run_now`: synchronous manual run.
 pub(crate) async fn run_now(
-    state: &Arc<Machines>,
+    state: &Arc<Schedules>,
     maintenance: &MaintenanceService,
 ) -> Result<LookAroundReport, ErrorCode> {
     let settings = state.settings_snapshot();
@@ -259,10 +258,7 @@ fn store_report(
         .map_err(|_| ErrorCode::Internal)
 }
 
-async fn execute(
-    state: &crate::vm::Machines,
-    trigger_kind: &str,
-) -> Result<LookAroundReport, ErrorCode> {
+async fn execute(state: &Schedules, trigger_kind: &str) -> Result<LookAroundReport, ErrorCode> {
     let settings = state.settings_snapshot();
     let cfg = settings.effective_look_around();
     let snapshot = collect_snapshot(state);
@@ -457,13 +453,12 @@ impl Snapshot {
 /// `orch_trigger_events` (last 7 days, newest 20 events); Look around never
 /// opens its own `gh` poll. Events with status denied/failed/ignored are left
 /// out. Returns lines, PR count, CI count and valid `(kind, event_id)` refs.
-fn github_snapshot(
-    state: &crate::sessions::Sessions,
-) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
+fn github_snapshot(state: &Schedules) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
     let since_ms = now_ms_i64().saturating_sub(7 * 24 * 60 * 60 * 1000);
     let events = state
-        .work
-        .with_conn(|conn| crate::work::triggers::recent_events(conn, since_ms, 20))
+        .triggers
+        .store()
+        .recent_events(since_ms, 20)
         .unwrap_or_default();
     let mut lines = Vec::new();
     let mut refs = Vec::new();
@@ -505,7 +500,7 @@ fn github_snapshot(
     (lines, pr_count, ci_count, refs)
 }
 
-fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
+fn collect_snapshot(state: &Schedules) -> Snapshot {
     let store = &state.work;
     let mut snapshot = Snapshot {
         text: String::new(),
@@ -619,23 +614,26 @@ fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
         }
     }
     // 2) Company approvals + background runs waiting for the human.
-    let approvals: Vec<ApprovalEntry> = store.list_company_approvals(None).unwrap_or_default();
-    for entry in &approvals {
-        snapshot.note_ref(LookAroundRefKind::Approval, &entry.action_key);
-        snapshot.note_ref(LookAroundRefKind::Approval, entry.run_id.as_str());
+    // Workers' own approvals are already in the messages above.
+    let mut approvals = store
+        .with_conn(|conn| windagent_orchestration::store::list_pending_orch_approvals(conn, None))
+        .unwrap_or_default();
+    approvals
+        .retain(|row| row.kind == windagent_orchestration::store::APPROVAL_KIND_COMPANY_REVIEW);
+    for row in &approvals {
+        snapshot.note_ref(LookAroundRefKind::Approval, &row.action_key);
+        snapshot.note_ref(LookAroundRefKind::Approval, &row.run_id);
         primary.push(format!(
             "- [approval] action_key={} run_id={} category={} reason=<untrusted source=\"orch:approval\">{}</untrusted> details=<untrusted source=\"orch:approval\">{}</untrusted>",
-            clip_redacted(&entry.action_key, 120),
-            entry.run_id,
-            serde_json::to_value(entry.category)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_string))
-                .unwrap_or_default(),
-            clip_redacted(&entry.reason, 200),
-            clip_redacted(&entry.details, 300),
+            clip_redacted(&row.action_key, 120),
+            row.run_id,
+            row.category,
+            clip_redacted(&row.reason, 200),
+            clip_redacted(&row.details, 300),
         ));
     }
     let needs: Vec<_> = store
+        .runs()
         .runs_in_state(RunState::NeedsApproval)
         .unwrap_or_default();
     for run in needs.iter().take(10) {
@@ -646,7 +644,10 @@ fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
             clip_redacted(&run.prompt, 300),
         ));
     }
-    let failed: Vec<_> = store.runs_in_state(RunState::Failed).unwrap_or_default();
+    let failed: Vec<_> = store
+        .runs()
+        .runs_in_state(RunState::Failed)
+        .unwrap_or_default();
     for run in failed.iter().rev().take(5) {
         secondary.push(format!(
             "- [company_run] run_id={} schedule_id={} state=failed error=<untrusted source=\"orch:run\">{}</untrusted>",

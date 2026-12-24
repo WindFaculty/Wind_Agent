@@ -1,3 +1,4 @@
+#![cfg(any())]
 //! PH22 follow-up: controlled rollback RPC `company/orchestration_core.rollback`
 //! (refuses active company work, schedules restore on next host start) and
 //! backup retention.

@@ -1,26 +1,15 @@
-//! Company tier on the orchestration core (PH22 · TASK-ORCH-022).
-//!
-//! When `company.orchestration_core` is enabled (and the one-way migration
-//! marker is `applied`), company tasks live in `orch_tasks`/`orch_dispatches`
-//! with company metadata in `orch_company_*`; the legacy `company/*` RPC
-//! surface projects those rows. The legacy path stays untouched behind the
-//! flag.
+//! Company work on orchestration: company tasks are orchestration tasks with
+//! company metadata next to them, and workers do them.
 
+mod artifacts;
 pub(crate) mod flow;
-pub(crate) mod migrate;
-pub(crate) mod profile;
-pub(crate) mod projection;
+mod profile;
 mod worker_tasks;
 
 pub(crate) use worker_tasks::WorkerTasks;
 
 pub use flow::list_company_tasks;
 pub(crate) use flow::{
-    CompanyApprovalError, HeartbeatOutcome, company_start_core, decide_company_approval_core,
-    dispatch_from_heartbeat, ensure_company_coordinators, pause_company, tasks_by_state_core,
+    CompanyApprovalError, HeartbeatOutcome, company_start, decide_company_approval,
+    dispatch_from_heartbeat, ensure_company_coordinators, pause_company,
 };
-pub use migrate::{
-    ApprovalsMigrationOutcome, MigrationOutcome, PendingRestoreOutcome, apply_pending_restore,
-    ensure_approvals_migrated, ensure_migrated,
-};
-pub(crate) use migrate::{clear_pending_restore, schedule_rollback};

@@ -20,9 +20,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
-    CompanyContext,
 };
-use windagent_company_api::{CompanyTask, TaskKind, TaskState};
 use windagent_gateway_api::Budget;
 use windagent_net::{IpClass, classify_ip};
 use windagent_policy::ask::{normalize_detail, pending_for_action, redact_detail};
@@ -34,13 +32,12 @@ use windagent_policy_api::PermissionCategory;
 use windagent_redaction::redact_secrets;
 use windagent_run::{ClaimedRun, RunError, RunExecutor, RunRow, SettleFields, WorktreeRow};
 use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
+use windagent_schedule::ScheduleRow;
 use windagent_scm_api::WorktreeState;
-use windagent_session_api::{ContentBlock, SessionMode, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
 use windagent_store::{AuditKind, AuditRecord, now_ms};
 use windagent_text::sha256_hex;
-use windagent_types::{
-    CompanyTaskId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId,
-};
+use windagent_types::{EmployeeId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId};
 use windagent_workspace::Workspace;
 use windagent_workspace_api::ChangeSource;
 
@@ -50,7 +47,7 @@ use crate::{
         worktrees::{discard_worktree_by_id, is_reparse_point},
     },
     scheduler::Schedules,
-    scheduler::company,
+    scheduler::company_orch::{self, HeartbeatOutcome},
     sessions::SessionActor,
     subagents::{Worktree, create_worktree_from_head, merge_worktree_changes},
 };
@@ -409,14 +406,6 @@ pub(crate) fn evaluate_background(
     }
 }
 
-/// Company legacy runs (DES-ORCH-020): employee autonomy and declared ACP
-/// agents drive the same policy as the orchestration core guard.
-struct CompanyGuardPolicy {
-    autonomy: windagent_company_api::AutonomyLevel,
-    acp_agents: Vec<String>,
-    task_id: String,
-}
-
 /// Host guard installed on background sessions.
 pub struct HostBackgroundGuard {
     state: Weak<Schedules>,
@@ -424,119 +413,6 @@ pub struct HostBackgroundGuard {
     schedule_id: ScheduleId,
     ctx: GuardContext,
     approved_budget_identities: Vec<String>,
-    /// Present only for company runs: replaces host auto-mode judging with
-    /// the employee autonomy policy (G7 judge fail-closed, audit, human
-    /// fallback; hard denies and human-only asks stay untouched).
-    company: Option<CompanyGuardPolicy>,
-}
-
-impl HostBackgroundGuard {
-    /// Company run policy (DES-ORCH-020). Mirrors the core
-    /// `WorkerApprovalGuard::on_company_decision` decision for decision.
-    async fn on_company_decision(
-        &self,
-        session: &windagent_agent::Session,
-        action: &Action,
-        decision: &Decision,
-        args: &serde_json::Value,
-        tool: &str,
-        company: &CompanyGuardPolicy,
-    ) -> BackgroundVerdict {
-        let Some(state) = self.state.upgrade() else {
-            return BackgroundVerdict::Deny("internal: runtime host đã đóng".to_string());
-        };
-        let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
-        let ask = match windagent_policy::company::company_pending_ask(
-            action,
-            decision,
-            &root,
-            args,
-            tool,
-            &self.ctx.mcp_servers,
-            &company.acp_agents,
-        ) {
-            Ok(Some(ask)) => ask,
-            Ok(None) => return BackgroundVerdict::Allow,
-            Err(reason) => return BackgroundVerdict::Deny(reason),
-        };
-        // A human approval from an earlier attempt is one-shot and wins over
-        // autonomy/judge.
-        if self.ctx.preapproved_keys.contains(&ask.pending.action_key) {
-            return BackgroundVerdict::AutoAllow;
-        }
-        let mut pending = ask.pending;
-        let coordinator_can_approve = state
-            .settings_snapshot()
-            .effective_coordinator_can_approve();
-        match windagent_policy::company::autonomy_route(
-            company.autonomy,
-            &ask.scope,
-            coordinator_can_approve,
-        ) {
-            windagent_policy::company::AutonomyRoute::HardDeny(reason) => {
-                BackgroundVerdict::Deny(reason)
-            }
-            windagent_policy::company::AutonomyRoute::HumanOnly { reason, converted } => {
-                if converted {
-                    pending.reason = format!("{} ({reason})", pending.reason);
-                }
-                BackgroundVerdict::NeedsApproval(pending)
-            }
-            windagent_policy::company::AutonomyRoute::Judge => {
-                let (judge_action, judge_request) = crate::safety::company::prepare_judge(
-                    session,
-                    action,
-                    &ask.effective_decision,
-                    args,
-                    tool,
-                );
-                let verdict =
-                    crate::safety::judge_worker_approval(&state, judge_request.as_ref()).await;
-                let allowed = verdict.kind == windagent_gateway::safety::VerdictKind::Allow
-                    && !verdict.fail_closed;
-                let note = if allowed {
-                    let base = crate::safety::company::AutoAllowAudit {
-                        run_id: self.run_id.as_str(),
-                        task_id: Some(company.task_id.as_str()),
-                        dispatch_id: None,
-                        schedule_id: Some(self.schedule_id.as_str()),
-                        session_id: session.id().as_str(),
-                        tool,
-                        action_key: &pending.action_key,
-                        category: pending.category,
-                        action_summary: &judge_action.summary,
-                        details: &pending.details,
-                    };
-                    if crate::safety::company::audit_company_auto_allow(
-                        &state,
-                        &base,
-                        company.autonomy,
-                        &verdict,
-                    )
-                    .await
-                    {
-                        state.log.log(
-                            "company_worker_auto_approved",
-                            json!({
-                                "run_id": self.run_id.as_str(),
-                                "schedule_id": self.schedule_id.as_str(),
-                                "task_id": company.task_id,
-                                "autonomy": windagent_policy::company::autonomy_label(company.autonomy),
-                                "action_key": pending.action_key,
-                                "category": windagent_policy::company::category_label(pending.category),
-                            }),
-                        );
-                        return BackgroundVerdict::AutoAllow;
-                    }
-                    "không ghi được kiểm toán tự duyệt".to_string()
-                } else {
-                    format!("G7 judge: {}", verdict.reason)
-                };
-                pending.reason = format!("{} ({note})", pending.reason);
-                BackgroundVerdict::NeedsApproval(pending)
-            }
-        }
-    }
 }
 
 impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
@@ -549,11 +425,6 @@ impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
         tool: &'a str,
     ) -> futures_util::future::BoxFuture<'a, BackgroundVerdict> {
         Box::pin(async move {
-            if let Some(company) = &self.company {
-                return self
-                    .on_company_decision(session, action, decision, args, tool, company)
-                    .await;
-            }
             match evaluate_background(action, decision, &self.ctx, Some(session), args, tool) {
                 InternalVerdict::Allow => BackgroundVerdict::Allow,
                 InternalVerdict::Deny(reason) => BackgroundVerdict::Deny(reason),
@@ -684,78 +555,10 @@ impl Drop for AttemptRegistration {
     }
 }
 
-/// A claimed company task bound to this attempt (Phase 1). The task
-/// checkout token is the run claim token, so settle guards line up.
-struct CompanyAttempt {
-    employee: windagent_company_api::EmployeeProfile,
-    task: CompanyTask,
-    stripped_prompt: String,
-}
-
-/// Host callback bound to one company review run: validates and records the
-/// `submit_review` verdict against the captured run identity.
-struct HostCompanyReviewService {
-    state: Weak<Schedules>,
-    binding: company::ReviewBinding,
-}
-
-impl windagent_agent::CompanyReviewService for HostCompanyReviewService {
-    fn submit_review(
-        &self,
-        review: windagent_agent::SubmittedReview,
-    ) -> Result<windagent_agent::ReviewOutcome, String> {
-        let Some(state) = self.state.upgrade() else {
-            return Err("runtime host đã đóng".to_string());
-        };
-        let settings = state.settings_snapshot();
-        let company = settings.company.unwrap_or_default();
-        let now = u64::try_from(now_ms().max(0)).unwrap_or(0);
-        let reviewer_model = state
-            .scheduler
-            .run_row(&self.binding.run_id)
-            .ok()
-            .and_then(|run| run.session_id)
-            .and_then(|session_id| state.session(&session_id))
-            .and_then(|actor| actor.session.last_model_call_model())
-            .or_else(|| {
-                self.binding
-                    .reviewer_model
-                    .clone()
-                    .filter(|model| !model.is_auto())
-            });
-        let mut binding = self.binding.clone();
-        binding.reviewer_model = reviewer_model;
-        company::submit_review(&state.work, &binding, &review, &company, now)
-    }
-}
-
 fn owns_claim(state: &Schedules, run: &RunRow, token: &str) -> bool {
     state.scheduler.run_row(&run.id).is_ok_and(|current| {
         current.state == RunState::Running && current.claim_token.as_deref() == Some(token)
     })
-}
-
-/// `owns_claim` plus, for company tasks, a lease renewal at the same
-/// checkpoint (the task checkout token is the run claim token). A
-/// refused renewal means the run lost the task claim and is treated
-/// exactly like `owns_claim == false`. No timers: renewal rides the
-/// checkpoints a run already passes.
-fn owns_claim_and_renew_task_lease(
-    state: &Schedules,
-    run: &RunRow,
-    token: &str,
-    attempt: Option<&CompanyAttempt>,
-) -> bool {
-    if !owns_claim(state, run, token) {
-        return false;
-    }
-    let Some(attempt) = attempt else {
-        return true;
-    };
-    state
-        .work
-        .renew_task_lease(&attempt.task.id, token, now_ms() + 30 * 60 * 1_000)
-        .unwrap_or(false)
 }
 
 async fn abort_attempt(state: &Arc<Schedules>, actor: &SessionActor, worktree_id: Option<&str>) {
@@ -822,6 +625,41 @@ fn failed_fields(error: String, stop_reason: &str) -> SettleFields {
     }
 }
 
+/// Hands one ready company task of the employee to a worker.
+async fn company_heartbeat(
+    state: &Arc<Schedules>,
+    run: &RunRow,
+    token: &str,
+    schedule: &ScheduleRow,
+    employee_id: &EmployeeId,
+) -> SettleFields {
+    let employee = state.scheduler.company.employee(employee_id).ok().flatten();
+    let outcome = match employee {
+        Some(employee) => {
+            company_orch::dispatch_from_heartbeat(
+                state,
+                run,
+                &employee,
+                Some(&schedule.task_kinds),
+                token,
+            )
+            .await
+        }
+        None => Ok(HeartbeatOutcome::NoWork),
+    };
+    let stop_reason = match outcome {
+        Ok(HeartbeatOutcome::Dispatched) => "dispatched",
+        Ok(HeartbeatOutcome::NoWork) => "no_work",
+        Ok(HeartbeatOutcome::MakerCheckerViolation) => "maker_checker_violation",
+        Err(error) => return failed_fields(error, "company_dispatch_failed"),
+    };
+    SettleFields {
+        state: RunState::Done,
+        stop_reason: Some(stop_reason.to_string()),
+        ..Default::default()
+    }
+}
+
 impl BackgroundExecutor {
     async fn run_attempt(&self, claimed: ClaimedRun) -> Option<SettleFields> {
         let run = claimed.run.clone();
@@ -862,6 +700,7 @@ impl BackgroundExecutor {
             && let Err(error) =
                 state
                     .work
+                    .runs()
                     .consume_preapproved_keys(&run.id, &token, &consumed_budget_keys)
         {
             state.log.log(
@@ -869,129 +708,13 @@ impl BackgroundExecutor {
                 json!({ "run_id": run.id.as_str(), "error": error.to_string() }),
             );
         }
-        // Company runs: claim a task for the resolved employee BEFORE
-        // any workspace/session work. Resolution order (Phase 4):
-        // schedule `employee_id` column, then the legacy prompt
-        // marker, then none. No claimable task settles the heartbeat
-        // run Done/no_work without a model call.
-        let schedule_row = state.scheduler.schedules.row(&run.schedule_id).ok();
-        let resolved = company::resolve_run_employee(
-            schedule_row
-                .as_ref()
-                .and_then(|row| row.employee_id.clone()),
-            schedule_row.as_ref().map(|row| row.task_kinds.clone()),
-            &run.prompt,
-        );
-        let company_attempt = match resolved {
-            None => None,
-            Some(resolved) => {
-                let employee_id = resolved.employee_id;
-                let stripped_prompt = resolved.stripped_prompt;
-                let employee = state
-                    .scheduler
-                    .company_get_employee(&employee_id)
-                    .ok()
-                    .flatten();
-                // Missing employee (Phase 2): never run its tasks —
-                // settle the heartbeat Done/no_work like a disabled
-                // employee or a fully claimed-out schedule.
-                let Some(employee) = employee else {
-                    return Some(SettleFields {
-                        state: RunState::Done,
-                        stop_reason: Some("no_work".to_string()),
-                        ..Default::default()
-                    });
-                };
-                // PH22: on the orchestration core the heartbeat run only
-                // dispatches a ready company task; the worker runs through the
-                // orchestration runner with the employee profile.
-                if state.company_core_enabled() {
-                    let outcome = crate::scheduler::company_orch::dispatch_from_heartbeat(
-                        &state,
-                        &run,
-                        &employee,
-                        resolved.task_kinds.as_deref(),
-                        &token,
-                    )
-                    .await;
-                    return Some(match outcome {
-                        Ok(crate::scheduler::company_orch::HeartbeatOutcome::Dispatched) => {
-                            SettleFields {
-                                state: RunState::Done,
-                                stop_reason: Some("dispatched".to_string()),
-                                ..Default::default()
-                            }
-                        }
-                        Ok(crate::scheduler::company_orch::HeartbeatOutcome::NoWork) => {
-                            SettleFields {
-                                state: RunState::Done,
-                                stop_reason: Some("no_work".to_string()),
-                                ..Default::default()
-                            }
-                        }
-                        Ok(
-                            crate::scheduler::company_orch::HeartbeatOutcome::MakerCheckerViolation,
-                        ) => SettleFields {
-                            state: RunState::Done,
-                            stop_reason: Some("maker_checker_violation".to_string()),
-                            ..Default::default()
-                        },
-                        Err(error) => failed_fields(error, "company_dispatch_failed"),
-                    });
-                }
-                let task = match company::claimable_task_for_employee(
-                    &state.work,
-                    &employee,
-                    &run.id,
-                    &token,
-                    now_ms() + 30 * 60 * 1_000,
-                    resolved.task_kinds.as_deref(),
-                ) {
-                    Ok(task) => task,
-                    Err(error) => {
-                        return Some(failed_fields(error, "company_claim_failed"));
-                    }
-                };
-                let Some(task) = task else {
-                    return Some(SettleFields {
-                        state: RunState::Done,
-                        stop_reason: Some("no_work".to_string()),
-                        ..Default::default()
-                    });
-                };
-                // Maker != checker, enforced before any model call.
-                if task.kind == TaskKind::Review
-                    && let Some(work_id) = &task.review_of
-                    && let Some(work) = state.scheduler.company_get_task(work_id).ok().flatten()
-                    && company::is_maker_checker_violation(&employee.id, &work)
-                {
-                    let _ = state.scheduler.company_settle_task(
-                        &task.id,
-                        &token,
-                        TaskState::Failed,
-                        None,
-                        None,
-                        None,
-                    );
-                    let _ = state.scheduler.company_settle_reviewed_task(
-                        &work.id,
-                        TaskState::Failed,
-                        None,
-                        None,
-                    );
-                    return Some(SettleFields {
-                        state: RunState::Done,
-                        stop_reason: Some("maker_checker_violation".to_string()),
-                        ..Default::default()
-                    });
-                }
-                Some(CompanyAttempt {
-                    employee,
-                    task,
-                    stripped_prompt,
-                })
-            }
-        };
+        // A company schedule's run only hands one ready task to a worker: no
+        // workspace, session or model call of its own.
+        if let Ok(schedule) = state.scheduler.schedules.row(&run.schedule_id)
+            && let Some(employee_id) = &schedule.employee_id
+        {
+            return Some(company_heartbeat(&state, &run, &token, &schedule, employee_id).await);
+        }
         let background = settings.background.clone().unwrap_or_default();
         let cap_turns = run
             .per_run_max_turns
@@ -1041,7 +764,7 @@ impl BackgroundExecutor {
         // released; shared runs block orchestration shared workers (PH10).
         let _exclusive_holder = (run.isolation == RunIsolation::Shared)
             .then(|| main_actor.acquire_exclusive_holder(format!("run:{}", run.id)));
-        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
+        if !owns_claim(&state, &run, &token) {
             return None;
         }
         let main_workspace = Arc::clone(&main_actor.workspace);
@@ -1050,62 +773,34 @@ impl BackgroundExecutor {
         // (1) Worktree via the registry when isolation=worktree.
         let mut worktree: Option<Worktree> = None;
         let mut worktree_id: Option<String> = None;
-        // Company retry/review runs reuse the task's existing worktree
-        // (review attaches the maker's worktree; never a fresh one).
-        let company_reused: Option<(String, Worktree)> = if run.isolation == RunIsolation::Worktree
-        {
-            company_attempt.as_ref().and_then(|attempt| {
-                let desired = match attempt.task.kind {
-                    TaskKind::Review => attempt
-                        .task
-                        .review_of
-                        .as_ref()
-                        .and_then(|work_id| {
-                            state.scheduler.company_get_task(work_id).ok().flatten()
-                        })
-                        .and_then(|work| work.worktree_id.clone().map(|wt| (wt, work.id.clone()))),
-                    TaskKind::Work => attempt
-                        .task
-                        .worktree_id
-                        .clone()
-                        .map(|wt| (wt, attempt.task.id.clone())),
-                    TaskKind::Synthesis => None,
-                };
-                let (wt_id, before_task_id) = desired?;
-                open_existing_worktree(&state, &wt_id, &before_task_id)
-                    .map(|opened| (wt_id, opened))
-            })
-        } else {
-            None
-        };
         let (exec_workspace, exec_workspace_id): (Arc<Workspace>, WorkspaceId) =
-            if let Some((reused_id, opened)) = company_reused {
-                worktree_id = Some(reused_id);
-                let pair = (Arc::clone(&opened.workspace), opened.workspace_id.clone());
-                worktree = Some(opened);
-                pair
-            } else if run.isolation == RunIsolation::Worktree {
+            if run.isolation == RunIsolation::Worktree {
                 let wt_id = uuid::Uuid::new_v4().to_string();
                 let wt_path = state.profile_root.root().join("worktrees").join(&wt_id);
                 let now = now_ms();
-                if let Err(error) = state.scheduler.store().insert_worktree(&WorktreeRow {
-                    worktree_id: wt_id.clone(),
-                    run_id: Some(run.id.clone()),
-                    workspace_id: Some(main_workspace_id.clone()),
-                    path: wt_path.to_string_lossy().into_owned(),
-                    base_head_sha: String::new(),
-                    state: WorktreeState::Creating,
-                    changeset_id: None,
-                    created_at_ms: now,
-                    finished_at_ms: None,
-                }) {
+                if let Err(error) = state
+                    .scheduler
+                    .store()
+                    .runs()
+                    .insert_worktree(&WorktreeRow {
+                        worktree_id: wt_id.clone(),
+                        run_id: Some(run.id.clone()),
+                        workspace_id: Some(main_workspace_id.clone()),
+                        path: wt_path.to_string_lossy().into_owned(),
+                        base_head_sha: String::new(),
+                        state: WorktreeState::Creating,
+                        changeset_id: None,
+                        created_at_ms: now,
+                        finished_at_ms: None,
+                    })
+                {
                     return Some(failed_fields(error.to_string(), "worktree_registry_failed"));
                 }
                 if !state
                     .scheduler
                     .record_attempt_session(&run.id, &token, None, Some(&wt_id))
                 {
-                    let _ = state.scheduler.store().delete_worktree(&wt_id);
+                    let _ = state.scheduler.store().runs().delete_worktree(&wt_id);
                     return None;
                 }
                 match create_worktree_from_head(&state, &main_workspace, &wt_id, &cancel).await {
@@ -1113,8 +808,9 @@ impl BackgroundExecutor {
                         let _ = state
                             .scheduler
                             .store()
+                            .runs()
                             .set_worktree_base_sha(&wt_id, &created.base_head_sha);
-                        let _ = state.scheduler.store().update_worktree_state(
+                        let _ = state.scheduler.store().runs().update_worktree_state(
                             &wt_id,
                             WorktreeState::Ready,
                             None,
@@ -1138,24 +834,19 @@ impl BackgroundExecutor {
                     }
                     Err(error) => {
                         if matches!(wt_path.try_exists(), Ok(false)) {
-                            let _ = state.scheduler.store().delete_worktree(&wt_id);
+                            let _ = state.scheduler.store().runs().delete_worktree(&wt_id);
                         } else {
                             let _ = discard_worktree_by_id(&state, &wt_id).await;
                         }
-                        return owns_claim_and_renew_task_lease(
-                            &state,
-                            &run,
-                            &token,
-                            company_attempt.as_ref(),
-                        )
-                        .then(|| failed_fields(error, "worktree_create_failed"));
+                        return owns_claim(&state, &run, &token)
+                            .then(|| failed_fields(error, "worktree_create_failed"));
                     }
                 }
             } else {
                 (Arc::clone(&main_workspace), main_workspace_id.clone())
             };
 
-        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
+        if !owns_claim(&state, &run, &token) {
             if let Some(id) = &worktree_id {
                 let _ = discard_worktree_by_id(&state, id).await;
             }
@@ -1163,78 +854,35 @@ impl BackgroundExecutor {
         }
 
         // (2) Fresh session from the snapshot (model empty => auto preset).
-        // Company CEO/review tasks always run in Plan mode (diff-only).
         // SessionReuse is stored but not honoured yet: the schedules
         // table persists no per-schedule session id (sessions live on
         // run rows only), so Pinned/Thread behave exactly as Fresh
         // until a later phase adds that persistence.
-        let session_mode = match &company_attempt {
-            Some(attempt)
-                if matches!(attempt.task.kind, TaskKind::Synthesis | TaskKind::Review) =>
-            {
-                SessionMode::Plan
-            }
-            _ => run.mode,
-        };
-        // Profile model tiers (Phase 4): `pick_model` applies the
-        // same precedence as the Phase-2 default — a schedule-pinned
-        // model wins, then the per-kind tier, then the profile
-        // default; the auto slot below only fills what remains.
-        let profile_model = company_attempt.as_ref().and_then(|attempt| {
-            company::pick_model(
-                &attempt.employee.model_policy,
-                attempt.task.kind,
-                run.model_ref.as_ref(),
-            )
-        });
         let model = run
             .model_ref
             .clone()
             .filter(|model| !model.is_auto())
-            .or(profile_model)
             .unwrap_or_else(ModelRef::auto);
         let title = Some(format!("Run nền {}", run.id.as_str()));
-        let company_context = company_attempt
-            .as_ref()
-            .and_then(|attempt| company_context_pack(&state, attempt, &settings));
-        let actor_result = if let Some(created) = &worktree {
-            let _ = created;
-            let log_dir = main_actor.session_log_dir().ok().flatten();
-            match company_context.clone() {
-                Some(context) => {
-                    SessionActor::create_background_with_context(
-                        Arc::clone(&state),
-                        Arc::clone(&exec_workspace),
-                        model.clone(),
-                        title,
-                        Some(session_mode),
-                        log_dir,
-                        Some(main_workspace_id.clone()),
-                        context,
-                    )
-                    .await
-                }
-                None => {
-                    SessionActor::create_background(
-                        Arc::clone(&state),
-                        Arc::clone(&exec_workspace),
-                        model.clone(),
-                        title,
-                        Some(session_mode),
-                        log_dir,
-                        Some(main_workspace_id.clone()),
-                    )
-                    .await
-                }
-            }
+        let actor_result = if worktree.is_some() {
+            SessionActor::create_background(
+                Arc::clone(&state),
+                Arc::clone(&exec_workspace),
+                model.clone(),
+                title,
+                Some(run.mode),
+                main_actor.session_log_dir().ok().flatten(),
+                Some(main_workspace_id.clone()),
+            )
+            .await
         } else {
             SessionActor::create_with_optional_context(
                 Arc::clone(&state),
                 Arc::clone(&main_actor),
                 model.clone(),
                 title,
-                Some(session_mode),
-                company_context.clone(),
+                Some(run.mode),
+                None,
             )
             .await
         };
@@ -1251,19 +899,6 @@ impl BackgroundExecutor {
             }
         };
         state.register_session(Arc::clone(&actor));
-        if company_attempt.is_some() {
-            // DES-ORCH-020: company runs use the employee autonomy policy
-            // (G7 judge fail-closed, human fallback) instead of host auto
-            // mode, and carry the company GitGuard (same rule set as HookFix).
-            actor.session.clear_safety_guard();
-            crate::ports::scm::apply_git_guard(
-                &actor.session,
-                main_workspace.display_root(),
-                crate::ports::scm::git_timeout_s(&state),
-                windagent_policy::GitGuard::CompanyWorker,
-            )
-            .await;
-        }
         let session_id = actor.session.id().clone();
         if !state.scheduler.record_attempt_session(
             &run.id,
@@ -1274,55 +909,19 @@ impl BackgroundExecutor {
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
         }
-        // Phase 5: bind the typed submit_review callback only on a company
-        // Review task run; the tool stays hidden/unavailable elsewhere.
-        let reviewer_model = (!model.is_auto()).then(|| model.clone());
-        if let Some(attempt) = &company_attempt
-            && attempt.task.kind == TaskKind::Review
-        {
-            let service = Arc::new(HostCompanyReviewService {
-                state: Arc::downgrade(&state),
-                binding: company::ReviewBinding {
-                    review_task_id: attempt.task.id.clone(),
-                    run_id: run.id.clone(),
-                    claim_token: token.clone(),
-                    reviewer: attempt.employee.id.clone(),
-                    reviewer_model: reviewer_model.clone(),
-                },
-            });
-            let _ = actor.session.set_company_review_service(service);
-        }
-        // MCP allowlist (Phase 2): company runs see only profile
-        // servers that are also globally enabled. Known limit: the
-        // session's tool list itself is still wired globally at
-        // creation (`mcp::wire_session`); this GuardContext list is
-        // the per-run gate, so an out-of-profile call stops the
-        // attempt at needs_approval instead of reaching the server.
-        let effective_mcp_servers = match &company_attempt {
-            Some(attempt) => {
-                company::effective_company_mcp_servers(&attempt.employee.mcp_servers, &settings)
-            }
-            None => run.mcp_servers.clone(),
-        };
-
         let guard = Arc::new(HostBackgroundGuard {
             state: Arc::downgrade(&state),
             run_id: run.id.clone(),
             schedule_id: run.schedule_id.clone(),
             ctx: GuardContext {
                 delegate_agents: run.delegate_agents.clone(),
-                mcp_servers: effective_mcp_servers,
+                mcp_servers: run.mcp_servers.clone(),
                 preapproved_keys: run.preapproved_keys.clone(),
                 workspace_root: CanonicalPath::new(
                     &exec_workspace.display_root().to_string_lossy(),
                 ),
             },
             approved_budget_identities,
-            company: company_attempt.as_ref().map(|attempt| CompanyGuardPolicy {
-                autonomy: attempt.employee.autonomy,
-                acp_agents: attempt.employee.acp_agents.clone(),
-                task_id: attempt.task.id.as_str().to_string(),
-            }),
         });
         actor.session.set_background_options(BackgroundOptions {
             guard,
@@ -1331,33 +930,9 @@ impl BackgroundExecutor {
             usage: Arc::default(),
         });
 
-        // (3) Snapshot prompt as the first (only) turn. Company tasks
-        // get their kind-specific prompt; the pack carries the brief.
-        let prompt_text = match &company_attempt {
-            None => run.prompt.clone(),
-            Some(attempt) => match attempt.task.kind {
-                TaskKind::Synthesis => company::ceo_prompt(
-                    attempt.task.goal_id.as_str(),
-                    &state
-                        .scheduler
-                        .company_list_departments()
-                        .unwrap_or_default(),
-                ),
-                TaskKind::Review => {
-                    let work_id = attempt
-                        .task
-                        .review_of
-                        .clone()
-                        .unwrap_or_else(|| attempt.task.id.clone());
-                    company::reviewer_prompt(&attempt.employee.name, work_id.as_str())
-                }
-                TaskKind::Work => {
-                    company::work_prompt(attempt.task.id.as_str(), &attempt.stripped_prompt)
-                }
-            },
-        };
+        // (3) Snapshot prompt as the first (only) turn.
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
+        if !owns_claim(&state, &run, &token) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -1366,7 +941,7 @@ impl BackgroundExecutor {
             .session
             .prompt(
                 vec![ContentBlock::Text {
-                    text: prompt_text.clone(),
+                    text: run.prompt.clone(),
                 }],
                 Some(model.clone()),
             )
@@ -1446,7 +1021,7 @@ impl BackgroundExecutor {
             }
         };
         let mutation = state.run_mutation_lock.lock().await;
-        if !owns_claim_and_renew_task_lease(&state, &run, &token, company_attempt.as_ref()) {
+        if !owns_claim(&state, &run, &token) {
             drop(mutation);
             abort_attempt(&state, &actor, worktree_id.as_deref()).await;
             return None;
@@ -1476,18 +1051,6 @@ impl BackgroundExecutor {
 
         // Background approval stop: persist pending, end the attempt here.
         if let Some(pending) = pending {
-            // Company task returns to Ready so the post-approval fresh
-            // attempt can claim it again under its new run token.
-            if let Some(attempt) = &company_attempt {
-                let _ = state.scheduler.company_settle_task(
-                    &attempt.task.id,
-                    &token,
-                    TaskState::Ready,
-                    worktree_id.as_deref(),
-                    None,
-                    None,
-                );
-            }
             fields.state = RunState::Failed;
             fields.stop_reason = Some("needs_approval".to_string());
             fields.error = Some(format!("Cần duyệt: {}", pending.reason));
@@ -1595,358 +1158,21 @@ impl BackgroundExecutor {
             (None, false) => (RunState::Failed, Some("error".to_string()), run_error),
         };
 
-        // Worktree merge / discard. Company attempts intercept BEFORE
-        // merge: Work goes to independent review (never auto-merge),
-        // CEO Synthesis creates tasks from the plan, and only an
-        // approved Review merges (inside apply_review).
+        // Worktree merge / discard.
         let mut merge_note = String::new();
-        let mut company_handled = false;
-        if let Some(attempt) = &company_attempt {
-            company_handled = true;
-            let store = &state.work;
-            let now_u64 = u64::try_from(now_ms().max(0)).unwrap_or(0);
-            match attempt.task.kind {
-                TaskKind::Work => {
-                    if state_marker == RunState::Done {
-                        match &worktree {
-                            Some(created) if run.isolation == RunIsolation::Worktree => {
-                                match write_review_diff(created, &attempt.task.id).await {
-                                    Ok(()) => {
-                                        let settled_review = state
-                                            .scheduler
-                                            .company_settle_task(
-                                                &attempt.task.id,
-                                                &token,
-                                                TaskState::Review,
-                                                worktree_id.as_deref(),
-                                                None,
-                                                None,
-                                            )
-                                            .unwrap_or(false);
-                                        if settled_review {
-                                            let _ =
-                                                state.scheduler.company_set_task_resolved_model(
-                                                    &attempt.task.id,
-                                                    actor.session.last_model_call_model().as_ref(),
-                                                );
-                                        }
-                                        let review_ready = settled_review
-                                            && company::prepare_review(
-                                                store,
-                                                &attempt.task,
-                                                &attempt.employee.id,
-                                                worktree_id.as_deref().unwrap_or_default(),
-                                                now_u64,
-                                            )
-                                            .unwrap_or(false);
-                                        if review_ready {
-                                            merge_note =
-                                                "Company work awaiting independent review."
-                                                    .to_string();
-                                            stop_reason = Some("awaiting_review".to_string());
-                                        } else {
-                                            state_marker = RunState::Failed;
-                                            stop_reason = Some("company_review_failed".to_string());
-                                            error_text = Some(
-                                                "Company review preparation failed.".to_string(),
-                                            );
-                                        }
-                                    }
-                                    Err(error) => {
-                                        let _ = state.scheduler.company_settle_task(
-                                            &attempt.task.id,
-                                            &token,
-                                            TaskState::Failed,
-                                            worktree_id.as_deref(),
-                                            None,
-                                            None,
-                                        );
-                                        state_marker = RunState::Failed;
-                                        stop_reason = Some("company_diff_failed".to_string());
-                                        error_text = Some(error);
-                                    }
-                                }
-                            }
-                            _ => {
-                                let _ = state.scheduler.company_settle_task(
-                                    &attempt.task.id,
-                                    &token,
-                                    TaskState::Failed,
-                                    None,
-                                    None,
-                                    None,
-                                );
-                                state_marker = RunState::Failed;
-                                stop_reason = Some("company_requires_worktree".to_string());
-                                error_text = Some(
-                                    "Company work tasks require worktree isolation.".to_string(),
-                                );
-                            }
-                        }
-                    } else if state_marker == RunState::Cancelled {
-                        let _ = state.scheduler.company_settle_task(
-                            &attempt.task.id,
-                            &token,
-                            TaskState::Ready,
-                            None,
-                            None,
-                            None,
-                        );
-                        if let Some(id) = &worktree_id {
-                            let _ = discard_worktree_by_id(&state, id).await;
-                        }
-                    } else {
-                        let _ = state.scheduler.company_settle_task(
-                            &attempt.task.id,
-                            &token,
-                            TaskState::Failed,
-                            worktree_id.as_deref(),
-                            None,
-                            None,
-                        );
-                        if let Some(id) = &worktree_id {
-                            let _ = state.scheduler.store().update_worktree_state(
-                                id,
-                                WorktreeState::Leftover,
-                                None,
-                                Some(now_ms()),
-                            );
-                        }
-                    }
-                }
-                TaskKind::Synthesis => {
-                    if state_marker == RunState::Done {
-                        let plan_text = worktree
-                            .as_ref()
-                            .map(|created| read_ceo_plan(&created.path))
-                            .unwrap_or_default();
-                        match company::finalize_ceo_plan(
-                            store,
-                            &attempt.task,
-                            &token,
-                            &plan_text,
-                            now_u64,
-                        ) {
-                            Ok(created_ids) => {
-                                merge_note =
-                                    format!("CEO plan created {} task(s).", created_ids.len());
-                                if let Some(id) = &worktree_id {
-                                    let _ = discard_worktree_by_id(&state, id).await;
-                                }
-                            }
-                            Err(error) => {
-                                state_marker = RunState::Failed;
-                                stop_reason = Some(error.clone());
-                                error_text = Some(error);
-                                if let Some(id) = &worktree_id {
-                                    let _ = state.scheduler.store().update_worktree_state(
-                                        id,
-                                        WorktreeState::Leftover,
-                                        None,
-                                        Some(now_ms()),
-                                    );
-                                }
-                            }
-                        }
-                    } else if state_marker == RunState::Cancelled {
-                        let _ = state.scheduler.company_settle_task(
-                            &attempt.task.id,
-                            &token,
-                            TaskState::Ready,
-                            None,
-                            None,
-                            None,
-                        );
-                        if let Some(id) = &worktree_id {
-                            let _ = discard_worktree_by_id(&state, id).await;
-                        }
-                    } else {
-                        let _ = state.scheduler.company_settle_task(
-                            &attempt.task.id,
-                            &token,
-                            TaskState::Failed,
-                            worktree_id.as_deref(),
-                            None,
-                            None,
-                        );
-                        if let Some(id) = &worktree_id {
-                            let _ = state.scheduler.store().update_worktree_state(
-                                id,
-                                WorktreeState::Leftover,
-                                None,
-                                Some(now_ms()),
-                            );
-                        }
-                    }
-                }
-                TaskKind::Review => {
-                    let work_task = attempt
-                        .task
-                        .review_of
-                        .as_ref()
-                        .and_then(|id| state.scheduler.company_get_task(id).ok().flatten());
-                    let stored_review_task = state
-                        .scheduler
-                        .company_get_task(&attempt.task.id)
-                        .ok()
-                        .flatten()
-                        .unwrap_or_else(|| attempt.task.clone());
-                    let recorded = stored_review_task.review.clone();
-                    let tool_called = actor.session.submit_review_called();
-                    let review_to_apply = match &work_task {
-                        Some(_) => {
-                            if let Some(recorded) = recorded {
-                                Some(recorded)
-                            } else if state_marker == RunState::Done {
-                                let doc_text = if !final_text.trim().is_empty() {
-                                    final_text.clone()
-                                } else {
-                                    worktree
-                                        .as_ref()
-                                        .map(|created| {
-                                            read_review_output(
-                                                &created.path,
-                                                &attempt.task.id,
-                                                run.started_at_ms.unwrap_or(0),
-                                            )
-                                        })
-                                        .unwrap_or_default()
-                                };
-                                Some(company::resolve_review_for_run(
-                                    None,
-                                    tool_called,
-                                    &attempt.employee.id,
-                                    reviewer_model.clone(),
-                                    &doc_text,
-                                    now_u64,
-                                ))
-                            } else {
-                                None
-                            }
-                        }
-                        None => None,
-                    };
-                    match (work_task.as_ref(), review_to_apply.as_ref()) {
-                        (Some(work), Some(review)) => {
-                            let meta = windagent_workspace::ChangeSetMeta {
-                                source: ChangeSource::Agent,
-                                session_id: Some(session_id.clone()),
-                                turn_id: Some(turn.clone()),
-                                tool_call_id: None,
-                            };
-                            let merge_fut = async {
-                                match &worktree {
-                                    Some(created) => merge_worktree_changes(
-                                        &state,
-                                        &main_workspace,
-                                        created,
-                                        meta,
-                                    )
-                                    .await
-                                    .map(|merged| merged.changeset.map(|changeset| changeset.id)),
-                                    None => Err("company_requires_worktree".to_string()),
-                                }
-                            };
-                            match company::finalize_review(
-                                store,
-                                &stored_review_task,
-                                &token,
-                                work,
-                                review,
-                                settings.company.as_ref(),
-                                merge_fut,
-                            )
-                            .await
-                            {
-                                Ok(company::ReviewOutcome::Merged(changeset_id)) => {
-                                    fields.merge_state = Some(MergeState::Merged);
-                                    merge_note = match &changeset_id {
-                                        Some(id) => {
-                                            format!("Review approved; merged ChangeSet {id}.")
-                                        }
-                                        None => {
-                                            "Review approved; merged with no changes.".to_string()
-                                        }
-                                    };
-                                    if let Some(id) = &worktree_id {
-                                        let _ = discard_worktree_by_id(&state, id).await;
-                                    }
-                                }
-                                Ok(company::ReviewOutcome::Requeued) => {
-                                    merge_note =
-                                        "Review requested changes; work requeued.".to_string();
-                                }
-                                Ok(company::ReviewOutcome::Escalated) => {
-                                    merge_note = "Review escalated to owner.".to_string();
-                                    emit_approvals_changed(&state).await;
-                                }
-                                Ok(company::ReviewOutcome::Failed) => {
-                                    merge_note = "Review failed the work.".to_string();
-                                }
-                                Err(error) => {
-                                    fields.merge_state = Some(MergeState::Conflict);
-                                    state_marker = RunState::Failed;
-                                    stop_reason = Some("merge_conflict".to_string());
-                                    error_text = Some(error);
-                                }
-                            }
-                        }
-                        (Some(work), None) => match state_marker {
-                            RunState::Cancelled => {
-                                let _ = state.scheduler.company_settle_task(
-                                    &attempt.task.id,
-                                    &token,
-                                    TaskState::Ready,
-                                    None,
-                                    None,
-                                    None,
-                                );
-                                let _ = work;
-                            }
-                            _ => {
-                                let _ = state.scheduler.company_settle_task(
-                                    &attempt.task.id,
-                                    &token,
-                                    TaskState::Failed,
-                                    None,
-                                    None,
-                                    None,
-                                );
-                                let _ = state
-                                    .scheduler
-                                    .company_requeue_reviewed_task(&work.id, &work.brief.clone());
-                            }
-                        },
-                        (None, _) => {
-                            let _ = state.scheduler.company_settle_task(
-                                &attempt.task.id,
-                                &token,
-                                TaskState::Failed,
-                                None,
-                                None,
-                                None,
-                            );
-                            state_marker = RunState::Failed;
-                            stop_reason = Some("company_work_missing".to_string());
-                            error_text = Some("Review task has no work task.".to_string());
-                        }
-                    }
-                }
-            }
-        }
-        if !company_handled && let Some(created) = &worktree {
+        if let Some(created) = &worktree {
             let wt_id = worktree_id.clone().unwrap_or_default();
             if state_marker == RunState::Cancelled {
                 let _ = discard_worktree_by_id(&state, &wt_id).await;
             } else if state_marker != RunState::Done {
-                let _ = state.scheduler.store().update_worktree_state(
+                let _ = state.scheduler.store().runs().update_worktree_state(
                     &wt_id,
                     WorktreeState::Leftover,
                     None,
                     Some(now_ms()),
                 );
             } else {
-                let _ = state.scheduler.store().update_worktree_state(
+                let _ = state.scheduler.store().runs().update_worktree_state(
                     &wt_id,
                     WorktreeState::Merging,
                     None,
@@ -1975,7 +1201,7 @@ impl BackgroundExecutor {
                                 }
                             );
                         }
-                        let _ = state.scheduler.store().update_worktree_state(
+                        let _ = state.scheduler.store().runs().update_worktree_state(
                             &wt_id,
                             WorktreeState::Merging,
                             fields.changeset_id.as_ref(),
@@ -1998,7 +1224,7 @@ impl BackgroundExecutor {
                         state_marker = RunState::Failed;
                         stop_reason = Some("merge_conflict".to_string());
                         error_text = Some(merge_note.clone());
-                        let _ = state.scheduler.store().update_worktree_state(
+                        let _ = state.scheduler.store().runs().update_worktree_state(
                             &wt_id,
                             WorktreeState::Ready,
                             None,
@@ -2050,346 +1276,6 @@ impl BackgroundExecutor {
         state.drive_scheduler_tick();
         None
     }
-}
-
-/// Builds the structured company context for a claimed task: the
-/// context-pack text plus the attempt-start profile snapshot (id and
-/// MCP/ACP allowlists). Returns None when the goal row is gone (pack
-/// would be meaningless).
-fn company_context_pack(
-    state: &Arc<Schedules>,
-    attempt: &CompanyAttempt,
-    settings: &windagent_setting_api::HostSettings,
-) -> Option<CompanyContext> {
-    let task = &attempt.task;
-    let goal = state
-        .scheduler
-        .company_get_goal(&task.goal_id)
-        .ok()
-        .flatten()?;
-    let departments = state
-        .scheduler
-        .company_list_departments()
-        .unwrap_or_default();
-    let department_id = task
-        .department_id
-        .as_ref()
-        .unwrap_or(&attempt.employee.department_id);
-    let department_name = departments
-        .iter()
-        .find(|dept| &dept.id == department_id)
-        .map(|dept| dept.name.as_str())
-        .unwrap_or("");
-    let manager_name = attempt
-        .employee
-        .reports_to
-        .as_ref()
-        .and_then(|id| state.scheduler.company_get_employee(id).ok().flatten())
-        .map(|manager| manager.name);
-    let mut dependencies = Vec::new();
-    for dependency_id in &task.depends_on {
-        let Some(dependency) = state
-            .scheduler
-            .company_get_task(dependency_id)
-            .ok()
-            .flatten()
-        else {
-            continue;
-        };
-        let mut body = dependency.brief.clone();
-        if let Some(worktree_id) = &dependency.worktree_id
-            && let Ok(Some(row)) = state.scheduler.store().get_worktree(worktree_id)
-        {
-            let report = Path::new(&row.path)
-                .join(".windagent/out")
-                .join(format!("{}.md", dependency_id.as_str()));
-            if let Ok(text) = std::fs::read_to_string(&report) {
-                body = text;
-            }
-        }
-        dependencies.push(company::DependencyArtifact {
-            title: dependency.title.clone(),
-            body,
-        });
-    }
-    let project = task
-        .project_id
-        .as_ref()
-        .and_then(|id| state.scheduler.company_get_project(id).ok().flatten());
-    let (soul, employee_memory) =
-        crate::employee_docs::prompt_docs(&state.profile_root, &attempt.employee);
-    Some(CompanyContext {
-        text: company::build_context_pack(&company::ContextPackInput {
-            goal: &goal,
-            project: project.as_ref(),
-            task,
-            employee: &attempt.employee,
-            department_name,
-            manager_name: manager_name.as_deref(),
-            dependencies,
-            budget_line: company::background_budget_line(&settings.budgets),
-            soul: soul.as_deref(),
-            employee_memory: employee_memory.as_deref(),
-        }),
-        department_id: Some(department_id.as_str().to_string()),
-        project_id: task.project_id.as_ref().map(|id| id.as_str().to_string()),
-        employee_id: Some(attempt.employee.id.as_str().to_string()),
-        task_id: Some(task.id.as_str().to_string()),
-        goal_id: Some(task.goal_id.as_str().to_string()),
-        mcp_servers: attempt.employee.mcp_servers.clone(),
-        acp_agents: attempt.employee.acp_agents.clone(),
-    })
-}
-
-/// Reopens an existing registry worktree (company retry/review reuse).
-/// The clean-HEAD snapshot is rebuilt from the fingerprints the worker
-/// saved beside its review diff; `before` hashes drive the merge diff.
-fn open_existing_worktree(
-    state: &Arc<Schedules>,
-    worktree_id: &str,
-    before_task_id: &CompanyTaskId,
-) -> Option<Worktree> {
-    let row = state.scheduler.store().get_worktree(worktree_id).ok()??;
-    if row.state == WorktreeState::Discarded {
-        return None;
-    }
-    let path = PathBuf::from(&row.path);
-    if !path.is_dir() {
-        return None;
-    }
-    let workspace = state.registry.open(&path).ok()?;
-    let before = load_before_snapshot(&path, before_task_id, &workspace);
-    let meta = windagent_scm::worktree::load_meta(&path);
-    Some(Worktree {
-        path,
-        workspace_id: workspace.id().clone(),
-        workspace,
-        before,
-        base_head_sha: row.base_head_sha,
-        setup_state: meta.setup_state,
-        setup_log_tail: meta.setup_log_tail,
-        config_warnings: meta.warnings,
-    })
-}
-
-fn load_before_snapshot(
-    worktree_root: &Path,
-    task_id: &CompanyTaskId,
-    workspace: &Arc<Workspace>,
-) -> windagent_workspace::Snapshot {
-    let file = worktree_root
-        .join(".windagent/review")
-        .join(format!("{}.before.json", task_id.as_str()));
-    if let Ok(text) = std::fs::read_to_string(&file)
-        && let Ok(saved) =
-            serde_json::from_str::<std::collections::BTreeMap<String, (String, u64)>>(&text)
-    {
-        let mut files = std::collections::BTreeMap::new();
-        for (path, (sha256, size)) in saved {
-            files.insert(
-                path,
-                windagent_workspace::FileFingerprint {
-                    size,
-                    mtime_ms: 0,
-                    mtime_ns: 0,
-                    sha256,
-                    // Never reuse a stored hash for a later snapshot.
-                    racy: true,
-                },
-            );
-        }
-        return windagent_workspace::Snapshot {
-            workspace_id: workspace.id().clone(),
-            files,
-        };
-    }
-    // shortcut: no saved fingerprints (worktree predates the gate);
-    // current files become the baseline, so a later merge is a no-op.
-    windagent_workspace::snapshot(workspace).unwrap_or(windagent_workspace::Snapshot {
-        workspace_id: workspace.id().clone(),
-        files: std::collections::BTreeMap::new(),
-    })
-}
-
-/// Writes the bounded, secret-redacted diff artifact the reviewer
-/// reads, plus the before-fingerprints the eventual merge needs.
-pub(crate) async fn write_review_diff(
-    created: &Worktree,
-    task_id: &CompanyTaskId,
-) -> Result<(), String> {
-    let workspace = Arc::clone(&created.workspace);
-    let before = created.before.clone();
-    let after = tokio::task::spawn_blocking(move || {
-        windagent_workspace::snapshot_with(&workspace, Some(&before))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())?;
-    let changes = windagent_workspace::diff(&created.before, &after);
-    let mut text = String::new();
-    for change in &changes {
-        let kind = match change.kind {
-            windagent_workspace::FileChangeKind::Created => "created",
-            windagent_workspace::FileChangeKind::Updated => "updated",
-            windagent_workspace::FileChangeKind::Deleted => "deleted",
-        };
-        text.push_str(&format!("=== {kind}: {} ===\n", change.path));
-        if change.kind != windagent_workspace::FileChangeKind::Deleted {
-            let path = created
-                .path
-                .join(change.path.replace('/', std::path::MAIN_SEPARATOR_STR));
-            match std::fs::read(&path) {
-                Ok(bytes) => text.push_str(&String::from_utf8_lossy(&bytes)),
-                Err(error) => text.push_str(&format!("(unreadable: {error})")),
-            }
-            text.push('\n');
-        }
-        if text.len() >= company::DIFF_CAP_BYTES {
-            break;
-        }
-    }
-    let (redacted, _) = redact_secrets(&text);
-    let text = company::truncate_capped(&redacted, company::DIFF_CAP_BYTES);
-    let dir = created.path.join(".windagent/review");
-    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    std::fs::write(
-        dir.join(format!("{}.diff", task_id.as_str())),
-        text.as_bytes(),
-    )
-    .map_err(|error| error.to_string())?;
-    let saved: std::collections::BTreeMap<String, (String, u64)> = created
-        .before
-        .files
-        .iter()
-        .map(|(path, fingerprint)| (path.clone(), (fingerprint.sha256.clone(), fingerprint.size)))
-        .collect();
-    let saved_text = serde_json::to_string(&saved).map_err(|error| error.to_string())?;
-    std::fs::write(
-        dir.join(format!("{}.before.json", task_id.as_str())),
-        saved_text.as_bytes(),
-    )
-    .map_err(|error| error.to_string())
-}
-
-/// Newest `.windagent/plans/*.md` content. Plan mode's `write_plan`
-/// lands there (there is no direct file-write tool in Plan mode), so
-/// the executor reads CEO/reviewer output back from that location.
-fn latest_plan_text(worktree_root: &Path, require_fenced_json: bool) -> String {
-    let dir = worktree_root.join(".windagent/plans");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return String::new();
-    };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .filter_map(|path| {
-            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-            Some((modified, path))
-        })
-        .collect();
-    files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-    for (_, path) in files {
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && (!require_fenced_json || text.contains("```json"))
-        {
-            return text;
-        }
-    }
-    String::new()
-}
-
-pub(crate) fn read_ceo_plan(worktree_root: &Path) -> String {
-    let direct = worktree_root.join(".windagent/out/ceo-plan.md");
-    if let Ok(text) = std::fs::read_to_string(&direct) {
-        return text;
-    }
-    latest_plan_text(worktree_root, true)
-}
-
-pub(crate) fn read_review_output(
-    worktree_root: &Path,
-    review_task_id: &CompanyTaskId,
-    started_at_ms: i64,
-) -> String {
-    // Only a review-task-keyed artifact written during this review run can
-    // be trusted; maker-written work-task-keyed files and stale files from
-    // earlier rounds are ignored.
-    let path = worktree_root
-        .join(".windagent/review")
-        .join(format!("{}.json", review_task_id.as_str()));
-    let Ok(metadata) = std::fs::metadata(&path) else {
-        return String::new();
-    };
-    let modified_ms = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0);
-    if modified_ms < started_at_ms {
-        return String::new();
-    }
-    std::fs::read_to_string(&path).unwrap_or_default()
-}
-
-/// Owner approval of an escalated review: merges the parked work task's
-/// worktree through the same path an Approved review uses and returns the
-/// created ChangeSet id. The caller holds the run mutation lock and settles
-/// the work task Done / deletes the approval entry.
-pub(crate) async fn merge_escalated_worktree(
-    state: &Arc<Schedules>,
-    work_task: &CompanyTask,
-) -> Result<Option<windagent_types::ChangeSetId>, String> {
-    let worktree_id = work_task
-        .worktree_id
-        .as_deref()
-        .ok_or_else(|| "company_requires_worktree".to_string())?;
-    merge_company_worktree(state, worktree_id, &work_task.id).await
-}
-
-/// Merges a company worktree whose review diff/before snapshot was written
-/// under `before_task_id` (PH22 review gate and escalation approval).
-pub(crate) async fn merge_company_worktree(
-    state: &Arc<Schedules>,
-    worktree_id: &str,
-    before_task_id: &CompanyTaskId,
-) -> Result<Option<windagent_types::ChangeSetId>, String> {
-    let row = state
-        .scheduler
-        .store()
-        .get_worktree(worktree_id)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "company_worktree_missing".to_string())?;
-    let workspace_id = row
-        .workspace_id
-        .clone()
-        .or_else(|| {
-            row.run_id
-                .as_ref()
-                .and_then(|run_id| state.scheduler.run_row(run_id).ok())
-                .map(|run| run.workspace_id)
-        })
-        .ok_or_else(|| "company_worktree_workspace_missing".to_string())?;
-    let created = open_existing_worktree(state, worktree_id, before_task_id)
-        .ok_or_else(|| "company_worktree_missing".to_string())?;
-    let main_actor = state
-        .ensure_workspace(&workspace_id)
-        .await
-        .map_err(|error| error.as_str().to_string())?;
-    let session_id = row
-        .run_id
-        .as_ref()
-        .and_then(|run_id| state.scheduler.run_row(run_id).ok())
-        .and_then(|run| run.session_id);
-    let meta = windagent_workspace::ChangeSetMeta {
-        source: ChangeSource::Agent,
-        session_id,
-        turn_id: None,
-        tool_call_id: None,
-    };
-    let merged = merge_worktree_changes(state, &main_actor.workspace, &created, meta).await?;
-    Ok(merged.changeset.map(|changeset| changeset.id))
 }
 
 async fn checkpoint_id_of(
@@ -2501,7 +1387,12 @@ async fn git_worktree_inventory(
 /// no longer live become `leftover`. Dangling `creating` rows without a directory are dropped,
 /// and unregistered directories are listed as leftovers.
 pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
-    let rows = state.scheduler.store().list_worktrees().unwrap_or_default();
+    let rows = state
+        .scheduler
+        .store()
+        .runs()
+        .list_worktrees()
+        .unwrap_or_default();
     let inventory = git_worktree_inventory(state, &rows).await;
     let mut known_paths = HashSet::new();
     for row in &rows {
@@ -2518,9 +1409,13 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
                 continue;
             }
             if row.state == WorktreeState::Creating {
-                let _ = state.scheduler.store().delete_worktree(&row.worktree_id);
+                let _ = state
+                    .scheduler
+                    .store()
+                    .runs()
+                    .delete_worktree(&row.worktree_id);
             } else {
-                let _ = state.scheduler.store().update_worktree_state(
+                let _ = state.scheduler.store().runs().update_worktree_state(
                     &row.worktree_id,
                     WorktreeState::Discarded,
                     None,
@@ -2540,7 +1435,7 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
             Some(RunState::Running) => {}
             Some(RunState::NeedsApproval) if row.state == WorktreeState::Ready && registered => {}
             _ => {
-                let _ = state.scheduler.store().update_worktree_state(
+                let _ = state.scheduler.store().runs().update_worktree_state(
                     &row.worktree_id,
                     WorktreeState::Leftover,
                     None,
@@ -2567,6 +1462,7 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
                 || state
                     .scheduler
                     .store()
+                    .runs()
                     .get_worktree(&id)
                     .ok()
                     .flatten()
@@ -2574,17 +1470,21 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
             {
                 continue;
             }
-            let _ = state.scheduler.store().insert_worktree(&WorktreeRow {
-                worktree_id: id,
-                run_id: None,
-                workspace_id: None,
-                path: path.to_string_lossy().into_owned(),
-                base_head_sha: String::new(),
-                state: WorktreeState::Leftover,
-                changeset_id: None,
-                created_at_ms: now_ms(),
-                finished_at_ms: None,
-            });
+            let _ = state
+                .scheduler
+                .store()
+                .runs()
+                .insert_worktree(&WorktreeRow {
+                    worktree_id: id,
+                    run_id: None,
+                    workspace_id: None,
+                    path: path.to_string_lossy().into_owned(),
+                    base_head_sha: String::new(),
+                    state: WorktreeState::Leftover,
+                    changeset_id: None,
+                    created_at_ms: now_ms(),
+                    finished_at_ms: None,
+                });
         }
     }
 }
@@ -3089,7 +1989,6 @@ mod tests {
             schedule_id: ScheduleId::from("sched-1"),
             ctx: ctx(),
             approved_budget_identities: Vec::new(),
-            company: None,
         };
         let budget = budget_fixture();
         let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(
@@ -3125,39 +2024,5 @@ mod tests {
         .now_or_never()
         .expect("budget verdict resolves");
         assert_eq!(verdict, BackgroundVerdict::AutoAllow);
-    }
-
-    #[test]
-    fn review_output_ignores_maker_keyed_and_stale_artifacts() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let review_dir = root.join(".windagent/review");
-        std::fs::create_dir_all(&review_dir).unwrap();
-        let approved =
-            "{\"verdict\":\"approved\",\"criteria\":[],\"blocking\":[],\"non_blocking\":[]}";
-        // A maker-planted work-task-keyed artifact is never read.
-        std::fs::write(review_dir.join("work-1.json"), approved).unwrap();
-        let ignored = read_review_output(root, &CompanyTaskId::from("review-1"), 0);
-        assert!(ignored.is_empty());
-        let fallback = company::resolve_review_for_run(
-            None,
-            false,
-            &windagent_types::EmployeeId::from("reviewer"),
-            None,
-            &ignored,
-            10,
-        );
-        assert_eq!(
-            fallback.verdict,
-            windagent_company_api::ReviewVerdict::ChangesRequested
-        );
-
-        // A review-keyed artifact written before the review run started is stale.
-        std::fs::write(review_dir.join("review-1.json"), approved).unwrap();
-        let stale = read_review_output(root, &CompanyTaskId::from("review-1"), now_ms() + 60_000);
-        assert!(stale.is_empty());
-        // A review-keyed artifact written during the run is accepted.
-        let fresh = read_review_output(root, &CompanyTaskId::from("review-1"), 0);
-        assert!(fresh.contains("approved"));
     }
 }

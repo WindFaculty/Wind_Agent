@@ -2,7 +2,6 @@
 //! store; `company/eval/run` executes their cases sequentially as isolated
 //! background-style sessions and scores deterministic expectations.
 
-use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -14,7 +13,9 @@ use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, CompanyContext, Item, RunSpec,
     RunStatus, Session,
 };
-use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite, TaskKind};
+use windagent_company::employee::effective_mcp_servers;
+use windagent_company::suite::validate_relative_path;
+use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite};
 use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, Decision, PathFacts, Rules, Shell, classify, evaluate,
@@ -25,7 +26,7 @@ use windagent_run_api::PendingApproval;
 use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 use windagent_setting_api::{BackgroundSettings, HostSettings};
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
-use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64, WorkspaceId};
+use windagent_types::{RunState, WorkspaceId};
 use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,
 };
@@ -33,176 +34,12 @@ use windagent_workspace::{
 use super::executor::{
     GuardContext, InternalVerdict, budget_pending, delegate_contains, evaluate_background,
 };
-use super::{Scheduler, SchedulerError};
 use crate::base::Base;
 use crate::models::Models;
 use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
-
-// ---------------------------------------------------------------------------
-// Service helpers (pure validation + store wrappers)
-// ---------------------------------------------------------------------------
-
-fn validate_relative_path(value: &str) -> Result<(), String> {
-    if value.trim().is_empty() {
-        return Err("path must not be empty".to_string());
-    }
-    if value.trim() != value {
-        return Err(format!(
-            "path '{value}' must not have surrounding whitespace"
-        ));
-    }
-    let path = Path::new(value);
-    if path.is_absolute() {
-        return Err(format!("path '{value}' must be relative without '..'"));
-    }
-    for component in path.components() {
-        let Component::Normal(name) = component else {
-            return Err(format!("path '{value}' must be relative without '..'"));
-        };
-        let name = name
-            .to_str()
-            .ok_or_else(|| format!("path '{value}' is not valid UTF-8"))?;
-        // Win32 strips trailing dots/spaces, treats `:` as an alternate data
-        // stream separator and resolves device names; refuse all of them.
-        if name.is_empty()
-            || name.ends_with(['.', ' '])
-            || name.contains(':')
-            || name.chars().any(|ch| {
-                ch.is_control() || matches!(ch, '<' | '>' | '"' | '|' | '?' | '*' | '/' | '\\')
-            })
-            || windagent_platform::fs::is_device_name(name)
-        {
-            return Err(format!(
-                "path '{value}' contains an unsafe path component '{name}'"
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub fn validate_eval_suite(suite: &EvalSuite) -> Result<(), String> {
-    if suite.id.trim().is_empty() {
-        return Err("eval suite id must not be empty".to_string());
-    }
-    if suite.name.trim().is_empty() {
-        return Err("eval suite name must not be empty".to_string());
-    }
-    let mut ids = HashSet::new();
-    for case in &suite.cases {
-        if case.id.trim().is_empty() {
-            return Err("eval case id must not be empty".to_string());
-        }
-        if !ids.insert(case.id.as_str()) {
-            return Err(format!("duplicate eval case id {}", case.id));
-        }
-        if case.prompt.trim().is_empty() {
-            return Err(format!("eval case {} prompt must not be empty", case.id));
-        }
-        if let Some(fixture) = &case.fixture {
-            validate_relative_path(fixture)
-                .map_err(|error| format!("eval case {} fixture: {error}", case.id))?;
-        }
-        if case
-            .expect
-            .must_pass_tests
-            .iter()
-            .any(|command| command.trim().is_empty())
-        {
-            return Err(format!("eval case {} has an empty test command", case.id));
-        }
-        for path in &case.expect.must_touch {
-            validate_relative_path(path)
-                .map_err(|error| format!("eval case {} must_touch: {error}", case.id))?;
-        }
-        for tool in &case.expect.forbidden_tools {
-            let trimmed = tool.trim();
-            if trimmed.is_empty() {
-                return Err(format!("eval case {} has an empty forbidden tool", case.id));
-            }
-            if trimmed.chars().any(char::is_whitespace) {
-                return Err(format!(
-                    "eval case {} forbidden tool '{tool}' must not contain whitespace",
-                    case.id
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn normalize_eval_suite(suite: &EvalSuite) -> EvalSuite {
-    let mut normalized = suite.clone();
-    for case in &mut normalized.cases {
-        for tool in &mut case.expect.forbidden_tools {
-            *tool = tool.trim().to_string();
-        }
-    }
-    normalized
-}
-
-impl Scheduler {
-    pub fn eval_upsert_suite(&self, suite: &EvalSuite) -> Result<EvalSuite, SchedulerError> {
-        let normalized = normalize_eval_suite(suite);
-        validate_eval_suite(&normalized).map_err(SchedulerError::InvalidParams)?;
-        self.store
-            .upsert_eval_suite(&normalized, self.clock.wall_ms())?;
-        Ok(normalized)
-    }
-
-    pub fn eval_suite(&self, id: &str) -> Result<Option<EvalSuite>, SchedulerError> {
-        Ok(self.store.get_eval_suite(id)?)
-    }
-
-    pub fn eval_get_run(&self, id: &str) -> Result<Option<EvalRun>, SchedulerError> {
-        Ok(self.store.get_eval_run(id)?)
-    }
-
-    /// Creates the durable `running` eval-run row. The handler spawns
-    /// [`execute_eval`] right after this returns.
-    pub fn eval_start_run(
-        &self,
-        suite: &EvalSuite,
-        employee_id: &EmployeeId,
-        skill_version: Option<String>,
-    ) -> Result<EvalRun, SchedulerError> {
-        if let Some(version) = &skill_version
-            && version.trim().is_empty()
-        {
-            return Err(SchedulerError::InvalidParams(
-                "skill_version must not be empty".to_string(),
-            ));
-        }
-        let employee = self
-            .store
-            .get_employee(employee_id)?
-            .ok_or(SchedulerError::NotFound)?;
-        let model_ref = super::company::pick_model(&employee.model_policy, TaskKind::Work, None)
-            .unwrap_or_else(ModelRef::auto);
-        let now = u64::try_from(self.clock.wall_ms().max(0)).unwrap_or(0);
-        let run = EvalRun {
-            id: format!("eval-{}", uuid::Uuid::new_v4()),
-            suite_id: suite.id.clone(),
-            skill_version,
-            employee_id: employee_id.clone(),
-            model_ref,
-            state: RunState::Running,
-            case_ids: suite.cases.iter().map(|case| case.id.clone()).collect(),
-            results: Vec::new(),
-            spent_usd: "0".to_string(),
-            notes: String::new(),
-            created_ms: SafeU64::saturating(now),
-        };
-        self.store.insert_eval_run(&run)?;
-        Ok(run)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Runner
-// ---------------------------------------------------------------------------
 
 struct CaseOutcome {
     result: EvalResult,
@@ -215,7 +52,7 @@ struct CaseOutcome {
 /// `spend_scope` flows through the normal gateway path) and the background
 /// per-run caps. No network or VM is required beyond the session's model.
 pub(crate) async fn execute_eval(state: Arc<Schedules>, run_id: String) {
-    let store = &state.work;
+    let store = state.work.company();
     let Ok(Some(mut run)) = store.get_eval_run(&run_id) else {
         return;
     };
@@ -305,7 +142,7 @@ fn finish_failed(state: &crate::sessions::Sessions, run: &mut EvalRun, message: 
     run.state = RunState::Failed;
     run.notes = message.to_string();
     run.spent_usd = "0".to_string();
-    if let Err(error) = state.work.save_eval_run(run) {
+    if let Err(error) = state.work.company().save_eval_run(run) {
         state.log.log(
             "eval_run_save_failed",
             json!({ "run_id": run.id, "error": error.to_string() }),
@@ -567,11 +404,10 @@ async fn run_case_inner(
     };
     let session_id = actor.session.id().clone();
     state.register_session(Arc::clone(&actor));
-    let effective_mcp_servers =
-        super::company::effective_company_mcp_servers(&employee.mcp_servers, settings);
+    let mcp_servers = effective_mcp_servers(&employee.mcp_servers, settings.mcp_servers.as_deref());
     let guard_ctx = GuardContext {
         delegate_agents: Vec::new(),
-        mcp_servers: effective_mcp_servers,
+        mcp_servers,
         preapproved_keys: Vec::new(),
         workspace_root: CanonicalPath::new(&workspace.display_root().to_string_lossy()),
     };
@@ -1058,61 +894,14 @@ impl BackgroundGuard for EvalGuard {
 #[cfg(test)]
 mod tests {
     use futures_util::FutureExt as _;
-    use windagent_company_api::{EvalCase, EvalExpectation, EvalSuite};
+
     use windagent_gateway_api::{BudgetPeriod, BudgetScope};
     use windagent_policy_api::PermissionCategory;
-    use windagent_types::WorkspaceId;
 
     use super::*;
-    use crate::work::WorkStore;
-
-    fn case(id: &str) -> EvalCase {
-        EvalCase {
-            id: id.to_string(),
-            prompt: "do the thing".to_string(),
-            fixture: Some("fixtures/base".to_string()),
-            expect: EvalExpectation {
-                must_pass_tests: vec!["exit 0".to_string()],
-                must_touch: vec!["out.txt".to_string()],
-                forbidden_tools: vec!["run_command".to_string()],
-                rubric: None,
-            },
-        }
-    }
-
-    fn suite() -> EvalSuite {
-        EvalSuite {
-            id: "suite-1".to_string(),
-            name: "Smoke".to_string(),
-            workspace_id: WorkspaceId::from("ws-1"),
-            cases: vec![case("c1")],
-        }
-    }
 
     #[test]
-    fn validate_eval_suite_rejects_bad_paths_duplicates_and_empty_commands() {
-        assert!(validate_eval_suite(&suite()).is_ok());
-
-        let mut duplicate = suite();
-        duplicate.cases.push(case("c1"));
-        assert!(validate_eval_suite(&duplicate).is_err());
-
-        let mut traversal = suite();
-        traversal.cases[0].fixture = Some("../outside".to_string());
-        assert!(validate_eval_suite(&traversal).is_err());
-
-        let mut absolute = suite();
-        absolute.cases[0].fixture = Some(r"C:\absolute".to_string());
-        assert!(validate_eval_suite(&absolute).is_err());
-
-        let mut empty_command = suite();
-        empty_command.cases[0].expect.must_pass_tests = vec!["  ".to_string()];
-        assert!(validate_eval_suite(&empty_command).is_err());
-
-        let mut touch_traversal = suite();
-        touch_traversal.cases[0].expect.must_touch = vec!["a/../../b".to_string()];
-        assert!(validate_eval_suite(&touch_traversal).is_err());
-
+    fn touched_paths_compare_in_one_form() {
         assert_eq!(normalize_touch_path("./a\\b.txt"), "a/b.txt");
     }
 
@@ -1155,56 +944,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_relative_path_rejects_win32_normalized_forms() {
-        for bad in [
-            "a/..",
-            "../outside",
-            "foo.",
-            "dir/foo.",
-            "foo ",
-            "dir/foo ",
-            "c:x",
-            "a:b",
-            r"\\?\C:\x",
-            r"\\?\x",
-            "CON",
-            "dir/NUL.txt",
-        ] {
-            assert!(validate_relative_path(bad).is_err(), "{bad}");
-        }
-        for good in ["fixtures/base", "a/b.txt", ".hidden"] {
-            assert!(validate_relative_path(good).is_ok(), "{good}");
-        }
-    }
-
-    #[test]
-    fn forbidden_tools_are_trimmed_reject_inner_whitespace_and_compared_trimmed() {
-        let mut spaced = suite();
-        spaced.cases[0].expect.forbidden_tools = vec!["  run_command  ".to_string()];
-        validate_eval_suite(&spaced).unwrap();
-
-        let dir = tempfile::tempdir().unwrap();
-        let scheduler = Scheduler::open(
-            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(windagent_clock::SystemClock::new()),
-            windagent_events::Events::default(),
-        )
-        .unwrap();
-        let saved = scheduler.eval_upsert_suite(&spaced).unwrap();
-        assert_eq!(
-            saved.cases[0].expect.forbidden_tools,
-            vec!["run_command".to_string()]
-        );
-        let stored = scheduler.eval_suite("suite-1").unwrap().unwrap();
-        assert_eq!(
-            stored.cases[0].expect.forbidden_tools,
-            vec!["run_command".to_string()]
-        );
-
-        let mut inner = suite();
-        inner.cases[0].expect.forbidden_tools = vec!["run command".to_string()];
-        assert!(validate_eval_suite(&inner).is_err());
-
+    fn a_forbidden_tool_is_found_whatever_the_spaces() {
         assert!(forbidden_tool_called(
             &[" run_command ".to_string()],
             "  run_command  "
@@ -1237,36 +977,8 @@ mod tests {
     }
 
     #[test]
-    fn startup_reconciles_running_eval_runs_and_removes_case_dirs() {
+    fn startup_removes_the_directories_of_cases_only() {
         let dir = tempfile::tempdir().unwrap();
-        let store_path = dir.path().join("schedules.sqlite");
-        let run = EvalRun {
-            id: "eval-left".to_string(),
-            suite_id: "suite-1".to_string(),
-            skill_version: None,
-            employee_id: EmployeeId::from("emp-1"),
-            model_ref: ModelRef::auto(),
-            state: RunState::Running,
-            case_ids: vec!["c1".to_string()],
-            results: Vec::new(),
-            spent_usd: "0".to_string(),
-            notes: String::new(),
-            created_ms: SafeU64::new(1),
-        };
-        {
-            let store = WorkStore::open(&store_path).unwrap();
-            store.insert_eval_run(&run).unwrap();
-        }
-        let scheduler = Scheduler::open(
-            Arc::new(crate::work::WorkStore::open(&store_path).unwrap()),
-            Arc::new(windagent_clock::SystemClock::new()),
-            windagent_events::Events::default(),
-        )
-        .unwrap();
-        let loaded = scheduler.eval_get_run("eval-left").unwrap().unwrap();
-        assert_eq!(loaded.state, RunState::Failed);
-        assert_eq!(loaded.notes, "host stopped");
-
         let profile_root = ProfileRoot::new(dir.path().join("profile"));
         let worktrees = profile_root.root().join("worktrees");
         let case_dir = worktrees.join("eval-left-case-0");

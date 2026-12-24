@@ -49,6 +49,7 @@ pub(super) fn validate_worktree_resume(
     };
     let Some(row) = state
         .work
+        .runs()
         .get_worktree(&worktree_id)
         .map_err(|error| LifecycleError {
             code: Box::new(ErrorCode::Internal),

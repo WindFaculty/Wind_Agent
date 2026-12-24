@@ -1,27 +1,23 @@
 //! Orchestration core (DOC-AUTO-005 · TASK-ORCH-003): runs, tasks,
-//! dispatches, workers, messages, deliveries, gates and receipts live in the
-//! work database (`crate::work::orchestration`).
+//! dispatches, workers, messages, deliveries, gates and receipts live in
+//! `windagent-orchestration`; here is what makes them run.
 
 pub mod approvals;
 pub mod bridge;
-pub mod commands;
 pub(crate) mod company;
 pub mod control;
 pub mod events;
-pub mod lifecycle;
 pub mod limits;
-pub mod mailbox;
 pub mod mcp_server;
 pub mod orch_view;
-pub(crate) mod outcome;
 pub mod service;
-pub mod tokens;
 pub mod wake;
-pub mod worker_log;
 pub mod workers;
 
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
+
+pub use windagent_orchestration::{commands, lifecycle, mailbox, outcome, tokens, worker_log};
 
 use crate::runs::Runs;
 

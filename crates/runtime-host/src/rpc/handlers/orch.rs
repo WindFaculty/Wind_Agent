@@ -35,7 +35,7 @@ use crate::orchestration::lifecycle::{
 };
 use crate::orchestration::mailbox::run_mailbox;
 use crate::rpc::{DetailedFuture, Router};
-use crate::work::orchestration::touch_orch_run_row;
+use windagent_orchestration::store::touch_orch_run_row;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_RUN_LIST, "orch", |ctx, params| {
@@ -420,7 +420,7 @@ fn trigger_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchTriggerListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger list params"))?;
         let state = ctx.state();
-        let result = crate::scheduler::trigger::list(state).map_err(trigger_error)?;
+        let result = state.triggers.list().map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -430,9 +430,7 @@ fn trigger_upsert(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerUpsertParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger upsert params"))?;
         let state = ctx.state();
-        let result = crate::scheduler::trigger::upsert(state, params)
-            .await
-            .map_err(trigger_error)?;
+        let result = state.triggers.upsert(params).await.map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -442,8 +440,10 @@ fn trigger_remove(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerRemoveParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger remove params"))?;
         let state = ctx.state();
-        let result =
-            crate::scheduler::trigger::remove(state, &params.trigger_id).map_err(trigger_error)?;
+        let result = state
+            .triggers
+            .remove(&params.trigger_id)
+            .map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -453,13 +453,9 @@ fn trigger_poll(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerPollParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger poll params"))?;
         let state = ctx.state();
-        if !state.settings_snapshot().effective_triggers_enabled() {
-            return Err(detailed_error(
-                ErrorCode::PolicyDenied,
-                "triggers đang tắt (orchestration.triggers.enabled=false)",
-            ));
-        }
-        let result = crate::scheduler::trigger::poll(state, &params.trigger_id)
+        let result = state
+            .triggers
+            .poll(&params.trigger_id)
             .await
             .map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
@@ -478,12 +474,14 @@ fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchAttentionListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
         let state = ctx.state();
-        let items =
-            crate::work::attention::list(&state.work, crate::work::attention::MAX_ATTENTION_ITEMS)
-                .map_err(|code| {
-                    let message = format!("attention list failed: {}", code.as_str());
-                    detailed_error(code, message)
-                })?;
+        let items = windagent_orchestration::attention::list(
+            &state.work,
+            windagent_orchestration::attention::MAX_ATTENTION_ITEMS,
+        )
+        .map_err(|code| {
+            let message = format!("attention list failed: {}", code.as_str());
+            detailed_error(code, message)
+        })?;
         to_value(OrchAttentionListResult { items })
             .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention list"))
     })
@@ -496,10 +494,12 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
             .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
         let state = ctx.state();
         let dismissed_ms =
-            crate::work::attention::dismiss(&state.work, &params.item_id).map_err(|code| {
-                let message = format!("attention dismiss failed: {}", code.as_str());
-                detailed_error(code, message)
-            })?;
+            windagent_orchestration::attention::dismiss(&state.work, &params.item_id).map_err(
+                |code| {
+                    let message = format!("attention dismiss failed: {}", code.as_str());
+                    detailed_error(code, message)
+                },
+            )?;
         to_value(OrchAttentionDismissResult {
             item_id: params.item_id,
             dismissed_ms,
@@ -508,21 +508,8 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     })
 }
 
-fn trigger_error(error: String) -> RpcError {
-    let (code_name, message) = match error.split_once(": ") {
-        Some((code, message)) => (code, message.to_string()),
-        None => ("internal", error),
-    };
-    let code = match code_name {
-        "invalid_params" => ErrorCode::InvalidParams,
-        "not_found" => ErrorCode::NotFound,
-        "policy_denied" => ErrorCode::PolicyDenied,
-        "lifecycle_conflict" => ErrorCode::LifecycleConflict,
-        "request_conflict" => ErrorCode::RequestConflict,
-        "stale_dispatch" => ErrorCode::StaleDispatch,
-        _ => ErrorCode::Internal,
-    };
-    detailed_error(code, message)
+fn trigger_error(error: windagent_types::Failure) -> RpcError {
+    detailed_error(error.code, error.message)
 }
 
 #[cfg(test)]

@@ -8,19 +8,19 @@ mod common;
 
 use std::fs;
 
+use common::company::seed_task;
 use common::{HostProcess, ProfileFixture, error_code};
 use serde_json::{Value, json};
 use windagent_company_api::{
-    AutonomyLevel, CompanyTask, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile,
-    Goal, GoalState, ModelPolicy, TaskKind, TaskState,
+    AutonomyLevel, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile, ModelPolicy,
+    TaskKind, TaskState,
 };
 use windagent_runtime_host::work::WorkStore;
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
 use windagent_store::ProfileRoot;
 use windagent_text::sha256_hex;
 use windagent_types::{
-    CompanyTaskId, DepartmentId, EmployeeId, GoalId, RunId, RunState, SafeU64, ScheduleId,
-    WorkspaceId,
+    DepartmentId, EmployeeId, RunId, RunState, SafeU64, ScheduleId, WorkspaceId,
 };
 use windagent_vm_api::SessionExecution;
 
@@ -106,31 +106,6 @@ fn routine(employee_id: &str) -> Schedule {
     }
 }
 
-fn task(id: &str, state: TaskState) -> CompanyTask {
-    CompanyTask {
-        id: CompanyTaskId::from(id),
-        project_id: None,
-        goal_id: GoalId::from("goal-1"),
-        parent_id: None,
-        kind: TaskKind::Work,
-        title: format!("Task {id}"),
-        brief: "brief".to_string(),
-        acceptance: vec!["done".to_string()],
-        assignee: None,
-        department_id: None,
-        state,
-        depends_on: Vec::new(),
-        checkout: None,
-        review_of: None,
-        worktree_id: None,
-        changeset_id: None,
-        review: None,
-        attempt: SafeU64::new(0),
-        created_ms: SafeU64::new(1),
-        updated_ms: SafeU64::new(1),
-    }
-}
-
 fn write_bundle(profile: &ProfileFixture) -> std::path::PathBuf {
     let catalog = ProfileRoot::new(profile.root().to_path_buf()).catalog_dir();
     let dir = catalog.join("teams").join(TEAM_KEY);
@@ -187,28 +162,11 @@ fn spawn_host(profile: &ProfileFixture) -> HostProcess {
     host
 }
 
-/// PH22: enables company.orchestration_core, running the one-way migration
-/// over the fixtures seeded so far.
-fn enable_core(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    let object = settings.as_object_mut().expect("settings object");
-    let company = object
-        .entry("company".to_string())
-        .or_insert_with(|| json!({}));
-    company["enabled"] = json!(true);
-    company["orchestration_core"] = json!(true);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
-fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
+#[test]
+fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
     let profile = ProfileFixture::new();
     write_bundle(&profile);
     let mut host = spawn_host(&profile);
-    let _ws_dir = tempfile::tempdir().expect("workspace temp");
-    if core {
-        host.open_workspace(_ws_dir.path());
-    }
 
     let listed = host.request("company/team/list", json!({}));
     assert!(listed.get("error").is_none(), "{listed}");
@@ -296,32 +254,10 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
     let saved_settings = host.request("settings/update", json!({ "settings": updated }));
     assert!(saved_settings.get("error").is_none(), "{saved_settings}");
 
-    // Seed two tasks and a company/legacy-marker/plain run mix.
+    // Two tasks, one run of the company and one that is not.
     let store = store_for(&profile);
-    store
-        .insert_task(&task("task-ready", TaskState::Ready))
-        .unwrap();
-    store
-        .insert_task(&task("task-active", TaskState::InProgress))
-        .unwrap();
-    if core {
-        if store.get_goal(&GoalId::from("goal-1")).unwrap().is_none() {
-            store
-                .insert_goal(&Goal {
-                    id: GoalId::from("goal-1"),
-                    parent_id: None,
-                    title: "Goal".to_string(),
-                    statement: "Statement".to_string(),
-                    done_criteria: Vec::new(),
-                    owner: "owner".to_string(),
-                    state: GoalState::Active,
-                    created_ms: SafeU64::new(1),
-                    updated_ms: SafeU64::new(1),
-                })
-                .unwrap();
-        }
-        enable_core(&mut host);
-    }
+    seed_task(&store, "task-ready", TaskState::Ready, None);
+    seed_task(&store, "task-active", TaskState::InProgress, None);
     let schedule = store
         .schedules()
         .list(None)
@@ -332,19 +268,13 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
     let mut company_run =
         windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-company"), 1_000, false, 1));
     company_run.state = RunState::Done;
-    store.insert_run(&company_run).unwrap();
-    let mut marker_run =
-        windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-marker"), 1_000, false, 2));
-    marker_run.schedule_id = ScheduleId::from("other-schedule");
-    marker_run.prompt = "COMPANY_EMPLOYEE:emp-2\nlegacy".to_string();
-    marker_run.state = RunState::Queued;
-    store.insert_run(&marker_run).unwrap();
+    store.runs().insert_run(&company_run).unwrap();
     let mut plain_run =
         windagent_run::RunRow::from(&schedule.new_run(RunId::from("run-plain"), 1_000, false, 3));
     plain_run.schedule_id = ScheduleId::from("other-schedule");
     plain_run.prompt = "plain".to_string();
     plain_run.state = RunState::Failed;
-    store.insert_run(&plain_run).unwrap();
+    store.runs().insert_run(&plain_run).unwrap();
 
     let summary = host.request("company/summary", json!({}));
     assert!(summary.get("error").is_none(), "{summary}");
@@ -352,7 +282,6 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
     assert_eq!(summary["tasks_by_state"]["ready"], 1, "{summary}");
     assert_eq!(summary["tasks_by_state"]["in_progress"], 1, "{summary}");
     assert_eq!(summary["runs_by_state"]["done"], 1, "{summary}");
-    assert_eq!(summary["runs_by_state"]["queued"], 1, "{summary}");
     assert_eq!(summary["runs_by_state"]["failed"], Value::Null, "{summary}");
     assert_eq!(summary["employees_total"], 2);
     assert_eq!(summary["employees_enabled"], 2);
@@ -401,16 +330,14 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core: bool) {
     assert_eq!(host.shutdown().code(), Some(0));
 }
 
-fn catalog_install_refuses_tampered_manifest_with_zero_rows_mode(core: bool) {
+#[test]
+fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
     let profile = ProfileFixture::new();
     let dir = write_bundle(&profile);
     let mut employees = fs::read(dir.join("employees.json")).unwrap();
     employees.push(b'\n');
     fs::write(dir.join("employees.json"), employees).unwrap();
     let mut host = spawn_host(&profile);
-    if core {
-        enable_core(&mut host);
-    }
 
     let refused = host.request(
         "company/team/install",
@@ -435,18 +362,4 @@ fn catalog_install_refuses_tampered_manifest_with_zero_rows_mode(core: bool) {
     assert_eq!(summary["result"]["summary"]["employees_total"], 0);
 
     assert_eq!(host.shutdown().code(), Some(0));
-}
-
-#[test]
-fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
-    for core in [false, true] {
-        catalog_install_connectors_summary_and_uninstall_over_rpc_mode(core);
-    }
-}
-
-#[test]
-fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
-    for core in [false, true] {
-        catalog_install_refuses_tampered_manifest_with_zero_rows_mode(core);
-    }
 }

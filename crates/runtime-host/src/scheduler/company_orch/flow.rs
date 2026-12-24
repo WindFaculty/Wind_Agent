@@ -1,60 +1,57 @@
-//! PH22 company tier on the orchestration core: host-driven dispatch of
-//! company heartbeat runs, post-dispatch hooks (CEO plan, review gate),
-//! company RPC projections, pause/approval helpers.
+//! Company work on orchestration: starting a goal, handing ready tasks to
+//! workers, and what follows when a worker is done.
+//!
+//! The rules (who may take a task, what a plan or a verdict leads to) belong
+//! to `windagent-company`; here they meet worktrees, sessions and dispatches.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use rusqlite::params;
+use rusqlite::{Connection, Transaction, params};
 use serde_json::json;
 use windagent_agent::company_review::{
     CompanyReviewService, ReviewOutcome as SubmissionOutcome, SubmittedReview,
 };
+use windagent_company::review::ReviewDecision;
+use windagent_company::store::tasks::{self, CompanyRunRow, CompanyTaskMeta};
+use windagent_company::submission::{self, Submitter};
+use windagent_company::{files, goal, heartbeat, plan, review};
 use windagent_company_api::{
-    CompanySettings, CompanyStartParams, CompanyTask, Goal, Project, ProjectState, ReviewVerdict,
-    TaskCheckout, TaskKind, TaskReview, TaskState,
+    CompanySettings, CompanyStartParams, CompanyTask, EmployeeProfile, Goal, TaskCheckout,
+    TaskKind, TaskReview, TaskState,
 };
 use windagent_gateway_api::Budget;
-use windagent_orchestration_api::{
-    OrchDispatch, OrchOutcome, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
+use windagent_orchestration::store::{
+    claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
+    finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
+    new_orch_run_id, new_orch_task_id, release_company_review_claim,
 };
-use windagent_run_api::{ApprovalEntry, RunIsolation};
-use windagent_schedule_api::{Schedule, ScheduleTrigger, SessionReuse};
+use windagent_orchestration_api::{OrchDispatch, OrchOutcome, OrchRun, OrchTask, OrchTaskState};
+use windagent_run::RunRow;
+use windagent_run_api::ApprovalEntry;
+use windagent_schedule_api::Schedule;
 use windagent_scm_api::WorktreeState;
 use windagent_session_api::SessionMode;
+use windagent_setting_api::HostSettings;
 use windagent_store::eventlog::now_ms;
 use windagent_types::{
-    CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelRef, OrchDispatchId, OrchRunId,
+    CompanyTaskId, EmployeeId, ErrorCode, Failure, GoalId, ModelRef, OrchDispatchId, OrchRunId,
     OrchTaskId, ProjectId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
 };
 
-use super::profile::{
-    agent_for_employee, company_context_for_task, profile_from_employee, prompt_for_task,
-    worker_profile_for,
-};
-use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
+use super::artifacts::{merge_company_worktree, write_review_diff};
+use super::profile::worker_profile;
 use crate::orchestration::commands::{self, WorkerSpec};
-use crate::orchestration::company::CompanyWorkerProfile;
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
 use crate::runs::approvals::emit_approvals_changed;
 use crate::runs::worktrees::discard_worktree_by_id;
 use crate::scheduler::Schedules;
-use crate::scheduler::company::{self, ReviewDecision};
-use crate::scheduler::executor::{
-    merge_company_worktree, read_ceo_plan, read_review_output, write_review_diff,
-};
-use crate::sessions::SessionActor;
-use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
-use crate::work::orchestration::{
-    claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
-    finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
-    new_orch_run_id, new_orch_task_id, release_company_review_claim,
-};
-use crate::work::{StoreError, WorkStore};
-use windagent_run::RunRow;
+use crate::sessions::{SessionActor, Sessions};
+use crate::vm::Machines;
+use crate::work::{StoreError, StoreResult, WorkStore};
 
 fn now_i64() -> i64 {
     now_ms().max(0)
@@ -66,6 +63,81 @@ fn now_safe() -> SafeU64 {
 
 fn store_msg(error: StoreError) -> String {
     error.to_string()
+}
+
+fn internal(error: impl std::fmt::Display) -> Failure {
+    Failure::new(ErrorCode::Internal, error.to_string())
+}
+
+/// Runs `work` in one transaction; an error leaves nothing behind.
+fn in_tx<T>(
+    store: &WorkStore,
+    work: impl FnOnce(&Transaction<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    store
+        .with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let outcome = work(&tx);
+            if outcome.is_ok() {
+                tx.commit()?;
+            }
+            Ok(outcome)
+        })
+        .map_err(store_msg)?
+}
+
+/// Stores the new state of a company task. The caller has nothing better to do
+/// when that fails than to say so.
+fn mark(state: &Sessions, task: &mut CompanyTaskMeta, next: TaskState, now: i64) {
+    let stored = state
+        .work
+        .with_conn(|conn| tasks::set_state(conn, task, next, now));
+    note_failure(state, task, stored);
+}
+
+/// Ends a task that cannot go on, for the company and for orchestration.
+fn fail(state: &Sessions, task: &mut CompanyTaskMeta, reason: &str, now: i64) {
+    let stored = state.work.with_conn(|conn| {
+        set_orch_task_state(
+            conn,
+            &task.orch_id(),
+            OrchTaskState::Failed,
+            Some(reason),
+            now,
+        )?;
+        tasks::set_state(conn, task, TaskState::Failed, now)
+    });
+    note_failure(state, task, stored);
+}
+
+fn note_failure(state: &Sessions, task: &CompanyTaskMeta, stored: StoreResult<()>) {
+    if let Err(error) = stored {
+        state.log.log(
+            "company_task_update_failed",
+            json!({ "company_task_id": task.company_task_id, "error": error.to_string() }),
+        );
+    }
+}
+
+/// Keeps the worktree of a failed task for the owner to look at.
+fn leave_worktree(store: &WorkStore, worktree_id: Option<&str>, now: i64) {
+    if let Some(worktree_id) = worktree_id {
+        let _ = store.runs().update_worktree_state(
+            worktree_id,
+            WorktreeState::Leftover,
+            None,
+            Some(now),
+        );
+    }
+}
+
+/// Removes the worktree of a task and forgets it.
+async fn drop_worktree(state: &Machines, task: &mut CompanyTaskMeta) {
+    if let Some(worktree_id) = task.worktree_id.take() {
+        let _ = discard_worktree_by_id(state, &worktree_id).await;
+        let stored = state.work.with_conn(|conn| tasks::update_meta(conn, task));
+        note_failure(state, task, stored);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +166,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Resul
     let _guard = state.company_lock.lock().await;
     let rows = state
         .work
-        .with_conn(company_runs::list_company_runs)
+        .with_conn(tasks::list_company_runs)
         .map_err(store_msg)?;
     for row in rows {
         let run_id = OrchRunId::new(row.run_id.clone());
@@ -151,213 +223,50 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Resul
 }
 
 // ---------------------------------------------------------------------------
-// Company start (core path)
+// Company start
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn company_start_core(
+/// Creates the goal with its plan task and one schedule for each employee; an
+/// empty company gets the demo people first.
+pub(crate) async fn company_start(
     state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
     params: &CompanyStartParams,
     budgets: &[Budget],
     company: Option<&CompanySettings>,
-) -> Result<GoalId, String> {
+) -> Result<GoalId, Failure> {
+    goal::validate_start(&params.goal_title, &params.goal_statement, budgets, company)
+        .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
     let scheduler = &state.scheduler;
-    company::validate_company_start(&params.goal_title, &params.goal_statement, budgets, company)
-        .map_err(|message| format!("invalid_params: {message}"))?;
     let store = scheduler.store();
     let now = now_i64();
-    let now_u64 = u64::try_from(now).unwrap_or(0);
-    let stored_departments = store.list_departments().map_err(store_msg)?;
-    let stored_employees = store.list_employees().map_err(store_msg)?;
-    let employees = if stored_departments.is_empty() && stored_employees.is_empty() {
-        let mut departments: Vec<windagent_company_api::Department> = Vec::new();
-        for department in company::demo_departments() {
-            let validated = company::validated_department(&department, &departments)
-                .map_err(|message| format!("invalid_params: {message}"))?;
-            store.upsert_department(&validated).map_err(store_msg)?;
-            departments.push(validated);
-        }
-        let demo = company::demo_employees(now);
-        let mut seeded = Vec::new();
-        for employee in &demo {
-            company::validate_employee(employee, &departments, &seeded, &[], &[], &[])
-                .map_err(|message| format!("invalid_params: {message}"))?;
-            store.upsert_employee(employee).map_err(store_msg)?;
-            seeded.push(employee.clone());
-        }
-        demo
-    } else {
-        stored_employees
-    };
-    let goal_id = GoalId::new(format!("goal-{}", uuid::Uuid::new_v4()));
-    let stamp = SafeU64::saturating(now_u64);
-    store
-        .insert_goal(&Goal {
-            id: goal_id.clone(),
-            parent_id: None,
-            title: params.goal_title.clone(),
-            statement: params.goal_statement.clone(),
-            done_criteria: vec![params.goal_statement.clone()],
-            owner: "owner".to_string(),
-            state: windagent_company_api::GoalState::Active,
-            created_ms: stamp,
-            updated_ms: stamp,
-        })
-        .map_err(store_msg)?;
-    let project_id = ProjectId::new(format!("project-{}", goal_id.as_str()));
-    store
-        .upsert_project(&Project {
-            id: project_id.clone(),
-            goal_id: goal_id.clone(),
-            name: params.goal_title.clone(),
-            instructions_path: String::new(),
-            state: ProjectState::Active,
-        })
-        .map_err(store_msg)?;
-    let run_id = new_orch_run_id();
-    let orch_task_id = new_orch_task_id();
-    let company_task_id = new_company_task_id();
-    let run = OrchRun {
-        id: run_id.clone(),
-        objective: format!("{}\n{}", params.goal_title, params.goal_statement),
-        coordinator_session_id: SessionId::new(format!("company-pending-{}", goal_id.as_str())),
-        created_ms: stamp,
-        updated_ms: stamp,
-    };
-    store.insert_orch_run(&run).map_err(store_msg)?;
-    let task_title = format!("Plan: {}", params.goal_title);
-    let task_brief = params.goal_statement.clone();
-    let acceptance = vec!["A valid plan with at least one task was produced".to_string()];
-    let orch_task = OrchTask {
-        id: orch_task_id.clone(),
-        run_id: run_id.clone(),
-        parent_id: None,
-        kind: OrchTaskKind::Synthesis,
-        title: task_title.clone(),
-        spec: task_brief.clone(),
-        deps: Vec::new(),
-        state: OrchTaskState::Ready,
-        result: None,
-        note: None,
-        attempt: SafeU64::new(0),
-        created_ms: stamp,
-        updated_ms: stamp,
-    };
-    let meta = CompanyTaskMeta {
-        orch_task_id: orch_task_id.as_str().to_string(),
-        company_task_id: company_task_id.as_str().to_string(),
-        run_id: run_id.as_str().to_string(),
-        goal_id: goal_id.as_str().to_string(),
-        project_id: Some(project_id.as_str().to_string()),
-        parent_company_task_id: None,
-        kind: TaskKind::Synthesis,
-        assignee: Some("ceo".to_string()),
-        department_id: Some("exec".to_string()),
-        title: task_title,
-        brief: task_brief,
-        acceptance,
-        company_deps: Vec::new(),
-        review_of_company_task_id: None,
-        company_state: "ready".to_string(),
-        review: None,
-        resolved_model: None,
-        worktree_id: None,
-        changeset_id: None,
-        checkout: None,
-        attempt: 0,
-        is_current: true,
-        created_ms: now,
-        updated_ms: now,
-    };
-    store
-        .with_conn(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            company_runs::insert_company_run(
-                &tx,
-                &CompanyRunRow {
-                    goal_id: goal_id.as_str().to_string(),
-                    run_id: run_id.as_str().to_string(),
-                    workspace_id: workspace_id.as_str().to_string(),
-                    project_id: Some(project_id.as_str().to_string()),
-                    created_ms: now,
-                },
-            )?;
-            insert_orch_task_row(&tx, &orch_task)?;
-            company_runs::insert_meta(&tx, &meta)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .map_err(store_msg)?;
+    let stamp = now_safe();
+    let employees = scheduler.company.staffed()?;
+    let (goal_id, project_id) = scheduler
+        .company
+        .add_goal(&params.goal_title, &params.goal_statement)?;
+    let goal = store
+        .company()
+        .get_goal(&goal_id)
+        .map_err(internal)?
+        .ok_or_else(|| internal("the new goal is gone"))?;
+    start_run(store, &goal, &project_id, workspace_id, now).map_err(internal)?;
 
-    // Idempotent employee schedules (same shape as the legacy path): they act
-    // as heartbeat ticks that dispatch ready orchestration tasks.
-    let existing_ids: BTreeMap<String, ScheduleId> = store
+    let existing: BTreeMap<EmployeeId, ScheduleId> = store
         .schedules()
         .list(None)
-        .map_err(store_msg)?
+        .map_err(internal)?
         .into_iter()
-        .filter_map(|schedule| {
-            schedule
-                .employee_id
-                .as_ref()
-                .map(|id| id.as_str().to_string())
-                .or_else(|| company::parse_employee_marker(&schedule.prompt).map(|(id, _)| id))
-                .map(|employee_id| (employee_id, schedule.id.clone()))
-        })
+        .filter_map(|schedule| Some((schedule.employee_id?, schedule.id)))
         .collect();
     for employee in &employees {
-        let (trigger, prompt, mode) = if employee.id.as_str() == "ceo" {
-            (
-                ScheduleTrigger::At { at_ms: stamp },
-                "Plan the goal in your company context.".to_string(),
-                SessionMode::Plan,
-            )
-        } else {
-            (
-                ScheduleTrigger::Every {
-                    every_seconds: SafeU64::new(60),
-                },
-                company::heartbeat_prompt(employee),
-                if employee.role_template == "reviewer" {
-                    SessionMode::Plan
-                } else {
-                    SessionMode::Normal
-                },
-            )
-        };
         scheduler
             .schedules
             .upsert(Schedule {
-                id: existing_ids.get(employee.id.as_str()).cloned(),
-                name: format!("Company: {}", employee.id),
-                enabled: true,
-                paused: false,
-                trigger,
-                workspace_id: workspace_id.clone(),
-                prompt,
-                model_ref: None,
-                mode,
-                isolation: RunIsolation::Worktree,
-                delegate_agents: Vec::new(),
-                mcp_servers: Vec::new(),
-                per_run_max_turns: None,
-                per_run_max_tokens: None,
-                per_run_timeout_secs: None,
-                next_run_at_ms: None,
-                last_run_at_ms: None,
-                last_outcome: None,
-                run_count: SafeU64::new(0),
-                skipped_count: SafeU64::new(0),
-                created_at_ms: SafeU64::new(0),
-                updated_at_ms: SafeU64::new(0),
-                warnings: Vec::new(),
-                employee_id: Some(employee.id.clone()),
-                task_kinds: schedule_task_kinds(employee),
-                policy: Default::default(),
-                session_reuse: SessionReuse::Fresh,
+                id: existing.get(&employee.id).cloned(),
+                ..heartbeat::schedule(employee, workspace_id, stamp)
             })
-            .map_err(|error| error.to_string())?;
+            .map_err(internal)?;
     }
     if let Err(error) = ensure_company_coordinators(state).await {
         state.log.log(
@@ -368,69 +277,192 @@ pub(crate) async fn company_start_core(
     Ok(goal_id)
 }
 
-fn schedule_task_kinds(employee: &windagent_company_api::EmployeeProfile) -> Vec<TaskKind> {
-    if employee.id.as_str() == "ceo" || employee.role_template == "ceo" {
-        vec![TaskKind::Synthesis]
-    } else if employee.role_template == "reviewer" {
-        vec![TaskKind::Review]
-    } else {
-        vec![TaskKind::Work]
-    }
+/// A goal is one orchestration run that starts with the CEO's plan.
+fn start_run(
+    store: &WorkStore,
+    goal: &Goal,
+    project: &ProjectId,
+    workspace: &WorkspaceId,
+    now: i64,
+) -> Result<(), String> {
+    let run = OrchRun {
+        id: new_orch_run_id(),
+        objective: format!("{}\n{}", goal.title, goal.statement),
+        coordinator_session_id: SessionId::new(format!("company-pending-{}", goal.id)),
+        created_ms: goal.created_ms,
+        updated_ms: goal.created_ms,
+    };
+    store.insert_orch_run(&run).map_err(store_msg)?;
+    let task = CompanyTaskMeta::for_goal(&new_orch_task_id(), &run.id, goal, project, now);
+    in_tx(store, |tx| {
+        tasks::insert_company_run(
+            tx,
+            &CompanyRunRow {
+                goal_id: goal.id.to_string(),
+                run_id: run.id.to_string(),
+                workspace_id: workspace.to_string(),
+                project_id: Some(project.to_string()),
+                created_ms: now,
+            },
+        )
+        .map_err(store_msg)?;
+        insert_task(tx, &task, None, Vec::new(), OrchTaskState::Ready)
+    })
+}
+
+fn insert_task(
+    conn: &Connection,
+    task: &CompanyTaskMeta,
+    parent: Option<OrchTaskId>,
+    deps: Vec<OrchTaskId>,
+    state: OrchTaskState,
+) -> Result<(), String> {
+    insert_orch_task_row(conn, &task.orch_task(parent, deps, state)).map_err(store_msg)?;
+    tasks::insert_meta(conn, task).map_err(store_msg)
 }
 
 // ---------------------------------------------------------------------------
 // Heartbeat dispatch
 // ---------------------------------------------------------------------------
 
-fn set_orch_task_state_direct(
-    conn: &rusqlite::Connection,
+fn set_orch_task_state(
+    conn: &Connection,
     task_id: &OrchTaskId,
     state: OrchTaskState,
     result: Option<&str>,
     now: i64,
-) -> Result<(), StoreError> {
+) -> StoreResult<()> {
     conn.execute(
         "UPDATE orch_tasks SET state=?2, result=COALESCE(?3, result), updated_ms=?4 WHERE id=?1",
         params![
             task_id.as_str(),
-            company_runs::enum_wire(&state)?,
+            windagent_db::enum_text(&state)?,
             result,
-            now,
+            now
         ],
     )?;
     Ok(())
 }
 
-fn set_meta_state(
-    conn: &rusqlite::Connection,
-    meta: &mut CompanyTaskMeta,
-    state: TaskState,
-    now: i64,
-) -> Result<(), StoreError> {
-    meta.set_state(state);
-    meta.updated_ms = now;
-    if !matches!(state, TaskState::Claimed | TaskState::InProgress) {
-        meta.checkout = None;
-    }
-    company_runs::update_meta(conn, meta)
+/// Dispatches that have not ended yet, of this employee and of the department.
+fn count_active_dispatches(
+    conn: &Connection,
+    employee: &EmployeeProfile,
+) -> StoreResult<(u64, u64)> {
+    let count = |column: &str, id: &str| -> StoreResult<u64> {
+        let count: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM orch_dispatches d \
+                 JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id \
+                 WHERE m.is_current=1 AND m.{column}=?1 \
+                   AND d.state IN ('pending', 'dispatched')"
+            ),
+            [id],
+            |row| row.get(0),
+        )?;
+        Ok(windagent_db::to_u64(count))
+    };
+    Ok((
+        count("assignee", employee.id.as_str())?,
+        count("department_id", employee.department_id.as_str())?,
+    ))
 }
 
-enum TxDispatch {
-    NoWork,
-    MakerCheckerViolation,
+enum Picked {
+    Nothing,
+    OwnWorkToReview,
     Dispatched {
         dispatch: Box<OrchDispatch>,
         token: WorkerToken,
     },
 }
 
-/// Called by the background executor for a company heartbeat run when the
-/// orchestration core is active: picks one ready company task for `employee`
-/// and starts an orchestration dispatch instead of running a model turn.
+/// Starts a dispatch for the oldest ready task the employee may take.
+fn pick(
+    tx: &Transaction<'_>,
+    run: &RunRow,
+    employee: &EmployeeProfile,
+    kinds: Option<&[TaskKind]>,
+    claim_token: &str,
+    settings: &HostSettings,
+) -> Result<Picked, String> {
+    let now = now_i64();
+    let mut next = None;
+    for task in tasks::ready_for(tx, employee, kinds).map_err(store_msg)? {
+        let orch = fetch_orch_task(tx, &task.orch_id()).map_err(store_msg)?;
+        if orch.is_some_and(|orch| orch.state == OrchTaskState::Ready) {
+            next = Some(task);
+            break;
+        }
+    }
+    let Some(mut task) = next else {
+        return Ok(Picked::Nothing);
+    };
+    let mut work = tasks::reviewed_work(tx, &task).map_err(store_msg)?;
+    if let Some(work) = work.as_mut().filter(|work| work.made_by(&employee.id)) {
+        for task in [&mut task, work] {
+            set_orch_task_state(
+                tx,
+                &task.orch_id(),
+                OrchTaskState::Failed,
+                Some("maker_checker_violation"),
+                now,
+            )
+            .and_then(|()| tasks::set_state(tx, task, TaskState::Failed, now))
+            .map_err(store_msg)?;
+        }
+        return Ok(Picked::OwnWorkToReview);
+    }
+    let worktree_id = match task.kind {
+        TaskKind::Synthesis => None,
+        TaskKind::Work => task.worktree_id.clone(),
+        TaskKind::Review => Some(
+            work.and_then(|work| work.worktree_id)
+                .ok_or("company_worktree_missing: review task has no worktree")?,
+        ),
+    };
+    let profile = worker_profile(employee, settings, task.kind, run.model_ref.as_ref());
+    let department_cap = settings
+        .company
+        .as_ref()
+        .and_then(|company| company.max_parallel_department_runs)
+        .map(SafeU64::get)
+        .filter(|cap| *cap > 0);
+    let (own, department) = count_active_dispatches(tx, employee).map_err(store_msg)?;
+    if own >= profile.max_parallel_runs || department_cap.is_some_and(|cap| department >= cap) {
+        return Ok(Picked::Nothing);
+    }
+    let spec = WorkerSpec {
+        agent: profile.agent,
+        model_ref: profile.model_ref,
+        effort: None,
+        kind: None,
+        isolation: profile.isolation,
+        worktree_id,
+        vm_name: None,
+    };
+    let (dispatch, token) =
+        commands::start_dispatch_tx(tx, &task.orch_id(), spec, 1, None, now_safe())
+            .map_err(|error| error.to_string())?;
+    task.checkout = Some(TaskCheckout {
+        run_id: run.id.clone(),
+        employee_id: employee.id.clone(),
+        claim_token: claim_token.to_string(),
+        lease_expires_at_ms: SafeU64::new(u64::try_from(now + 30 * 60 * 1000).unwrap_or(0)),
+    });
+    tasks::set_state(tx, &mut task, TaskState::Claimed, now).map_err(store_msg)?;
+    Ok(Picked::Dispatched {
+        dispatch: Box::new(dispatch),
+        token,
+    })
+}
+
+/// The run of an employee's schedule: hands one ready task to a worker
+/// instead of asking a model.
 pub(crate) async fn dispatch_from_heartbeat(
     state: &Arc<Schedules>,
     run: &RunRow,
-    employee: &windagent_company_api::EmployeeProfile,
+    employee: &EmployeeProfile,
     task_kinds: Option<&[TaskKind]>,
     claim_token: &str,
 ) -> Result<HeartbeatOutcome, String> {
@@ -438,205 +470,39 @@ pub(crate) async fn dispatch_from_heartbeat(
         return Ok(HeartbeatOutcome::NoWork);
     }
     ensure_company_coordinators(state).await?;
-    // Serialize with a scheduled rollback: after the flag flips false no new
-    // company dispatch may start.
+    // Nothing new may start once the company is switched off.
     let _dispatch_lock = state.company_lock.lock().await;
-    if !state.company_core_enabled() {
+    if !state.company_enabled() {
         return Ok(HeartbeatOutcome::NoWork);
     }
     let settings = state.settings_snapshot();
-    let store = &state.work;
-    let now = now_i64();
-    let now_s = now_safe();
-    let dept_cap = settings
-        .company
-        .as_ref()
-        .and_then(|company| company.max_parallel_department_runs)
-        .map(|value| value.get());
-    let tx_outcome: Result<TxDispatch, String> = store
-        .with_conn(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            let outcome = (|| -> Result<TxDispatch, String> {
-                let mut candidates: Vec<(CompanyTaskMeta, OrchTask)> = Vec::new();
-                for mut meta in
-                    company_runs::list_current_meta(&tx, None, Some("ready")).map_err(store_msg)?
-                {
-                    let task_id = OrchTaskId::new(meta.orch_task_id.clone());
-                    let Some(task) = fetch_orch_task(&tx, &task_id).map_err(store_msg)? else {
-                        continue;
-                    };
-                    if task.state != OrchTaskState::Ready {
-                        continue;
-                    }
-                    let is_reviewer = employee.role_template == "reviewer";
-                    let kind_matches = if is_reviewer {
-                        meta.kind == TaskKind::Review
-                    } else {
-                        meta.kind != TaskKind::Review
-                    };
-                    if !kind_matches {
-                        continue;
-                    }
-                    if let Some(kinds) = task_kinds
-                        && !kinds.contains(&meta.kind)
-                    {
-                        continue;
-                    }
-                    let assigned = meta.assignee.as_deref() == Some(employee.id.as_str());
-                    let department_open = meta.assignee.is_none()
-                        && meta.department_id.as_deref() == Some(employee.department_id.as_str());
-                    if !assigned && !department_open {
-                        continue;
-                    }
-                    meta.checkout = None;
-                    candidates.push((meta, task));
-                }
-                candidates.sort_by(|(a, _), (b, _)| {
-                    (a.created_ms, a.company_task_id.as_str())
-                        .cmp(&(b.created_ms, b.company_task_id.as_str()))
-                });
-                if candidates.is_empty() {
-                    return Ok(TxDispatch::NoWork);
-                }
-                let (active_assignee, active_department) =
-                    company_runs::count_active_company_dispatches(
-                        &tx,
-                        employee.id.as_str(),
-                        Some(employee.department_id.as_str()),
-                    )
-                    .map_err(store_msg)?;
-                if let Some((mut meta, task)) = candidates.into_iter().next() {
-                    if meta.kind == TaskKind::Review {
-                        let work_meta = meta
-                            .review_of_company_task_id
-                            .as_deref()
-                            .map(|id| company_runs::get_current_meta_by_company_id(&tx, id))
-                            .transpose()
-                            .map_err(store_msg)?
-                            .flatten();
-                        if let Some(work) = &work_meta
-                            && (work.assignee.as_deref() == Some(employee.id.as_str())
-                                || work.checkout.as_ref().is_some_and(|checkout| {
-                                    checkout.employee_id.as_str() == employee.id.as_str()
-                                }))
-                        {
-                            let _ = set_orch_task_state_direct(
-                                &tx,
-                                &task.id,
-                                OrchTaskState::Failed,
-                                Some("maker_checker_violation"),
-                                now,
-                            );
-                            let _ = set_meta_state(&tx, &mut meta, TaskState::Failed, now);
-                            if let Some(mut work) = work_meta.clone() {
-                                let work_task_id = OrchTaskId::new(work.orch_task_id.clone());
-                                let _ = set_orch_task_state_direct(
-                                    &tx,
-                                    &work_task_id,
-                                    OrchTaskState::Failed,
-                                    Some("maker_checker_violation"),
-                                    now,
-                                );
-                                let _ = set_meta_state(&tx, &mut work, TaskState::Failed, now);
-                            }
-                            return Ok(TxDispatch::MakerCheckerViolation);
-                        }
-                    }
-                    let worktree_id = match meta.kind {
-                        TaskKind::Review => meta
-                            .review_of_company_task_id
-                            .as_deref()
-                            .map(|id| company_runs::get_current_meta_by_company_id(&tx, id))
-                            .transpose()
-                            .map_err(store_msg)?
-                            .flatten()
-                            .and_then(|work| work.worktree_id),
-                        TaskKind::Work => meta.worktree_id.clone(),
-                        TaskKind::Synthesis => None,
-                    };
-                    if meta.kind == TaskKind::Review && worktree_id.is_none() {
-                        return Err(
-                            "company_worktree_missing: review task has no worktree".to_string()
-                        );
-                    }
-                    let profile = profile_from_employee(
-                        employee,
-                        &settings,
-                        meta.kind,
-                        run.model_ref.as_ref(),
-                    );
-                    if active_assignee >= profile.max_parallel_runs {
-                        return Ok(TxDispatch::NoWork);
-                    }
-                    if let Some(cap) = dept_cap
-                        && cap > 0
-                        && active_department >= cap
-                    {
-                        return Ok(TxDispatch::NoWork);
-                    }
-                    let spec = WorkerSpec {
-                        agent: profile.agent,
-                        model_ref: profile.model_ref,
-                        effort: None,
-                        kind: None,
-                        isolation: profile.isolation,
-                        worktree_id,
-                        vm_name: None,
-                    };
-                    let (dispatch, token) =
-                        commands::start_dispatch_tx(&tx, &task.id, spec, 1, None, now_s)
-                            .map_err(|error| error.to_string())?;
-                    meta.set_state(TaskState::Claimed);
-                    meta.checkout = Some(TaskCheckout {
-                        run_id: run.id.clone(),
-                        employee_id: employee.id.clone(),
-                        claim_token: claim_token.to_string(),
-                        lease_expires_at_ms: SafeU64::new(
-                            u64::try_from(now + 30 * 60 * 1000).unwrap_or(0),
-                        ),
-                    });
-                    meta.updated_ms = now;
-                    company_runs::update_meta(&tx, &meta).map_err(store_msg)?;
-                    return Ok(TxDispatch::Dispatched {
-                        dispatch: Box::new(dispatch),
-                        token,
-                    });
-                }
-                Ok(TxDispatch::NoWork)
-            })();
-            match outcome {
-                Ok(value) => {
-                    tx.commit()?;
-                    Ok(Ok(value))
-                }
-                Err(error) => Ok(Err(error)),
-            }
-        })
-        .map_err(store_msg)?;
-    match tx_outcome? {
-        TxDispatch::NoWork => Ok(HeartbeatOutcome::NoWork),
-        TxDispatch::MakerCheckerViolation => {
+    let picked = in_tx(&state.work, |tx| {
+        pick(tx, run, employee, task_kinds, claim_token, &settings)
+    })?;
+    let outcome = match picked {
+        Picked::Nothing => return Ok(HeartbeatOutcome::NoWork),
+        Picked::OwnWorkToReview => {
             state.log.log(
                 "company_maker_checker_violation",
                 json!({ "employee_id": employee.id.as_str() }),
             );
-            flush_orch_updates(state).await;
-            Ok(HeartbeatOutcome::MakerCheckerViolation)
+            HeartbeatOutcome::MakerCheckerViolation
         }
-        TxDispatch::Dispatched { dispatch, token } => {
+        Picked::Dispatched { dispatch, token } => {
             state.orchestration_tokens.store(dispatch.id.clone(), token);
             workers::enqueue(state, dispatch.id.clone(), None);
-            flush_orch_updates(state).await;
-            Ok(HeartbeatOutcome::Dispatched)
+            HeartbeatOutcome::Dispatched
         }
-    }
+    };
+    flush_orch_updates(state).await;
+    Ok(outcome)
 }
 
 // ---------------------------------------------------------------------------
-// Review submission service (core path)
+// Review submission service
 // ---------------------------------------------------------------------------
 
-pub(crate) struct CoreCompanyReviewService {
+pub(crate) struct ReviewService {
     pub state: Weak<Schedules>,
     pub company_task_id: CompanyTaskId,
     pub reviewer: EmployeeId,
@@ -645,8 +511,8 @@ pub(crate) struct CoreCompanyReviewService {
     pub session_id: Option<SessionId>,
 }
 
-impl CompanyReviewService for CoreCompanyReviewService {
-    fn submit_review(&self, review: SubmittedReview) -> Result<SubmissionOutcome, String> {
+impl CompanyReviewService for ReviewService {
+    fn submit_review(&self, submitted: SubmittedReview) -> Result<SubmissionOutcome, String> {
         let Some(state) = self.state.upgrade() else {
             return Err("runtime host đã đóng".to_string());
         };
@@ -660,113 +526,27 @@ impl CompanyReviewService for CoreCompanyReviewService {
             .and_then(|actor| actor.session.last_model_call_model())
             .filter(|model| !model.is_auto())
             .or_else(|| self.reviewer_model.clone().filter(|model| !model.is_auto()));
-        let store = &state.work;
-        let outcome: Result<SubmissionOutcome, String> = store
+        let submitter = Submitter {
+            review_task: self.company_task_id.clone(),
+            reviewer: self.reviewer.clone(),
+            claim_token: self.claim_token.clone(),
+            model: reviewer_model,
+        };
+        state
+            .work
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                let result = (|| -> Result<SubmissionOutcome, String> {
-                    let Some(mut meta) = company_runs::get_current_meta_by_company_id(
-                        &tx,
-                        self.company_task_id.as_str(),
-                    )
-                    .map_err(store_msg)?
-                    else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    if meta.kind != TaskKind::Review {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    }
-                    if meta.review.is_some() {
-                        return Ok(SubmissionOutcome::not_applied("already decided"));
-                    }
-                    let Some(work_id) = meta.review_of_company_task_id.clone() else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    let Some(work) =
-                        company_runs::get_current_meta_by_company_id(&tx, &work_id).map_err(store_msg)?
-                    else {
-                        return Ok(SubmissionOutcome::not_applied("review task not found"));
-                    };
-                    if !matches!(meta.state(), TaskState::Claimed | TaskState::InProgress) {
-                        return Ok(SubmissionOutcome::not_applied(
-                            "review task is not claimed by this run",
-                        ));
-                    }
-                    let Some(checkout) = meta.checkout.as_ref() else {
-                        return Ok(SubmissionOutcome::not_applied(
-                            "review task is not claimed by this run",
-                        ));
-                    };
-                    if checkout.claim_token != self.claim_token {
-                        return Ok(SubmissionOutcome::not_applied("stale claim token"));
-                    }
-                    if checkout.employee_id != self.reviewer {
-                        return Ok(SubmissionOutcome::not_applied("not claimant"));
-                    }
-                    if company.require_independent_reviewer {
-                        if work.assignee.as_deref() == Some(self.reviewer.as_str())
-                            || work.checkout.as_ref().is_some_and(|checkout| {
-                                checkout.employee_id == self.reviewer
-                            })
-                        {
-                            return Ok(SubmissionOutcome::not_applied(
-                                "maker cannot review own work",
-                            ));
-                        }
-                        if !company.allow_same_model_review
-                            && let (Some(reviewer_model), Some(author_model)) = (
-                                reviewer_model.as_ref(),
-                                work.resolved_model.as_ref().filter(|model| !model.is_auto()),
-                            )
-                            && reviewer_model == author_model
-                        {
-                            return Ok(SubmissionOutcome::not_applied(
-                                "same model review refused; escalate or enable allow_same_model_review",
-                            ));
-                        }
-                    }
-                    let task_review = TaskReview {
-                        reviewer: self.reviewer.clone(),
-                        reviewer_model: reviewer_model.clone(),
-                        verdict: review.verdict,
-                        criteria: review.criteria.clone(),
-                        blocking: review.blocking.clone(),
-                        non_blocking: review.non_blocking.clone(),
-                        decided_ms: now,
-                    };
-                    meta.review = Some(task_review);
-                    meta.updated_ms = i64::try_from(now.get()).unwrap_or(i64::MAX);
-                    company_runs::update_meta(&tx, &meta).map_err(store_msg)?;
-                    Ok(SubmissionOutcome::applied("review recorded"))
-                })();
-                match result {
-                    Ok(outcome) => {
-                        tx.commit()?;
-                        Ok(Ok(outcome))
-                    }
-                    Err(error) => Ok(Err(error)),
-                }
+                let outcome = submission::record(&tx, &company, &submitter, submitted, now)?;
+                tx.commit()?;
+                Ok(outcome)
             })
-            .map_err(store_msg)?;
-        outcome
+            .map_err(store_msg)
     }
 }
 
 // ---------------------------------------------------------------------------
 // Post-dispatch hooks
 // ---------------------------------------------------------------------------
-
-fn kind_label(kind: TaskKind) -> &'static str {
-    match kind {
-        TaskKind::Work => "work",
-        TaskKind::Review => "review",
-        TaskKind::Synthesis => "synthesis",
-    }
-}
-
-fn company_task_id_of(meta: &CompanyTaskMeta) -> CompanyTaskId {
-    CompanyTaskId::new(meta.company_task_id.clone())
-}
 
 /// Runs the company post-processing for a finished dispatch (called after the
 /// orchestration dispatch/task transition has been committed).
@@ -779,7 +559,7 @@ pub(crate) async fn after_dispatch(
 ) {
     let store = &state.work;
     let Some(mut meta) = store
-        .with_conn(|conn| company_runs::get_meta(conn, dispatch.task_id.as_str()))
+        .with_conn(|conn| tasks::get_meta(conn, dispatch.task_id.as_str()))
         .ok()
         .flatten()
     else {
@@ -810,7 +590,7 @@ pub(crate) async fn after_dispatch(
             .clone()
             .filter(|model| !model.is_auto());
     }
-    if let Err(error) = store.with_conn(|conn| company_runs::update_meta(conn, &meta)) {
+    if let Err(error) = store.with_conn(|conn| tasks::update_meta(conn, &meta)) {
         state.log.log(
             "company_meta_update_failed",
             json!({ "error": error.to_string() }),
@@ -818,7 +598,7 @@ pub(crate) async fn after_dispatch(
     }
     match meta.kind {
         TaskKind::Synthesis => {
-            handle_synthesis_done(state, meta, &fresh_dispatch, outcome, now).await;
+            handle_synthesis_done(state, meta, outcome, now).await;
         }
         TaskKind::Work => {
             handle_work_done(state, meta, &fresh_dispatch, outcome, executor, now).await;
@@ -833,50 +613,23 @@ pub(crate) async fn after_dispatch(
 async fn handle_synthesis_done(
     state: &crate::orchestration::Orchestrator,
     mut meta: CompanyTaskMeta,
-    _dispatch: &OrchDispatch,
     outcome: OrchOutcome,
     now: i64,
 ) {
-    let store = &state.work;
-    let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
     if outcome != OrchOutcome::Succeeded {
-        let _ = store.with_conn(|conn| {
-            let _ = set_orch_task_state_direct(
-                conn,
-                &orch_task_id,
-                OrchTaskState::Failed,
-                Some("ceo worker failed"),
-                now,
-            );
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
+        fail(state, &mut meta, "ceo worker failed", now);
         return;
     }
-    let worktree_path: Option<PathBuf> = meta
-        .worktree_id
+    let company = state.work.company();
+    let plan_text = worktree_path(&state.work, &meta)
         .as_deref()
-        .and_then(|id| store.get_worktree(id).ok().flatten())
-        .map(|row| PathBuf::from(row.path));
-    let plan_text = worktree_path
-        .as_deref()
-        .map(read_ceo_plan)
+        .map(files::read_ceo_plan)
         .unwrap_or_default();
-    let departments = store.list_departments().unwrap_or_default();
-    let doc = match company::validate_plan(&plan_text, &meta.goal_id, &departments) {
+    let departments = company.list_departments().unwrap_or_default();
+    let doc = match plan::validate_plan(&plan_text, &meta.goal_id, &departments) {
         Ok(doc) => doc,
         Err(error) => {
-            let _ = store.with_conn(|conn| {
-                let _ = set_orch_task_state_direct(
-                    conn,
-                    &orch_task_id,
-                    OrchTaskState::Failed,
-                    Some(&error),
-                    now,
-                );
-                let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-                Ok(())
-            });
+            fail(state, &mut meta, &error, now);
             state.log.log(
                 "company_ceo_plan_invalid",
                 json!({ "company_task_id": meta.company_task_id, "error": error }),
@@ -884,195 +637,96 @@ async fn handle_synthesis_done(
             return;
         }
     };
-    let employees = store.list_employees().unwrap_or_default();
-    let existing_views: Vec<CompanyTask> = store
-        .with_conn(|conn| {
-            let metas = company_runs::list_current_meta(conn, None, None)?;
-            let mut views = Vec::with_capacity(metas.len());
-            for meta in metas {
-                let Some(task) =
-                    fetch_orch_task(conn, &OrchTaskId::new(meta.orch_task_id.clone()))?
-                else {
-                    continue;
-                };
-                views.push(super::projection::company_task_from(&meta, &task));
-            }
-            Ok(views)
-        })
+    let employees = company.list_employees().unwrap_or_default();
+    let current = state
+        .work
+        .with_conn(|conn| tasks::list_current_meta(conn, None, None))
         .unwrap_or_default();
-    let assignments = match company::route_tasks(&employees, &existing_views, &doc.tasks) {
+    let assignments = match plan::route_tasks(&employees, &current, &doc.tasks) {
         Ok(assignments) => assignments,
         Err(error) => {
-            let message = error.to_string();
-            let _ = store.with_conn(|conn| {
-                let _ = set_orch_task_state_direct(
-                    conn,
-                    &orch_task_id,
-                    OrchTaskState::Failed,
-                    Some(&message),
-                    now,
-                );
-                let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-                Ok(())
-            });
+            let error = error.to_string();
+            fail(state, &mut meta, &error, now);
             state.log.log(
                 "company_ceo_route_failed",
-                json!({ "company_task_id": meta.company_task_id, "error": message }),
+                json!({ "company_task_id": meta.company_task_id, "error": error }),
             );
             return;
         }
     };
-    let assignee_by_key: BTreeMap<&str, EmployeeId> = assignments
-        .iter()
-        .map(|assignment| (assignment.task_key.as_str(), assignment.employee_id.clone()))
-        .collect();
-    let goal_id = meta.goal_id.clone();
-    let project_id = meta.project_id.clone();
-    let ceo_company_id = meta.company_task_id.clone();
-    let run_id = OrchRunId::new(meta.run_id.clone());
-    let tx_result: Result<(), String> = match store.with_conn(|conn| {
-        let tx = conn.unchecked_transaction()?;
-        let result = (|| -> Result<(), String> {
-            let mut key_to_ids: BTreeMap<String, (CompanyTaskId, OrchTaskId)> = BTreeMap::new();
-            for plan_task in &doc.tasks {
-                let company_id = new_company_task_id();
-                let orch_id = new_orch_task_id();
-                let department_id = DepartmentId::from(plan_task.department.clone());
-                let assignee = assignee_by_key
-                    .get(plan_task.key.as_str())
-                    .cloned()
-                    .or_else(|| {
-                        company::least_loaded_employee(&employees, &existing_views, &department_id)
-                    });
-                let depends_on: Vec<CompanyTaskId> = plan_task
-                    .depends_on
-                    .iter()
-                    .filter_map(|key| key_to_ids.get(key).map(|(id, _)| id.clone()))
-                    .collect();
-                let orch_deps: Vec<OrchTaskId> = plan_task
-                    .depends_on
-                    .iter()
-                    .filter_map(|key| key_to_ids.get(key).map(|(_, id)| id.clone()))
-                    .collect();
-                let state = if orch_deps.is_empty() {
-                    OrchTaskState::Ready
-                } else {
-                    OrchTaskState::Pending
-                };
-                let stamp = SafeU64::new(u64::try_from(now).unwrap_or(0));
-                let task_meta = CompanyTaskMeta {
-                    orch_task_id: orch_id.as_str().to_string(),
-                    company_task_id: company_id.as_str().to_string(),
-                    run_id: run_id.as_str().to_string(),
-                    goal_id: goal_id.clone(),
-                    project_id: project_id.clone(),
-                    parent_company_task_id: Some(ceo_company_id.clone()),
-                    kind: TaskKind::Work,
-                    assignee: assignee.as_ref().map(|id| id.as_str().to_string()),
-                    department_id: Some(department_id.as_str().to_string()),
-                    title: plan_task.title.clone(),
-                    brief: plan_task.brief.clone(),
-                    acceptance: plan_task.acceptance.clone(),
-                    company_deps: depends_on
-                        .iter()
-                        .map(|id| id.as_str().to_string())
-                        .collect(),
-                    review_of_company_task_id: None,
-                    company_state: "ready".to_string(),
-                    review: None,
-                    resolved_model: None,
-                    worktree_id: None,
-                    changeset_id: None,
-                    checkout: None,
-                    attempt: 0,
-                    is_current: true,
-                    created_ms: now,
-                    updated_ms: now,
-                };
-                let orch_task = OrchTask {
-                    id: orch_id.clone(),
-                    run_id: run_id.clone(),
-                    parent_id: Some(orch_task_id.clone()),
-                    kind: OrchTaskKind::Work,
-                    title: plan_task.title.clone(),
-                    spec: plan_task.brief.clone(),
-                    deps: orch_deps,
-                    state,
-                    result: None,
-                    note: None,
-                    attempt: SafeU64::new(0),
-                    created_ms: stamp,
-                    updated_ms: stamp,
-                };
-                insert_orch_task_row(&tx, &orch_task).map_err(store_msg)?;
-                company_runs::insert_meta(&tx, &task_meta).map_err(store_msg)?;
-                key_to_ids.insert(plan_task.key.clone(), (company_id, orch_id));
-            }
-            set_meta_state(&tx, &mut meta, TaskState::Done, now).map_err(store_msg)?;
-            set_orch_task_state_direct(
-                &tx,
-                &orch_task_id,
-                OrchTaskState::Completed,
-                Some(&format!("CEO plan created {} task(s).", doc.tasks.len())),
-                now,
-            )
-            .map_err(store_msg)?;
-            Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                tx.commit()?;
-                Ok(Ok(()))
-            }
-            Err(error) => Ok(Err(error)),
-        }
-    }) {
-        Ok(result) => result,
-        Err(error) => Err(store_msg(error)),
-    };
-    match tx_result {
+    let applied = in_tx(&state.work, |tx| {
+        apply_plan(tx, &mut meta, &doc.tasks, &assignments, now)
+    });
+    match applied {
         Ok(()) => {
-            if let Some(worktree_id) = meta.worktree_id.clone() {
-                let _ = discard_worktree_by_id(state, &worktree_id).await;
-                let _ = store.with_conn(|conn| {
-                    meta.worktree_id = None;
-                    company_runs::update_meta(conn, &meta)
-                });
-            }
+            drop_worktree(state, &mut meta).await;
             state.log.log(
                 "company_ceo_plan_applied",
-                json!({
-                    "company_task_id": meta.company_task_id,
-                    "tasks": doc.tasks.len(),
-                }),
+                json!({ "company_task_id": meta.company_task_id, "tasks": doc.tasks.len() }),
             );
         }
         Err(error) => {
-            let _ = store.with_conn(|conn| {
-                let _ = set_orch_task_state_direct(
-                    conn,
-                    &orch_task_id,
-                    OrchTaskState::Failed,
-                    Some(&error),
-                    now,
-                );
-                let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-                Ok(())
-            });
-            if let Some(worktree_id) = meta.worktree_id.as_deref() {
-                let _ = store.update_worktree_state(
-                    worktree_id,
-                    WorktreeState::Leftover,
-                    None,
-                    Some(now),
-                );
-            }
+            fail(state, &mut meta, &error, now);
+            leave_worktree(&state.work, meta.worktree_id.as_deref(), now);
             state.log.log(
                 "company_ceo_plan_apply_failed",
                 json!({ "company_task_id": meta.company_task_id, "error": error }),
             );
         }
     }
+}
+
+fn worktree_path(store: &WorkStore, task: &CompanyTaskMeta) -> Option<PathBuf> {
+    let row = store
+        .runs()
+        .get_worktree(task.worktree_id.as_deref()?)
+        .ok()??;
+    Some(PathBuf::from(row.path))
+}
+
+/// Stores the planned tasks and closes the task that planned them.
+fn apply_plan(
+    tx: &Connection,
+    ceo: &mut CompanyTaskMeta,
+    planned: &[plan::PlanTask],
+    assignments: &[plan::Assignment],
+    now: i64,
+) -> Result<(), String> {
+    let mut by_key: BTreeMap<&str, CompanyTaskMeta> = BTreeMap::new();
+    for (plan_task, assignment) in planned.iter().zip(assignments) {
+        let needs: Vec<&CompanyTaskMeta> = plan_task
+            .depends_on
+            .iter()
+            .filter_map(|key| by_key.get(key.as_str()))
+            .collect();
+        let deps: Vec<OrchTaskId> = needs.iter().map(|task| task.orch_id()).collect();
+        let state = if deps.is_empty() {
+            OrchTaskState::Ready
+        } else {
+            OrchTaskState::Pending
+        };
+        let task = ceo.planned(
+            &new_orch_task_id(),
+            plan_task,
+            &assignment.employee_id,
+            needs
+                .iter()
+                .map(|task| task.company_task_id.clone())
+                .collect(),
+            now,
+        );
+        insert_task(tx, &task, Some(ceo.orch_id()), deps, state)?;
+        by_key.insert(plan_task.key.as_str(), task);
+    }
+    tasks::set_state(tx, ceo, TaskState::Done, now).map_err(store_msg)?;
+    set_orch_task_state(
+        tx,
+        &ceo.orch_id(),
+        OrchTaskState::Completed,
+        Some(&format!("CEO plan created {} task(s).", planned.len())),
+        now,
+    )
+    .map_err(store_msg)
 }
 
 async fn handle_work_done(
@@ -1084,304 +738,163 @@ async fn handle_work_done(
     now: i64,
 ) {
     let store = &state.work;
-    let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
-    let fresh_task = store.get_orch_task(&orch_task_id).ok().flatten();
-    let task_state = fresh_task
-        .as_ref()
-        .map(|task| task.state)
-        .unwrap_or(OrchTaskState::Failed);
-    if task_state == OrchTaskState::Ready {
-        // Stopped/cancelled before finishing: requeue for a fresh attempt.
-        let worktree_id = meta.worktree_id.clone();
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Ready, now);
-            Ok(())
-        });
-        if let Some(worktree_id) = worktree_id {
-            let _ = discard_worktree_by_id(state, &worktree_id).await;
-            let _ = store.with_conn(|conn| {
-                meta.worktree_id = None;
-                company_runs::update_meta(conn, &meta)
-            });
+    match orch_state(store, &meta) {
+        OrchTaskState::Completed if outcome == OrchOutcome::Succeeded => {}
+        OrchTaskState::Ready => {
+            // Stopped before finishing: a fresh attempt starts clean.
+            mark(state, &mut meta, TaskState::Ready, now);
+            drop_worktree(state, &mut meta).await;
+            return;
         }
-        return;
-    }
-    if outcome != OrchOutcome::Succeeded || task_state != OrchTaskState::Completed {
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
-        if let Some(worktree_id) = meta.worktree_id.as_deref() {
-            let _ =
-                store.update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now));
+        _ => {
+            mark(state, &mut meta, TaskState::Failed, now);
+            leave_worktree(store, meta.worktree_id.as_deref(), now);
+            return;
         }
-        return;
     }
-    // Work finished: keep the worktree for the review gate and write the
-    // reviewer diff artifact (same format as the legacy executor).
+    // The worktree stays for the reviewer, with a diff to read.
     let worktree_id = meta
         .worktree_id
         .clone()
         .or_else(|| dispatch.worker.worktree_id.clone());
     let Some(worktree_id) = worktree_id else {
-        let _ = store.with_conn(|conn| {
-            let _ = set_orch_task_state_direct(
-                conn,
-                &orch_task_id,
-                OrchTaskState::Failed,
-                Some("company_requires_worktree"),
-                now,
-            );
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
+        fail(state, &mut meta, "company_requires_worktree", now);
         return;
     };
-    meta.worktree_id = Some(worktree_id.clone());
-    let company_id = company_task_id_of(&meta);
-    let diff_result: Result<(), String> = if let Some(executor) = executor {
-        let slot = executor.worktree.lock().await;
-        if let Some(slot) = slot.as_ref() {
-            write_review_diff(&slot.worktree, &company_id).await
-        } else {
-            Err("company_worktree_missing".to_string())
-        }
-    } else {
-        Err("company_worktree_missing".to_string())
+    meta.worktree_id = Some(worktree_id);
+    let diff = match executor {
+        Some(executor) => match executor.worktree.lock().await.as_ref() {
+            Some(slot) => write_review_diff(&slot.worktree, &meta.id()).await,
+            None => Err("company_worktree_missing".to_string()),
+        },
+        None => Err("company_worktree_missing".to_string()),
     };
-    if let Err(error) = diff_result {
-        let _ = store.with_conn(|conn| {
-            let _ = set_orch_task_state_direct(
-                conn,
-                &orch_task_id,
-                OrchTaskState::Failed,
-                Some(&error),
-                now,
-            );
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
-        let _ = store.update_worktree_state(&worktree_id, WorktreeState::Leftover, None, Some(now));
+    if let Err(error) = diff {
+        fail(state, &mut meta, &error, now);
+        leave_worktree(store, meta.worktree_id.as_deref(), now);
         state.log.log(
             "company_diff_failed",
             json!({ "company_task_id": meta.company_task_id, "error": error }),
         );
         return;
     }
-    // Choose an independent reviewer (same rule as prepare_review).
-    let employees = store.list_employees().unwrap_or_default();
-    let maker = meta.assignee.clone();
-    let reviewers: Vec<&windagent_company_api::EmployeeProfile> = employees
-        .iter()
-        .filter(|employee| employee.enabled && employee.role_template == "reviewer")
-        .collect();
-    let chosen = reviewers
-        .iter()
-        .find(|employee| maker.as_deref() != Some(employee.id.as_str()))
-        .or_else(|| reviewers.first())
-        .copied();
-    let Some(reviewer) = chosen.filter(|reviewer| maker.as_deref() != Some(reviewer.id.as_str()))
-    else {
-        let _ = store.with_conn(|conn| {
-            let _ = set_orch_task_state_direct(
-                conn,
-                &orch_task_id,
-                OrchTaskState::Failed,
-                Some("company_review_failed"),
-                now,
-            );
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
+    let employees = store.company().list_employees().unwrap_or_default();
+    let Some(reviewer) = review::choose_reviewer(&employees, meta.assignee.as_deref()) else {
+        fail(state, &mut meta, "company_review_failed", now);
         return;
     };
-    let review_company_id = new_company_task_id();
-    let review_orch_id = new_orch_task_id();
-    let criteria = meta
-        .acceptance
-        .iter()
-        .map(|criterion| format!("- {criterion}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let review_title = format!("Review: {}", meta.title);
-    let review_brief = format!(
-        "Independent review of task {} ({}). Acceptance criteria:\n{criteria}",
-        meta.company_task_id,
-        kind_label(meta.kind)
-    );
-    let stamp = SafeU64::new(u64::try_from(now).unwrap_or(0));
-    let work_company_id = meta.company_task_id.clone();
-    let review_meta = CompanyTaskMeta {
-        orch_task_id: review_orch_id.as_str().to_string(),
-        company_task_id: review_company_id.as_str().to_string(),
-        run_id: meta.run_id.clone(),
-        goal_id: meta.goal_id.clone(),
-        project_id: meta.project_id.clone(),
-        parent_company_task_id: Some(work_company_id.clone()),
-        kind: TaskKind::Review,
-        assignee: Some(reviewer.id.as_str().to_string()),
-        department_id: Some(reviewer.department_id.as_str().to_string()),
-        title: review_title.clone(),
-        brief: review_brief.clone(),
-        acceptance: meta.acceptance.clone(),
-        company_deps: vec![work_company_id.clone()],
-        review_of_company_task_id: Some(work_company_id.clone()),
-        company_state: "ready".to_string(),
-        review: None,
-        resolved_model: None,
-        worktree_id: Some(worktree_id.clone()),
-        changeset_id: None,
-        checkout: None,
-        attempt: 0,
-        is_current: true,
-        created_ms: now,
-        updated_ms: now,
-    };
-    let review_task = OrchTask {
-        id: review_orch_id.clone(),
-        run_id: OrchRunId::new(meta.run_id.clone()),
-        parent_id: Some(orch_task_id.clone()),
-        kind: OrchTaskKind::Review,
-        title: review_title,
-        spec: review_brief,
-        deps: vec![orch_task_id.clone()],
-        state: OrchTaskState::Ready,
-        result: None,
-        note: None,
-        attempt: SafeU64::new(0),
-        created_ms: stamp,
-        updated_ms: stamp,
-    };
-    let tx_result: Result<(), String> = match store.with_conn(|conn| {
-        let tx = conn.unchecked_transaction()?;
-        let result = (|| -> Result<(), String> {
-            set_meta_state(&tx, &mut meta, TaskState::Review, now).map_err(store_msg)?;
-            insert_orch_task_row(&tx, &review_task).map_err(store_msg)?;
-            company_runs::insert_meta(&tx, &review_meta).map_err(store_msg)?;
-            Ok(())
-        })();
-        match result {
-            Ok(()) => {
-                tx.commit()?;
-                Ok(Ok(()))
-            }
-            Err(error) => Ok(Err(error)),
-        }
-    }) {
-        Ok(result) => result,
-        Err(error) => Err(store_msg(error)),
-    };
-    if let Err(error) = tx_result {
+    let review_task = meta.review_by(&new_orch_task_id(), reviewer, now);
+    let created = in_tx(store, |tx| {
+        tasks::set_state(tx, &mut meta, TaskState::Review, now).map_err(store_msg)?;
+        let work = meta.orch_id();
+        insert_task(
+            tx,
+            &review_task,
+            Some(work.clone()),
+            vec![work],
+            OrchTaskState::Ready,
+        )
+    });
+    if let Err(error) = created {
         state.log.log(
             "company_review_create_failed",
             json!({ "company_task_id": meta.company_task_id, "error": error }),
         );
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
+        mark(state, &mut meta, TaskState::Failed, now);
     }
 }
 
-async fn create_revision_work(
-    state: &crate::sessions::Sessions,
-    work_meta: &CompanyTaskMeta,
+/// Where orchestration sees the task; a task without a row has failed.
+fn orch_state(store: &WorkStore, task: &CompanyTaskMeta) -> OrchTaskState {
+    store
+        .get_orch_task(&task.orch_id())
+        .ok()
+        .flatten()
+        .map_or(OrchTaskState::Failed, |task| task.state)
+}
+
+/// Replaces reviewed work with its next attempt.
+fn create_revision(
+    store: &WorkStore,
+    work: &CompanyTaskMeta,
     review: &TaskReview,
-    new_brief: String,
+    brief: String,
     now: i64,
 ) -> Result<(), String> {
-    let store = &state.work;
-    let new_company_id = company_task_id_of(work_meta);
-    let new_orch_id = new_orch_task_id();
-    let stamp = SafeU64::new(u64::try_from(now).unwrap_or(0));
-    let attempt = work_meta.attempt.saturating_add(1);
-    let run_id = OrchRunId::new(work_meta.run_id.clone());
-    // Map deps to their current orchestration task ids; completed deps keep
-    // the revision ready.
-    let mut deps_orch = Vec::new();
-    let mut deps_done = true;
-    for dep in &work_meta.company_deps {
-        let dep_meta = store
-            .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, dep))
-            .map_err(store_msg)?;
-        if let Some(dep_meta) = dep_meta {
-            let dep_orch = OrchTaskId::new(dep_meta.orch_task_id.clone());
-            if let Some(task) = store.get_orch_task(&dep_orch).map_err(store_msg)?
-                && task.state != OrchTaskState::Completed
-            {
-                deps_done = false;
+    let next = work.revision(&new_orch_task_id(), brief, now);
+    in_tx(store, |tx| {
+        let mut deps = Vec::new();
+        let mut state = OrchTaskState::Ready;
+        for dependency in &work.company_deps {
+            let current =
+                tasks::get_current_meta_by_company_id(tx, dependency).map_err(store_msg)?;
+            let Some(current) = current else { continue };
+            let orch = fetch_orch_task(tx, &current.orch_id()).map_err(store_msg)?;
+            if orch.is_some_and(|orch| orch.state != OrchTaskState::Completed) {
+                state = OrchTaskState::Pending;
             }
-            deps_orch.push(dep_orch);
+            deps.push(current.orch_id());
         }
+        tasks::retire(tx, &work.company_task_id).map_err(store_msg)?;
+        let task = OrchTask {
+            note: Some(format!("revision after review: {:?}", review.verdict)),
+            ..next.orch_task(None, deps, state)
+        };
+        insert_orch_task_row(tx, &task).map_err(store_msg)?;
+        tasks::insert_meta(tx, &next).map_err(store_msg)
+    })
+}
+
+fn revise(
+    state: &Sessions,
+    review_task: &CompanyTaskMeta,
+    work: &CompanyTaskMeta,
+    review: &TaskReview,
+    brief: String,
+    now: i64,
+) {
+    if let Err(error) = create_revision(&state.work, work, review, brief, now) {
+        state.log.log(
+            "company_review_requeue_failed",
+            json!({ "company_task_id": review_task.company_task_id, "error": error }),
+        );
     }
-    let new_meta = CompanyTaskMeta {
-        orch_task_id: new_orch_id.as_str().to_string(),
-        company_task_id: new_company_id.as_str().to_string(),
-        run_id: work_meta.run_id.clone(),
-        goal_id: work_meta.goal_id.clone(),
-        project_id: work_meta.project_id.clone(),
-        parent_company_task_id: work_meta.parent_company_task_id.clone(),
-        kind: TaskKind::Work,
-        assignee: work_meta.assignee.clone(),
-        department_id: work_meta.department_id.clone(),
-        title: work_meta.title.clone(),
-        brief: new_brief.clone(),
-        acceptance: work_meta.acceptance.clone(),
-        company_deps: work_meta.company_deps.clone(),
-        review_of_company_task_id: None,
-        company_state: "ready".to_string(),
-        review: None,
-        resolved_model: None,
-        worktree_id: work_meta.worktree_id.clone(),
-        changeset_id: None,
-        checkout: None,
-        attempt,
-        is_current: true,
-        created_ms: now,
-        updated_ms: now,
+}
+
+/// The verdict of a reviewer who never handed one in: read from what they
+/// wrote, unless the tool was called and refused.
+fn read_verdict(
+    state: &Sessions,
+    task: &CompanyTaskMeta,
+    work: &CompanyTaskMeta,
+    dispatch: &OrchDispatch,
+    final_text: Option<&str>,
+    now: SafeU64,
+) -> TaskReview {
+    let session = dispatch
+        .worker
+        .session_id
+        .as_ref()
+        .and_then(|session_id| state.session(session_id));
+    let tool_called = session
+        .as_ref()
+        .is_some_and(|actor| actor.session.submit_review_called());
+    let model = session
+        .and_then(|actor| actor.session.last_model_call_model())
+        .filter(|model| !model.is_auto())
+        .or_else(|| dispatch.worker.model_ref.clone())
+        .filter(|model| !model.is_auto());
+    let text = match final_text.filter(|text| !text.trim().is_empty()) {
+        Some(text) => text.to_string(),
+        None => worktree_path(&state.work, work)
+            .map(|path| {
+                let since = i64::try_from(dispatch.created_ms.get()).unwrap_or(0);
+                files::read_review_output(&path, &task.id(), since)
+            })
+            .unwrap_or_default(),
     };
-    let new_task = OrchTask {
-        id: new_orch_id.clone(),
-        run_id,
-        parent_id: None,
-        kind: OrchTaskKind::Work,
-        title: work_meta.title.clone(),
-        spec: new_brief,
-        deps: deps_orch,
-        state: if deps_done {
-            OrchTaskState::Ready
-        } else {
-            OrchTaskState::Pending
-        },
-        result: None,
-        note: Some(format!("revision after review: {:?}", review.verdict)),
-        attempt: SafeU64::new(attempt),
-        created_ms: stamp,
-        updated_ms: stamp,
-    };
-    let review_work_id = work_meta.company_task_id.clone();
-    store
-        .with_conn(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            let result = (|| -> Result<(), String> {
-                tx.execute(
-                    "UPDATE orch_company_task_meta SET is_current=0 WHERE company_task_id=?1",
-                    params![review_work_id],
-                )
-                .map_err(|error| error.to_string())?;
-                insert_orch_task_row(&tx, &new_task).map_err(store_msg)?;
-                company_runs::insert_meta(&tx, &new_meta).map_err(store_msg)?;
-                Ok(())
-            })();
-            match result {
-                Ok(()) => {
-                    tx.commit()?;
-                    Ok(Ok(()))
-                }
-                Err(error) => Ok(Err(error)),
-            }
-        })
-        .map_err(store_msg)?
+    let reviewer = EmployeeId::new(task.assignee.as_deref().unwrap_or("reviewer"));
+    review::resolve_review_for_run(None, tool_called, &reviewer, model, &text, now.get())
 }
 
 async fn handle_review_done(
@@ -1393,236 +906,112 @@ async fn handle_review_done(
     now: i64,
 ) {
     let store = &state.work;
-    let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
-    let settings = state.settings_snapshot();
-    let company_settings = settings.company.clone().unwrap_or_default();
-    let fresh_task = store.get_orch_task(&orch_task_id).ok().flatten();
-    let task_state = fresh_task
-        .as_ref()
-        .map(|task| task.state)
-        .unwrap_or(OrchTaskState::Failed);
-    if task_state == OrchTaskState::Ready {
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Ready, now);
-            Ok(())
-        });
+    if orch_state(store, &meta) == OrchTaskState::Ready {
+        mark(state, &mut meta, TaskState::Ready, now);
         return;
     }
-    let Some(work_company_id) = meta.review_of_company_task_id.clone() else {
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
-        return;
-    };
-    let work_meta = store
-        .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, &work_company_id))
+    let work = store
+        .with_conn(|conn| tasks::reviewed_work(conn, &meta))
         .ok()
         .flatten();
-    let Some(mut work_meta) = work_meta else {
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
+    let Some(mut work) = work else {
+        mark(state, &mut meta, TaskState::Failed, now);
         return;
     };
+    let stamp = SafeU64::new(u64::try_from(now).unwrap_or(0));
     if meta.review.is_none() && outcome == OrchOutcome::Succeeded {
-        let tool_called = dispatch
-            .worker
-            .session_id
-            .as_ref()
-            .and_then(|session_id| state.session(session_id))
-            .is_some_and(|actor| actor.session.submit_review_called());
-        let reviewer_model = dispatch
-            .worker
-            .session_id
-            .as_ref()
-            .and_then(|session_id| state.session(session_id))
-            .and_then(|actor| actor.session.last_model_call_model())
-            .filter(|model| !model.is_auto())
-            .or_else(|| {
-                dispatch
-                    .worker
-                    .model_ref
-                    .clone()
-                    .filter(|model| !model.is_auto())
-            });
-        let doc_text = if let Some(text) = final_text.filter(|text| !text.trim().is_empty()) {
-            text.to_string()
-        } else {
-            work_meta
-                .worktree_id
-                .as_deref()
-                .and_then(|id| store.get_worktree(id).ok().flatten())
-                .map(|row| {
-                    read_review_output(
-                        std::path::Path::new(&row.path),
-                        &company_task_id_of(&meta),
-                        i64::try_from(dispatch.created_ms.get()).unwrap_or(0),
-                    )
-                })
-                .unwrap_or_default()
-        };
-        let reviewer_id = meta
-            .assignee
-            .as_deref()
-            .map(EmployeeId::new)
-            .unwrap_or_else(|| EmployeeId::new("reviewer"));
-        let review = company::resolve_review_for_run(
-            None,
-            tool_called,
-            &reviewer_id,
-            reviewer_model,
-            &doc_text,
-            u64::try_from(now).unwrap_or(0),
-        );
+        let review = read_verdict(state, &meta, &work, dispatch, final_text, stamp);
         meta.review = Some(review);
         meta.updated_ms = now;
-        let _ = store.with_conn(|conn| company_runs::update_meta(conn, &meta));
+        let stored = store.with_conn(|conn| tasks::update_meta(conn, &meta));
+        note_failure(state, &meta, stored);
     }
     let Some(review) = meta.review.clone() else {
-        // No verdict: requeue work (revision) and fail the review task.
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            Ok(())
-        });
-        if let Err(error) = create_revision_work(
-            state,
-            &work_meta,
-            &TaskReview {
-                reviewer: EmployeeId::new("system"),
-                reviewer_model: None,
-                verdict: ReviewVerdict::ChangesRequested,
-                criteria: Vec::new(),
-                blocking: vec!["review output missing or malformed".to_string()],
-                non_blocking: Vec::new(),
-                decided_ms: SafeU64::new(u64::try_from(now).unwrap_or(0)),
-            },
-            work_meta.brief.clone(),
-            now,
-        )
-        .await
-        {
-            state.log.log(
-                "company_review_requeue_failed",
-                json!({ "company_task_id": meta.company_task_id, "error": error }),
-            );
-        }
+        mark(state, &mut meta, TaskState::Failed, now);
+        let missing = review::missing_review(stamp);
+        revise(state, &meta, &work, &missing, work.brief.clone(), now);
         return;
     };
-    // Maker-checker enforcement on finalize (defence in depth).
-    let reviewer_id = review.reviewer.clone();
-    if company_settings.require_independent_reviewer
-        && (work_meta.assignee.as_deref() == Some(reviewer_id.as_str())
-            || work_meta
-                .checkout
-                .as_ref()
-                .is_some_and(|checkout| checkout.employee_id == reviewer_id))
-    {
-        let _ = store.with_conn(|conn| {
-            let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
-            let _ = set_meta_state(conn, &mut work_meta, TaskState::Failed, now);
-            Ok(())
-        });
+    let settings = state
+        .settings_snapshot()
+        .company
+        .clone()
+        .unwrap_or_default();
+    // The submission was checked already; a verdict read from a file was not.
+    if settings.require_independent_reviewer && work.made_by(&review.reviewer) {
+        mark(state, &mut meta, TaskState::Failed, now);
+        mark(state, &mut work, TaskState::Failed, now);
         return;
     }
-    let decision = company::review_decision(
+    let decision = review::review_decision(
         review.verdict,
-        work_meta.attempt,
-        company_settings.review_rounds_before_escalation.get(),
+        work.attempt,
+        settings.review_rounds_before_escalation.get(),
     );
     match decision {
-        ReviewDecision::Merge => {
-            let merge_result = match work_meta.worktree_id.as_deref() {
-                Some(worktree_id) => {
-                    merge_company_worktree(state, worktree_id, &company_task_id_of(&work_meta))
-                        .await
-                }
-                None => Err("company_requires_worktree".to_string()),
-            };
-            match merge_result {
-                Ok(changeset_id) => {
-                    work_meta.changeset_id =
-                        changeset_id.as_ref().map(|id| id.as_str().to_string());
-                    let _ = store.with_conn(|conn| {
-                        let _ = set_meta_state(conn, &mut work_meta, TaskState::Done, now);
-                        let _ = set_meta_state(conn, &mut meta, TaskState::Done, now);
-                        Ok(())
-                    });
-                    if let Some(worktree_id) = work_meta.worktree_id.as_deref() {
-                        let _ = discard_worktree_by_id(state, worktree_id).await;
-                    }
-                }
-                Err(error) => {
-                    let _ = store.with_conn(|conn| {
-                        let _ = set_meta_state(conn, &mut meta, TaskState::Done, now);
-                        let _ = set_meta_state(conn, &mut work_meta, TaskState::Failed, now);
-                        Ok(())
-                    });
-                    if let Some(worktree_id) = work_meta.worktree_id.as_deref() {
-                        let _ = store.update_worktree_state(
-                            worktree_id,
-                            WorktreeState::Leftover,
-                            None,
-                            Some(now),
-                        );
-                    }
-                    state.log.log(
-                        "company_review_merge_failed",
-                        json!({ "company_task_id": work_meta.company_task_id, "error": error }),
-                    );
-                }
-            }
-        }
+        ReviewDecision::Merge => merge_reviewed(state, meta, work, now).await,
         ReviewDecision::Requeue => {
-            let notes = review
-                .blocking
-                .iter()
-                .map(|note| format!("- {note}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let brief = format!("{}\n\nReviewer blocking notes:\n{notes}", work_meta.brief);
-            let _ = store.with_conn(|conn| {
-                let _ = set_meta_state(conn, &mut meta, TaskState::Done, now);
-                Ok(())
-            });
-            if let Err(error) = create_revision_work(state, &work_meta, &review, brief, now).await {
-                state.log.log(
-                    "company_review_requeue_failed",
-                    json!({ "company_task_id": meta.company_task_id, "error": error }),
-                );
+            mark(state, &mut meta, TaskState::Done, now);
+            let brief = review::revised_brief(&work.brief, &review);
+            revise(state, &meta, &work, &review, brief, now);
+        }
+        ReviewDecision::Escalate => escalate(state, meta, work, &review, now).await,
+    }
+}
+
+async fn merge_reviewed(
+    state: &Arc<Schedules>,
+    mut meta: CompanyTaskMeta,
+    mut work: CompanyTaskMeta,
+    now: i64,
+) {
+    let merged = match work.worktree_id.as_deref() {
+        Some(worktree_id) => merge_company_worktree(state, worktree_id, &work.id()).await,
+        None => Err("company_requires_worktree".to_string()),
+    };
+    mark(state, &mut meta, TaskState::Done, now);
+    match merged {
+        Ok(changeset_id) => {
+            work.changeset_id = changeset_id.map(|id| id.to_string());
+            mark(state, &mut work, TaskState::Done, now);
+            if let Some(worktree_id) = work.worktree_id.as_deref() {
+                let _ = discard_worktree_by_id(state, worktree_id).await;
             }
         }
-        ReviewDecision::Escalate => {
-            let review_view = company_task_view(&meta);
-            let work_view = company_task_view(&work_meta);
-            let entry = company::escalation_approval_entry(&review_view, &work_view, &review);
-            let workspace_id = store
-                .with_conn(|conn| company_runs::get_company_run_by_run(conn, &meta.run_id))
-                .ok()
-                .flatten()
-                .map(|row| WorkspaceId::new(row.workspace_id));
-            let result = store.with_conn(|conn| {
-                let tx = conn.unchecked_transaction()?;
-                set_meta_state(&tx, &mut meta, TaskState::Done, now)?;
-                set_meta_state(&tx, &mut work_meta, TaskState::Review, now)?;
-                insert_company_review_approval_row(
-                    &tx,
-                    &entry,
-                    workspace_id.as_ref().map(WorkspaceId::as_str),
-                )?;
-                tx.commit()?;
-                Ok(())
-            });
-            if let Err(error) = result {
-                state.log.log(
-                    "company_review_escalation_failed",
-                    json!({ "company_task_id": meta.company_task_id, "error": error.to_string() }),
-                );
-            } else {
-                emit_approvals_changed(state).await;
-            }
+        Err(error) => {
+            mark(state, &mut work, TaskState::Failed, now);
+            leave_worktree(&state.work, work.worktree_id.as_deref(), now);
+            state.log.log(
+                "company_review_merge_failed",
+                json!({ "company_task_id": work.company_task_id, "error": error }),
+            );
         }
+    }
+}
+
+/// Leaves the decision to the owner.
+async fn escalate(
+    state: &Arc<Schedules>,
+    mut meta: CompanyTaskMeta,
+    mut work: CompanyTaskMeta,
+    review: &TaskReview,
+    now: i64,
+) {
+    let entry = review::escalation_approval_entry(&meta.view(), &work.view(), review);
+    let stored = in_tx(&state.work, |tx| {
+        let run = tasks::get_company_run_by_run(tx, &meta.run_id).map_err(store_msg)?;
+        let workspace_id = run.as_ref().map(|run| run.workspace_id.as_str());
+        tasks::set_state(tx, &mut meta, TaskState::Done, now)
+            .and_then(|()| tasks::set_state(tx, &mut work, TaskState::Review, now))
+            .and_then(|()| insert_company_review_approval_row(tx, &entry, workspace_id))
+            .map_err(store_msg)
+    });
+    match stored {
+        Ok(_) => emit_approvals_changed(state).await,
+        Err(error) => state.log.log(
+            "company_review_escalation_failed",
+            json!({ "company_task_id": meta.company_task_id, "error": error }),
+        ),
     }
 }
 
@@ -1637,7 +1026,7 @@ pub(crate) fn sync_meta_after_settlement(
         return;
     };
     let Ok(Some(mut meta)) =
-        store.with_conn(|conn| company_runs::get_meta(conn, dispatch.task_id.as_str()))
+        store.with_conn(|conn| tasks::get_meta(conn, dispatch.task_id.as_str()))
     else {
         return;
     };
@@ -1656,10 +1045,7 @@ pub(crate) fn sync_meta_after_settlement(
     if let Some(worktree_id) = dispatch.worker.worktree_id.clone() {
         meta.worktree_id = Some(worktree_id);
     }
-    let _ = store.with_conn(|conn| {
-        let _ = set_meta_state(conn, &mut meta, next, now);
-        Ok(())
-    });
+    mark(state, &mut meta, next, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -1670,63 +1056,25 @@ pub fn list_company_tasks(
     store: &WorkStore,
     goal_id: Option<&GoalId>,
     state: Option<TaskState>,
-) -> Result<Vec<CompanyTask>, String> {
-    let state_text = state
-        .map(|value| company_runs::enum_wire(&value))
-        .transpose()
-        .map_err(store_msg)?;
-    let mut out = store
-        .with_conn(|conn| {
-            let metas = company_runs::list_current_meta(
-                conn,
-                goal_id.map(GoalId::as_str),
-                state_text.as_deref(),
-            )?;
-            let mut tasks = Vec::with_capacity(metas.len());
-            for meta in metas {
-                let Some(orch) =
-                    fetch_orch_task(conn, &OrchTaskId::new(meta.orch_task_id.clone()))?
-                else {
-                    continue;
-                };
-                tasks.push((
-                    meta.created_ms,
-                    meta.company_task_id.clone(),
-                    super::projection::company_task_from(&meta, &orch),
-                ));
-            }
-            Ok(tasks)
-        })
-        .map_err(store_msg)?;
-    out.sort_by(|a, b| (a.0, a.1.as_str()).cmp(&(b.0, b.1.as_str())));
-    Ok(out.into_iter().map(|(_, _, task)| task).collect())
-}
-
-pub(crate) fn tasks_by_state_core(store: &WorkStore) -> Result<BTreeMap<String, u64>, String> {
-    store
-        .with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
-                 WHERE is_current=1 GROUP BY company_state ORDER BY company_state",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?;
-            let mut out = BTreeMap::new();
-            for row in rows {
-                let (state, count) = row?;
-                out.insert(state, u64::try_from(count.max(0)).unwrap_or(0));
-            }
-            Ok(out)
-        })
-        .map_err(store_msg)
+) -> StoreResult<Vec<CompanyTask>> {
+    let state = state
+        .map(|state| windagent_db::enum_text(&state))
+        .transpose()?;
+    let mut found = store.with_conn(|conn| {
+        tasks::list_current_meta(conn, goal_id.map(GoalId::as_str), state.as_deref())
+    })?;
+    found.sort_by(|a, b| {
+        (a.created_ms, &a.company_task_id).cmp(&(b.created_ms, &b.company_task_id))
+    });
+    Ok(found.iter().map(CompanyTaskMeta::view).collect())
 }
 
 /// Pauses company schedules/runs and stops active company dispatches.
 pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String> {
     let cancelled_runs = state
         .scheduler
-        .company_pause()
+        .company
+        .pause()
         .map_err(|error| error.to_string())?;
     let store = &state.work;
     let settings = state.settings_snapshot();
@@ -1757,7 +1105,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
                     &dispatch_id,
                     threshold,
                     now,
-                    crate::work::orchestration::StopCause::Other,
+                    windagent_orchestration::store::StopCause::Other,
                 )
                 .map_err(|error| error.to_string());
                 match result {
@@ -1784,7 +1132,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
             initial,
             now,
             threshold,
-            crate::work::orchestration::StopCause::Other,
+            windagent_orchestration::store::StopCause::Other,
         )
         .await;
         sync_meta_after_settlement(state, &dispatch_id);
@@ -1799,7 +1147,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
 /// worktree, updates the work task metadata and finalizes the approval with
 /// its decided history (`allowed`/`denied`). A merge failure marks both the
 /// work task failed and the approval denied with the merge error as reason.
-pub(crate) async fn decide_company_approval_core(
+pub(crate) async fn decide_company_approval(
     state: &Arc<Schedules>,
     entry: &ApprovalEntry,
     allow: bool,
@@ -1811,7 +1159,7 @@ pub(crate) async fn decide_company_approval_core(
         .clone()
         .ok_or_else(|| CompanyApprovalError::Internal("approval missing review_of".to_string()))?;
     let mut work = store
-        .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, work_id.as_str()))
+        .with_conn(|conn| tasks::get_current_meta_by_company_id(conn, work_id.as_str()))
         .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?
         .ok_or(CompanyApprovalError::NotFound)?;
     if work.state() != TaskState::Review {
@@ -1856,45 +1204,42 @@ pub(crate) async fn decide_company_approval_core(
                 .worktree_id
                 .clone()
                 .expect("worktree presence checked before claim");
-            let changeset_id =
-                match merge_company_worktree(state, &worktree_id, &company_task_id_of(&work)).await
-                {
-                    Ok(changeset_id) => changeset_id,
-                    Err(error) => {
-                        let reason = format!("merge failed: {error}");
-                        let settled = store.with_conn(|conn| {
-                            let tx = conn.unchecked_transaction()?;
-                            set_meta_state(&tx, &mut work, TaskState::Failed, now)?;
-                            let finalized = finalize_company_review_claim(
-                                &tx,
-                                &row.id,
-                                &token,
-                                "denied",
-                                Some(&reason),
-                                now_safe,
-                            )?;
-                            if !finalized {
-                                return Err(StoreError::Rejected(
-                                    "company approval claim was lost before finalize".to_owned(),
-                                ));
-                            }
-                            tx.commit()?;
-                            Ok(())
-                        });
-                        if let Err(store_error) = settled {
-                            let _ = store.with_conn(|conn| {
-                                release_company_review_claim(conn, &row.id, &token)
-                            });
-                            return Err(CompanyApprovalError::Internal(store_error.to_string()));
+            let changeset_id = match merge_company_worktree(state, &worktree_id, &work.id()).await {
+                Ok(changeset_id) => changeset_id,
+                Err(error) => {
+                    let reason = format!("merge failed: {error}");
+                    let settled = store.with_conn(|conn| {
+                        let tx = conn.unchecked_transaction()?;
+                        tasks::set_state(&tx, &mut work, TaskState::Failed, now)?;
+                        let finalized = finalize_company_review_claim(
+                            &tx,
+                            &row.id,
+                            &token,
+                            "denied",
+                            Some(&reason),
+                            now_safe,
+                        )?;
+                        if !finalized {
+                            return Err(StoreError::Rejected(
+                                "company approval claim was lost before finalize".to_owned(),
+                            ));
                         }
-                        emit_approvals_changed(state).await;
-                        return Err(CompanyApprovalError::MergeFailed(error));
+                        tx.commit()?;
+                        Ok(())
+                    });
+                    if let Err(store_error) = settled {
+                        let _ = store
+                            .with_conn(|conn| release_company_review_claim(conn, &row.id, &token));
+                        return Err(CompanyApprovalError::Internal(store_error.to_string()));
                     }
-                };
+                    emit_approvals_changed(state).await;
+                    return Err(CompanyApprovalError::MergeFailed(error));
+                }
+            };
             work.changeset_id = changeset_id.as_ref().map(|id| id.as_str().to_string());
             let settled = store.with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                set_meta_state(&tx, &mut work, TaskState::Done, now)?;
+                tasks::set_state(&tx, &mut work, TaskState::Done, now)?;
                 let finalized = finalize_company_review_claim(
                     &tx,
                     &row.id,
@@ -1931,7 +1276,7 @@ pub(crate) async fn decide_company_approval_core(
         false => {
             let settled = store.with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                set_meta_state(&tx, &mut work, TaskState::Failed, now)?;
+                tasks::set_state(&tx, &mut work, TaskState::Failed, now)?;
                 let finalized = finalize_company_review_claim(
                     &tx,
                     &row.id,
@@ -1968,44 +1313,4 @@ pub(crate) async fn decide_company_approval_core(
             Ok(RunState::Failed)
         }
     }
-}
-
-/// Re-exported helper for handlers that need the current company worker
-/// profile (e.g. diagnostics/tests).
-#[allow(dead_code)]
-pub(crate) fn worker_profile(
-    store: &WorkStore,
-    settings: &windagent_setting_api::HostSettings,
-    employee_id: &EmployeeId,
-    kind: TaskKind,
-) -> Result<CompanyWorkerProfile, String> {
-    worker_profile_for(store, settings, employee_id, kind, None)
-}
-
-#[allow(dead_code)]
-pub(crate) fn agent_name(employee: &windagent_company_api::EmployeeProfile) -> String {
-    agent_for_employee(employee)
-}
-
-#[allow(dead_code)]
-pub(crate) fn context_for_task(
-    state: &crate::sessions::Sessions,
-    meta: &CompanyTaskMeta,
-    settings: &windagent_setting_api::HostSettings,
-) -> Option<windagent_agent::CompanyContext> {
-    company_context_for_task(state, meta, settings)
-}
-
-#[allow(dead_code)]
-pub(crate) fn prompt_for_worker(
-    meta: &CompanyTaskMeta,
-    employee: &windagent_company_api::EmployeeProfile,
-    departments: &[windagent_company_api::Department],
-) -> String {
-    prompt_for_task(meta, employee, departments, "")
-}
-
-#[allow(dead_code)]
-pub(crate) fn kind_to_orch(kind: TaskKind) -> OrchTaskKind {
-    task_kind_to_orch(kind)
 }

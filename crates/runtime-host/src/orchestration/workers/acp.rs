@@ -27,8 +27,8 @@ use super::{
     ExecutorPhase, PreambleTools, WorkerCleanup, WorkerExecutor, WorkerMerge, WorkerPreambleInput,
     complete_worker_dispatch, complete_worker_dispatch_with_display, failure_display,
     finish_worker, flush_orch_updates, lifecycle_msg, mark_worker_started, merge_worktree_slot,
-    notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, truncate_chars,
-    worker_done_draft, worker_preamble,
+    notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, worker_done_draft,
+    worker_preamble,
 };
 use crate::orchestration::Orchestrator;
 use crate::orchestration::{approvals, bridge, limits, mailbox};
@@ -75,7 +75,7 @@ async fn terminal_changed(rx: &mut tokio::sync::watch::Receiver<bool>) {
 }
 
 fn summarize_text(text: &str) -> String {
-    truncate_chars(text.trim(), 500)
+    windagent_text::clip_chars(text.trim(), 500)
 }
 
 /// Resolves `codex` / `claude_code` / `acp:<name>` to an existing ACP config
@@ -253,7 +253,7 @@ async fn retry_terminal_worktree_discard(state: &Arc<Orchestrator>, dispatch_id:
     let Some(worktree_id) = worker.worktree_id else {
         return;
     };
-    let Ok(Some(row)) = store.get_worktree(&worktree_id) else {
+    let Ok(Some(row)) = store.runs().get_worktree(&worktree_id) else {
         return;
     };
     if row.state == WorktreeState::Leftover {
@@ -406,7 +406,7 @@ pub(super) async fn run_external_worker(
     // external workers get the employee profile, company policy and the
     // company context pack (SOUL/MEMORY) in the preamble.
     let company_meta = store
-        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     let company_profile = match &company_meta {

@@ -12,7 +12,7 @@ use windagent_types::{ModelRef, OrchDispatchId, SessionId};
 
 use super::Orchestrator;
 use super::workers::WorkerExecutor;
-use crate::work::company_runs::CompanyTaskMeta;
+use windagent_company::store::tasks::CompanyTaskMeta;
 
 /// Host-side worker profile derived from a company employee.
 #[derive(Debug, Clone)]

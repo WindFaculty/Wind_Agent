@@ -509,8 +509,6 @@ fn definitions() -> Value {
         CompanyConnectorListResult,
         CompanySummaryParams,
         CompanySummaryResult,
-        CompanyOrchestrationCoreRollbackParams,
-        CompanyOrchestrationCoreRollbackResult,
         OrchTaskState,
         OrchDispatchState,
         OrchWorkerState,

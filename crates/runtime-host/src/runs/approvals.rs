@@ -14,25 +14,15 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<Runs>) {
     }
     let count = state
         .work
+        .runs()
         .list_runs(None, None, Some(RunState::NeedsApproval), 10_000)
         .map(|runs| runs.len() as u64)
         .unwrap_or(0);
-    let company_count = if state.company_migration_applied() {
-        0
-    } else {
-        state
-            .work
-            .list_company_approvals(None)
-            .map(|entries| entries.len() as u64)
-            .unwrap_or(0)
-    };
     let orch_count = state
         .work
-        .with_conn(crate::work::orchestration::count_pending_orch_approvals)
+        .with_conn(windagent_orchestration::store::count_pending_orch_approvals)
         .unwrap_or(0);
-    let pending = count
-        .saturating_add(company_count)
-        .saturating_add(orch_count);
+    let pending = count.saturating_add(orch_count);
     state
         .events
         .emit(ApprovalsChangedNotification {

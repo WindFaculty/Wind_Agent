@@ -342,7 +342,8 @@ async fn eval_suite_upsert(
     let current = bridge
         .state
         .scheduler
-        .eval_suite(&suite.id)
+        .company
+        .suite(&suite.id)
         .map_err(|error| error::internal(format!("{error:?}")))?
         .map_or_else(revision_zero, |item| convert::eval_suite(item).revision);
     check_revision(expected, current)?;

@@ -20,31 +20,6 @@ pub struct CommandOutput {
     pub truncated: bool,
 }
 
-/// Truncates text in the middle keeping `head_percent` of the limit at the
-/// start and the rest at the end, with an explicit omission marker.
-#[must_use]
-pub fn truncate_middle(text: &str, limit: usize, head_percent: usize) -> (String, bool) {
-    if text.len() <= limit {
-        return (text.to_string(), false);
-    }
-    let total_chars = text.chars().count();
-    if total_chars <= limit {
-        return (text.to_string(), false);
-    }
-    let head_chars = limit.saturating_mul(head_percent.clamp(1, 99)) / 100;
-    let tail_chars = limit.saturating_sub(head_chars);
-    let omitted = total_chars.saturating_sub(head_chars + tail_chars);
-    let head: String = text.chars().take(head_chars).collect();
-    let tail: String = text
-        .chars()
-        .skip(total_chars.saturating_sub(tail_chars))
-        .collect();
-    (
-        format!("{head}\n[... {omitted} characters omitted ...]\n{tail}"),
-        true,
-    )
-}
-
 fn pathext_entries() -> Vec<String> {
     std::env::var("PATHEXT")
         .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
@@ -162,7 +137,7 @@ pub async fn run_program(
     text.push_str(&stderr);
     let ok = output.status.success();
     let exit_code = output.status.code();
-    let (output, truncated) = truncate_middle(&text, COMMAND_OUTPUT_LIMIT, 65);
+    let (output, truncated) = windagent_text::truncate_middle(&text, COMMAND_OUTPUT_LIMIT, 65);
     Ok(CommandOutput {
         ok,
         exit_code,
@@ -181,30 +156,4 @@ pub async fn run_git(root: &Path, args: &[&str], timeout_s: u64) -> Result<Comma
 pub async fn run_gh(root: &Path, args: &[&str], timeout_s: u64) -> Result<CommandOutput, String> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     run_program(root, "gh", &args, timeout_s).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn truncate_middle_keeps_head_and_tail_with_marker() {
-        let text = "abcdefghijklmnopqrstuvwxyz";
-        let (short, truncated) = truncate_middle(text, 100, 65);
-        assert!(!truncated);
-        assert_eq!(short, text);
-        let (long, truncated) = truncate_middle(text, 10, 65);
-        assert!(truncated);
-        assert!(long.contains("characters omitted"));
-        assert!(long.starts_with("abcde"));
-        assert!(long.ends_with("wxyz"));
-    }
-
-    #[test]
-    fn truncate_middle_is_char_boundary_safe_for_unicode() {
-        let text = "Tiếng Việt có dấu — rất dài để cắt giữa an toàn";
-        let (long, truncated) = truncate_middle(text, 16, 50);
-        assert!(truncated);
-        assert!(long.contains("characters omitted"));
-    }
 }

@@ -1,7 +1,6 @@
 //! Puts the host together: opens every service, wires them and starts the
 //! background loops. The only place that knows all of them.
 
-mod company;
 mod loops;
 mod usage;
 
@@ -56,11 +55,9 @@ impl HostState {
     pub fn new(paths: HostPaths) -> io::Result<Arc<Self>> {
         let profile_root = Base::profile_root(&paths);
         prepare_profile(&profile_root)?;
-        let mut settings = load_settings(&profile_root);
-        let company_restore = company::restore(&profile_root, &mut settings);
+        let settings = load_settings(&profile_root);
         let records = load_workspace_records(&profile_root);
         let base = Base::open(paths, settings.clone(), validate_settings)?;
-        company::report_restore(&company_restore, &base.log);
         let events = base.events.clone();
         let audit = Arc::clone(&base.audit);
         let shutdown = base.shutdown.clone();
@@ -141,7 +138,7 @@ impl HostState {
         // return them to `pending` so the owner can decide again.
         if let Ok(recovered) = base
             .work
-            .with_conn(crate::work::orchestration::recover_company_review_claims)
+            .with_conn(windagent_orchestration::store::recover_company_review_claims)
             && recovered > 0
         {
             base.log.log(
@@ -149,13 +146,6 @@ impl HostState {
                 json!({ "count": recovered }),
             );
         }
-        let company_core_active = company::migrate(
-            &base.work,
-            &profile_root,
-            &settings,
-            records.first().map(|record| &record.workspace_id),
-            &base.log,
-        );
         let removed_eval_dirs = crate::scheduler::eval::cleanup_leftover_case_dirs(&profile_root);
         if removed_eval_dirs > 0 {
             eprintln!(
@@ -211,7 +201,6 @@ impl HostState {
             slots: scheduler.slots(),
             pump: OnceLock::new(),
             worktree_cleanup: Default::default(),
-            company_core_active: AtomicBool::new(company_core_active),
         });
         let orchestrator = Arc::new(Orchestrator {
             layer: runs,
@@ -224,11 +213,21 @@ impl HostState {
             acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
             company: OnceLock::new(),
         });
-        let schedules = Arc::new(Schedules {
+        let trigger_store =
+            windagent_trigger::TriggerStore::open(Arc::clone(orchestrator.work.db()))
+                .map_err(io::Error::other)?;
+        let schedules = Arc::new_cyclic(|host| Schedules {
+            triggers: Arc::new(windagent_trigger::TriggerService::new(
+                trigger_store,
+                Arc::new(crate::scheduler::trigger::TriggerPort(host.clone())),
+                Arc::clone(&orchestrator.log),
+                orchestrator.profile,
+                profile_root.root().to_path_buf(),
+                orchestrator.shutdown.clone(),
+            )),
             layer: orchestrator,
             scheduler: Arc::clone(&scheduler),
             background_executor: Arc::clone(&background_executor),
-            triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
             run_mutation_lock: tokio::sync::Mutex::new(()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
@@ -255,9 +254,7 @@ impl HostState {
             .hooks
             .set(Arc::new(crate::wiring::HostWiring(Arc::downgrade(&state))));
         state.extension.mcp().set_connector_account_source(Arc::new(
-            crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
-                &state.scheduler,
-            )),
+            crate::ports::company::ConnectorAccounts(Arc::clone(&state.scheduler.company)),
         ));
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
@@ -269,7 +266,7 @@ impl HostState {
             .orchestration_wake
             .attach(Arc::downgrade(&schedules.layer));
         // PH20: GitHub poll loop + local loopback webhook listener.
-        state.triggers.start(Arc::clone(&schedules));
+        state.triggers.start();
         scheduler.set_executor(Some(background_executor));
 
         let sessions: &Arc<Sessions> = &state;
@@ -279,7 +276,7 @@ impl HostState {
         let mcp_updates = state.extension.mcp().subscribe_status();
         tokio::spawn(loops::follow_mcp(Arc::clone(&state), mcp_updates));
         tokio::spawn(loops::report_orphan_machines(Arc::clone(&state)));
-        if company_core_active {
+        if state.company_enabled() {
             tokio::spawn(loops::start_company_coordinators(Arc::clone(&state)));
         }
         tokio::spawn(loops::resume_orchestration(Arc::clone(&state)));

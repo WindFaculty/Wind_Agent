@@ -1,0 +1,404 @@
+//! Company work on the orchestration tables.
+//!
+//! A company goal is one orchestration run, and a company task is one
+//! orchestration task plus the row kept here: who it belongs to, which
+//! review it waits for, and the state the company screens show. Employees,
+//! goals and projects have tables of their own in [`super::org`].
+
+use serde_json::Value;
+use windagent_company_api::{EmployeeProfile, TaskCheckout, TaskKind, TaskReview, TaskState};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, params};
+use windagent_types::ModelRef;
+
+use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
+
+const SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS orch_company_runs (
+    goal_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL,
+    project_id TEXT,
+    created_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orch_company_task_meta (
+    orch_task_id TEXT PRIMARY KEY,
+    company_task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    project_id TEXT,
+    parent_company_task_id TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('work', 'review', 'synthesis')),
+    assignee TEXT,
+    department_id TEXT,
+    title TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    acceptance_json TEXT NOT NULL DEFAULT '[]',
+    company_deps_json TEXT NOT NULL DEFAULT '[]',
+    review_of_company_task_id TEXT,
+    company_state TEXT NOT NULL,
+    review_json TEXT,
+    resolved_model TEXT,
+    worktree_id TEXT,
+    changeset_id TEXT,
+    checkout_json TEXT,
+    attempt INTEGER NOT NULL DEFAULT 0,
+    is_current INTEGER NOT NULL DEFAULT 1,
+    created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orch_company_task_meta_company
+    ON orch_company_task_meta(company_task_id, is_current);
+CREATE UNIQUE INDEX IF NOT EXISTS orch_company_task_meta_current
+    ON orch_company_task_meta(company_task_id) WHERE is_current = 1;
+CREATE INDEX IF NOT EXISTS orch_company_task_meta_run_state
+    ON orch_company_task_meta(run_id, company_state);
+";
+
+/// Creates the tables when missing; idempotent.
+pub fn ensure_schema(conn: &Connection) -> DbResult<()> {
+    conn.execute_batch(SCHEMA_SQL)?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyRunRow {
+    pub goal_id: String,
+    pub run_id: String,
+    pub workspace_id: String,
+    pub project_id: Option<String>,
+    pub created_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyTaskMeta {
+    pub orch_task_id: String,
+    pub company_task_id: String,
+    pub run_id: String,
+    pub goal_id: String,
+    pub project_id: Option<String>,
+    pub parent_company_task_id: Option<String>,
+    pub kind: TaskKind,
+    pub assignee: Option<String>,
+    pub department_id: Option<String>,
+    pub title: String,
+    pub brief: String,
+    pub acceptance: Vec<String>,
+    /// Original company deps (CompanyTaskId strings) for `company/task/list`.
+    pub company_deps: Vec<String>,
+    pub review_of_company_task_id: Option<String>,
+    /// Wire `TaskState` text returned by the legacy company RPCs.
+    pub company_state: String,
+    pub review: Option<TaskReview>,
+    pub resolved_model: Option<ModelRef>,
+    pub worktree_id: Option<String>,
+    pub changeset_id: Option<String>,
+    pub checkout: Option<TaskCheckout>,
+    pub attempt: u64,
+    pub is_current: bool,
+    pub created_ms: i64,
+    pub updated_ms: i64,
+}
+
+impl CompanyTaskMeta {
+    #[must_use]
+    pub fn state(&self) -> TaskState {
+        serde_json::from_value(Value::String(self.company_state.clone()))
+            .unwrap_or(TaskState::Ready)
+    }
+
+    pub fn set_state(&mut self, state: TaskState) {
+        if let Ok(text) = enum_text(&state) {
+            self.company_state = text;
+        }
+    }
+}
+
+const RUN_COLUMNS: &str = "goal_id, run_id, workspace_id, project_id, created_ms";
+const META_COLUMNS: &str = "orch_task_id, company_task_id, run_id, goal_id, project_id, \
+    parent_company_task_id, kind, assignee, department_id, title, brief, acceptance_json, \
+    company_deps_json, review_of_company_task_id, company_state, review_json, resolved_model, \
+    worktree_id, changeset_id, checkout_json, attempt, is_current, created_ms, updated_ms";
+
+fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyRunRow> {
+    Ok(CompanyRunRow {
+        goal_id: row.get("goal_id")?,
+        run_id: row.get("run_id")?,
+        workspace_id: row.get("workspace_id")?,
+        project_id: row.get("project_id")?,
+        created_ms: row.get("created_ms")?,
+    })
+}
+
+fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTaskMeta> {
+    let acceptance_json: String = row.get("acceptance_json")?;
+    let company_deps_json: String = row.get("company_deps_json")?;
+    Ok(CompanyTaskMeta {
+        orch_task_id: row.get("orch_task_id")?,
+        company_task_id: row.get("company_task_id")?,
+        run_id: row.get("run_id")?,
+        goal_id: row.get("goal_id")?,
+        project_id: row.get("project_id")?,
+        parent_company_task_id: row.get("parent_company_task_id")?,
+        kind: parse_enum(&row.get::<_, String>("kind")?)?,
+        assignee: row.get("assignee")?,
+        department_id: row.get("department_id")?,
+        title: row.get("title")?,
+        brief: row.get("brief")?,
+        acceptance: parse_json(&acceptance_json)?,
+        company_deps: parse_json(&company_deps_json)?,
+        review_of_company_task_id: row.get("review_of_company_task_id")?,
+        company_state: row.get("company_state")?,
+        review: match row.get::<_, Option<String>>("review_json")? {
+            Some(text) => Some(parse_json(&text)?),
+            None => None,
+        },
+        resolved_model: match row.get::<_, Option<String>>("resolved_model")? {
+            Some(text) => Some(parse_json(&text)?),
+            None => None,
+        },
+        worktree_id: row.get("worktree_id")?,
+        changeset_id: row.get("changeset_id")?,
+        checkout: match row.get::<_, Option<String>>("checkout_json")? {
+            Some(text) => Some(parse_json(&text)?),
+            None => None,
+        },
+        attempt: u64::try_from(row.get::<_, i64>("attempt")?).unwrap_or(0),
+        is_current: row.get::<_, i64>("is_current")? != 0,
+        created_ms: row.get("created_ms")?,
+        updated_ms: row.get("updated_ms")?,
+    })
+}
+
+// -- Runs -------------------------------------------------------------------
+pub fn get_company_run_by_run(conn: &Connection, run_id: &str) -> DbResult<Option<CompanyRunRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {RUN_COLUMNS} FROM orch_company_runs WHERE run_id=?1"
+    ))?;
+    stmt.query_row(params![run_id], run_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub fn list_company_runs(conn: &Connection) -> DbResult<Vec<CompanyRunRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {RUN_COLUMNS} FROM orch_company_runs ORDER BY created_ms, goal_id"
+    ))?;
+    let rows = stmt.query_map([], run_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> DbResult<()> {
+    conn.execute(
+        "INSERT INTO orch_company_runs (goal_id, run_id, workspace_id, project_id, created_ms) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            row.goal_id,
+            row.run_id,
+            row.workspace_id,
+            row.project_id,
+            row.created_ms,
+        ],
+    )?;
+    Ok(())
+}
+
+// -- Task metadata ----------------------------------------------------------
+
+pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO orch_company_task_meta ({META_COLUMNS}) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)"
+        ),
+        params![
+            meta.orch_task_id,
+            meta.company_task_id,
+            meta.run_id,
+            meta.goal_id,
+            meta.project_id,
+            meta.parent_company_task_id,
+            enum_text(&meta.kind)?,
+            meta.assignee,
+            meta.department_id,
+            meta.title,
+            meta.brief,
+            serde_json::to_string(&meta.acceptance)?,
+            serde_json::to_string(&meta.company_deps)?,
+            meta.review_of_company_task_id,
+            meta.company_state,
+            meta.review
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            meta.resolved_model
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            meta.worktree_id,
+            meta.changeset_id,
+            meta.checkout
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            to_i64(meta.attempt),
+            i64::from(meta.is_current),
+            meta.created_ms,
+            meta.updated_ms,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Updates the mutable fields of one metadata row (identity/creation fields
+/// stay fixed).
+pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
+    conn.execute(
+        "UPDATE orch_company_task_meta SET parent_company_task_id=?2, kind=?3, assignee=?4, \
+         department_id=?5, title=?6, brief=?7, acceptance_json=?8, company_deps_json=?9, \
+         review_of_company_task_id=?10, company_state=?11, review_json=?12, resolved_model=?13, \
+         worktree_id=?14, changeset_id=?15, checkout_json=?16, attempt=?17, is_current=?18, \
+         updated_ms=?19 WHERE orch_task_id=?1",
+        params![
+            meta.orch_task_id,
+            meta.parent_company_task_id,
+            enum_text(&meta.kind)?,
+            meta.assignee,
+            meta.department_id,
+            meta.title,
+            meta.brief,
+            serde_json::to_string(&meta.acceptance)?,
+            serde_json::to_string(&meta.company_deps)?,
+            meta.review_of_company_task_id,
+            meta.company_state,
+            meta.review
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            meta.resolved_model
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            meta.worktree_id,
+            meta.changeset_id,
+            meta.checkout
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            to_i64(meta.attempt),
+            i64::from(meta.is_current),
+            meta.updated_ms,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_meta(conn: &Connection, orch_task_id: &str) -> DbResult<Option<CompanyTaskMeta>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {META_COLUMNS} FROM orch_company_task_meta WHERE orch_task_id=?1"
+    ))?;
+    stmt.query_row(params![orch_task_id], meta_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub fn get_current_meta_by_company_id(
+    conn: &Connection,
+    company_task_id: &str,
+) -> DbResult<Option<CompanyTaskMeta>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {META_COLUMNS} FROM orch_company_task_meta \
+         WHERE company_task_id=?1 AND is_current=1"
+    ))?;
+    stmt.query_row(params![company_task_id], meta_from_row)
+        .optional()
+        .map_err(Into::into)
+}
+
+pub fn list_current_meta(
+    conn: &Connection,
+    goal_id: Option<&str>,
+    state: Option<&str>,
+) -> DbResult<Vec<CompanyTaskMeta>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {META_COLUMNS} FROM orch_company_task_meta \
+         WHERE is_current=1 AND (?1 IS NULL OR goal_id=?1) \
+           AND (?2 IS NULL OR company_state=?2) \
+         ORDER BY created_ms, orch_task_id"
+    ))?;
+    let rows = stmt.query_map(params![goal_id, state], meta_from_row)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+}
+
+/// How many current tasks are in each state.
+pub fn count_current_by_state(
+    conn: &Connection,
+) -> DbResult<std::collections::BTreeMap<String, u64>> {
+    let mut stmt = conn.prepare(
+        "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
+         WHERE is_current=1 GROUP BY company_state",
+    )?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, to_u64(row.get::<_, i64>(1)?))))?;
+    rows.collect::<Result<_, _>>().map_err(Into::into)
+}
+
+/// Moves a task to `state` and stores the whole row. Only a task someone is
+/// working on stays checked out.
+pub fn set_state(
+    conn: &Connection,
+    meta: &mut CompanyTaskMeta,
+    state: TaskState,
+    now: i64,
+) -> DbResult<()> {
+    meta.set_state(state);
+    meta.updated_ms = now;
+    if !matches!(state, TaskState::Claimed | TaskState::InProgress) {
+        meta.checkout = None;
+    }
+    update_meta(conn, meta)
+}
+
+/// Makes room for the next attempt at a task: no stored row is current.
+pub fn retire(conn: &Connection, company_task_id: &str) -> DbResult<()> {
+    conn.execute(
+        "UPDATE orch_company_task_meta SET is_current=0 WHERE company_task_id=?1",
+        params![company_task_id],
+    )?;
+    Ok(())
+}
+
+/// The work a review is about.
+pub fn reviewed_work(
+    conn: &Connection,
+    review: &CompanyTaskMeta,
+) -> DbResult<Option<CompanyTaskMeta>> {
+    match review.review_of_company_task_id.as_deref() {
+        Some(id) => get_current_meta_by_company_id(conn, id),
+        None => Ok(None),
+    }
+}
+
+/// The ready tasks this employee may take, oldest first: their own and the
+/// unassigned ones of their department. Reviewers only review and nobody else
+/// does; `kinds` narrows it further.
+pub fn ready_for(
+    conn: &Connection,
+    employee: &EmployeeProfile,
+    kinds: Option<&[TaskKind]>,
+) -> DbResult<Vec<CompanyTaskMeta>> {
+    let reviewer = employee.role_template == "reviewer";
+    let mut ready = list_current_meta(conn, None, Some("ready"))?;
+    ready.retain(|task| {
+        let theirs = match &task.assignee {
+            Some(assignee) => assignee == employee.id.as_str(),
+            None => task.department_id.as_deref() == Some(employee.department_id.as_str()),
+        };
+        theirs
+            && (task.kind == TaskKind::Review) == reviewer
+            && kinds.is_none_or(|kinds| kinds.contains(&task.kind))
+    });
+    ready.sort_by(|a, b| {
+        (a.created_ms, &a.company_task_id).cmp(&(b.created_ms, &b.company_task_id))
+    });
+    Ok(ready)
+}

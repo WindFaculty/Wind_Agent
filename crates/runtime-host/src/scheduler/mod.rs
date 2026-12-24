@@ -1,8 +1,6 @@
 //! Background work as one service: the schedules, the run queue they fill, and
 //! the company tier next to them (DES-G5-302..305, ADR-G5-010 D1).
 
-pub mod catalog;
-pub mod company;
 pub mod company_orch;
 pub mod eval;
 pub mod executor;
@@ -18,10 +16,11 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use windagent_clock::Clock;
+use windagent_company::Company;
 use windagent_events::Events;
 use windagent_run::{RunError, RunQueue};
 use windagent_schedule::{Due, ScheduleError, Timetable};
-use windagent_types::{RunId, RunState};
+use windagent_types::{Failure, RunId, RunState};
 
 use crate::ports;
 use crate::work::WorkStore;
@@ -43,6 +42,12 @@ pub enum SchedulerError {
 
 impl From<crate::work::StoreError> for SchedulerError {
     fn from(error: crate::work::StoreError) -> Self {
+        Self::Internal(error.to_string())
+    }
+}
+
+impl From<Failure> for SchedulerError {
+    fn from(error: Failure) -> Self {
         Self::Internal(error.to_string())
     }
 }
@@ -103,9 +108,9 @@ pub struct Upkeep {
 /// Reaches the run queue through `Deref`.
 pub struct Scheduler {
     store: Arc<WorkStore>,
-    clock: Arc<dyn Clock>,
     runs: Arc<RunQueue>,
-    pub schedules: Timetable,
+    pub schedules: Arc<Timetable>,
+    pub company: Arc<Company>,
 }
 
 impl Deref for Scheduler {
@@ -129,32 +134,27 @@ impl Scheduler {
             Arc::clone(&clock),
             events.clone(),
         )?;
-        // Company tasks whose checkout run died with the previous host
-        // return to ready (attempt + 1) instead of stranding claimed.
-        let reconciled = store.reconcile_tasks()?;
-        if reconciled > 0 {
-            eprintln!(
-                "windagent-runtime-host: scheduler recovery reconciled {reconciled} company task(s)"
-            );
-        }
-        // Eval runs left `running` by a previous host fail with a clear note.
-        let eval_reconciled = store.reconcile_eval_runs("host stopped")?;
-        if eval_reconciled > 0 {
-            eprintln!(
-                "windagent-runtime-host: scheduler recovery failed {eval_reconciled} eval run(s)"
-            );
-        }
-        let schedules = Timetable::new(
+        let schedules = Arc::new(Timetable::new(
             Arc::clone(store.schedules()),
             Arc::new(ports::schedule::Queue(Arc::clone(&runs))),
             Arc::clone(&clock),
             events,
-        );
+        ));
+        let company = Company::open(
+            Arc::clone(store.company()),
+            Arc::new(ports::company::EmployeeRoutines {
+                work: Arc::clone(&store),
+                timetable: Arc::clone(&schedules),
+                runs: Arc::clone(&runs),
+                clock: Arc::clone(&clock),
+            }),
+            clock,
+        )?;
         Ok(Arc::new(Self {
             store,
-            clock,
             runs,
             schedules,
+            company: Arc::new(company),
         }))
     }
 

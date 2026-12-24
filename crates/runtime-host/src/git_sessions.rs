@@ -6,11 +6,12 @@ use std::sync::Arc;
 use windagent_orchestration_api::OrchIsolation;
 use windagent_policy::GitGuard;
 use windagent_session_api::{ContentBlock, SessionMode};
+use windagent_trigger::template::sanitize_line;
+use windagent_trigger::{CiFixClaim, MANUAL_CI_FIX_TRIGGER_ID};
 use windagent_types::{ErrorCode, Failure, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
 
 use crate::ports::scm::{git_timeout_s, require_git_ai_enabled, resolve_git_ai_model};
-use crate::scheduler::trigger::run as trigger_run;
-use crate::scheduler::trigger::template::sanitize_line;
+use crate::scheduler::trigger::create_run_with_spec;
 use crate::sessions::{SessionActor, WorkspaceActor};
 use crate::state::{HostState, spawn_turn};
 use windagent_scm::ai::git_guard_paths;
@@ -218,10 +219,12 @@ pub(crate) async fn create_ci_fix_task(
         .map(str::to_string)
         .unwrap_or_else(|| format!("Sửa CI run {run_id}"));
     let spec = build_ci_fix_task_spec(&run_id, &branch, &log_text);
-    let claim = trigger_run::claim_ci_fix(&state.work, &workspace_id, &run_id)
-        .map_err(|error| Failure::new(ErrorCode::Internal, error))?;
+    let claim = state
+        .triggers
+        .claim_ci_fix(&workspace_id, &run_id)
+        .map_err(|error| Failure::new(ErrorCode::Internal, error.to_string()))?;
     match claim {
-        trigger_run::CiFixClaim::Existing {
+        CiFixClaim::Existing {
             session_id,
             run_id,
             task_id,
@@ -232,13 +235,13 @@ pub(crate) async fn create_ci_fix_task(
             task_id,
             dispatch_id,
         }),
-        trigger_run::CiFixClaim::InProgress => Err(Failure::new(
+        CiFixClaim::InProgress => Err(Failure::new(
             ErrorCode::LifecycleConflict,
             "CI fix task cho run này đang được tạo",
         )),
-        trigger_run::CiFixClaim::Claimed { event_id } => {
-            let trigger_id = TriggerId::from(trigger_run::MANUAL_CI_FIX_TRIGGER_ID);
-            match trigger_run::create_run_with_spec(
+        CiFixClaim::Claimed { event_id } => {
+            let trigger_id = TriggerId::from(MANUAL_CI_FIX_TRIGGER_ID);
+            match create_run_with_spec(
                 state,
                 &workspace_id,
                 model.clone(),
@@ -249,7 +252,7 @@ pub(crate) async fn create_ci_fix_task(
                 spec,
                 OrchIsolation::Worktree,
                 Some((&trigger_id, &event_id)),
-                false,
+                None,
             )
             .await
             {
@@ -260,7 +263,7 @@ pub(crate) async fn create_ci_fix_task(
                     dispatch_id,
                 }),
                 Err(error) => {
-                    let _ = trigger_run::fail_ci_fix(&state.work, &event_id, &error);
+                    let _ = state.triggers.fail_ci_fix(&event_id, &error);
                     Err(Failure::new(ErrorCode::Internal, error))
                 }
             }

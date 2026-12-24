@@ -15,7 +15,7 @@ use windagent_workspace::registry::Workspace;
 use super::super::company::CompanyWorkerProfile;
 use crate::sessions::SessionActor;
 use crate::vm::session::VmSessionProxy;
-use crate::work::company_runs::CompanyTaskMeta;
+use windagent_company::store::tasks::CompanyTaskMeta;
 
 use super::{WorkerExecutor, WorkerWakeItem};
 use crate::orchestration::limits::WorkerFailure;

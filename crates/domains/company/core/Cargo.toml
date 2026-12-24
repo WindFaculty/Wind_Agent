@@ -1,0 +1,31 @@
+[package]
+name = "windagent-company"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The virtual company: its people, goals, tasks, reviews, teams and evaluations."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+windagent-clock.workspace = true
+windagent-company-api = { path = "../api" }
+windagent-db.workspace = true
+windagent-disk.workspace = true
+windagent-extension-api = { path = "../../extension/api" }
+windagent-gateway-api = { path = "../../../services/gateway/api" }
+windagent-orchestration-api = { path = "../../orchestration/api" }
+windagent-platform.workspace = true
+windagent-policy-api = { path = "../../policy/api" }
+windagent-redaction.workspace = true
+windagent-run-api = { path = "../../run/api" }
+windagent-schedule-api = { path = "../../schedule/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-text.workspace = true
+windagent-types.workspace = true
+windagent-vm-api = { path = "../../../services/vm/api" }
+
+[dev-dependencies]
+tempfile.workspace = true

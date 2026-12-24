@@ -66,6 +66,7 @@ fn insert_row(
     run_id: Option<&str>,
 ) {
     store
+        .runs()
         .insert_worktree(&WorktreeRow {
             worktree_id: id.to_string(),
             run_id: run_id.map(RunId::from),
@@ -565,11 +566,16 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     assert!(!git(repo, &["worktree", "list"]).contains("wt-run"));
     let store = WorkStore::open(&schedules_path(&profile)).unwrap();
     assert_eq!(
-        store.get_worktree("wt-run").unwrap().unwrap().state,
+        store.runs().get_worktree("wt-run").unwrap().unwrap().state,
         WorktreeState::Discarded
     );
     assert_eq!(
-        store.get_worktree("wt-clean").unwrap().unwrap().state,
+        store
+            .runs()
+            .get_worktree("wt-clean")
+            .unwrap()
+            .unwrap()
+            .state,
         WorktreeState::Leftover
     );
     drop(store);
