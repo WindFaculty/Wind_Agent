@@ -26,7 +26,7 @@ use windagent_orchestration_api::{
 };
 use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
 use windagent_policy_api::PermissionCategory;
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_run_api::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };

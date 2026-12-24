@@ -941,11 +941,11 @@ mod tests {
 
     use futures_util::future::BoxFuture;
     use tokio::sync::mpsc;
-    use windagent_protocol::Profile;
     use windagent_protocol::v3::guest_runtime::GuestInitializeResult;
     use windagent_protocol::v3::{
         HostPermissionMode, ModelRef, SessionExecution, StorageMode, WorkspaceId,
     };
+    use windagent_types::Profile;
 
     use crate::memory::HostPaths;
     use crate::sessions::WorkspaceActor;

@@ -16,7 +16,6 @@ use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
     OrchWorker, OrchWorkerState,
 };
-use windagent_protocol::Profile;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
 use windagent_runtime_host::sessions::SessionActor;
@@ -26,6 +25,7 @@ use windagent_runtime_host::{
 };
 use windagent_setting_api::{HostPermissionMode, OrchestrationSettings};
 pub use windagent_testkit::git_repo;
+use windagent_types::Profile;
 use windagent_types::{
     ModelId, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, ProviderId, SafeU64, WorkspaceId,
 };

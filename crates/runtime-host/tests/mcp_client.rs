@@ -34,7 +34,6 @@ use windagent_extension_api::{
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_policy::{Action, McpApprovalKey, canonical_schema_hash};
 use windagent_policy_api::{PermissionCategory, PermissionDecision};
-use windagent_protocol::Profile;
 use windagent_runtime_host::{
     mcp::{
         McpManager,
@@ -54,6 +53,7 @@ use windagent_runtime_host::{
 };
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_store::{AuditLog, ProfileRoot, eventlog::SessionKind};
+use windagent_types::Profile;
 use windagent_types::{EmployeeId, ModelId, ModelRef, ProviderId, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
 

@@ -1,8 +1,8 @@
 use crate::win32::{CancellationToken, CredentialStore};
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
-use windagent_protocol::{
-    ErrorCode, Profile, RuntimeEvent, TokenUsage, redaction::redact_with_known,
-};
+use windagent_protocol::{ErrorCode, RuntimeEvent, TokenUsage};
+use windagent_redaction::redact_with_known;
+use windagent_types::Profile;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ModelBudget {

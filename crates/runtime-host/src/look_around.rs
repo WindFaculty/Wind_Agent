@@ -17,7 +17,7 @@ use windagent_memory_api::{
     LookAroundRefKind, LookAroundReport, LookAroundStatus, LookAroundSuggestion,
 };
 use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_run_api::ApprovalEntry;
 use windagent_types::{ErrorCode, Event, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;

@@ -691,7 +691,7 @@ async fn resolve_concrete_model_auto_uses_auto_resolver_not_fallback_chain() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let base = dir.path();
-    let app_dir = base.join(windagent_protocol::Profile::Dev.app_identifier());
+    let app_dir = base.join(windagent_types::Profile::Dev.app_identifier());
     let catalog_dir = app_dir.join("catalog");
     let config_dir = app_dir.join("config");
     std::fs::create_dir_all(&catalog_dir).expect("catalog dir");
@@ -736,7 +736,7 @@ async fn resolve_concrete_model_auto_uses_auto_resolver_not_fallback_chain() {
     });
     let profile_root = ProfileRoot::new(app_dir);
     crate::base::settings::save_settings(&profile_root, &settings).expect("save settings");
-    let paths = HostPaths::from_root(windagent_protocol::Profile::Dev, base).expect("paths");
+    let paths = HostPaths::from_root(windagent_types::Profile::Dev, base).expect("paths");
     let state = HostState::new(paths).expect("HostState::new");
     let resolved = resolve_concrete_model(&state, &ModelRef::auto())
         .await
