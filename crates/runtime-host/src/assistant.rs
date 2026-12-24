@@ -669,23 +669,11 @@ impl AssistantService {
         if !is_secure_base_url(&provider.base_url) {
             return Err("URL máy chủ Gemini không an toàn (yêu cầu HTTPS/WSS).".to_string());
         }
-        let key = state
-            .credentials
-            .read(&ProviderId::from("gemini"))
-            .map_err(|_| {
-                "Không đọc được API key cho nhà cung cấp Gemini từ kho bảo mật Windows."
-                    .to_string()
-            })?
-            .ok_or_else(|| {
-                "Chưa cấu hình API key cho nhà cung cấp Gemini. Hãy nhập Gemini API key trước khi bật Trợ lý ảo."
-                    .to_string()
-            })?;
-        if key.trim().is_empty() {
-            return Err(
-                "Gemini API key đang trống. Hãy thiết lập API key trong mục Nhà cung cấp."
-                    .to_string(),
-            );
-        }
+        let key = if provider.auth_for(Protocol::GeminiLive) == AuthKind::None {
+            zeroize::Zeroizing::new(String::new())
+        } else {
+            read_gemini_key(&state)?
+        };
 
         {
             if let Ok(mut snap) = self.snapshot.write() {
@@ -922,8 +910,27 @@ pub(crate) fn truncate_for_error(value: &str) -> String {
     truncate_chars(value.trim(), 240)
 }
 
+fn read_gemini_key(state: &Models) -> Result<zeroize::Zeroizing<String>, String> {
+    let key = state
+        .credentials
+        .read(&ProviderId::from("gemini"))
+        .map_err(|_| {
+            "Không đọc được API key cho nhà cung cấp Gemini từ kho bảo mật Windows.".to_string()
+        })?
+        .ok_or_else(|| {
+            "Chưa cấu hình API key cho nhà cung cấp Gemini. Hãy nhập Gemini API key trước khi bật Trợ lý ảo."
+                .to_string()
+        })?;
+    if key.trim().is_empty() {
+        return Err(
+            "Gemini API key đang trống. Hãy thiết lập API key trong mục Nhà cung cấp.".to_string(),
+        );
+    }
+    Ok(key)
+}
+
 pub(crate) fn resolve_gemini_provider(state: &Models) -> Provider {
-    state
+    let provider = state
         .gateway
         .providers()
         .into_iter()
@@ -933,7 +940,19 @@ pub(crate) fn resolve_gemini_provider(state: &Models) -> Provider {
                 .into_iter()
                 .find(|p| p.id.as_str() == "gemini")
         })
-        .expect("builtin gemini provider must exist")
+        .expect("builtin gemini provider must exist");
+    #[cfg(debug_assertions)]
+    if let Ok(base) = std::env::var("WINDAGENT_TEST_GEMINI_BASE_URL") {
+        let base = base.trim();
+        if !base.is_empty() && is_secure_base_url(base) {
+            return Provider {
+                base_url: base.to_owned(),
+                auth: AuthKind::None,
+                ..provider
+            };
+        }
+    }
+    provider
 }
 
 async fn resolve_capture_config(

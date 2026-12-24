@@ -94,6 +94,10 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
             let Some(actor) = bridge.state.session(session_id) else {
                 return;
             };
+            let spoken = bridge
+                .assistant
+                .spoken
+                .recognise(session_id.as_str(), update);
             let seq = seq.get();
             let mut open = bridge.sessions.0.lock().await;
             let Ok(history) = open.history(bridge, &actor).await else {
@@ -103,6 +107,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
                 return;
             }
             let mut events = Vec::new();
+            history.spoken.extend(spoken);
             history.apply(seq, convert::now_ms(), update.clone(), &mut events);
             publish(bridge, session_id.as_str(), &events);
             if matches!(update, v3::SessionUpdate::TurnStarted { .. }) {
@@ -129,6 +134,21 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
         }
         _ => {}
     }
+}
+
+/// Marks an answer that a voice call reads aloud.
+pub(super) async fn read_aloud(bridge: &Bridge, session_id: &str, item_id: &str) {
+    bridge.assistant.spoken.mark(session_id, item_id);
+    let Some(actor) = bridge.state.session(&session_id.into()) else {
+        return;
+    };
+    let mut open = bridge.sessions.0.lock().await;
+    let Ok(history) = open.history(bridge, &actor).await else {
+        return;
+    };
+    let mut events = Vec::new();
+    history.read_aloud(item_id, &mut events);
+    publish(bridge, session_id, &events);
 }
 
 impl Open {
@@ -185,6 +205,10 @@ async fn read(bridge: &Bridge, actor: &Arc<SessionActor>) -> Result<History> {
     session.created_ms = convert::time(replay.created_ms);
     session.updated_ms = session.created_ms;
     let mut history = History::new(session);
+    history.spoken = bridge
+        .assistant
+        .spoken
+        .of_session(actor.session.id().as_str());
     let mut events = Vec::new();
     for (item, at) in replay.updates {
         history.apply(item.seq.get(), at, item.update, &mut events);
@@ -652,6 +676,7 @@ async fn delete(bridge: &Bridge, params: SessionIdParams) -> Result<Empty> {
     let mut open = bridge.sessions.0.lock().await;
     open.histories.remove(&id);
     open.published.remove(&id);
+    bridge.assistant.spoken.forget_session(&id);
     bridge.hub.publish::<SessionsTopic>(
         None,
         &SessionsEvent::Deleted {
