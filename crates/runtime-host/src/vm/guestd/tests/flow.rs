@@ -319,6 +319,10 @@ async fn create_handle_duplicate_tra_loi_va_khong_ghi_de_handle_song() {
     assert!(matches!(error, GuestdError::Protocol(_)), "nhận {error:?}");
     let (outs, exit) = collect_until_exit(&mut first).await;
     assert_eq!(outs, vec![(Stream::Stdout, 0, b"ok".to_vec())]);
+    // Người theo dõi đã lấy hết output mà người khác vẫn đọc được phần cuối.
+    assert_eq!(hub.tail("s1", "e-trung", 64), Some(b"ok".to_vec()));
+    assert_eq!(hub.tail("s1", "e-trung", 1), Some(b"k".to_vec()));
+    assert_eq!(hub.tail("s1", "e-khac", 64), None);
     assert_eq!(exit.code, Some(0));
     guest.await.expect("guest không panic");
     hub.unregister_session("s1").await;

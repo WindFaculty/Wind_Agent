@@ -607,6 +607,29 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "tin đầu đặt tên cho phiên chưa có tên",
+    needs: ["session.create", "session.get", "session.rename", "turn.start"],
+    async run(context) {
+      const { api } = context;
+      const title = async (session_id: string) =>
+        (await api.session.get({ session_id })).session.title;
+
+      const unnamed = await newSession(context);
+      expect(await title(unnamed)).toBeUndefined();
+      const screen = await follow(context, unnamed);
+      const first = await say(api, unnamed, PROMPTS.chat);
+      expect(await title(unnamed)).toBe(PROMPTS.chat);
+      expect(await screen.ended(first.turn.turn_id)).toBe("completed");
+
+      const named = await newSession(context);
+      await api.session.rename({ session_id: named, title: "Tên đã đặt" });
+      const other = await follow(context, named);
+      const second = await say(api, named, PROMPTS.chat);
+      expect(await other.ended(second.turn.turn_id)).toBe("completed");
+      expect(await title(named)).toBe("Tên đã đặt");
+    },
+  },
+  {
     name: "một lượt: trạng thái hợp lệ, chữ tới dần, ảnh chụp cũ cộng sự kiện bằng ảnh chụp mới",
     needs: ["session.create", "session.get", "turn.start"],
     async run(context) {

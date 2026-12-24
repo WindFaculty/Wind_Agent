@@ -97,14 +97,6 @@ fn a_machine_is_created_announced_listed_changed_and_removed() {
     assert_eq!(shared_name["code"], "already_exists", "{shared_name}");
     let missing = client.error("vm.status", json!({ "vm_id": "không có" }));
     assert_eq!(missing["code"], "not_found", "{missing}");
-    let shared_status = client.error("vm.status", json!({ "vm_id": "default" }));
-    assert_eq!(shared_status["code"], "unsupported", "{shared_status}");
-    assert!(
-        shared_status["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("vm.shared.status")),
-        "{shared_status}"
-    );
     for params in [
         json!({ "vm_id": "lab-vm", "vcpu": 0, "ram_mib": 1024 }),
         json!({ "vm_id": "lab-vm", "vcpu": 3, "ram_mib": 1024 }),
@@ -247,4 +239,60 @@ fn the_machine_of_a_session_is_in_the_list_with_its_status() {
     );
     assert_eq!(duplicate["code"], "already_exists", "{duplicate}");
     client.close();
+}
+
+#[test]
+fn sessions_in_the_shared_machine_are_not_machines_but_have_their_own_screens() {
+    let profile = ProfileFixture::new();
+    let (session_id, _workspace) = create_session(&profile);
+    let log = find_log(profile.root(), &session_id).expect("nhật ký phiên");
+    let meta = json!({
+        "version": 1,
+        "session_id": session_id,
+        "vm_name": "default",
+        "workspace_root": "C:/ws",
+        "model_ref": { "provider_id": "mock", "model_id": "mock-model" },
+        "last_acked_seq": 0,
+        "exec_id": null,
+        "pack_manifest": { "base_id": "", "files": [] },
+        "closed": true,
+        "gui_enabled": true,
+    });
+    fs::write(log.with_extension("vm_proxy.json"), meta.to_string()).expect("metadata");
+
+    let (mut client, _) =
+        Client::open_with_env(&profile, &[("WINDAGENT_TEST_DISABLE_WHP", "1".to_owned())]);
+    let listed = client.call("vm.list", json!({}));
+    let ids: Vec<_> = listed["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["vm"]["vm_id"].clone())
+        .collect();
+    assert_eq!(ids, ["default"], "{listed}");
+
+    let screen = json!({ "vm_id": "default", "session_id": session_id });
+    let status = client.call("vm.display.status", screen.clone());
+    assert_eq!(status["vm_id"], "default", "{status}");
+    assert_eq!(status["session_id"], session_id, "{status}");
+    assert_eq!(status["holder"], "agent", "{status}");
+    let unsaid = client.error("vm.display.status", json!({ "vm_id": "default" }));
+    assert_eq!(unsaid["code"], "invalid_params", "{unsaid}");
+    assert_eq!(unsaid["details"]["field"], "session_id", "{unsaid}");
+    // Máy tắt thì nói ngay, không chờ hết giờ.
+    let started = Instant::now();
+    let closed = client.error("vm.display.open", screen);
+    assert_eq!(closed["code"], "invalid_state", "{closed}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    client.close();
+}
+
+fn find_log(root: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
+    fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return find_log(&path, session_id);
+        }
+        (path.file_name()?.to_str()? == format!("{session_id}.jsonl")).then_some(path)
+    })
 }

@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::{SafeU64, SessionId, WorkspaceId, optional};
+use windagent_types::{Event, SafeU64, SessionId, WorkspaceId, optional};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -357,3 +357,5 @@ pub struct AssistantSetConfigResult {
 pub const DEFAULT_ASSISTANT_MODEL: &str = "gemini-4-live";
 
 pub const DEFAULT_ASSISTANT_STT_MODEL: &str = "gemini-3.1-flash-lite";
+
+impl Event for AssistantUpdate {}

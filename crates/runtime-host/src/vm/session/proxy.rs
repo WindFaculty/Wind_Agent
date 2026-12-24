@@ -360,11 +360,41 @@ impl VmSessionProxy {
                                     .await;
                             }
                         }
+                        NOTIFY_ACTIVITY => {
+                            if let Ok(activity) = serde_json::from_value(params) {
+                                proxy.take_activity(activity);
+                            }
+                        }
                         _ => {}
                     }
                 })
             });
         ActiveRpcClient::start(conn, on_notify)
+    }
+
+    /// Ghi việc agent làm trong guest theo đúng đường của các phiên khác: thao
+    /// tác màn hình qua bộ ghi của phiên, lệnh qua audit của host. Guest chỉ
+    /// được nói về phiên của chính nó.
+    pub(super) fn take_activity(&self, activity: GuestActivity) {
+        match activity {
+            GuestActivity::Gui(mut step) => {
+                step.session_id = self.session_id.clone();
+                if let Some(recorder) = self.session.gui_recorder() {
+                    recorder.record(step);
+                }
+            }
+            GuestActivity::Command { ts, mut record } => {
+                let (Some(audit), Some(fields)) = (self.workspace.audit(), record.as_object_mut())
+                else {
+                    return;
+                };
+                fields.insert("session_id".to_owned(), json!(self.session_id.as_str()));
+                fields.insert("session_title".to_owned(), json!(self.session.title().ok()));
+                fields.insert("sandbox".to_owned(), json!("vm"));
+                let ts = i64::try_from(ts.get()).unwrap_or(i64::MAX);
+                let _ = audit.append(AuditRecord::at(AuditKind::Command, record, ts));
+            }
+        }
     }
 
     pub(super) async fn handle_incoming_journal_event(self: &Arc<Self>, event: GuestJournalEvent) {

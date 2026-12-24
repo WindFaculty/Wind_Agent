@@ -2,6 +2,7 @@
 
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_protocol::v3::{ErrorCode as V3, RpcError, SafeU64};
+use windagent_types::Failure;
 
 use super::convert::{file_version, num};
 
@@ -26,6 +27,10 @@ pub fn invalid(field: &str, message: &str) -> ApiError {
 
 pub fn from_code(code: V3) -> ApiError {
     from_v3(RpcError::from_code(code))
+}
+
+pub fn from_failure(failure: Failure) -> ApiError {
+    from_v3(failure.into())
 }
 
 pub fn from_v3(error: RpcError) -> ApiError {

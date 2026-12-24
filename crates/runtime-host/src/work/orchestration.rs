@@ -31,7 +31,7 @@ use windagent_orchestration_api::{
 };
 use windagent_run_api::ApprovalEntry;
 use windagent_types::{
-    ChangeSetId, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId, SafeU64,
+    ChangeSetId, Event, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId, SafeU64,
     SessionId,
 };
 
@@ -52,6 +52,8 @@ pub struct WorkerLogNotice {
     pub worker_id: OrchDispatchId,
     pub entry: OrchLogEntry,
 }
+
+impl Event for WorkerLogNotice {}
 
 const ORCH_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_runs (

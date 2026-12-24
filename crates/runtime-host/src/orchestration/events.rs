@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 use windagent_orchestration_api::OrchChange;
-use windagent_protocol::v3::OrchUpdateNotification;
+use windagent_orchestration_api::OrchUpdateNotification;
 use windagent_types::{OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId};
 
 use crate::orchestration::Orchestrator;
@@ -129,14 +129,14 @@ pub(crate) fn drain_orch_changes(
 }
 
 /// Drains pending `orch/update` notifications and new worker log lines and
-/// sends them through the host notifier. No-op when no client is connected
+/// emits them as events. No-op when no client is connected
 /// (the change log is kept for the next flush; log lines are read by sequence,
 /// so nothing is lost either). Best effort: store errors are logged, never
 /// propagated.
 pub async fn flush_orch_updates(state: &Arc<Orchestrator>) {
-    let Some(notifier) = state.notifier() else {
+    if !state.events.has_listener() {
         return;
-    };
+    }
     let _guard = state.orchestration_events.flush_lock.lock().await;
     let drained = {
         let mut last_seq = *state
@@ -162,7 +162,7 @@ pub async fn flush_orch_updates(state: &Arc<Orchestrator>) {
     match drained {
         Ok(notifications) => {
             for notification in notifications {
-                notifier.notify_orch_update(notification).await;
+                state.events.emit(notification).await;
             }
         }
         Err(error) => eprintln!("windagent-runtime-host: drain orch/update failed: {error}"),
@@ -195,7 +195,7 @@ pub async fn flush_orch_updates(state: &Arc<Orchestrator>) {
     match logs {
         Ok(rows) => {
             for (_, notice) in rows {
-                notifier.notify_worker_log(notice);
+                state.events.emit(notice).await;
             }
         }
         Err(error) => eprintln!("windagent-runtime-host: drain worker logs failed: {error}"),

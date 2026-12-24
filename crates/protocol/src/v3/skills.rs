@@ -7,6 +7,7 @@ use crate::v3::common::*;
 use crate::v3::company::EmployeeId;
 pub use windagent_extension_api::{
     SkillBinding, SkillInstallPreview, SkillPreviewFile, SkillSource, SkillSummary, SkillVersion,
+    SkillsChangedNotification,
 };
 
 pub const SKILLS_LIST: &str = "skills/list";
@@ -90,13 +91,6 @@ pub struct SkillsSetEnabledParams {
 pub struct SkillsSetEnabledResult {
     pub name: String,
     pub enabled: bool,
-}
-
-/// Host-to-UI notification emitted when the skill store changes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SkillsChangedNotification {
-    pub workspace_id: WorkspaceId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

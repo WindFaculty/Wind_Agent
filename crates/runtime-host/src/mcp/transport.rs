@@ -28,10 +28,8 @@ use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     sync::mpsc,
 };
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{McpTimeouts, McpVarRef},
-};
+use windagent_extension_api::{McpTimeouts, McpVarRef};
+use windagent_redaction::redact_secrets;
 
 use super::{
     credentials::{ConnectorCredentialScope, McpCredentialStore},

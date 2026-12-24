@@ -6,11 +6,12 @@ use std::collections::{HashMap, HashSet};
 use tokio::sync::MutexGuard;
 use windagent_api_v4::ns::run as q;
 use windagent_api_v4::value::ScheduleId;
+use windagent_events::AnyEvent;
 use windagent_protocol::v3 as p;
 
 use super::super::Bridge;
 use super::convert;
-use crate::base::notify::HostEvent;
+use crate::look_around::LookAroundChanged;
 
 /// Trạng thái đã phát của topic `run` (lịch, việc, trigger, hộp chờ, insight).
 #[derive(Default)]
@@ -221,73 +222,65 @@ pub(super) async fn sync_attentions(bridge: &Bridge, published: &mut Published) 
 }
 
 /// Dự án lại sự kiện của host thành sự kiện topic `run` (dưới khoá của feed).
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Schedules(change) => {
-            let mut published = bridge.run.lock().await;
-            match fetch_schedules(bridge).await {
-                Ok(schedules) => {
-                    let found = schedules
-                        .into_iter()
-                        .find(|schedule| schedule.id.as_ref() == Some(&change.schedule_id));
-                    match found {
-                        Some(schedule) => match convert::schedule_view(schedule) {
-                            Ok(view) => publish_schedule(bridge, &mut published, view),
-                            Err(error) => eprintln!(
-                                "windagent-runtime-host: api v4: run: schedule: {}",
-                                error.message
-                            ),
-                        },
-                        None => {
-                            publish_schedule_removed(bridge, &mut published, &change.schedule_id)
-                        }
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if let Some(change) = event.get::<p::SchedulesChangedNotification>() {
+        let mut published = bridge.run.lock().await;
+        match fetch_schedules(bridge).await {
+            Ok(schedules) => {
+                let found = schedules
+                    .into_iter()
+                    .find(|schedule| schedule.id.as_ref() == Some(&change.schedule_id));
+                match found {
+                    Some(schedule) => match convert::schedule_view(schedule) {
+                        Ok(view) => publish_schedule(bridge, &mut published, view),
+                        Err(error) => eprintln!(
+                            "windagent-runtime-host: api v4: run: schedule: {}",
+                            error.message
+                        ),
+                    },
+                    None => publish_schedule_removed(bridge, &mut published, &change.schedule_id),
+                }
+            }
+            Err(error) => eprintln!(
+                "windagent-runtime-host: api v4: run: schedule list: {}",
+                error.message
+            ),
+        }
+    } else if let Some(change) = event.get::<p::RunsChangedNotification>() {
+        let mut published = bridge.run.lock().await;
+        if let Ok(detail) = fetch_run_detail(bridge, &change.run_id).await {
+            publish_run(bridge, &mut published, convert::run_from_detail(&detail));
+        }
+    } else if let Some(changed) = event.get::<LookAroundChanged>() {
+        let mut published = bridge.run.lock().await;
+        match fetch_insights(bridge).await {
+            Ok(reports) => {
+                for report in reports {
+                    if report.insight_id.as_str() == changed.report_id {
+                        publish_insight(bridge, &mut published, report);
+                        break;
                     }
                 }
-                Err(error) => eprintln!(
-                    "windagent-runtime-host: api v4: run: schedule list: {}",
-                    error.message
-                ),
             }
+            Err(error) => eprintln!(
+                "windagent-runtime-host: api v4: run: insights: {}",
+                error.message
+            ),
         }
-        HostEvent::Runs(change) => {
+    } else if let Some(update) = event.get::<p::OrchUpdateNotification>() {
+        let terminal = matches!(
+            &update.change,
+            p::OrchChange::DispatchUpserted { dispatch }
+                if matches!(
+                    dispatch.state,
+                    p::OrchDispatchState::Completed
+                        | p::OrchDispatchState::Failed
+                        | p::OrchDispatchState::CircuitBroken
+                )
+        );
+        if terminal {
             let mut published = bridge.run.lock().await;
-            if let Ok(detail) = fetch_run_detail(bridge, &change.run_id).await {
-                publish_run(bridge, &mut published, convert::run_from_detail(&detail));
-            }
+            sync_attentions(bridge, &mut published).await;
         }
-        HostEvent::Host(p::HostUpdate::LookAroundChanged { report_id }) => {
-            let mut published = bridge.run.lock().await;
-            match fetch_insights(bridge).await {
-                Ok(reports) => {
-                    for report in reports {
-                        if report.insight_id.as_str() == report_id {
-                            publish_insight(bridge, &mut published, report);
-                            break;
-                        }
-                    }
-                }
-                Err(error) => eprintln!(
-                    "windagent-runtime-host: api v4: run: insights: {}",
-                    error.message
-                ),
-            }
-        }
-        HostEvent::Orchestration(update) => {
-            let terminal = matches!(
-                &update.change,
-                p::OrchChange::DispatchUpserted { dispatch }
-                    if matches!(
-                        dispatch.state,
-                        p::OrchDispatchState::Completed
-                            | p::OrchDispatchState::Failed
-                            | p::OrchDispatchState::CircuitBroken
-                    )
-            );
-            if terminal {
-                let mut published = bridge.run.lock().await;
-                sync_attentions(bridge, &mut published).await;
-            }
-        }
-        _ => {}
     }
 }

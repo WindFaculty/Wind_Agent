@@ -125,6 +125,47 @@ fn socket_directory_for(vm_dir: &Path) -> Option<PathBuf> {
         .or_else(|| Some(std::env::temp_dir().join("windagent-vs")))
 }
 
+/// nvx chỉ boot vào thư mục VM chưa có output nào, còn một lần boot đã xong
+/// thì để lại nhật ký, kết cục và socket. Giữ nhật ký cũ dưới tên
+/// `openvmm.previous.log` để còn tra, xóa phần còn lại. Lần boot trước chưa
+/// chắc đã chết thì không đụng gì: nvx sẽ tự từ chối boot trùng.
+fn clear_last_boot(paths: &SessionPaths) -> VmResult<()> {
+    let vm_dir = paths.vm_dir();
+    let mut leftovers = vec![
+        vm_dir.join("outcome.json"),
+        vm_dir.join("openvmm-mgmt.sock"),
+        vm_dir.join("vsock.sock"),
+    ];
+    if paths.saved_vm_json().is_file() {
+        let Ok((file, _)) = load_saved_vm(paths) else {
+            return Ok(());
+        };
+        if !matches!(Process::open(&file.process), Ok(Opened::Exited(_))) {
+            return Ok(());
+        }
+        // Đường dẫn đọc từ tệp đã lưu: chỉ nhận socket nằm đúng chỗ mình đặt.
+        let socket_dir = socket_directory_for(&vm_dir);
+        leftovers.extend(
+            [file.outputs.management, file.outputs.vsock]
+                .into_iter()
+                .flatten()
+                .filter(|path| socket_dir.is_some() && path.parent() == socket_dir.as_deref()),
+        );
+    }
+    let log = vm_dir.join("openvmm.log");
+    match std::fs::rename(&log, vm_dir.join("openvmm.previous.log")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    for path in leftovers {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Các bước đổi RAM theo đúng thứ tự an toàn: tăng thì host cắm trang trước
 /// rồi guest nạp/online từng khối; giảm thì guest nhả khối theo thứ tự ngược
 /// trước, chỉ khi guest xong mới rút trang ở host.
@@ -767,6 +808,18 @@ impl VmManager {
         Ok((agent, deadline))
     }
 
+    /// Kích thước đĩa của máy ảo như guest nhìn thấy. Ảnh mẫu có thể lớn hơn
+    /// mức xin trong đặc tả, và đĩa không bao giờ bị thu nhỏ.
+    #[must_use]
+    pub fn disk_total_bytes(&self, session_id: &str, spec: &VmSpec) -> u64 {
+        let image = self
+            .paths(session_id)
+            .ok()
+            .and_then(|paths| std::fs::metadata(paths.scratch_img()).ok())
+            .map_or(0, |meta| meta.len());
+        image.max(spec.scratch_bytes())
+    }
+
     /// Trạng thái hiện tại của phiên (không boot gì cả).
     pub fn status(&self, session_id: &str) -> VmResult<VmStatus> {
         let paths = self.paths(session_id)?;
@@ -779,7 +832,10 @@ impl VmManager {
             pid: None,
             cpu_percent: None,
             ram_bytes: None,
-            scratch_used_bytes: std::fs::metadata(paths.scratch_img()).ok().map(|m| m.len()),
+            scratch_used_bytes: paths
+                .scratch_img()
+                .is_file()
+                .then(|| crate::winproc::file_size_on_disk(&paths.scratch_img())),
             work_used_bytes: Some(self.work_used_cached(session_id, &paths.work_dir())),
             preset: spec.network,
             root: spec.root_workload,
@@ -984,6 +1040,7 @@ impl VmManager {
         );
         let maps = config.mapping_table();
         create_private_session_dir(&paths.vm_dir())?;
+        clear_last_boot(&paths)?;
         let dir = VmDir::open(&paths.vm_dir())?;
         let launched = vm::spawn(vm::create(&runtime, &config, None, &dir)?)?;
         let proc_ref = launched.process.reference().clone();
@@ -2245,12 +2302,14 @@ fn parse_elapsed(raw: &str) -> Option<u64> {
 /// Loại trừ khi đồng bộ hai chiều (R2-2): thư mục build nặng không qua
 /// virtio-fs; nhờ không có `--exclude` kèm `--delete-excluded`, các thư mục
 /// này trong guest cũng được giữ nguyên khi đồng bộ ngược.
+/// `.windagent` ở gốc là của host (binary guestd nằm ở đó); đường không có
+/// rsync trong `incremental_sync_script` phải loại trừ đúng cùng danh sách.
 const RSYNC_EXCLUDES: &str = "--exclude=/target/ --exclude=target/ --exclude=/node_modules/ --exclude=node_modules/ --exclude=.windagent-cache/ --exclude=/.windagent/";
 
 // Mốc nằm ngoài cả hai cây. Lấy thời điểm trước khi quét để không bỏ sót
 // thay đổi trong lúc chép, nhưng chỉ công bố mốc khi toàn bộ lệnh thành công.
 fn incremental_sync_script(src: &str, dst: &str, to_work: bool) -> String {
-    const FIND: &str = r"find . -mindepth 1 -type d \( -name target -o -name node_modules -o -name .windagent-cache \) -prune -o";
+    const FIND: &str = r"find . -mindepth 1 -type d \( -name target -o -name node_modules -o -name .windagent-cache -o -path ./.windagent \) -prune -o";
     let direction = if to_work { "down" } else { "up" };
     let scan = if to_work {
         // So tên phân cách NUL. Chỉ xóa tên lấy từ chính cây đích, không
@@ -2562,6 +2621,8 @@ mod tests {
             assert!(
                 script.contains("-name target -o -name node_modules -o -name .windagent-cache")
             );
+            // Không loại `.windagent` thì chiều xuống xóa mất binary guestd.
+            assert!(script.contains("-path ./.windagent"), "{script}");
             assert!(script.contains(r#"-newer "$stamp""#));
             assert!(script.contains(r#"--no-recursion --null -T "$tmp/changed""#));
             assert!(!script.contains("cp -a ."));
@@ -2571,6 +2632,37 @@ mod tests {
         assert!(!up.contains("comm -z"));
         assert!(down.contains("comm -z -23") && down.contains("xargs -0 -r rm -f --"));
         assert!(prepare_workdir_script().contains("touch -r /tmp/.windagent-sync-up"));
+    }
+
+    #[test]
+    fn boot_moi_don_output_cua_lan_boot_truoc_va_giu_nhat_ky_cu() {
+        let base = std::env::temp_dir().join(format!("wa-vm-clear-{}", std::process::id()));
+        let paths = VmRoot::with_runtime_root(base.join("data"), base.join("runtime"))
+            .session_paths("s1")
+            .expect("paths");
+        let vm_dir = paths.vm_dir();
+        std::fs::create_dir_all(&vm_dir).expect("mkdir");
+        clear_last_boot(&paths).expect("lần boot đầu không có gì để dọn");
+        for (name, text) in [
+            ("openvmm.log", "lần hai"),
+            ("openvmm.previous.log", "lần một"),
+            ("outcome.json", "{}"),
+            ("openvmm-mgmt.sock", ""),
+        ] {
+            std::fs::write(vm_dir.join(name), text).expect("write");
+        }
+        clear_last_boot(&paths).expect("dọn");
+        let mut left: Vec<_> = std::fs::read_dir(&vm_dir)
+            .expect("readdir")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["openvmm.previous.log"]);
+        assert_eq!(
+            std::fs::read_to_string(vm_dir.join("openvmm.previous.log")).expect("read"),
+            "lần hai"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

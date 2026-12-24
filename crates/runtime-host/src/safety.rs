@@ -14,7 +14,7 @@ use windagent_gateway::safety::{
 };
 use windagent_policy::{Action, CommandContext, Decision, classify};
 use windagent_policy_api::SafetyJudgeSettings;
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_session_api::SessionUpdate;
 use windagent_setting_api::HostPermissionMode;
 use windagent_store::{AuditKind, AuditLog, AuditRecord};

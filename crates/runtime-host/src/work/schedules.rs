@@ -2,13 +2,12 @@
 
 use super::runs::{RunRow, active_run_in, insert_run_sql};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{
-        EmployeeId, ModelRef, RunId, RunIsolation, RunState, Schedule, ScheduleId, SchedulePolicy,
-        ScheduleTrigger, SessionMode, SessionReuse, TaskKind, WorkspaceId,
-    },
-};
+use windagent_company_api::TaskKind;
+use windagent_redaction::redact_secrets;
+use windagent_run_api::RunIsolation;
+use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
+use windagent_session_api::SessionMode;
+use windagent_types::{EmployeeId, ModelRef, RunId, RunState, ScheduleId, WorkspaceId};
 
 use super::*;
 

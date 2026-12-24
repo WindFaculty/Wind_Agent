@@ -12,6 +12,7 @@ use windagent_vm::VmManager;
 use super::super::{Bridge, Result, error};
 use super::convert;
 use super::core::vm_error_text;
+use super::shared;
 use super::store::standalone_key;
 
 pub fn register(router: &mut Router<Bridge>) {
@@ -42,10 +43,10 @@ async fn log(bridge: &Bridge, params: q::VmLogParams) -> Result<q::VmLogResult> 
             .map_err(vm_error_text)?;
         return Ok(q::VmLogResult { lines });
     }
-    if vm_id == "host" {
+    if vm_id == "host" || shared::is_machine_name(&bridge.state, &vm_id) {
         return Err(error::unsupported(
             "vm_id",
-            "Máy của hệ thống không có nhật ký máy ảo.",
+            "Máy này không có nhật ký máy ảo.",
         ));
     }
     let result: p::VmLogResult = bridge
@@ -81,6 +82,14 @@ async fn console(bridge: &Bridge, params: q::VmConsoleParams) -> Result<q::VmTex
             "vm_id",
             "Máy của hệ thống không có console máy ảo.",
         ));
+    }
+    if shared::is_machine_name(&bridge.state, &vm_id) {
+        let agent_vm = bridge.state.vm.agent_vm();
+        let (text, truncated) = agent_vm
+            .console_tail(&vm_id, max_bytes)
+            .await
+            .map_err(error::internal)?;
+        return Ok(q::VmText { text, truncated });
     }
     let result: p::VmConsoleResult = bridge
         .v3(

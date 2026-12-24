@@ -38,7 +38,6 @@ use windagent_agent_api::guest::HUMAN_CONTROLS_REASON;
 use windagent_gateway::{CatalogModel, Provider};
 use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_guestd_proto::Stream;
-use windagent_protocol::Profile;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::vm::agent::AgentVmService;
@@ -50,6 +49,7 @@ use windagent_runtime_host::{
 };
 use windagent_session_api::TurnState;
 use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};

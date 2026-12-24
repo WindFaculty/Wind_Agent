@@ -250,7 +250,7 @@ impl Source for SessionSource {
                 network_received_bytes: None,
                 network_sent_bytes: None,
                 disk_used_bytes: status.scratch_used_bytes,
-                disk_total_bytes: Some(spec.scratch_gib.max(1) * GIB),
+                disk_total_bytes: Some(manager.disk_total_bytes(&id, &spec)),
             })
         })
         .await
@@ -298,7 +298,7 @@ impl Source for StandaloneSource {
                 network_received_bytes: None,
                 network_sent_bytes: None,
                 disk_used_bytes: status.scratch_used_bytes,
-                disk_total_bytes: Some(spec.scratch_gib.max(1) * GIB),
+                disk_total_bytes: Some(manager.disk_total_bytes(&key, &spec)),
             })
         })
         .await
@@ -380,7 +380,7 @@ pub fn host_machine(state: &Base) -> q::HostMachine {
     let memory = winproc::host_memory();
     let (total, _) = disk_space(state.profile_root.root());
     q::HostMachine {
-        os: std::env::consts::OS.to_owned(),
+        os: winproc::os_name(),
         cpus: memory.logical_cpus.max(1),
         memory_mib: SafeU64::new(memory.total_mib),
         disk_gib: SafeU64::new(total.unwrap_or(0) / GIB),

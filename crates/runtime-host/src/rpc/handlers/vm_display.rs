@@ -549,7 +549,7 @@ mod tests {
         std::fs::create_dir_all(&ws_dir).expect("workspace dir");
         let profile_dir = dir.join("profile");
         let paths =
-            HostPaths::from_root(windagent_protocol::Profile::Dev, &profile_dir).expect("paths");
+            HostPaths::from_root(windagent_types::Profile::Dev, &profile_dir).expect("paths");
         let state = HostState::new(paths).expect("HostState");
         let workspace = state.registry.open(&ws_dir).expect("open workspace");
         let ws_actor = WorkspaceActor::open(

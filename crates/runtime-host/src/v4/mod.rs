@@ -39,7 +39,9 @@ mod vm;
 mod workspace;
 mod worktrees;
 
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -47,23 +49,38 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use windagent_api_v4::error::{ApiError, ErrorCode};
+use windagent_events::{AnyEvent, Listener};
 use windagent_rpc::{EventHub, HostDescription, Jobs, Router, Server};
 
 use crate::host::HostRuntime;
+use crate::rpc::{self, HostContext, handlers};
 use crate::state::HostState;
-use crate::{
-    base::notify::HostEvent,
-    rpc::{self, HostContext, handlers},
-};
 
 type Result<T> = std::result::Result<T, ApiError>;
+
+/// What waits for the projection.
+enum Fed {
+    Event(AnyEvent),
+    /// Tells the sender that everything before it is projected.
+    Barrier(Arc<Notify>),
+}
+
+/// Never blocks: a projection calls handlers that emit events in turn.
+struct Feed(mpsc::UnboundedSender<Fed>);
+
+impl Listener for Feed {
+    fn hear(&self, event: AnyEvent) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        let _ = self.0.send(Fed::Event(event));
+        Box::pin(std::future::ready(()))
+    }
+}
 
 /// What every v4 handler works with.
 pub struct Bridge {
     state: Arc<HostState>,
     v3: Arc<HostContext>,
     v3_handlers: rpc::Router,
-    feed: mpsc::UnboundedSender<HostEvent>,
+    feed: mpsc::UnboundedSender<Fed>,
     hub: Arc<EventHub>,
     jobs: Arc<Jobs>,
     sessions: session::Sessions,
@@ -103,11 +120,7 @@ impl Bridge {
     /// that a snapshot includes the caller's own changes.
     async fn settled(&self) {
         let reached = Arc::new(Notify::new());
-        if self
-            .feed
-            .send(HostEvent::Barrier(Arc::clone(&reached)))
-            .is_ok()
-        {
+        if self.feed.send(Fed::Barrier(Arc::clone(&reached))).is_ok() {
             tokio::select! {
                 () = reached.notified() => {}
                 () = self.stop.cancelled() => {}
@@ -139,7 +152,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Takes over the notifications of the host, so a process speaks either v3
+    /// Takes over the events of the host, so a process speaks either v3
     /// or v4.
     pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
         let state = runtime.v3_state()?;
@@ -149,7 +162,8 @@ impl Host {
         let notes = notes::Notes::open(state.profile_root.root())?;
         let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
-        let v3 = HostContext::detached(runtime, Arc::clone(&state), feed.clone());
+        state.events.listen(Arc::new(Feed(feed.clone())));
+        let v3 = HostContext::detached(runtime, Arc::clone(&state));
         v3.install_host_shutdown_hook();
         let hub = Arc::new(EventHub::default());
         let bridge = Arc::new(Bridge {
@@ -252,7 +266,7 @@ pub fn is_first_frame(body: &[u8]) -> bool {
 
 /// One event at a time and in the order of the host, which is what makes
 /// [`Bridge::settled`] and the numbers of a topic meaningful.
-async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEvent>) {
+async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<Fed>) {
     loop {
         let event = tokio::select! {
             event = events.recv() => event,
@@ -260,14 +274,13 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
         };
         match event {
             None => break,
-            Some(HostEvent::Barrier(reached)) => reached.notify_one(),
-            Some(event) => {
+            Some(Fed::Barrier(reached)) => reached.notify_one(),
+            Some(Fed::Event(event)) => {
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
                 orchestration::project(&bridge, &event).await;
                 run::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
-                vm::project(&bridge, &event);
                 assistant::project(&bridge, &event).await;
                 assistant::voice_project(&bridge, &event);
                 browser::project(&bridge, &event);

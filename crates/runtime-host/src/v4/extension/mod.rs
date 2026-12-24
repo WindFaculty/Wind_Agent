@@ -12,11 +12,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use windagent_api_v4::ns::extension::{
     Agent, ExtensionEvent, ExtensionTopic, Hook, HookSource, Skill,
 };
+use windagent_events::AnyEvent;
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::Bridge;
-use crate::base::notify::HostEvent;
 
 /// Skills last published for each workspace, so topic `extension` sends only
 /// what changed since the previous snapshot.
@@ -60,15 +60,11 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// Turns host updates into events of topic `extension`.
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Skills(notification) => {
-            skills::sync_workspace(bridge, &notification.workspace_id);
-        }
-        HostEvent::Mcp(notification) => {
-            mcp::status_changed(bridge, &notification.server_id).await;
-        }
-        _ => {}
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if let Some(changed) = event.get::<v3::SkillsChangedNotification>() {
+        skills::sync_workspace(bridge, &changed.workspace_id);
+    } else if let Some(status) = event.get::<v3::McpStatusNotification>() {
+        mcp::status_changed(bridge, &status.server_id).await;
     }
 }
 
