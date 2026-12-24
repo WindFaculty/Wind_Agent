@@ -6,6 +6,8 @@
 //! points to their final path, and refuses anything that leaves the root
 //! unless an exact [`OutsideApproval`] is supplied.
 
+pub use windagent_disk::{path_string, paths_equal_ci, relative_under};
+
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -315,50 +317,6 @@ fn check_alternate_data_stream(input: &str) -> Result<(), String> {
         return Err("alternate data streams are not allowed".to_string());
     }
     Ok(())
-}
-
-/// Component-wise comparison: case-insensitive on Windows, exact on POSIX.
-fn component_eq(left: Component<'_>, right: Component<'_>) -> bool {
-    #[cfg(windows)]
-    {
-        left.as_os_str()
-            .to_string_lossy()
-            .to_lowercase()
-            .eq(&right.as_os_str().to_string_lossy().to_lowercase())
-    }
-    #[cfg(not(windows))]
-    {
-        left.as_os_str() == right.as_os_str()
-    }
-}
-
-/// Case-insensitive equality of two absolute paths.
-pub fn paths_equal_ci(left: &Path, right: &Path) -> bool {
-    let left: Vec<_> = left.components().collect();
-    let right: Vec<_> = right.components().collect();
-    left.len() == right.len() && left.iter().zip(&right).all(|(a, b)| component_eq(*a, *b))
-}
-
-/// Returns the suffix of `path` below `root`, case-insensitively.
-pub fn relative_under(root: &Path, path: &Path) -> Option<PathBuf> {
-    let root_components: Vec<_> = root.components().collect();
-    let path_components: Vec<_> = path.components().collect();
-    if path_components.len() < root_components.len() {
-        return None;
-    }
-    if !root_components
-        .iter()
-        .zip(&path_components)
-        .all(|(a, b)| component_eq(*a, *b))
-    {
-        return None;
-    }
-    Some(path_components[root_components.len()..].iter().collect())
-}
-
-/// Display form of a path with forward slashes.
-pub fn path_string(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 /// True when SEC-G3-004 marks `path` as a secret file.

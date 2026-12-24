@@ -55,6 +55,15 @@ pub fn fixture(files: &[(&str, &str)]) -> Fixture {
     }
 }
 
+/// The rules, skills and memory a real host gives a session.
+pub fn services() -> windagent_agent::SessionServices {
+    windagent_agent::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+    }
+}
+
 pub fn model_ref(model: &str) -> ModelRef {
     ModelRef {
         provider_id: windagent_types::ProviderId::from("mock"),
@@ -65,6 +74,7 @@ pub fn model_ref(model: &str) -> ModelRef {
 pub async fn new_session(fixture: &Fixture, model: &str) -> (Arc<Session>, Arc<MemorySink>) {
     let sink = Arc::new(MemorySink::new());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("test".to_string()),

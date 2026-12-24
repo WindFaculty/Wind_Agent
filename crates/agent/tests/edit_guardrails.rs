@@ -18,7 +18,7 @@ use windagent_agent::{MemoryWorkspaceSink, Session, SessionParams, ToolContext};
 use windagent_session_api::SessionMode;
 use windagent_types::{ToolCallId, TurnId};
 
-use common::{Fixture, fixture, model_ref};
+use common::{Fixture, fixture, model_ref, services};
 
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const EDIT_NEW_ERRORS_ENV: &str = "WINDAGENT_EDIT_NEW_ERRORS";
@@ -59,6 +59,7 @@ impl Drop for EnvGuard {
 async fn session_with_mode(fixture: &Fixture, mode: Option<SessionMode>) -> Arc<Session> {
     let sink = Arc::new(MemorySink::new());
     Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("mock-1"),
         title: Some("edit guardrails".to_string()),

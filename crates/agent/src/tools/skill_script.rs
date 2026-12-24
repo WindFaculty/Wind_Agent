@@ -11,26 +11,15 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::{Action, CanonicalPath, PathFacts, Shell};
+use windagent_extension_api::BundledScript;
+use windagent_policy_api::{Action, CanonicalPath, PathFacts, Shell};
 use windagent_session_api::ToolKind;
-use windagent_skill::{DOCUMENT_EDITING_SCRIPT, VIDEO_EDITING_SCRIPT};
 
 use crate::exec::{RunSpec, SandboxSpec};
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::exec_tool::{run_and_report, windows_shell_mode};
 
 pub const SKILL_SCRIPT_TOOL_NAME: &str = "skill_script";
-
-/// Bảng script được phép: (skill, tên tệp, nội dung, chương trình ngoài cần có).
-const SCRIPTS: &[(&str, &str, &str, &[&str])] = &[
-    ("document-editing", "doc.py", DOCUMENT_EDITING_SCRIPT, &[]),
-    (
-        "video-editing",
-        "render.py",
-        VIDEO_EDITING_SCRIPT,
-        &["ffmpeg", "ffprobe"],
-    ),
-];
 
 /// Tham số do tool đặt; model không được truyền.
 const RESERVED_FLAGS: &[&str] = &["--root"];
@@ -50,23 +39,19 @@ struct SkillScriptParams {
     timeout_s: Option<u64>,
 }
 
-type Script = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [&'static str],
-);
-
-fn parse(args: Value) -> Result<(SkillScriptParams, &'static Script), String> {
+fn parse(
+    args: Value,
+    scripts: &'static [BundledScript],
+) -> Result<(SkillScriptParams, &'static BundledScript), String> {
     let params: SkillScriptParams =
         serde_json::from_value(args).map_err(|error| format!("Tham số không hợp lệ: {error}"))?;
-    let script = SCRIPTS
+    let script = scripts
         .iter()
-        .find(|(skill, name, ..)| *skill == params.skill && *name == params.script)
+        .find(|script| script.skill == params.skill && script.name == params.script)
         .ok_or_else(|| {
-            let known: Vec<String> = SCRIPTS
+            let known: Vec<String> = scripts
                 .iter()
-                .map(|(skill, name, ..)| format!("{skill}/{name}"))
+                .map(|script| format!("{}/{}", script.skill, script.name))
                 .collect();
             format!("Không có script này. Chỉ có: {}", known.join(", "))
         })?;
@@ -82,8 +67,13 @@ fn parse(args: Value) -> Result<(SkillScriptParams, &'static Script), String> {
 
 /// Ghi script từ binary ra thư mục của WindAgent; nội dung khác bản nhúng (bị
 /// sửa, bản cũ) thì ghi lại.
-fn extract(profile_root: &Path, script: &Script) -> std::io::Result<PathBuf> {
-    let (skill, name, source, _) = script;
+fn extract(profile_root: &Path, script: &BundledScript) -> std::io::Result<PathBuf> {
+    let BundledScript {
+        skill,
+        name,
+        source,
+        ..
+    } = script;
     let directory = profile_root.join("skill-runtime").join(skill);
     std::fs::create_dir_all(&directory)?;
     let path = directory.join(name);
@@ -187,14 +177,14 @@ impl Tool for SkillScript {
     }
 
     fn actions(&self, args: &Value, ctx: &ToolContext) -> Result<Vec<Action>, String> {
-        let (params, script) = parse(args.clone())?;
+        let (params, script) = parse(args.clone(), ctx.session.skill_library().scripts())?;
         if ctx.vm.is_some() || ctx.session.is_guest_mode() {
             return Err("skill_script chưa chạy được trong máy ảo.".to_string());
         }
         refuse_outside(ctx, &params.args)?;
         let root = ctx.workspace.display_root();
         Ok(vec![Action::RunCommand {
-            command_line: command_line(script.0, script.1, &script_args(root, &params)),
+            command_line: command_line(script.skill, script.name, &script_args(root, &params)),
             shell: if cfg!(windows) {
                 Shell::Pwsh
             } else {
@@ -214,7 +204,7 @@ impl Tool for SkillScript {
 
     fn execute<'a>(&'a self, ctx: &'a ToolContext, args: Value) -> BoxFuture<'a, ToolOutcome> {
         Box::pin(async move {
-            let (params, script) = match parse(args) {
+            let (params, script) = match parse(args, ctx.session.skill_library().scripts()) {
                 Ok(parsed) => parsed,
                 Err(error) => return ToolOutcome::error(error),
             };
@@ -238,7 +228,7 @@ impl Tool for SkillScript {
             let mut extra_env = ctx.session.command_env();
             // Chỉ giá trị do tool đặt mới được tới script.
             extra_env.retain(|(name, _)| !name.to_ascii_uppercase().starts_with("WA_SKILL_"));
-            for name in script.3 {
+            for name in script.programs {
                 match find(name) {
                     Ok(path) => extra_env.push((
                         format!("WA_SKILL_{}", name.to_ascii_uppercase()),
@@ -254,7 +244,7 @@ impl Tool for SkillScript {
                 }
             };
             let rest = script_args(&root, &params);
-            let shown = command_line(script.0, script.1, &rest);
+            let shown = command_line(script.skill, script.name, &rest);
             let mut argv: Vec<String> = ["-I", "-B", "-X", "utf8"].map(str::to_string).to_vec();
             argv.push(script_path.to_string_lossy().into_owned());
             argv.extend(rest);
@@ -279,13 +269,19 @@ impl Tool for SkillScript {
 mod tests {
     use serde_json::json;
 
+    use windagent_extension_api::Skills as _;
+
     use super::*;
+
+    fn scripts() -> &'static [BundledScript] {
+        windagent_skill::SkillFiles.scripts()
+    }
 
     #[test]
     fn only_embedded_scripts_and_no_reserved_flags() {
         let ok =
             json!({"skill": "document-editing", "script": "doc.py", "args": ["inspect", "a.docx"]});
-        assert!(parse(ok).is_ok());
+        assert!(parse(ok, scripts()).is_ok());
         for bad in [
             json!({"skill": "document-editing", "script": "test_doc.py"}),
             json!({"skill": "document-editing", "script": "../doc.py"}),
@@ -293,7 +289,7 @@ mod tests {
             json!({"skill": "document-editing", "script": "doc.py", "args": ["--root", "C:\\"]}),
             json!({"skill": "document-editing", "script": "doc.py", "args": ["--ROOT=C:\\"]}),
         ] {
-            assert!(parse(bad.clone()).is_err(), "{bad}");
+            assert!(parse(bad.clone(), scripts()).is_err(), "{bad}");
         }
     }
 
@@ -362,10 +358,13 @@ mod tests {
     #[test]
     fn extract_restores_a_modified_script() {
         let profile = tempfile::tempdir().expect("tempdir");
-        let path = extract(profile.path(), &SCRIPTS[0]).expect("extract");
+        let path = extract(profile.path(), &scripts()[0]).expect("extract");
         std::fs::write(&path, "tampered").expect("tamper");
-        extract(profile.path(), &SCRIPTS[0]).expect("extract again");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), SCRIPTS[0].2);
+        extract(profile.path(), &scripts()[0]).expect("extract again");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            scripts()[0].source
+        );
     }
 
     #[test]

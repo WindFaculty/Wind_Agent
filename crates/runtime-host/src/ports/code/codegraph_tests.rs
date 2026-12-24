@@ -216,7 +216,6 @@ async fn dropping_sessions_releases_the_host_bridge() {
         sessions: Default::default(),
         subagent_lock: tokio::sync::Mutex::new(()),
         browser: Arc::clone(&source.browser),
-        browser_search: Arc::clone(&source.browser_search),
         lsp: Arc::clone(&source.lsp),
         codegraph: source.codegraph.clone(),
         checkpoints: Arc::clone(&source.checkpoints),

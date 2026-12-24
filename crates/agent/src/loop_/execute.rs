@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_platform::trace;
-use windagent_policy::{Action, Decision, action_hash, evaluate};
+use windagent_policy_api::{Action, Decision, action_hash};
 use windagent_policy_api::{PermissionCategory, PermissionDecision, PermissionResolvedBy};
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::TurnId;
@@ -17,7 +17,7 @@ use crate::hooks::ToolHookRunner;
 use crate::item::new_request_id;
 use crate::session::Session;
 use crate::session::permission::SafetyGuard;
-use crate::tool_api::ApproveOutcome;
+use crate::tool_api::{ApproveOutcome, ToolServices as _};
 use crate::tool_api::{Tool, ToolContext, ToolOutcome};
 
 use super::MAX_PARALLEL_READS;
@@ -151,15 +151,15 @@ fn category_rank(category: PermissionCategory) -> u8 {
 }
 
 fn outside_target(
-    action: &windagent_policy::Action,
+    action: &windagent_policy_api::Action,
     args: &Value,
     workspace: &windagent_workspace::registry::Workspace,
 ) -> Option<String> {
     match action {
-        windagent_policy::Action::ReadFile { path, .. }
-        | windagent_policy::Action::WriteFile { path, .. }
-        | windagent_policy::Action::DeleteFile { path, .. } => Some(path.as_str().to_string()),
-        windagent_policy::Action::RunCommand { cwd, .. } if !cwd.inside_workspace => {
+        windagent_policy_api::Action::ReadFile { path, .. }
+        | windagent_policy_api::Action::WriteFile { path, .. }
+        | windagent_policy_api::Action::DeleteFile { path, .. } => Some(path.as_str().to_string()),
+        windagent_policy_api::Action::RunCommand { cwd, .. } if !cwd.inside_workspace => {
             args.get("cwd").and_then(Value::as_str).and_then(|cwd| {
                 match windagent_workspace::paths::resolve(workspace, cwd, None) {
                     Err(PathError::OutsideWorkspace { path }) => Some(path),
@@ -438,7 +438,7 @@ impl Session {
         // Xét mọi Deny trước khi gọi model cho bất kỳ đích nào của bản vá.
         let mut decisions: Vec<_> = actions
             .iter()
-            .map(|action| (action, evaluate(action, &rules)))
+            .map(|action| (action, self.policy().evaluate(action, &rules)))
             .collect();
         decisions.sort_by_key(|(_, decision)| !matches!(decision, Decision::Deny { .. }));
         for (action, decision) in decisions {
@@ -489,8 +489,8 @@ impl Session {
         let runs_bash = actions.iter().any(|action| {
             matches!(
                 action,
-                windagent_policy::Action::RunCommand {
-                    shell: windagent_policy::Shell::Bash,
+                windagent_policy_api::Action::RunCommand {
+                    shell: windagent_policy_api::Shell::Bash,
                     ..
                 }
             )
@@ -607,7 +607,7 @@ impl Session {
                 // SEC-G5-004: "remember" applies only to MCP tool calls.
                 if self.permissions().take_remember(&request_id) {
                     for action in actions {
-                        if let windagent_policy::Action::ExternalToolCall {
+                        if let windagent_policy_api::Action::ExternalToolCall {
                             server,
                             tool,
                             schema_hash,

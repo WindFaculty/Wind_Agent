@@ -985,14 +985,14 @@ impl Tool for RunCommandWithCheck {
         &self,
         args: &Value,
         ctx: &ToolContext,
-    ) -> Result<Vec<windagent_policy::Action>, String> {
+    ) -> Result<Vec<windagent_policy_api::Action>, String> {
         let Some(flags) = command_of(args) else {
             return RunCommand.actions(args, ctx);
         };
         let flags = flags?;
         supported(ctx)?;
         if flags.help {
-            return Ok(vec![windagent_policy::Action::Other]);
+            return Ok(vec![windagent_policy_api::Action::Other]);
         }
         root_cwd(args)?;
         let mut actions = Vec::new();

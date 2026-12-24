@@ -5978,6 +5978,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
+ "getrandom 0.4.3",
  "lsp-types",
  "percent-encoding",
  "regex",
@@ -6402,10 +6403,12 @@ dependencies = [
  "windagent-agent-api",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-memory",
  "windagent-orchestration-api",
  "windagent-policy",
  "windagent-redaction",
  "windagent-session-api",
+ "windagent-skill",
  "windagent-store",
  "windagent-testkit",
  "windagent-text",
@@ -6566,7 +6569,6 @@ dependencies = [
 name = "windagent-policy"
 version = "0.1.0"
 dependencies = [
- "getrandom 0.4.3",
  "regex",
  "serde_json",
  "sha2 0.10.9",
@@ -6589,6 +6591,12 @@ version = "0.1.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windagent-desktop-api",
+ "windagent-disk",
+ "windagent-extension-api",
+ "windagent-memory-api",
  "windagent-types",
 ]
 

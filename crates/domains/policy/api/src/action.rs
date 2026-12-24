@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use windagent_desktop_api::BrowserTargetFacts;
-pub use windagent_disk::normalize_path;
+use windagent_disk::normalize_path;
 use windagent_memory_api::MemoryScope;
 
 /// A path already canonicalised by the caller: lower case, `\` separators and

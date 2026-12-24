@@ -6,7 +6,7 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use windagent_code_api::LspLanguage;
-use windagent_policy::{Decision, evaluate};
+use windagent_policy_api::Decision;
 use windagent_workspace::changeset::{ChangeSet, OpKind};
 use windagent_workspace::paths::{ResolvedPath, path_string, resolve};
 use windagent_workspace::read::{self, ReadResult};
@@ -49,8 +49,14 @@ pub(super) async fn prepare(ctx: &ToolContext, change: &ChangeSet) -> Option<Pen
             };
             let display = path_string(path);
             if !seen.insert(display.to_lowercase())
-                || !file_action(&ctx.workspace, &display, FileActionKind::Read)
-                    .is_ok_and(|action| matches!(evaluate(&action, &rules), Decision::Allow))
+                || !file_action(&ctx.workspace, &display, FileActionKind::Read).is_ok_and(
+                    |action| {
+                        matches!(
+                            ctx.session.policy().evaluate(&action, &rules),
+                            Decision::Allow
+                        )
+                    },
+                )
             {
                 continue;
             }

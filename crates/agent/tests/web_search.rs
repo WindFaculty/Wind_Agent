@@ -6,8 +6,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
-    response::Html,
-    routing::{get, post},
+    routing::post,
 };
 use common::*;
 use futures_util::future::BoxFuture;
@@ -15,12 +14,10 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::Item;
 use windagent_agent::prompt::SYSTEM_PROMPT;
-use windagent_agent::tools::{BrowserManagerSearchBackend, WebSearch};
-use windagent_browser::{BrowserManager, LaunchOptions};
 use windagent_gateway::MemoryCredentials;
 use windagent_gateway::search::{
-    BrowserSearchBackend, BrowserSearchError, SearchClientConfig, SearchEntry, SearchRequest,
-    UNTRUSTED_HEADER,
+    BrowserSearchBackend, BrowserSearchError, SearchClient, SearchClientConfig, SearchEntry,
+    SearchRequest, UNTRUSTED_HEADER,
 };
 use windagent_gateway_api::SearchBackend;
 use windagent_gateway_api::WebSearchSettings;
@@ -135,16 +132,14 @@ async fn web_search_runs_without_approval_and_attaches_untrusted_label_and_citat
         &ProviderId::from("exa"),
         "123e4567-e89b-12d3-a456-426614174000",
     );
-    session.set_credentials(creds);
     session.set_web_search_settings(Some(WebSearchSettings {
         backends: vec![SearchBackend::GeminiGrounding, SearchBackend::Exa],
         max_results: SafeU64::new(8),
     }));
-    session
-        .register_tool(Arc::new(WebSearch::with_config(
-            SearchClientConfig::default().with_base_urls(&base, &base),
-        )))
-        .expect("register web_search");
+    session.set_web_search(Arc::new(SearchClient::with_config(
+        creds,
+        SearchClientConfig::default().with_base_urls(&base, &base),
+    )));
 
     let gateway = ScriptedGateway::new();
     gateway.push(tool_calls(&[(
@@ -257,17 +252,22 @@ async fn web_search_persists_gemini_exhaustion_until_local_midnight() {
         &ProviderId::from("exa"),
         "123e4567-e89b-12d3-a456-426614174000",
     );
-    session.set_credentials(creds);
 
+    let state_file = fixture
+        .workspace
+        .profile()
+        .root()
+        .join("usage")
+        .join("gemini_search.json");
     let day = Arc::new(Mutex::new((2026i32, 12u32, 8u32)));
     let day_clone = Arc::clone(&day);
-    session
-        .register_tool(Arc::new(WebSearch::with_config(
-            SearchClientConfig::default()
-                .with_base_urls(&base, &base)
-                .with_today_fn(Arc::new(move || *day_clone.lock().unwrap())),
-        )))
-        .expect("register web_search");
+    session.set_web_search(Arc::new(SearchClient::with_config(
+        creds,
+        SearchClientConfig::default()
+            .with_base_urls(&base, &base)
+            .with_gemini_state_path(state_file.clone())
+            .with_today_fn(Arc::new(move || *day_clone.lock().unwrap())),
+    )));
 
     let gateway = ScriptedGateway::new();
     gateway.push(tool_calls(&[("web_search", json!({"query": "first"}))]));
@@ -298,12 +298,6 @@ async fn web_search_persists_gemini_exhaustion_until_local_midnight() {
     assert_eq!(state.gemini_calls.lock().unwrap().len(), 1);
     assert_eq!(state.exa_calls.lock().unwrap().len(), 2);
 
-    let state_file = fixture
-        .workspace
-        .profile()
-        .root()
-        .join("usage")
-        .join("gemini_search.json");
     assert!(state_file.exists(), "gemini_search.json missing");
     let raw = std::fs::read_to_string(&state_file).unwrap();
     assert!(raw.contains("\"exhausted\": true"), "{raw}");
@@ -352,16 +346,14 @@ async fn web_search_uses_injected_browser_backend_and_skips_when_absent() {
         &ProviderId::from("exa"),
         "123e4567-e89b-12d3-a456-426614174000",
     );
-    session.set_credentials(creds);
     session.set_web_search_settings(Some(WebSearchSettings {
         backends: vec![SearchBackend::Browser, SearchBackend::Exa],
         max_results: SafeU64::new(8),
     }));
-    session
-        .register_tool(Arc::new(WebSearch::with_config(
-            SearchClientConfig::default().with_base_urls(&base, &base),
-        )))
-        .expect("register web_search");
+    session.set_web_search(Arc::new(SearchClient::with_config(
+        creds,
+        SearchClientConfig::default().with_base_urls(&base, &base),
+    )));
 
     let gateway = ScriptedGateway::new();
     gateway.push(tool_calls(&[(
@@ -401,10 +393,10 @@ async fn web_search_uses_injected_browser_backend_and_skips_when_absent() {
             },
         ],
     });
-    session
-        .register_tool(Arc::new(WebSearch::new()))
-        .expect("restore default web_search");
-    session.set_browser_search(fake);
+    session.set_web_search(Arc::new(SearchClient::with_config(
+        Arc::new(MemoryCredentials::new()),
+        SearchClientConfig::default().with_browser(fake),
+    )));
     session.set_web_search_settings(Some(WebSearchSettings {
         backends: vec![SearchBackend::Browser],
         max_results: SafeU64::new(8),
@@ -446,78 +438,4 @@ async fn web_search_uses_injected_browser_backend_and_skips_when_absent() {
         )
     });
     assert!(has_browser_citation, "missing browser citation");
-}
-
-#[tokio::test]
-async fn browser_manager_search_backend_discards_ephemeral_run_after_search() {
-    if windagent_platform::edge::find_edge().is_none() {
-        eprintln!("SKIPPED: Microsoft Edge (msedge.exe) is not installed on this host.");
-        return;
-    }
-
-    // Local results page with DDG-style markup.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind search site");
-    let port = listener.local_addr().expect("addr").port();
-    let app = Router::new().route(
-        "/search",
-        get(|| async {
-            Html(
-                r#"<!doctype html>
-<html>
-<head><title>Search Results</title></head>
-<body>
-  <div class="result">
-    <a class="result__a" href="https://example.org/one">One Title</a>
-    <a class="result__snippet" href="https://example.org/one">One snippet.</a>
-  </div>
-  <div class="result">
-    <a class="result__a" href="https://example.org/two">Two Title</a>
-    <a class="result__snippet" href="https://example.org/two">Two snippet.</a>
-  </div>
-</body>
-</html>"#,
-            )
-        }),
-    );
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-
-    let temp = tempfile::tempdir().expect("tempdir");
-    let manager = BrowserManager::new(LaunchOptions::headless(temp.path().join("edge-profile")));
-    let backend = BrowserManagerSearchBackend::new(Arc::clone(&manager))
-        .with_base_url(format!("http://127.0.0.1:{port}/search"));
-
-    let request = SearchRequest {
-        query: "windagent".to_string(),
-        max_results: None,
-        recency_days: None,
-        include_domains: Vec::new(),
-        exclude_domains: Vec::new(),
-    };
-    let entries = backend
-        .search(&request, 8, &CancellationToken::new())
-        .await
-        .expect("browser-backed search");
-    assert_eq!(entries.len(), 2, "entries: {entries:?}");
-    assert_eq!(entries[0].title, "One Title");
-    assert_eq!(entries[0].url, "https://example.org/one");
-    assert_eq!(entries[0].snippet, "One snippet.");
-    assert_eq!(entries[1].title, "Two Title");
-
-    // The ephemeral run must be gone from status (defect 4).
-    let status = manager.status().await;
-    assert!(
-        !status
-            .runs
-            .iter()
-            .any(|run| run.session_id.as_str().starts_with("web-search-")),
-        "ephemeral search run leaked into status: {:?}",
-        status.runs
-    );
-
-    manager.shutdown().await;
-    server.abort();
 }

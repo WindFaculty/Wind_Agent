@@ -1,17 +1,12 @@
 //! `memory`: persistent cross-session memory tool (`view`, `add`, `update`, `remove`)
 //! (DES-G5-014, DES-G5-205, SEC-G5-006).
 
-use std::path::PathBuf;
-
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_memory::{
-    add_entry, delete_entry, find_entry_scope, list_memories, list_scope_entries, update_entry,
-};
-use windagent_memory_api::{MemoryAction, MemoryScope, MemorySource};
-use windagent_policy::Action;
+use windagent_memory_api::{MemoryAction, MemoryDirs, MemoryScope};
+use windagent_policy_api::Action;
 use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind};
 use windagent_store::ProfileRoot;
 use windagent_types::ErrorCode;
@@ -48,12 +43,12 @@ pub struct MemoryToolParams {
 
 pub struct MemoryTool;
 
-/// The folder that holds what is remembered in this scope.
+/// The folders that hold what is remembered for this workspace.
 #[must_use]
-pub fn scope_memory_dir(workspace: &Workspace, scope: MemoryScope) -> PathBuf {
-    match scope {
-        MemoryScope::User => workspace.profile().memory_dir(),
-        MemoryScope::Workspace => ProfileRoot::workspace_local(workspace.root()).memory_dir(),
+pub fn memory_dirs(workspace: &Workspace) -> MemoryDirs {
+    MemoryDirs {
+        user: workspace.profile().memory_dir(),
+        workspace: ProfileRoot::workspace_local(workspace.root()).memory_dir(),
     }
 }
 
@@ -113,17 +108,12 @@ impl Tool for MemoryTool {
                     return ToolOutcome::error(format!("Tham số không hợp lệ: {error}"));
                 }
             };
-            let ws_dir = scope_memory_dir(&ctx.workspace, MemoryScope::Workspace);
-            let user_dir = scope_memory_dir(&ctx.workspace, MemoryScope::User);
+            let dirs = memory_dirs(&ctx.workspace);
+            let memories = ctx.session.memories();
 
             match params.action {
                 MemoryToolAction::View => {
-                    let entries = match params.scope {
-                        Some(MemoryScope::Workspace) => list_scope_entries(&ws_dir),
-                        Some(MemoryScope::User) => list_scope_entries(&user_dir),
-                        None => list_memories(&user_dir, Some(&ws_dir), false),
-                    };
-                    let mut entries = match entries {
+                    let mut entries = match memories.list(&dirs, params.scope) {
                         Ok(entries) => entries,
                         Err(error) => return ToolOutcome::error(error),
                     };
@@ -143,16 +133,8 @@ impl Tool for MemoryTool {
                 MemoryToolAction::Add => {
                     let text = params.text.as_deref().map(str::trim).unwrap_or("");
                     let scope = params.scope.unwrap_or(MemoryScope::Workspace);
-                    let dir = scope_memory_dir(&ctx.workspace, scope);
                     let evidence = latest_user_message_text(ctx.session.as_ref());
-                    match add_entry(
-                        &dir,
-                        scope,
-                        text,
-                        evidence.as_deref(),
-                        MemorySource::Tool,
-                        true,
-                    ) {
+                    match memories.add(&dirs, scope, text, evidence.as_deref()) {
                         Ok((entry, action)) => {
                             ctx.emit(SessionUpdate::MemoryUpdated {
                                 memory_id: entry.id.clone(),
@@ -186,8 +168,7 @@ impl Tool for MemoryTool {
                     let id = params.memory_id.as_deref().map(str::trim).unwrap_or("");
                     let text = params.text.as_deref().map(str::trim).unwrap_or("");
                     let scope = resolve_target_scope(ctx, params.scope, id);
-                    let dir = scope_memory_dir(&ctx.workspace, scope);
-                    match update_entry(&dir, scope, id, text, MemorySource::Tool, false) {
+                    match memories.update(&dirs, scope, id, text) {
                         Ok(entry) => {
                             ctx.emit(SessionUpdate::MemoryUpdated {
                                 memory_id: entry.id.clone(),
@@ -222,8 +203,7 @@ impl Tool for MemoryTool {
                 MemoryToolAction::Remove => {
                     let id = params.memory_id.as_deref().map(str::trim).unwrap_or("");
                     let scope = resolve_target_scope(ctx, params.scope, id);
-                    let dir = scope_memory_dir(&ctx.workspace, scope);
-                    match delete_entry(&dir, scope, id) {
+                    match memories.remove(&dirs, scope, id) {
                         Ok(()) => {
                             ctx.emit(SessionUpdate::MemoryUpdated {
                                 memory_id: id.to_string(),
@@ -264,9 +244,10 @@ fn resolve_target_scope(
     if let Some(scope) = explicit {
         return scope;
     }
-    let ws_dir = scope_memory_dir(&ctx.workspace, MemoryScope::Workspace);
-    let user_dir = scope_memory_dir(&ctx.workspace, MemoryScope::User);
-    find_entry_scope(&ws_dir, &user_dir, memory_id).unwrap_or(MemoryScope::Workspace)
+    ctx.session
+        .memories()
+        .scope_of(&memory_dirs(&ctx.workspace), memory_id)
+        .unwrap_or(MemoryScope::Workspace)
 }
 
 fn latest_user_message_text(session: &dyn ToolSession) -> Option<String> {

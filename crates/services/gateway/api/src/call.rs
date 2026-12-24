@@ -41,6 +41,9 @@ pub struct CallMeta {
     pub turn_id: Option<TurnId>,
 }
 
+/// Longest [`AutoResolveInput::context_summary`] that is read.
+pub const MAX_CONTEXT_SUMMARY_CHARS: usize = 2_000;
+
 /// Turn inputs passed from the agent loop to auto model resolution.
 #[derive(Debug, Clone)]
 pub struct AutoResolveInput {

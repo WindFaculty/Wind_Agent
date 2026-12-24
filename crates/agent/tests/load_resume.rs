@@ -61,6 +61,7 @@ async fn load_marks_a_running_turn_interrupted_and_can_resume_without_replay() {
 
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let loaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: sink.clone(),
@@ -179,6 +180,7 @@ async fn loaded_session_rebuilds_its_model_context() {
 
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let loaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink,
@@ -228,6 +230,7 @@ async fn interrupted_event_is_persisted_once() {
 
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let loaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: sink.clone(),

@@ -5,11 +5,11 @@ use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use windagent_types::ProviderId;
+use windagent_types::{ModelRef, ProviderId};
 
 use crate::{
-    AutoResolution, AutoResolveInput, BoxFuture, DecisionClient, GatewayError, ModelRequest,
-    ModelStream,
+    AutoResolution, AutoResolveInput, BoxFuture, DecisionBackendRef, DecisionClient, GatewayError,
+    ModelRequest, ModelStream,
 };
 
 /// What a domain may ask of the model gateway. Keys never cross it: every call
@@ -17,6 +17,9 @@ use crate::{
 pub trait ModelService: Send + Sync {
     /// Whether the person has stored a key for this provider.
     fn has_key(&self, provider: &ProviderId) -> bool;
+
+    /// The most a model writes in one answer, if the catalog knows.
+    fn max_output_tokens(&self, model: &ModelRef) -> Option<u64>;
 
     fn call(&self, request: ModelRequest, cancel: CancellationToken) -> ModelStream;
 
@@ -29,6 +32,13 @@ pub trait ModelService: Send + Sync {
     /// A client for a small decision model named `backend:model`. The error is
     /// a sentence for people.
     fn decider(&self, spec: &str) -> Result<Arc<dyn DecisionClient>, String>;
+
+    /// The client that drives the browser: the configured model, or a local one
+    /// that is known to work. The error is a sentence for people.
+    fn browser_decider<'a>(
+        &'a self,
+        configured: Option<&'a DecisionBackendRef>,
+    ) -> BoxFuture<'a, Result<Arc<dyn DecisionClient>, String>>;
 
     /// Opens a Gemini Live conversation and waits until Gemini accepts `setup`.
     fn open_live(&self, setup: Value) -> BoxFuture<'_, Result<LiveSocket, LiveError>>;

@@ -282,6 +282,7 @@ async fn gui_act_that_ghi_du_nhat_ky_va_anh_man_hinh() {
     let registry = WorkspaceRegistry::new(ProfileRoot::new(tmp.path().join("profile")));
     let workspace = registry.open(&repo).expect("open workspace");
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: workspace.clone(),
         model_ref: ModelRef::auto(),
         title: Some("Thử màn hình".to_owned()),
@@ -524,4 +525,12 @@ fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
         "Escape phải đóng hộp thoại zenity: {after}"
     );
     eprintln!("GUI_TOOLS_E2E_OK");
+}
+
+fn services() -> windagent_agent::SessionServices {
+    windagent_agent::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+    }
 }

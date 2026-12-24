@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::ModelGateway;
+use windagent_gateway_api::ModelGateway;
 use windagent_platform::trace;
 use windagent_session_api::TurnState;
 use windagent_types::TurnId;
@@ -206,7 +206,7 @@ impl Session {
 mod tests {
     use super::*;
     use crate::summary::is_context_overflow;
-    use windagent_gateway::GatewayError;
+    use windagent_gateway_api::GatewayError;
 
     fn client(status: u16, body: &str) -> GatewayError {
         GatewayError::Client {

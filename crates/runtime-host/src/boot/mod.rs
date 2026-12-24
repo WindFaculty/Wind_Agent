@@ -81,7 +81,7 @@ impl HostState {
             base.objects.clone(),
         ));
         let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
-            windagent_agent::tools::BrowserManagerSearchBackend::new(Arc::clone(&browser)),
+            crate::ports::web_search::BrowserSearch::new(Arc::clone(&browser)),
         );
         let (usage_tx, usage_events) = mpsc::unbounded_channel();
         let models = Models::open(
@@ -89,7 +89,7 @@ impl HostState {
             &settings,
             credentials,
             test_credentials.clone(),
-            Arc::clone(&browser_search),
+            browser_search,
             Arc::new(usage::UsageQueue { tx: usage_tx }),
         )?;
 
@@ -182,7 +182,6 @@ impl HostState {
             sessions: RwLock::new(HashMap::new()),
             subagent_lock: tokio::sync::Mutex::new(()),
             browser,
-            browser_search,
             lsp,
             codegraph: Default::default(),
             checkpoints,

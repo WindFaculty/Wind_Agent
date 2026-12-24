@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_workspace::{RepoMapOptions, build_repo_map};
 

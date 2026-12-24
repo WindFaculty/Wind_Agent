@@ -7,7 +7,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 use windagent_workspace::paths::ResolvedPath;
 use windagent_workspace::search::{self, GrepMatch, GrepOptions, truncate_preview};

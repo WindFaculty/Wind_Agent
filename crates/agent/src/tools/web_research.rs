@@ -20,7 +20,7 @@ use windagent_browser::{
 };
 use windagent_gateway_api::{SearchBackend, SearchCitation};
 use windagent_net::{IpClass, classify_ip};
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_redaction::redact_secrets;
 use windagent_session_api::ToolKind;
 use windagent_store::{AuditKind, AuditRecord};

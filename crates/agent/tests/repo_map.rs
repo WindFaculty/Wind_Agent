@@ -16,6 +16,7 @@ async fn new_autonomous_session(
 ) -> (Arc<Session>, Arc<windagent_agent::MemorySink>) {
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("repo-map-test".to_string()),

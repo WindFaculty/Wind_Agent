@@ -2,8 +2,8 @@
 
 use std::sync::atomic::Ordering;
 
-use windagent_gateway::{Message, ModelRequest};
 use windagent_gateway_api::Protocol;
+use windagent_gateway_api::{Message, ModelRequest};
 use windagent_types::ModelRef;
 
 use crate::context::Thresholds;

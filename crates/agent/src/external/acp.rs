@@ -177,7 +177,7 @@ pub enum AcpPromptOutcome {
 /// parameters (PH13, DES-ORCH-015).
 #[derive(Debug, Clone)]
 pub struct AcpPermissionAsk {
-    pub action: windagent_policy::Action,
+    pub action: windagent_policy_api::Action,
     pub category: PermissionCategory,
     pub reason: String,
     pub details: Vec<String>,
@@ -208,7 +208,7 @@ fn acp_path_protected(workspace: &Workspace, path: &str) -> bool {
     } else {
         workspace.root().join(raw)
     };
-    windagent_policy::is_protected_path(
+    windagent_policy_api::is_protected_path(
         &absolute.to_string_lossy(),
         &workspace.profile().root().to_string_lossy(),
         &workspace.display_root().to_string_lossy(),
@@ -230,6 +230,7 @@ fn bounded_redacted(value: &str) -> String {
 /// auto-allowed because `rawInput` is untrusted agent data).
 #[must_use]
 pub fn map_acp_permission(
+    policy: &dyn windagent_policy_api::Policy,
     tool_call: &Value,
     workspace: &Workspace,
     agent: &str,
@@ -260,7 +261,7 @@ pub fn map_acp_permission(
         details
     };
     let other = |reason: String, details: Vec<String>| AcpPermissionAsk {
-        action: windagent_policy::Action::Other,
+        action: windagent_policy_api::Action::Other,
         category: PermissionCategory::ExternalAgent,
         reason,
         details,
@@ -268,7 +269,7 @@ pub fn map_acp_permission(
         hard_deny: None,
     };
     let hard_deny = |reason: String, details: Vec<String>| AcpPermissionAsk {
-        action: windagent_policy::Action::Other,
+        action: windagent_policy_api::Action::Other,
         category: PermissionCategory::OutsideWorkspace,
         reason: reason.clone(),
         details,
@@ -331,12 +332,12 @@ pub fn map_acp_permission(
                     }
                 }
             }
-            let default_rules = windagent_policy::Rules::default();
+            let default_rules = windagent_policy_api::Rules::default();
             let mut category = None;
             let mut reason = format!("Agent ACP `{agent}` yêu cầu quyền: {title}");
             for action in &actions {
-                match windagent_policy::evaluate(action, &default_rules) {
-                    windagent_policy::Decision::Deny { reason: deny } => {
+                match policy.evaluate(action, &default_rules) {
+                    windagent_policy_api::Decision::Deny { reason: deny } => {
                         return AcpPermissionAsk {
                             action: actions[0].clone(),
                             category: PermissionCategory::OutsideWorkspace,
@@ -346,7 +347,7 @@ pub fn map_acp_permission(
                             hard_deny: Some(deny),
                         };
                     }
-                    windagent_policy::Decision::Ask {
+                    windagent_policy_api::Decision::Ask {
                         category: cat,
                         reason: ask_reason,
                         ..
@@ -354,7 +355,7 @@ pub fn map_acp_permission(
                         category.get_or_insert(cat);
                         reason = ask_reason;
                     }
-                    windagent_policy::Decision::Allow => {}
+                    windagent_policy_api::Decision::Allow => {}
                 }
             }
             AcpPermissionAsk {
@@ -987,8 +988,8 @@ pub fn probe_agent(config: &AcpAgentConfig, cwd: &std::path::Path) -> AcpProbeOu
     let _ = job.terminate(1);
     outcome
 }
-use crate::tool_api::ApproveOutcome;
 use crate::tool_api::FileActionKind;
+use crate::tool_api::{ApproveOutcome, ToolServices as _};
 
 struct Client {
     job: Job,
@@ -1306,13 +1307,13 @@ impl Client {
         ctx: &ExternalContext,
     ) -> Result<Option<bool>, ExternalError> {
         let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-        let ask = map_acp_permission(&tool_call, &ctx.workspace, &ctx.agent);
+        let ask = map_acp_permission(ctx.session.policy(), &tool_call, &ctx.workspace, &ctx.agent);
         if ask.hard_deny.is_some() {
             return Ok(Some(false));
         }
         let rules = ctx.session.rules().unwrap_or_default();
-        if let windagent_policy::Decision::Deny { .. } =
-            windagent_policy::evaluate(&ask.action, &rules)
+        if let windagent_policy_api::Decision::Deny { .. } =
+            ctx.session.policy().evaluate(&ask.action, &rules)
         {
             return Ok(Some(false));
         }
@@ -1385,8 +1386,8 @@ impl Client {
                 } else {
                     "spawn_agent"
                 },
-                &windagent_policy::Action::SpawnAgent {
-                    kind: windagent_policy::AgentKind::External(ctx.agent.clone()),
+                &windagent_policy_api::Action::SpawnAgent {
+                    kind: windagent_policy_api::AgentKind::External(ctx.agent.clone()),
                     first_use_in_session: false,
                 },
                 params,
@@ -1416,7 +1417,7 @@ impl Client {
             return Err("Người dùng từ chối đọc tệp.".to_string());
         }
         let approval = match &action {
-            windagent_policy::Action::ReadFile { facts, .. } if !facts.inside_workspace => {
+            windagent_policy_api::Action::ReadFile { facts, .. } if !facts.inside_workspace => {
                 let candidate = std::path::Path::new(path);
                 let candidate = if candidate.is_absolute() {
                     candidate.to_path_buf()
@@ -1521,7 +1522,7 @@ impl Client {
 
     async fn approve(
         &mut self,
-        action: &windagent_policy::Action,
+        action: &windagent_policy_api::Action,
         params: &Value,
         ctx: &ExternalContext,
     ) -> Result<bool, String> {
@@ -2145,6 +2146,7 @@ mod tests {
         };
         // delete single location inside -> DeleteFile + Delete (coordinator scope).
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "delete",
                 "Delete temp",
@@ -2168,10 +2170,16 @@ mod tests {
             json!({ "path": inside.to_string_lossy() }),
         );
         retry["toolCallId"] = json!("t2");
-        let ask_retry = map_acp_permission(&retry, &workspace, "acp:opencode");
+        let ask_retry = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
+            &retry,
+            &workspace,
+            "acp:opencode",
+        );
         assert_eq!(ask.identity, ask_retry.identity);
         // delete outside the worktree -> DeleteFile (scope human-only).
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "delete",
                 "Delete outside",
@@ -2198,6 +2206,7 @@ mod tests {
                 .into_owned(),
         ] {
             let ask = map_acp_permission(
+                &windagent_policy::BuiltinPolicy,
                 &call(
                     "delete",
                     "Delete git config",
@@ -2211,6 +2220,7 @@ mod tests {
         }
         // read outside -> ReadFile + OutsideWorkspace (human-only).
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "read",
                 "Read outside",
@@ -2228,6 +2238,7 @@ mod tests {
         assert!(ask.hard_deny.is_none());
         // edit outside the workspace -> hard deny (write outside).
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "edit",
                 "Edit outside",
@@ -2241,6 +2252,7 @@ mod tests {
         // execute -> Other + ExternalAgent, never auto-allowed; rawInput is
         // shown in details but does not change the category.
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "execute",
                 "Run tests",
@@ -2262,6 +2274,7 @@ mod tests {
         );
         // Multi-location delete -> Other + ExternalAgent (human-only).
         let ask = map_acp_permission(
+            &windagent_policy::BuiltinPolicy,
             &call(
                 "delete",
                 "Delete two",
@@ -2279,6 +2292,7 @@ mod tests {
         // move/fetch/switch_mode/think/other/empty -> ExternalAgent.
         for kind in ["move", "fetch", "switch_mode", "think", "other", ""] {
             let ask = map_acp_permission(
+                &windagent_policy::BuiltinPolicy,
                 &call(kind, "t", json!([]), json!({})),
                 &workspace,
                 "acp:opencode",

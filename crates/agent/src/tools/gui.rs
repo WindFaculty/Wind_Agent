@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 
 use crate::tool_api::{
@@ -1584,6 +1584,7 @@ mod tests {
         let workspace = registry.open(&repo).expect("open workspace");
         let sink = Arc::new(MemorySink::new());
         let session = Session::create(SessionParams {
+            services: crate::test_services(),
             workspace: workspace.clone(),
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),
@@ -2549,6 +2550,7 @@ mod tests {
         let vm: Arc<dyn VmExec> = fake.clone();
         let (dir, parent, ctx) = test_env(Some(Arc::clone(&vm))).await;
         let child = Session::create(SessionParams {
+            services: crate::test_services(),
             workspace: ctx.workspace.clone(),
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

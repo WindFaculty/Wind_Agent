@@ -264,6 +264,7 @@ pub(crate) async fn create_maintenance_session(
         state: Arc::clone(state),
     });
     let session = Session::create(SessionParams {
+        services: crate::sessions::services(),
         workspace,
         model_ref: model.clone(),
         title: Some(title.to_string()),
@@ -285,9 +286,9 @@ pub(crate) async fn create_maintenance_session(
     if let Some(protocol) = crate::models::protocol_of(state, &model) {
         let _ = session.set_protocol(protocol);
     }
-    session.set_credentials(Arc::clone(&state.credentials));
+    session.set_web_search(Arc::clone(&state.web_search));
     session.set_web_search_settings(settings.web_search.clone());
-    session.set_gateway(Arc::clone(&state.gateway));
+    session.set_models(Arc::clone(&state.gateway) as _);
     session.set_memory_enabled(false);
     session.force_tool_profile(profile);
     let registry = if profile == ToolProfile::None {

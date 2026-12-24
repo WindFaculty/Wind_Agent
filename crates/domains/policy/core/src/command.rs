@@ -14,74 +14,16 @@
 //! [`DYNAMIC_COMMAND_REASON`] because protocol v3 has no dedicated category.
 //! This is best-effort by design: the Job Object and audit log are the backstop.
 
-use windagent_policy_api::PermissionCategory;
-
-use crate::action::{CanonicalPath, Shell};
-use crate::secret::is_secret_path;
+use windagent_policy_api::{
+    CanonicalPath, Classification, CommandContext, CommandMatch, PermissionCategory, Shell,
+    is_secret_path, prints_changes,
+};
 
 /// Hard limit on nested groups/interpreters; deeper input is treated as dynamic.
 pub const MAX_NESTING_DEPTH: usize = 8;
 
 /// Fixed card reason for encoded or dynamic commands.
 pub const DYNAMIC_COMMAND_REASON: &str = "Lệnh động hoặc mã hóa, không phân tích được phạm vi";
-
-/// Context the caller must supply for scope checks.
-#[derive(Debug, Clone, Copy)]
-pub struct CommandContext<'a> {
-    pub workspace_root: &'a CanonicalPath,
-    pub secret_dirs: &'a [CanonicalPath],
-}
-
-/// One matched ask-list category and the statement that triggered it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandMatch {
-    pub category: PermissionCategory,
-    pub segment: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Classification {
-    pub matches: Vec<CommandMatch>,
-    pub dynamic: bool,
-}
-
-impl Classification {
-    #[must_use]
-    pub fn contains(&self, category: PermissionCategory) -> bool {
-        self.matches.iter().any(|item| item.category == category)
-    }
-}
-
-/// Which sandbox backend `run_command` should use (DES-G4-073).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SandboxBackend {
-    Restricted,
-    JobOnly,
-}
-
-/// Restricted by default; job_only when the user configured it, when the
-/// command needs the network override, or when it is in a group that already
-/// passed the install/download or git-remote ask (Schannel HTTPS fails under
-/// the restricted token).
-#[must_use]
-pub fn sandbox_backend(
-    mode: windagent_policy_api::SandboxMode,
-    classification: &Classification,
-    network: bool,
-) -> SandboxBackend {
-    use windagent_policy_api::SandboxMode;
-    match mode {
-        SandboxMode::JobOnly => SandboxBackend::JobOnly,
-        SandboxMode::Restricted
-            if network
-                || classification.contains(PermissionCategory::InstallOrDownload)
-                || classification.contains(PermissionCategory::GitRemoteOrReset) =>
-        {
-            SandboxBackend::JobOnly
-        }
-        SandboxMode::Restricted => SandboxBackend::Restricted,
-    }
-}
 
 /// Classify one command line. Every category is reported at most once.
 #[must_use]
@@ -254,27 +196,11 @@ fn git_option_reads(option: &str) -> bool {
         .all(|letter| letter.is_ascii_digit() || "sbupqnwzU".contains(letter))
 }
 
-fn option_name(option: &str) -> &str {
-    option.split_once('=').map_or(option, |(name, _)| name)
-}
-
-/// Tùy chọn làm Git in các dòng trong tệp chứ không chỉ tên hay số lượng.
-#[must_use]
-pub fn prints_changes(option: &str) -> bool {
-    if option.starts_with("--") {
-        return matches!(
-            option_name(option),
-            "--patch" | "--unified" | "--word-diff" | "--check"
-        );
-    }
-    option.starts_with('-') && option.contains(['p', 'u', 'U'])
-}
-
 /// Tùy chọn làm `git show` đi qua nhiều commit hơn commit được nêu.
 fn selects_commits(option: &str) -> bool {
     if option.starts_with("--") {
         return matches!(
-            option_name(option),
+            option.split('=').next().unwrap_or(option),
             "--after"
                 | "--all"
                 | "--author"
@@ -2425,8 +2351,8 @@ mod tests {
 
     #[test]
     fn sandbox_backend_follows_the_mode_and_the_network_commands() {
-        use super::{SandboxBackend, sandbox_backend};
         use windagent_policy_api::SandboxMode;
+        use windagent_policy_api::{SandboxBackend, sandbox_backend};
 
         let allow = Classification::default();
         assert_eq!(

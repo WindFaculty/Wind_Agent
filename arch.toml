@@ -17,7 +17,7 @@ allow = ["crates/foundation/*"]
 [[layer]]
 name = "domain-api"
 paths = ["crates/domains/{x}/api"]
-allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/types"]
+allow = ["crates/domains/*/api", "crates/services/*/api", "crates/foundation/disk", "crates/foundation/types"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]
@@ -52,6 +52,7 @@ allow = ["crates/*/*", "crates/*/*/*"]
 # Crate chưa chuyển sang cây mới. Danh sách phụ thuộc bị đóng băng và chỉ được
 # ngắn đi; crate mới không được phụ thuộc các crate này.
 [legacy]
+# gateway, memory, policy và skill chỉ còn trong test.
 windagent-agent = [
   "windagent-browser",
   "windagent-gateway",
@@ -66,7 +67,9 @@ windagent-desktop = ["windagent-platform", "windagent-protocol"]
 windagent-guest-runtime = [
   "windagent-agent",
   "windagent-gateway",
+  "windagent-memory",
   "windagent-policy",
+  "windagent-skill",
   "windagent-store",
   "windagent-workspace",
 ]

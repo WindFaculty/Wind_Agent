@@ -58,11 +58,6 @@ pub struct ApprovalTokens {
 }
 
 impl ApprovalTokens {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Mint a token bound to exactly one action in one turn.
     ///
     /// Returns a typed error instead of panicking when the OS random source
@@ -188,7 +183,7 @@ mod tests {
 
     #[test]
     fn token_is_128_bits_of_hex_and_single_use() {
-        let tokens = ApprovalTokens::new();
+        let tokens = ApprovalTokens::default();
         let token = mint(&tokens, "turn-1");
         assert_eq!(token.as_str().len(), 32);
         assert!(token.as_str().chars().all(|c| c.is_ascii_hexdigit()));
@@ -205,7 +200,7 @@ mod tests {
 
     #[test]
     fn token_is_bound_to_the_action_and_identifiers() {
-        let tokens = ApprovalTokens::new();
+        let tokens = ApprovalTokens::default();
         let token = mint(&tokens, "turn-1");
         assert_eq!(
             tokens.verify_and_consume(token.as_str(), "session-1", "turn-1", "call-1", &[8u8; 32]),
@@ -232,7 +227,7 @@ mod tests {
 
     #[test]
     fn unknown_and_expired_tokens_are_rejected() {
-        let tokens = ApprovalTokens::new();
+        let tokens = ApprovalTokens::default();
         assert_eq!(
             tokens.verify_and_consume("deadbeef", "session-1", "turn-1", "call-1", &HASH),
             Err(TokenError::Invalid)

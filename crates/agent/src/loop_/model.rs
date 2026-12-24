@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{
-    AutoCaller, AutoResolveInput, GatewayError, Message, ModelGateway, ModelRequest,
-};
 use windagent_gateway_api::Protocol;
+use windagent_gateway_api::{
+    AutoResolveInput, CallerKind, GatewayError, Message, ModelGateway, ModelRequest,
+};
 use windagent_session_api::SessionUpdate;
 use windagent_types::{ModelRef, SafeU64, TurnId};
 
@@ -75,8 +75,8 @@ where
 {
     let auto_input = AutoResolveInput {
         caller: match session.kind() {
-            Ok(windagent_store::SessionKind::Subagent) => AutoCaller::Worker,
-            _ => AutoCaller::Main,
+            Ok(windagent_store::SessionKind::Subagent) => CallerKind::Worker,
+            _ => CallerKind::Main,
         },
         user_prompt: latest_user_prompt(items),
         context_summary: build_auto_context_summary(items, compaction),

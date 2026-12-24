@@ -41,7 +41,7 @@ impl ToolRegistry {
         }
         if !web_tools_disabled {
             registry.register(Arc::new(web_fetch::WebFetch::new()));
-            registry.register(Arc::new(web_search::WebSearch::new()));
+            registry.register(Arc::new(web_search::WebSearch));
             registry.register(Arc::new(web_research::WebResearch::new()));
         }
         registry.register(Arc::new(spawn_agent::SpawnAgent));

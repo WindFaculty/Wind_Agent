@@ -36,6 +36,7 @@ fn write_script(directory: &Path, name: &str, body: &str) -> std::path::PathBuf 
 async fn child_session(fixture: &Fixture) -> (Arc<Session>, Arc<windagent_agent::MemorySink>) {
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("external-child"),
         title: Some("agent ngoài".to_string()),
@@ -846,6 +847,7 @@ async fn child_session_with_mode(
 ) -> (Arc<Session>, Arc<windagent_agent::MemorySink>) {
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("external-child"),
         title: Some("agent ngoài".to_string()),

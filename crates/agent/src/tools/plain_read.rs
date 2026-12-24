@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use windagent_policy::prints_changes;
+use windagent_policy_api::prints_changes;
 
 /// Environment for read-only commands: Git starts no file monitor, takes no
 /// optional lock (so runs no index hook) and does not enter submodules.

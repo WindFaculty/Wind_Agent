@@ -8,10 +8,11 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_agent_api::GuiStep;
 use windagent_desktop_api::BrowserSettings;
-use windagent_gateway::search::BrowserSearchBackend;
-use windagent_gateway::{CredentialSource, DecisionClient, Gateway};
+use windagent_extension_api::{SkillDiscovery, Skills};
 use windagent_gateway_api::WebSearchSettings;
-use windagent_policy::{Action, Rules};
+use windagent_gateway_api::{DecisionClient, ModelService, WebSearch};
+use windagent_memory_api::Memories;
+use windagent_policy_api::{Action, Policy, Rules};
 use windagent_session_api::{SessionMode, SessionUpdate};
 use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace_api::ChangeSource;
@@ -112,15 +113,18 @@ pub trait OrchestrationHost {
 
 /// Capability services attached to a session.
 pub trait ToolServices {
-    fn skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError>;
+    fn policy(&self) -> &dyn Policy;
+    fn memories(&self) -> &dyn Memories;
+    fn skill_library(&self) -> &dyn Skills;
+    /// The skills this session may use.
+    fn skills(&self) -> Result<SkillDiscovery, SessionError>;
     fn lsp_service(&self) -> Option<Arc<dyn crate::lsp::LspService>>;
     fn browser_manager(&self) -> Option<Arc<windagent_browser::BrowserManager>>;
     fn browser_settings(&self) -> Option<BrowserSettings>;
-    fn browser_search(&self) -> Option<Arc<dyn BrowserSearchBackend>>;
+    fn web_search(&self) -> Option<Arc<dyn WebSearch>>;
     fn browser_decision_client(&self) -> Option<Arc<dyn DecisionClient>>;
     fn code_graph_service(&self) -> Option<Arc<dyn crate::code_graph::CodeGraphService>>;
-    fn gateway(&self) -> Option<Arc<Gateway>>;
-    fn credentials(&self) -> Option<Arc<dyn CredentialSource>>;
+    fn models(&self) -> Option<Arc<dyn ModelService>>;
     fn web_search_settings(&self) -> Option<WebSearchSettings>;
     fn gui_driver(&self) -> Option<(String, String)>;
     fn gui_input_blocked(&self) -> Option<String>;

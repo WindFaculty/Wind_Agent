@@ -4,7 +4,7 @@ use std::pin::pin;
 
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
+use windagent_gateway_api::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_platform::trace;
 
 /// Marker in the turn error when a background run's per-run turn cap stops

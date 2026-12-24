@@ -13,7 +13,9 @@ use crate::wire::WireCode as _;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway_api::Budget;
-use windagent_policy::{Action, ApprovalTokens, Decision};
+use windagent_policy_api::{Action, Decision, Policy};
+
+use crate::tokens::ApprovalTokens;
 use windagent_policy_api::PermissionDecision;
 use windagent_run_api::PendingApproval;
 use windagent_types::{ErrorCode, RequestId, SessionId, ToolCallId, TurnId};
@@ -66,18 +68,18 @@ pub trait SafetyGuard: Send + Sync {
 #[derive(Debug, PartialEq, Eq)]
 pub enum AutoRoute {
     Deny,
-    Block(windagent_policy::AutoDeny),
+    Block(windagent_policy_api::AutoDeny),
     FastPath,
     Model,
 }
 
 #[must_use]
-pub fn auto_route(action: &Action, decision: &Decision) -> AutoRoute {
+pub fn auto_route(policy: &dyn Policy, action: &Action, decision: &Decision) -> AutoRoute {
     if matches!(decision, Decision::Deny { .. }) {
         AutoRoute::Deny
-    } else if let Some(rule) = windagent_policy::auto_mode_block(action) {
+    } else if let Some(rule) = policy.auto_block(action) {
         AutoRoute::Block(rule)
-    } else if requires_judge(action, decision) {
+    } else if requires_judge(policy, action, decision) {
         AutoRoute::Model
     } else {
         AutoRoute::FastPath
@@ -85,9 +87,9 @@ pub fn auto_route(action: &Action, decision: &Decision) -> AutoRoute {
 }
 
 /// Chỉ bỏ qua Ask của Bash nếu lý do duy nhất là chạy job_only.
-fn requires_judge(action: &Action, decision: &Decision) -> bool {
+fn requires_judge(policy: &dyn Policy, action: &Action, decision: &Decision) -> bool {
     use windagent_net::{IpClass, classify_ip};
-    use windagent_policy::{CommandContext, is_read_only_command};
+    use windagent_policy_api::CommandContext;
     use windagent_policy_api::PermissionCategory;
     match (action, decision) {
         (_, Decision::Deny { .. }) => false,
@@ -104,7 +106,7 @@ fn requires_judge(action: &Action, decision: &Decision) -> bool {
                 category: PermissionCategory::BashJobOnly,
                 ..
             },
-        ) => !is_read_only_command(
+        ) => !policy.is_read_only(
             command_line,
             *shell,
             &CommandContext {
@@ -124,9 +126,7 @@ fn requires_judge(action: &Action, decision: &Decision) -> bool {
             },
             _,
         ) => true,
-        (Action::BrowserAction { kind, target }, _) => {
-            windagent_policy::is_browser_submit(*kind, target)
-        }
+        (Action::BrowserAction { kind, target }, _) => policy.submits(*kind, target),
         (Action::WriteFile { facts, .. } | Action::DeleteFile { facts, .. }, _) => {
             !facts.inside_workspace
         }

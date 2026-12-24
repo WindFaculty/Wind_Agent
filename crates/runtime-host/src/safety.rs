@@ -547,6 +547,7 @@ mod tests {
         let repo = temp.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         let session = Session::create(SessionParams {
+            services: crate::sessions::services(),
             workspace: registry.open(&repo).unwrap(),
             model_ref: ModelRef::auto(),
             title: None,

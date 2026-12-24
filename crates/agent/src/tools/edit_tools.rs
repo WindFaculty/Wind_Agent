@@ -6,7 +6,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::VersionToken;
 use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};

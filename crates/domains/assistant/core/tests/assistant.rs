@@ -49,6 +49,10 @@ impl ModelService for Models {
         true
     }
 
+    fn max_output_tokens(&self, _: &ModelRef) -> Option<u64> {
+        None
+    }
+
     fn call(&self, _: ModelRequest, _: CancellationToken) -> ModelStream {
         let reply = self.replies.lock().unwrap().pop_front();
         let reply = reply.expect("the planner asked more often than scripted");
@@ -66,6 +70,13 @@ impl ModelService for Models {
 
     fn decider(&self, _: &str) -> Result<Arc<dyn DecisionClient>, String> {
         Err("không có".to_string())
+    }
+
+    fn browser_decider<'a>(
+        &'a self,
+        _: Option<&'a windagent_gateway_api::DecisionBackendRef>,
+    ) -> BoxFuture<'a, Result<Arc<dyn DecisionClient>, String>> {
+        unreachable!()
     }
 
     fn open_live(&self, setup: Value) -> BoxFuture<'_, Result<LiveSocket, LiveError>> {

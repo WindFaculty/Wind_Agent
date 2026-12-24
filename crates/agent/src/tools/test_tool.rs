@@ -174,7 +174,7 @@ impl Tool for RunTests {
         &self,
         args: &Value,
         ctx: &ToolContext,
-    ) -> Result<Vec<windagent_policy::Action>, String> {
+    ) -> Result<Vec<windagent_policy_api::Action>, String> {
         let params: RunTestsParams =
             serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
         // Cùng policy và cùng điểm chặn như run_command cho lệnh đã tổng
@@ -973,6 +973,7 @@ mod tests {
         log_path: PathBuf,
     ) -> Arc<Session> {
         Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

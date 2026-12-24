@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::{Action, AgentKind};
+use windagent_policy_api::{Action, AgentKind};
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_types::{ModelId, ModelRef, ProviderId};
 

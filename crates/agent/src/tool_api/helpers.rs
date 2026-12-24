@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde_json::Value;
-use windagent_policy::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
+use windagent_policy_api::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
 use windagent_workspace::paths::PathError;
 use windagent_workspace::registry::Workspace;
 

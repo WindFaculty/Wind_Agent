@@ -23,7 +23,7 @@ use windagent_platform::sandbox::{self, SandboxGrant};
 use windagent_policy_api::SandboxMode;
 use windagent_types::ContentRef;
 
-pub use windagent_policy::Shell;
+pub use windagent_policy_api::Shell;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(1800);

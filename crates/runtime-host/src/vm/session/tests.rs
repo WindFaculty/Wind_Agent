@@ -420,6 +420,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         model_id: ModelId::from("mock-gpt"),
     };
     let session = Session::create(SessionParams {
+        services: crate::sessions::services(),
         workspace: Arc::clone(&workspace),
         model_ref: model.clone(),
         title: Some("Phiên proxy test".to_string()),
@@ -548,6 +549,7 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     let sink2 = RecordingSink::new();
     let reloaded = Session::load_with_options(
         SessionLoadParams {
+            services: crate::sessions::services(),
             log_path: log_path.clone(),
             workspace: Arc::clone(&workspace),
             sink: Arc::clone(&sink2) as Arc<dyn UpdateSink>,
@@ -660,6 +662,7 @@ async fn may_ao_tat_giua_luot_thi_luot_dung_va_phien_chay_tiep_duoc() {
     };
     let sink = RecordingSink::new();
     let session = Session::create(SessionParams {
+        services: crate::sessions::services(),
         workspace: Arc::clone(&workspace),
         model_ref: model.clone(),
         title: None,
@@ -854,6 +857,7 @@ async fn worker_trong_may_ao_hoi_roi_bao_xong_kem_thay_doi() {
         model_id: ModelId::from("mock-gpt"),
     };
     let session = Session::create(SessionParams {
+        services: crate::sessions::services(),
         workspace: Arc::clone(&workspace),
         model_ref: model.clone(),
         title: None,

@@ -151,6 +151,7 @@ mod tests {
         mode: SessionMode,
     ) -> Arc<Session> {
         Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

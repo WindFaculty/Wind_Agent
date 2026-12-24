@@ -12,7 +12,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 
 use crate::orchestration::{
@@ -323,6 +323,7 @@ mod tests {
         log_path: PathBuf,
     ) -> Arc<Session> {
         Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

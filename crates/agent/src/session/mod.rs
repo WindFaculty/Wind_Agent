@@ -11,14 +11,15 @@ use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_agent_api::ContextSettings;
 use windagent_desktop_api::BrowserSettings;
-use windagent_extension_api::SkillsSettings;
-use windagent_gateway::{
-    CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ModelRequest,
-    Part, ReasoningEffort, ToolSpec,
-};
+use windagent_extension_api::{SkillDiscovery, Skills, SkillsSettings};
 use windagent_gateway_api::Protocol;
 use windagent_gateway_api::WebSearchSettings;
-use windagent_policy::{Decision, Rules, action_hash, evaluate};
+use windagent_gateway_api::{
+    DecisionClient, GatewayError, Message, ModelGateway, ModelRequest, ModelService, Part,
+    ReasoningEffort, ToolSpec, WebSearch,
+};
+use windagent_memory_api::Memories;
+use windagent_policy_api::{Decision, Policy, Rules, action_hash};
 use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
 };
@@ -176,6 +177,7 @@ fn continuation_note_text(
 
 /// Parameters for [`Session::create`].
 pub struct SessionParams {
+    pub services: SessionServices,
     pub workspace: Arc<Workspace>,
     pub model_ref: ModelRef,
     pub title: Option<String>,
@@ -201,8 +203,17 @@ pub struct SessionParams {
     pub context: Option<ContextSettings>,
 }
 
+/// What a session needs of other domains, whatever tools it has.
+#[derive(Clone)]
+pub struct SessionServices {
+    pub policy: Arc<dyn Policy>,
+    pub skills: Arc<dyn Skills>,
+    pub memories: Arc<dyn Memories>,
+}
+
 /// Parameters for [`Session::load`].
 pub struct SessionLoadParams {
+    pub services: SessionServices,
     pub log_path: PathBuf,
     pub workspace: Arc<Workspace>,
     pub sink: Arc<dyn UpdateSink>,
@@ -333,6 +344,7 @@ pub const UNTITLED: &str = "Phiên mới";
 /// One agent session. All writers of its event log go through this object.
 pub struct Session {
     id: SessionId,
+    services: SessionServices,
     workspace: Arc<Workspace>,
     log_path: PathBuf,
     writer: tokio::sync::Mutex<Option<BatchWriter>>,
@@ -386,15 +398,14 @@ pub struct Session {
     worker_done_called: AtomicBool,
     submit_review_called: AtomicBool,
     external_agents_used: Mutex<HashSet<String>>,
-    credentials: Mutex<Option<Arc<dyn CredentialSource>>>,
     web_search_settings: Mutex<Option<WebSearchSettings>>,
     skills_settings: Mutex<Option<SkillsSettings>>,
-    skills_cache: Mutex<Option<crate::skill_types::SkillDiscovery>>,
+    skills_cache: Mutex<Option<SkillDiscovery>>,
     browser_settings: Mutex<Option<BrowserSettings>>,
     browser_decision_client: Mutex<Option<Arc<dyn DecisionClient>>>,
-    gateway: Mutex<Option<Arc<Gateway>>>,
+    models: Mutex<Option<Arc<dyn ModelService>>>,
     browser_manager: Mutex<Option<Arc<windagent_browser::BrowserManager>>>,
-    browser_search: Mutex<Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>>>,
+    web_search: Mutex<Option<Arc<dyn WebSearch>>>,
     lsp_service: Mutex<Option<Arc<dyn crate::lsp::LspService>>>,
     code_graph_service: Mutex<Option<Arc<dyn crate::code_graph::CodeGraphService>>>,
     /// Paths edited since the code graph was last known to be current.
@@ -508,6 +519,7 @@ impl Session {
         let context_settings = params.context.clone();
         let session = Arc::new(Self {
             id: id.clone(),
+            services: params.services,
             workspace: params.workspace,
             log_path,
             writer: tokio::sync::Mutex::new(Some(writer)),
@@ -554,15 +566,14 @@ impl Session {
             worker_done_called: AtomicBool::new(false),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
-            credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
             skills_settings: Mutex::new(None),
             skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
-            gateway: Mutex::new(None),
+            models: Mutex::new(None),
             browser_manager: Mutex::new(None),
-            browser_search: Mutex::new(None),
+            web_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             code_graph_service: Mutex::new(None),
             code_graph_edits: Mutex::default(),
@@ -825,6 +836,7 @@ impl Session {
         let writer = BatchWriter::open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
+            services: params.services,
             workspace: params.workspace,
             log_path: params.log_path,
             writer: tokio::sync::Mutex::new(Some(writer)),
@@ -867,15 +879,14 @@ impl Session {
             worker_done_called: AtomicBool::new(false),
             submit_review_called: AtomicBool::new(false),
             external_agents_used: Mutex::new(HashSet::new()),
-            credentials: Mutex::new(None),
             web_search_settings: Mutex::new(None),
             skills_settings: Mutex::new(None),
             skills_cache: Mutex::new(None),
             browser_settings: Mutex::new(None),
             browser_decision_client: Mutex::new(None),
-            gateway: Mutex::new(None),
+            models: Mutex::new(None),
             browser_manager: Mutex::new(None),
-            browser_search: Mutex::new(None),
+            web_search: Mutex::new(None),
             lsp_service: Mutex::new(None),
             code_graph_service: Mutex::new(None),
             code_graph_edits: Mutex::default(),
@@ -1159,7 +1170,7 @@ impl Session {
     pub(crate) async fn guard_action(
         &self,
         safety: Option<&dyn crate::session::permission::SafetyGuard>,
-        action: &windagent_policy::Action,
+        action: &windagent_policy_api::Action,
         decision: &Decision,
         args: &serde_json::Value,
         tool: &str,
@@ -1169,7 +1180,7 @@ impl Session {
         use crate::session::permission::{AutoRoute, BackgroundVerdict, SafetyOutcome, auto_route};
         if let Decision::Deny { reason } = decision {
             if let Some(guard) = safety
-                && let windagent_policy::Action::WriteFile { facts, .. } = action
+                && let windagent_policy_api::Action::WriteFile { facts, .. } = action
                 && !facts.inside_workspace
             {
                 guard
@@ -1179,7 +1190,7 @@ impl Session {
             }
             return ApproveOutcome::Deny(format!("Bị chặn bởi chính sách: {reason}"));
         }
-        let route = safety.map(|_| auto_route(action, decision));
+        let route = safety.map(|_| auto_route(&*self.services.policy, action, decision));
         if let (Some(guard), Some(AutoRoute::Block(rule))) = (safety, &route) {
             guard
                 .record_block(self, action, tool, call, turn, rule.category, rule.reason)
@@ -1299,9 +1310,9 @@ impl Session {
     /// Spend scope sent on model requests from this session's company
     /// context; `None` for ordinary interactive sessions.
     #[must_use]
-    pub fn spend_scope(&self) -> Option<windagent_gateway::SpendScope> {
+    pub fn spend_scope(&self) -> Option<windagent_gateway_api::SpendScope> {
         self.company_context()
-            .map(|ctx| windagent_gateway::SpendScope {
+            .map(|ctx| windagent_gateway_api::SpendScope {
                 department_id: ctx.department_id.clone(),
                 project_id: ctx.project_id.clone(),
                 employee_id: ctx.employee_id.clone(),
@@ -1757,15 +1768,7 @@ impl Session {
 
     /// Trần đầu ra của model hiện tại theo catalog gateway, nếu biết.
     fn catalog_max_output_tokens(&self) -> Option<u64> {
-        let gateway = self.gateway.lock().ok()?.clone()?;
-        let model = self.model_ref().ok()?;
-        gateway
-            .list()
-            .into_iter()
-            .find(|entry| {
-                entry.provider_id == model.provider_id && entry.model_id == model.model_id
-            })
-            .and_then(|entry| entry.max_output_tokens)
+        self.models()?.max_output_tokens(&self.model_ref().ok()?)
     }
 
     /// Chính sách ngữ cảnh đã resolve cho mode/cửa sổ hiện tại (M4 P1.1).
@@ -1921,25 +1924,17 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
-            let dir = |scope| crate::tools::memory::scope_memory_dir(self.workspace(), scope);
-            let user_dir = dir(windagent_memory_api::MemoryScope::User);
-            let workspace_dir = dir(windagent_memory_api::MemoryScope::Workspace);
-            if policy.memory_relevance {
-                let query = crate::context::pinned_task(items)
+            let dirs = crate::tools::memory::memory_dirs(self.workspace());
+            let about = policy.memory_relevance.then(|| {
+                crate::context::pinned_task(items)
                     .map(|(_, task)| task)
-                    .unwrap_or_default();
-                windagent_memory::build_prompt_memory_segment_relevant_from_dirs(
-                    &user_dir,
-                    &workspace_dir,
-                    &query,
-                )
-            } else {
-                windagent_memory::build_prompt_memory_segment_from_dirs(&user_dir, &workspace_dir)
-            }
+                    .unwrap_or_default()
+            });
+            self.services.memories.prompt(&dirs, about.as_deref())
         } else {
             None
         };
-        let skills_catalog = self.skills_catalog()?.text;
+        let skills_catalog = self.skills_catalog()?;
         let is_reviewer = mode == SessionMode::Plan
             && matches!(self.kind(), Ok(windagent_store::SessionKind::Subagent))
             && matches!(self.parent_session_id(), Ok(Some(_)));
@@ -2514,17 +2509,6 @@ impl Session {
         self.submit_review_called.load(Ordering::SeqCst)
     }
 
-    pub fn set_credentials(&self, credentials: Arc<dyn CredentialSource>) {
-        if let Ok(mut slot) = self.credentials.lock() {
-            *slot = Some(credentials);
-        }
-    }
-
-    #[must_use]
-    pub fn credentials(&self) -> Option<Arc<dyn CredentialSource>> {
-        self.credentials.lock().ok().and_then(|slot| slot.clone())
-    }
-
     pub fn set_web_search_settings(&self, settings: Option<WebSearchSettings>) {
         if let Ok(mut slot) = self.web_search_settings.lock() {
             *slot = settings;
@@ -2556,12 +2540,11 @@ impl Session {
 
     /// Rescans workspace and profile skill sources with current settings and
     /// caches the result for the active turn (DES-G5-103).
-    pub fn refresh_skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError> {
+    pub fn refresh_skills(&self) -> Result<SkillDiscovery, SessionError> {
         let settings = self.skills_settings();
-        let discovery = crate::skills::discover_skills(
-            Some(self.workspace.display_root()),
-            Some(self.workspace.id()),
-            self.workspace.profile(),
+        let discovery = self.services.skills.discover(
+            (self.workspace.display_root(), self.workspace.id()),
+            self.workspace.profile().root(),
             settings.as_ref(),
         );
         *self.lock(&self.skills_cache)? = Some(discovery.clone());
@@ -2571,7 +2554,7 @@ impl Session {
     /// Returns the cached skill discovery snapshot, scanning lazily if empty.
     /// Skills declaring `requires-tools` are dropped unless this session can
     /// use every one of those tools.
-    pub fn skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError> {
+    pub fn skills(&self) -> Result<SkillDiscovery, SessionError> {
         let cached = self.lock(&self.skills_cache)?.clone();
         let mut discovery = match cached {
             Some(cached) => cached,
@@ -2596,14 +2579,11 @@ impl Session {
 
     /// Builds the system-prompt skills catalog bounded by NFR-M3A-004 for this
     /// session's current model context window.
-    pub fn skills_catalog(&self) -> Result<crate::skills::CatalogBuildResult, SessionError> {
+    pub fn skills_catalog(&self) -> Result<Option<String>, SessionError> {
         let discovery = self.skills()?;
         let lazy = self.context_policy()?.lazy_skills_catalog;
-        Ok(crate::skills::build_skills_catalog_with(
-            &discovery,
-            self.effective_context_window(),
-            lazy,
-        ))
+        let window = self.effective_context_window();
+        Ok(self.services.skills.catalog(&discovery, window, lazy))
     }
 
     #[must_use]
@@ -2679,23 +2659,16 @@ impl Session {
             .and_then(|slot| slot.clone())
     }
 
-    pub fn set_browser_search(
-        &self,
-        backend: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
-    ) {
-        if let Ok(mut slot) = self.browser_search.lock() {
-            *slot = Some(backend);
+    /// What `web_search` asks.
+    pub fn set_web_search(&self, search: Arc<dyn WebSearch>) {
+        if let Ok(mut slot) = self.web_search.lock() {
+            *slot = Some(search);
         }
     }
 
     #[must_use]
-    pub fn browser_search(
-        &self,
-    ) -> Option<Arc<dyn windagent_gateway::search::BrowserSearchBackend>> {
-        self.browser_search
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone())
+    pub fn web_search(&self) -> Option<Arc<dyn WebSearch>> {
+        self.web_search.lock().ok().and_then(|slot| slot.clone())
     }
 
     pub fn set_browser_settings(&self, settings: Option<BrowserSettings>) {
@@ -2726,15 +2699,16 @@ impl Session {
             .and_then(|slot| slot.clone())
     }
 
-    pub fn set_gateway(&self, gateway: Arc<Gateway>) {
-        if let Ok(mut slot) = self.gateway.lock() {
-            *slot = Some(gateway);
+    /// The gateway, for tools that ask a model themselves.
+    pub fn set_models(&self, models: Arc<dyn ModelService>) {
+        if let Ok(mut slot) = self.models.lock() {
+            *slot = Some(models);
         }
     }
 
     #[must_use]
-    pub fn gateway(&self) -> Option<Arc<Gateway>> {
-        self.gateway.lock().ok().and_then(|slot| slot.clone())
+    pub fn models(&self) -> Option<Arc<dyn ModelService>> {
+        self.models.lock().ok().and_then(|slot| slot.clone())
     }
 
     pub fn set_checkpoint_service(&self, service: Arc<dyn CheckpointService>) {
@@ -3221,7 +3195,7 @@ impl Session {
     pub(crate) async fn ask_user(
         &self,
         tool: &str,
-        action: &windagent_policy::Action,
+        action: &windagent_policy_api::Action,
         args: &serde_json::Value,
         tool_call_id: &ToolCallId,
         turn_id: &TurnId,
@@ -3298,10 +3272,10 @@ impl Session {
         args: &serde_json::Value,
         tool_call_id: &ToolCallId,
         turn_id: &TurnId,
-        action: &windagent_policy::Action,
+        action: &windagent_policy_api::Action,
         cancel: &CancellationToken,
     ) -> Result<ApproveOutcome, SessionError> {
-        let decision = evaluate(action, &self.rules()?);
+        let decision = self.services.policy.evaluate(action, &self.rules()?);
         let safety = self.safety_guard();
         if safety.is_some() || self.is_background() {
             return Ok(self
@@ -3454,9 +3428,9 @@ impl Session {
     /// Chỉ lấy văn bản người dùng nhập. Không dựng transcript hay đọc tệp đính kèm.
     pub fn safety_request(
         &self,
-        action: windagent_gateway::safety::JudgeAction,
+        action: windagent_gateway_api::JudgeAction,
         agent_note: Option<String>,
-    ) -> Result<(u64, windagent_gateway::safety::JudgeRequest), SessionError> {
+    ) -> Result<(u64, windagent_gateway_api::JudgeRequest), SessionError> {
         let inner = self.inner()?;
         let mut latest = 0;
         let mut user_intent = Vec::new();
@@ -3486,7 +3460,7 @@ impl Session {
         user_intent.reverse();
         Ok((
             latest,
-            windagent_gateway::safety::JudgeRequest {
+            windagent_gateway_api::JudgeRequest {
                 user_intent,
                 action,
                 agent_note,
@@ -5251,7 +5225,7 @@ async fn summary_with_overflow_retry<G>(
     previous: Option<&str>,
     source_items: &[(u64, Item)],
     background: bool,
-    spend_scope: Option<windagent_gateway::SpendScope>,
+    spend_scope: Option<windagent_gateway_api::SpendScope>,
     budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
     max_note_bytes: u64,
@@ -5311,7 +5285,7 @@ async fn summary_with_validation_retry<G>(
     system: String,
     messages: Vec<Message>,
     background: bool,
-    spend_scope: Option<windagent_gateway::SpendScope>,
+    spend_scope: Option<windagent_gateway_api::SpendScope>,
     budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
     before_bytes: u64,
@@ -5404,7 +5378,7 @@ async fn summary_with_validation_retry_tail<G>(
     previous: Option<&str>,
     source_items: &[(u64, Item)],
     background: bool,
-    spend_scope: Option<windagent_gateway::SpendScope>,
+    spend_scope: Option<windagent_gateway_api::SpendScope>,
     budget_exemptions: Vec<String>,
     cancel: &CancellationToken,
     before_bytes: u64,
@@ -6555,7 +6529,7 @@ impl Session {
     /// through the loopback gateway (`source = "external_agent"`, DES-G4-022).
     pub async fn persist_external_model_call(
         &self,
-        record: &windagent_gateway::UsageRecord,
+        record: &windagent_gateway_api::UsageRecord,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
         let protocol = record
@@ -6656,6 +6630,7 @@ mod tests {
     ) -> (Arc<Session>, Arc<MemorySink>) {
         let sink = Arc::new(MemorySink::new());
         let session = Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: test_model(),
             title: Some("test".to_string()),
@@ -6846,10 +6821,10 @@ mod tests {
     impl ModelGateway for FlakySummaryGateway {
         fn stream(
             &self,
-            _req: windagent_gateway::ModelRequest,
+            _req: windagent_gateway_api::ModelRequest,
             _cancel: CancellationToken,
         ) -> impl futures_util::Stream<
-            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+            Item = Result<windagent_gateway_api::ModelEvent, GatewayError>,
         > + Send
         + 'static {
             use std::sync::atomic::Ordering;
@@ -6858,9 +6833,11 @@ mod tests {
                 futures_util::stream::iter(vec![Err(GatewayError::Server { status: 500 })])
             } else {
                 futures_util::stream::iter(vec![
-                    Ok(windagent_gateway::ModelEvent::TextDelta(self.text.clone())),
-                    Ok(windagent_gateway::ModelEvent::Finish {
-                        reason: windagent_gateway::FinishReason::Stop,
+                    Ok(windagent_gateway_api::ModelEvent::TextDelta(
+                        self.text.clone(),
+                    )),
+                    Ok(windagent_gateway_api::ModelEvent::Finish {
+                        reason: windagent_gateway_api::FinishReason::Stop,
                     }),
                 ])
             }
@@ -6969,7 +6946,7 @@ mod tests {
             .await
             .unwrap();
         let (seq, request) = session.safety_request(Default::default(), None).unwrap();
-        let state = windagent_gateway::safety::render_judge_state(&request);
+        let state = windagent_gateway_api::render_judge_state(&request);
         assert!(state.contains("Kiểm tra mã"));
         assert!(!state.contains(injection));
         session
@@ -7285,6 +7262,7 @@ mod tests {
         // Reloading through `Session::load` + `snapshot_page` replays every
         // update with the same seq and payload.
         let loaded = Session::load(SessionLoadParams {
+            services: crate::test_services(),
             log_path,
             workspace,
             sink: Arc::new(MemorySink::new()),
@@ -7333,6 +7311,7 @@ mod tests {
         std::fs::write(&log_path, lines).expect("write legacy log");
 
         let loaded = Session::load(SessionLoadParams {
+            services: crate::test_services(),
             log_path,
             workspace,
             sink: Arc::new(MemorySink::new()),
@@ -7385,6 +7364,7 @@ mod tests {
         assert_ne!(main.id(), worktree.id());
         let log_path = dir.path().join("worker.jsonl");
         let session = Session::create(SessionParams {
+            services: crate::test_services(),
             workspace: Arc::clone(&worktree),
             model_ref: test_model(),
             title: Some("worker".to_string()),
@@ -7408,6 +7388,7 @@ mod tests {
         drop(session);
 
         let params = || SessionLoadParams {
+            services: crate::test_services(),
             log_path: log_path.clone(),
             workspace: Arc::clone(&worktree),
             sink: Arc::new(MemorySink::new()),
@@ -7454,6 +7435,7 @@ mod tests {
             session.close().await.expect("close");
 
             let loaded = Session::load(SessionLoadParams {
+                services: crate::test_services(),
                 log_path,
                 workspace: workspace.clone(),
                 sink: Arc::new(MemorySink::new()),
@@ -7491,6 +7473,7 @@ mod tests {
             session.close().await.expect("close");
 
             let loaded = Session::load(SessionLoadParams {
+                services: crate::test_services(),
                 log_path,
                 workspace: workspace.clone(),
                 sink: Arc::new(MemorySink::new()),
@@ -7621,7 +7604,7 @@ mod tests {
     #[tokio::test]
     async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
         let (dir, workspace) = test_workspace();
-        let ws_mem = crate::tools::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
+        let ws_mem = crate::tools::memory::memory_dirs(&workspace).workspace;
         std::fs::create_dir_all(&ws_mem).expect("mem dir");
         std::fs::write(
             ws_mem.join("MEMORY.md"),
@@ -7671,11 +7654,7 @@ mod tests {
         assert!(full.contains("cargo test --locked") && full.contains("commit message"));
 
         // Catalog lazy theo cờ policy.
-        let full_catalog = session
-            .skills_catalog()
-            .expect("catalog")
-            .text
-            .expect("text");
+        let full_catalog = session.skills_catalog().expect("catalog").expect("text");
         assert!(full_catalog.contains(long_desc.trim()));
         set_session_policy(
             &session,
@@ -7684,11 +7663,7 @@ mod tests {
                 ..base
             },
         );
-        let lazy_catalog = session
-            .skills_catalog()
-            .expect("catalog")
-            .text
-            .expect("text");
+        let lazy_catalog = session.skills_catalog().expect("catalog").expect("text");
         assert!(lazy_catalog.contains("abbreviated"), "{lazy_catalog}");
         assert!(
             lazy_catalog.len() < full_catalog.len(),
@@ -7699,13 +7674,13 @@ mod tests {
         assert!(!lazy_catalog.contains(long_desc.trim()));
     }
 
-    type GatewayScript = Vec<Result<windagent_gateway::ModelEvent, GatewayError>>;
+    type GatewayScript = Vec<Result<windagent_gateway_api::ModelEvent, GatewayError>>;
     type SharedGatewayScripts = Arc<Mutex<std::collections::VecDeque<GatewayScript>>>;
 
     #[derive(Clone, Default)]
     struct RecordingSummaryGateway {
         scripts: SharedGatewayScripts,
-        requests: Arc<Mutex<Vec<windagent_gateway::ModelRequest>>>,
+        requests: Arc<Mutex<Vec<windagent_gateway_api::ModelRequest>>>,
     }
 
     impl RecordingSummaryGateway {
@@ -7715,9 +7690,11 @@ mod tests {
 
         fn push_text(&self, text: &str) {
             self.scripts.lock().expect("scripts").push_back(vec![
-                Ok(windagent_gateway::ModelEvent::TextDelta(text.to_string())),
-                Ok(windagent_gateway::ModelEvent::Finish {
-                    reason: windagent_gateway::FinishReason::Stop,
+                Ok(windagent_gateway_api::ModelEvent::TextDelta(
+                    text.to_string(),
+                )),
+                Ok(windagent_gateway_api::ModelEvent::Finish {
+                    reason: windagent_gateway_api::FinishReason::Stop,
                 }),
             ]);
         }
@@ -7734,7 +7711,7 @@ mod tests {
                 })]);
         }
 
-        fn requests(&self) -> Vec<windagent_gateway::ModelRequest> {
+        fn requests(&self) -> Vec<windagent_gateway_api::ModelRequest> {
             self.requests.lock().expect("requests").clone()
         }
     }
@@ -7742,10 +7719,10 @@ mod tests {
     impl ModelGateway for RecordingSummaryGateway {
         fn stream(
             &self,
-            req: windagent_gateway::ModelRequest,
+            req: windagent_gateway_api::ModelRequest,
             _cancel: CancellationToken,
         ) -> impl futures_util::Stream<
-            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+            Item = Result<windagent_gateway_api::ModelEvent, GatewayError>,
         > + Send
         + 'static {
             self.requests.lock().expect("requests").push(req);
@@ -7759,11 +7736,11 @@ mod tests {
         }
     }
 
-    fn request_all_text(request: &windagent_gateway::ModelRequest) -> String {
+    fn request_all_text(request: &windagent_gateway_api::ModelRequest) -> String {
         let mut out = String::new();
         for message in &request.messages {
             for part in &message.parts {
-                if let windagent_gateway::Part::Text(text) = part {
+                if let windagent_gateway_api::Part::Text(text) = part {
                     out.push_str(text);
                     out.push('\n');
                 }
@@ -7886,7 +7863,7 @@ mod tests {
         assert!(!text.contains("TAIL_REPLY_MARKER"), "{text}");
         assert!(!text.contains("MIDDLE_ITEM_MARKER"), "{text}");
         assert!(request.tools.is_empty());
-        assert_eq!(request.tool_choice, windagent_gateway::ToolChoice::None);
+        assert_eq!(request.tool_choice, windagent_gateway_api::ToolChoice::None);
         assert!(
             request
                 .system
@@ -7903,7 +7880,7 @@ mod tests {
         assert!(
             instruction.parts.iter().any(|part| matches!(
                 part,
-                windagent_gateway::Part::Text(text)
+                windagent_gateway_api::Part::Text(text)
                     if *text == crate::context::summary_instruction()
             )),
             "{instruction:?}"
@@ -8037,35 +8014,39 @@ mod tests {
         id: &str,
         tool: &str,
         args: serde_json::Value,
-    ) -> Vec<Result<windagent_gateway::ModelEvent, GatewayError>> {
+    ) -> Vec<Result<windagent_gateway_api::ModelEvent, GatewayError>> {
         vec![
-            Ok(windagent_gateway::ModelEvent::ToolCallStart {
+            Ok(windagent_gateway_api::ModelEvent::ToolCallStart {
                 index: 0,
                 id: id.to_string(),
                 name: tool.to_string(),
             }),
-            Ok(windagent_gateway::ModelEvent::ToolCallArgsDelta {
+            Ok(windagent_gateway_api::ModelEvent::ToolCallArgsDelta {
                 index: 0,
                 delta: args.to_string(),
             }),
-            Ok(windagent_gateway::ModelEvent::Finish {
-                reason: windagent_gateway::FinishReason::ToolCalls,
+            Ok(windagent_gateway_api::ModelEvent::Finish {
+                reason: windagent_gateway_api::FinishReason::ToolCalls,
             }),
         ]
     }
 
-    fn ct5_text_reply(text: &str) -> Vec<Result<windagent_gateway::ModelEvent, GatewayError>> {
+    fn ct5_text_reply(text: &str) -> Vec<Result<windagent_gateway_api::ModelEvent, GatewayError>> {
         vec![
-            Ok(windagent_gateway::ModelEvent::TextDelta(text.to_string())),
-            Ok(windagent_gateway::ModelEvent::Finish {
-                reason: windagent_gateway::FinishReason::Stop,
+            Ok(windagent_gateway_api::ModelEvent::TextDelta(
+                text.to_string(),
+            )),
+            Ok(windagent_gateway_api::ModelEvent::Finish {
+                reason: windagent_gateway_api::FinishReason::Stop,
             }),
         ]
     }
 
     struct Ct5Gateway {
         scripts: std::sync::Mutex<
-            std::collections::VecDeque<Vec<Result<windagent_gateway::ModelEvent, GatewayError>>>,
+            std::collections::VecDeque<
+                Vec<Result<windagent_gateway_api::ModelEvent, GatewayError>>,
+            >,
         >,
     }
 
@@ -8076,7 +8057,7 @@ mod tests {
             }
         }
 
-        fn push(&self, events: Vec<Result<windagent_gateway::ModelEvent, GatewayError>>) {
+        fn push(&self, events: Vec<Result<windagent_gateway_api::ModelEvent, GatewayError>>) {
             self.scripts.lock().expect("scripts").push_back(events);
         }
     }
@@ -8084,10 +8065,10 @@ mod tests {
     impl ModelGateway for Ct5Gateway {
         fn stream(
             &self,
-            _req: windagent_gateway::ModelRequest,
+            _req: windagent_gateway_api::ModelRequest,
             _cancel: CancellationToken,
         ) -> impl futures_util::Stream<
-            Item = Result<windagent_gateway::ModelEvent, GatewayError>,
+            Item = Result<windagent_gateway_api::ModelEvent, GatewayError>,
         > + Send
         + 'static {
             let events = self

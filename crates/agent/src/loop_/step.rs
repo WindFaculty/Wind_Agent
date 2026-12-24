@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{Message, ModelGateway, ModelRequest, Part, Role, ToolChoice};
+use windagent_gateway_api::{Message, ModelGateway, ModelRequest, Part, Role, ToolChoice};
 use windagent_types::{CallId, TurnId};
 
 use crate::context;

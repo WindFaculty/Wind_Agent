@@ -1,6 +1,6 @@
 //! Model-call report persisted with `model_call_finished`.
 
-use windagent_gateway::Usage;
+use windagent_gateway_api::Usage;
 
 /// Report persisted as `model_call_finished`.
 #[derive(Debug, Clone)]

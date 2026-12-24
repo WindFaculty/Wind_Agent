@@ -32,7 +32,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
 use windagent_store::Sha256Hex;
 
@@ -1702,6 +1702,7 @@ mod tests {
         mode: Option<SessionMode>,
     ) -> Arc<Session> {
         Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

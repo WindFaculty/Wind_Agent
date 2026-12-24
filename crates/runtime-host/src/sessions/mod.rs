@@ -36,6 +36,15 @@ pub(crate) use session::apply_user_rules;
 pub use session::{HostUpdateSink, SessionActor};
 pub use workspace::{ExclusiveHolderGuard, WorkspaceActor, commit_user_changeset};
 
+/// The rules, skills and memory every session works with.
+pub(crate) fn services() -> windagent_agent::SessionServices {
+    windagent_agent::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+    }
+}
+
 /// What the modules above add to a session. The host sets one at boot.
 pub(crate) trait SessionHooks: Send + Sync {
     /// Gives a session the tools those modules own.
@@ -70,7 +79,6 @@ pub struct Sessions {
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
     pub browser: Arc<windagent_browser::BrowserManager>,
-    pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub codegraph: crate::codegraph::CodegraphService,
     pub checkpoints: Arc<windagent_checkpoint::CheckpointManager>,

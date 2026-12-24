@@ -45,7 +45,7 @@ pub use activate_skill::ActivateSkill;
 pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
 pub use web_research::WebResearch;
-pub use web_search::{BrowserManagerSearchBackend, WebSearch};
+pub use web_search::WebSearch;
 pub use write_plan::WritePlan;
 
 #[cfg(test)]

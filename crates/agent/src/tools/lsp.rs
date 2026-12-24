@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_code_api::LspLanguage;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
 use windagent_workspace::paths::{ResolvedPath, path_string};

@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::{
+use windagent_gateway_api::Protocol;
+use windagent_gateway_api::{
     FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, Usage,
 };
-use windagent_gateway_api::Protocol;
 use windagent_platform::trace;
 use windagent_session_api::SessionUpdate;
 use windagent_types::{CallId, ItemId, ModelRef, SafeU64, TurnId};
@@ -201,8 +201,8 @@ impl Session {
         let span = trace::span(model.model_id.as_str(), "model");
         let mut stream = pin!(gateway.stream_with_meta(
             request,
-            windagent_gateway::CallMeta {
-                source: windagent_gateway::UsageSource::Internal,
+            windagent_gateway_api::CallMeta {
+                source: windagent_gateway_api::UsageSource::Internal,
                 session_id: Some(self.id().clone()),
                 turn_id: Some(turn_id.clone()),
             },
@@ -374,20 +374,20 @@ async fn apply_rerouted(
     session: &Arc<Session>,
     turn_id: &TurnId,
     to: ModelRef,
-    cause: windagent_gateway::RerouteCause,
+    cause: windagent_gateway_api::RerouteCause,
     acc: &mut StreamAcc,
 ) -> Result<(), SessionError> {
     use windagent_gateway_api::RoutingCause;
     let (cause, note) = match cause {
-        windagent_gateway::RerouteCause::Failover => (
+        windagent_gateway_api::RerouteCause::Failover => (
             RoutingCause::Failover,
             "Đã chuyển sang model dự phòng do lỗi provider.",
         ),
-        windagent_gateway::RerouteCause::QualityDowngrade => (
+        windagent_gateway_api::RerouteCause::QualityDowngrade => (
             RoutingCause::Failover,
             "Đã chuyển sang model dự phòng ở tầng thấp hơn do các model cùng tầng đều lỗi.",
         ),
-        windagent_gateway::RerouteCause::BudgetDowngrade => (
+        windagent_gateway_api::RerouteCause::BudgetDowngrade => (
             RoutingCause::BudgetDowngrade,
             "Đã chuyển sang model miễn phí hoặc cục bộ vì hết ngân sách.",
         ),

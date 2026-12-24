@@ -246,8 +246,9 @@ impl SafetyGuard for Recorder {
 
 #[tokio::test]
 async fn tc_g7_008_one_verdict_per_effect_and_no_broker_or_park_in_auto() {
+    use windagent_desktop_api::BrowserTargetFacts;
     use windagent_memory_api::MemoryScope;
-    use windagent_policy::{BrowserActionKind, BrowserTargetFacts, PathFacts};
+    use windagent_policy::{BrowserActionKind, PathFacts};
     use windagent_policy_api::PermissionDecision;
     use windagent_session_api::ToolKind;
     use windagent_types::RequestId;

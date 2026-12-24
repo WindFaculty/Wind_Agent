@@ -991,6 +991,7 @@ async fn empty_response_then_tool_call_nudges_once_and_runs_tool() {
     session.close().await.expect("close");
 
     let reloaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: Arc::new(windagent_agent::MemorySink::new()),
@@ -1158,6 +1159,7 @@ async fn nudge_streak_resets_after_tool_calls_and_counts_against_max_steps() {
     // Nudges also count against `max_steps`.
     let limited_sink = Arc::new(windagent_agent::MemorySink::new());
     let limited = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("mock-1"),
         title: Some("limited".to_string()),
@@ -1453,6 +1455,7 @@ async fn stream_retry_recovers_after_mid_stream_timeout_and_discards_partial_his
 
     // Reloading the session must also keep the discarded fragment out of model history.
     let reloaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: Arc::new(windagent_agent::sink::MemorySink::new()),
@@ -1535,6 +1538,7 @@ async fn stream_retry_budget_is_opt_in() {
     session.flush().await.expect("flush");
     session.close().await.expect("close");
     let loaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: Arc::new(windagent_agent::MemorySink::new()),
@@ -1809,6 +1813,7 @@ async fn candidate_select_runs_matrix_in_fake_vm_and_restores_branch() {
     // candidate_select chỉ có trong hồ sơ Autonomous: phiên Normal bị lọc
     // khỏi registry ngay lúc dựng (đúng như tool không tồn tại ở đó).
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref("mock-1"),
         title: Some("candidate-select".to_string()),

@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 use windagent_types::SessionId;
 

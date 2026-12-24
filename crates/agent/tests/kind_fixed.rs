@@ -95,7 +95,7 @@ async fn fixed_part_of_every_kind_stays_under_the_cap() {
             );
         }
         // Câu "Order" của catalog không nhắc skill đã bị lọc theo loại.
-        for (name, _) in windagent_agent::bundled_skills::BUNDLED_SKILLS {
+        for (name, _) in windagent_skill::BUNDLED_SKILLS {
             assert!(
                 listed.iter().any(|skill| skill == name) || !system.contains(name),
                 "{kind:?}: system nhắc {name} không có trong catalog"

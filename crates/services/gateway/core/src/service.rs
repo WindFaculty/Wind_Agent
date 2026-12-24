@@ -7,10 +7,10 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway_api::{
-    AuthKind, AutoResolution, AutoResolveInput, BoxFuture, DecisionClient, GatewayError, LiveError,
-    LiveSocket, ModelRequest, ModelService, ModelStream, Protocol,
+    AuthKind, AutoResolution, AutoResolveInput, BoxFuture, DecisionBackendRef, DecisionClient,
+    GatewayError, LiveError, LiveSocket, ModelRequest, ModelService, ModelStream, Protocol,
 };
-use windagent_types::ProviderId;
+use windagent_types::{ModelRef, ProviderId};
 use zeroize::Zeroizing;
 
 use crate::Gateway;
@@ -25,6 +25,13 @@ const TRANSCRIBE_PROMPT: &str = "Transcribe the speech in this audio clip verbat
 impl ModelService for Gateway {
     fn has_key(&self, provider: &ProviderId) -> bool {
         self.credentials().exists(provider)
+    }
+
+    fn max_output_tokens(&self, model: &ModelRef) -> Option<u64> {
+        let entry = self.list().into_iter().find(|entry| {
+            entry.provider_id == model.provider_id && entry.model_id == model.model_id
+        });
+        entry?.max_output_tokens
     }
 
     fn call(&self, request: ModelRequest, cancel: CancellationToken) -> ModelStream {
@@ -69,6 +76,13 @@ impl ModelService for Gateway {
             Ok(client) => Ok(Arc::new(client)),
             Err(error) => Err(format!("không tạo được decision client {backend}: {error}")),
         }
+    }
+
+    fn browser_decider<'a>(
+        &'a self,
+        configured: Option<&'a DecisionBackendRef>,
+    ) -> BoxFuture<'a, Result<Arc<dyn DecisionClient>, String>> {
+        Box::pin(self.resolve_browser_decision(configured))
     }
 
     fn open_live(&self, setup: Value) -> BoxFuture<'_, Result<LiveSocket, LiveError>> {

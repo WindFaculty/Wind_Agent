@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::ModelGateway;
+use windagent_gateway_api::ModelGateway;
 use windagent_session_api::{SessionUpdate, ToolKind, ToolStatus};
 use windagent_types::TurnId;
 

@@ -341,6 +341,7 @@ async fn make_test_session(
     let workspace = registry.open(ws_dir).expect("open workspace");
     let sink = Arc::new(MemorySink::default());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace,
         model_ref: ModelRef {
             provider_id: ProviderId::from("mock"),
@@ -2340,4 +2341,12 @@ async fn logout_deletes_scoped_oauth_pat_targets_and_drops_scoped_runtimes() {
     manager.shutdown().await;
     supervisor.shutdown();
     server_task.abort();
+}
+
+fn services() -> windagent_agent::SessionServices {
+    windagent_agent::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+    }
 }

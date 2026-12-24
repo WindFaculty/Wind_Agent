@@ -28,6 +28,7 @@ async fn new_session_with_mode(
 ) -> (Arc<Session>, Arc<windagent_agent::MemorySink>) {
     let sink = Arc::new(windagent_agent::MemorySink::new());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace: fixture.workspace.clone(),
         model_ref: model_ref(model),
         title: Some("mode-test".to_string()),
@@ -565,6 +566,7 @@ async fn session_set_mode_rejects_while_turn_running_and_replays_mode_and_plans(
 
     // Reload from disk and verify mode + proposed plans match.
     let reloaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: Arc::new(windagent_agent::MemorySink::new()),

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use windagent_agent_api::ContextProfile;
-use windagent_gateway::{ImageSource, Message, ModelRequest, Part, Role, ToolChoice};
+use windagent_gateway_api::{ImageSource, Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::eventlog::{
     ContextBreakdown, EventRecord, ModelCallFinished, StoredEvent, read_log,

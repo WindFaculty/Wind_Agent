@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use windagent_gateway::ToolSpec;
+use windagent_gateway_api::ToolSpec;
 use windagent_session_api::SessionMode;
 
 use super::contract::{Tool, ToolManifest, ToolProfile};
@@ -173,7 +173,7 @@ impl ToolRegistry {
                     name: manifest.name.clone(),
                     description: tool.description_in(profile, vm),
                     parameters: manifest.parameters.clone(),
-                    kind: windagent_gateway::ToolKindIr::Function,
+                    kind: windagent_gateway_api::ToolKindIr::Function,
                 }
             })
             .collect()

@@ -280,6 +280,7 @@ impl GuestRuntime {
         let log_path = journal.session_log_path(&params.session_id);
         let session = if params.resume {
             let loaded = Session::load(SessionLoadParams {
+                services: crate::session_services(),
                 log_path,
                 workspace,
                 sink: update_sink,
@@ -306,6 +307,7 @@ impl GuestRuntime {
             let created = Session::create_with_id(
                 params.session_id.clone(),
                 SessionParams {
+                    services: crate::session_services(),
                     workspace,
                     model_ref: guest_model_ref,
                     title: params.title.clone(),
@@ -841,7 +843,7 @@ fn configure_guest_session(
     settings: &GuestAgentSettings,
 ) -> Result<(), RpcError> {
     session.set_guest_mode(true);
-    session.set_gateway(gateway);
+    session.set_models(gateway);
     session.set_protocol(protocol).map_err(map_session_error)?;
     session
         .set_tools(ToolRegistry::guest())

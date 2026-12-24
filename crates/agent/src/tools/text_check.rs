@@ -559,14 +559,14 @@ impl Tool for TextCheck {
         &self,
         args: &Value,
         ctx: &ToolContext,
-    ) -> Result<Vec<windagent_policy::Action>, String> {
+    ) -> Result<Vec<windagent_policy_api::Action>, String> {
         match args.get("path").and_then(Value::as_str) {
             Some(path) => Ok(vec![file_action(
                 &ctx.workspace,
                 path,
                 FileActionKind::Read,
             )?]),
-            None => Ok(vec![windagent_policy::Action::Other]),
+            None => Ok(vec![windagent_policy_api::Action::Other]),
         }
     }
 

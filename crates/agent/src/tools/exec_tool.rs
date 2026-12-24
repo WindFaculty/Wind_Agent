@@ -4,11 +4,11 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::{
-    Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
-    Shell, is_protected_path, plain_read_statements,
-};
 use windagent_policy_api::SandboxMode;
+use windagent_policy_api::{
+    Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
+    Shell, is_protected_path,
+};
 use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_setting_api::HostSettings;
 use windagent_store::ObjectStore;
@@ -886,7 +886,7 @@ fn cwd_facts(ctx: &ToolContext, cwd: Option<&str>) -> Result<(std::path::PathBuf
 /// Words of each statement when the policy lists the whole line as a plain read.
 fn read_only_statements(ctx: &ToolContext, line: &str, shell: Shell) -> Option<Vec<Vec<String>>> {
     let workspace_root = CanonicalPath::new(&ctx.workspace.display_root().to_string_lossy());
-    plain_read_statements(
+    ctx.session.policy().plain_reads(
         line,
         shell,
         &CommandContext {
@@ -932,7 +932,7 @@ pub(super) fn windows_shell_mode(
     {
         return SandboxMode::Restricted;
     }
-    let classification = windagent_policy::classify(
+    let classification = ctx.session.policy().classify(
         command,
         shell,
         &CommandContext {
@@ -940,7 +940,7 @@ pub(super) fn windows_shell_mode(
             secret_dirs: &ctx.secret_dirs(),
         },
     );
-    match windagent_policy::sandbox_backend(mode, &classification, network) {
+    match windagent_policy_api::sandbox_backend(mode, &classification, network) {
         PolicySandboxBackend::Restricted => SandboxMode::Restricted,
         PolicySandboxBackend::JobOnly => SandboxMode::JobOnly,
     }

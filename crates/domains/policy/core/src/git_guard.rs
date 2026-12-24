@@ -7,24 +7,9 @@
 //! nested shells, assignments and transparent wrappers, so prompt wording is
 //! not the only barrier.
 
-use crate::action::{Action, Shell, normalize_path};
 use crate::command::{canonical_command_name, parsed_commands};
-
-/// Session-scoped Git policy enforced by [`crate::decision::evaluate`] for AI Git sessions
-/// (TASK-ORCH-019). `None` keeps ordinary sessions unchanged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum GitGuard {
-    #[default]
-    None,
-    /// Hook-fix sessions: no hook bypass, no commit/push, no destructive cleanup.
-    HookFix,
-    /// Company workers: same rule set as [`GitGuard::HookFix`] (no hook bypass,
-    /// no commit/push, no protected hook path writes) with company wording.
-    CompanyWorker,
-    /// Conflict-resolution sessions: inspect and `git add`/`git rm` only; the
-    /// user clicks Continue themselves.
-    ConflictResolve,
-}
+use windagent_disk::normalize_path;
+use windagent_policy_api::{Action, GitGuard, Shell};
 
 /// A parsed `git` invocation: global `-c` config overrides, the subcommand and
 /// the remaining arguments. `subcommand` is `None` for malformed/global-only
@@ -636,8 +621,8 @@ mod tests {
     fn guard_none_never_blocks() {
         assert!(git_guard_violation("git commit -m x", Shell::Bash, GitGuard::None).is_none());
     }
-    fn protected_facts() -> crate::action::PathFacts {
-        crate::action::PathFacts {
+    fn protected_facts() -> windagent_policy_api::PathFacts {
+        windagent_policy_api::PathFacts {
             inside_workspace: true,
             is_secret: false,
             is_protected: false,
@@ -646,14 +631,14 @@ mod tests {
 
     fn write_action(path: &str) -> Action {
         Action::WriteFile {
-            path: crate::action::CanonicalPath::new(path),
+            path: windagent_policy_api::CanonicalPath::new(path),
             facts: protected_facts(),
         }
     }
 
     fn delete_action(path: &str) -> Action {
         Action::DeleteFile {
-            path: crate::action::CanonicalPath::new(path),
+            path: windagent_policy_api::CanonicalPath::new(path),
             facts: protected_facts(),
         }
     }
@@ -663,15 +648,15 @@ mod tests {
             command_line: command.to_string(),
             shell: Shell::Bash,
             cwd: protected_facts(),
-            workspace_root: crate::action::CanonicalPath::new(r"C:\repo"),
+            workspace_root: windagent_policy_api::CanonicalPath::new(r"C:\repo"),
             secret_dirs: Vec::new(),
             network: false,
             checked_read: false,
         }
     }
 
-    fn guarded_rules(guard: GitGuard) -> crate::decision::Rules {
-        crate::decision::Rules {
+    fn guarded_rules(guard: GitGuard) -> windagent_policy_api::Rules {
+        windagent_policy_api::Rules {
             git_guard: guard,
             git_guard_paths: vec![
                 r"C:\repo\.git".to_string(),
@@ -685,10 +670,10 @@ mod tests {
         }
     }
 
-    fn is_hook_path_deny(decision: &crate::decision::Decision) -> bool {
+    fn is_hook_path_deny(decision: &windagent_policy_api::Decision) -> bool {
         matches!(
             decision,
-            crate::decision::Decision::Deny { reason }
+            windagent_policy_api::Decision::Deny { reason }
                 if reason.contains("đường dẫn bảo vệ hook")
         )
     }
@@ -731,7 +716,7 @@ mod tests {
                 );
             }
             let read_git_config = Action::ReadFile {
-                path: crate::action::CanonicalPath::new(r"C:\repo\.git\config"),
+                path: windagent_policy_api::CanonicalPath::new(r"C:\repo\.git\config"),
                 facts: protected_facts(),
             };
             let decision = crate::decision::evaluate(&read_git_config, &rules);
@@ -801,7 +786,7 @@ mod tests {
         let rules = guarded_rules(GitGuard::CompanyWorker);
         let decision = crate::decision::evaluate(&write_action(r"C:\repo\.git\config"), &rules);
         match decision {
-            crate::decision::Decision::Deny { reason } => {
+            windagent_policy_api::Decision::Deny { reason } => {
                 assert!(reason.contains("Worker công ty"), "{reason}");
             }
             other => panic!("expected deny, got {other:?}"),

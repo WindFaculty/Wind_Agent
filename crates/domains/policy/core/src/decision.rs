@@ -1,54 +1,19 @@
 //! Policy decisions: hard rules, then deny list, then ask list, then allow.
 
-use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
 use regex::Regex;
 use windagent_memory_api::MemoryScope;
-use windagent_policy_api::PermissionCategory;
-
-use crate::action::{Action, BrowserActionKind, CanonicalPath, Shell};
-use crate::command::{
-    CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
-    plain_read_statements,
+use windagent_policy_api::{
+    Action, BrowserActionKind, CanonicalPath, CommandContext, CommandMatch, Decision, GitGuard,
+    PermissionCategory, Rules, Shell,
 };
-use crate::git_guard::GitGuard;
+
+use crate::command::{DYNAMIC_COMMAND_REASON, classify, expand_statements, plain_read_statements};
 use windagent_desktop_api::BrowserTargetFacts;
 use windagent_extension_api::McpApprovalKey;
 use windagent_net::{IpClass, classify_ip};
-
-/// User-configurable deny list plus remembered MCP tool approvals.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Rules {
-    /// Glob patterns (`*`, `?`) over normalised path strings.
-    pub deny_path_globs: Vec<String>,
-    /// Case-insensitive prefixes matched against each command statement.
-    pub deny_command_prefixes: Vec<String>,
-    /// MCP server IDs that are currently disabled in settings.
-    pub disabled_mcp_servers: HashSet<String>,
-    /// Remembered "always allow" MCP approvals keyed by `(server, tool, schema_hash)`.
-    pub approved_mcp_tools: HashSet<McpApprovalKey>,
-    /// PH19 Git guard for AI Git sessions (default [`GitGuard::None`]).
-    pub git_guard: GitGuard,
-    /// Normalised/raw paths the Git guard protects from file tools and
-    /// obvious shell writes (`.git`, configured `core.hooksPath`, `.husky`).
-    pub git_guard_paths: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Decision {
-    Allow,
-    Ask {
-        category: PermissionCategory,
-        /// Vietnamese, shown on the permission card.
-        reason: String,
-        details: Vec<String>,
-    },
-    Deny {
-        reason: String,
-    },
-}
 
 const REASON_DELETE: &str = "Thao tác xoá cần bạn xác nhận.";
 const REASON_DESKTOP: &str = "Worker muốn đọc hoặc thao tác một ứng dụng Windows.";
@@ -294,8 +259,8 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             kind,
             first_use_in_session,
         } => match kind {
-            crate::action::AgentKind::Internal => Decision::Allow,
-            crate::action::AgentKind::External(name) => {
+            windagent_policy_api::AgentKind::Internal => Decision::Allow,
+            windagent_policy_api::AgentKind::External(name) => {
                 if *first_use_in_session {
                     ask(
                         PermissionCategory::ExternalAgent,
@@ -620,8 +585,8 @@ fn glob_matches(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{AgentKind, PathFacts};
     use std::net::Ipv4Addr;
+    use windagent_policy_api::{AgentKind, PathFacts};
 
     fn facts(inside_workspace: bool, is_secret: bool, is_protected: bool) -> PathFacts {
         PathFacts {

@@ -7,10 +7,11 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::BrowserSettings;
-use windagent_gateway::search::BrowserSearchBackend;
-use windagent_gateway::{CredentialSource, DecisionClient, Gateway};
+use windagent_extension_api::{SkillDiscovery, Skills};
 use windagent_gateway_api::WebSearchSettings;
-use windagent_policy::{Action, Rules};
+use windagent_gateway_api::{DecisionClient, ModelService, WebSearch};
+use windagent_memory_api::Memories;
+use windagent_policy_api::{Action, Policy, Rules};
 use windagent_session_api::{SessionMode, SessionUpdate};
 use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace_api::ChangeSource;
@@ -199,7 +200,19 @@ impl OrchestrationHost for Session {
 }
 
 impl ToolServices for Session {
-    fn skills(&self) -> Result<crate::skill_types::SkillDiscovery, SessionError> {
+    fn policy(&self) -> &dyn Policy {
+        &*self.services.policy
+    }
+
+    fn memories(&self) -> &dyn Memories {
+        &*self.services.memories
+    }
+
+    fn skill_library(&self) -> &dyn Skills {
+        &*self.services.skills
+    }
+
+    fn skills(&self) -> Result<SkillDiscovery, SessionError> {
         Session::skills(self)
     }
 
@@ -215,8 +228,8 @@ impl ToolServices for Session {
         Session::browser_settings(self)
     }
 
-    fn browser_search(&self) -> Option<Arc<dyn BrowserSearchBackend>> {
-        Session::browser_search(self)
+    fn web_search(&self) -> Option<Arc<dyn WebSearch>> {
+        Session::web_search(self)
     }
 
     fn browser_decision_client(&self) -> Option<Arc<dyn DecisionClient>> {
@@ -227,12 +240,8 @@ impl ToolServices for Session {
         Session::code_graph_service(self)
     }
 
-    fn gateway(&self) -> Option<Arc<Gateway>> {
-        Session::gateway(self)
-    }
-
-    fn credentials(&self) -> Option<Arc<dyn CredentialSource>> {
-        Session::credentials(self)
+    fn models(&self) -> Option<Arc<dyn ModelService>> {
+        Session::models(self)
     }
 
     fn web_search_settings(&self) -> Option<WebSearchSettings> {

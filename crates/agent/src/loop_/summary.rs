@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use windagent_gateway::FinishReason;
+use windagent_gateway_api::FinishReason;
 
 pub(super) fn finish_reason(reason: FinishReason) -> &'static str {
     match reason {

@@ -1,6 +1,6 @@
 //! Secret file detection (SEC-G3-004).
 
-use crate::action::CanonicalPath;
+use crate::CanonicalPath;
 
 /// Whether the file name or path matches the fixed secret list. `*.sqlite3` is
 /// not in this list because it only counts inside a configured secret directory;

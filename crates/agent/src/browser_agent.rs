@@ -11,10 +11,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_browser::{BrowserError, BrowserManager, RunWaitOutcome, SnapEntry};
-use windagent_gateway::search::UNTRUSTED_HEADER;
-use windagent_gateway::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
 use windagent_gateway_api::DecisionBackend;
-use windagent_policy::Action;
+use windagent_gateway_api::UNTRUSTED_HEADER;
+use windagent_gateway_api::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
+use windagent_policy_api::Action;
 use windagent_session_api::ToolKind;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -207,11 +207,11 @@ async fn resolve_decision_client(ctx: &ToolContext) -> Result<Arc<dyn DecisionCl
     {
         return Err("Trình duyệt điều khiển đang tắt trong cài đặt.".to_string());
     }
-    if let Some(gateway) = ctx.session.gateway() {
+    if let Some(models) = ctx.session.models() {
         let driver = settings
             .as_ref()
             .and_then(|browser| browser.driver_decision.as_ref());
-        return gateway.resolve_browser_decision(driver).await;
+        return models.browser_decider(driver).await;
     }
     Err(
         "Chưa cấu hình decision model cho trình duyệt. Hãy sử dụng các tool trình duyệt từng bước (browser_open, browser_snapshot, browser_click, browser_type, ...)."
@@ -230,7 +230,8 @@ async fn run_decision_call(
     request: &DecisionRequest,
     cancel: &CancellationToken,
     run_cancel: Option<&CancellationToken>,
-) -> DecisionWait<Result<windagent_gateway::DecisionResult, windagent_gateway::DecisionError>> {
+) -> DecisionWait<Result<windagent_gateway_api::DecisionResult, windagent_gateway_api::DecisionError>>
+{
     match run_cancel {
         Some(rc) => {
             tokio::select! {

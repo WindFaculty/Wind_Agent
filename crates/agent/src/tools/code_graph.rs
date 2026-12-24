@@ -12,7 +12,7 @@ use windagent_code_api::{
     CodegraphSearchParams, GraphBoundary, GraphDirection, GraphEdge, GraphEdgeBasis, GraphEdgeKind,
     GraphEdgeStatus, GraphFlowStop, GraphImpactLevel, GraphNodeRef, GraphSearchHit, GraphSymbol,
 };
-use windagent_gateway::{DecisionAnswer, DecisionQuestion, DecisionRequest};
+use windagent_gateway_api::{DecisionAnswer, DecisionQuestion, DecisionRequest};
 use windagent_session_api::ToolKind;
 use windagent_types::SafeU64;
 
@@ -631,11 +631,7 @@ async fn rank(ctx: &ToolContext, intent: &str, lines: &mut Vec<String>) {
                 let driver = settings
                     .as_ref()
                     .and_then(|browser| browser.driver_decision.as_ref());
-                ctx.session
-                    .gateway()?
-                    .resolve_browser_decision(driver)
-                    .await
-                    .ok()?
+                ctx.session.models()?.browser_decider(driver).await.ok()?
             }
         };
         client.decide(&request).await.ok()

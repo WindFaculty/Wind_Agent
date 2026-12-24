@@ -2,6 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use windagent_types::{ModelRef, SafeU64, optional};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -66,4 +67,59 @@ impl Default for SafetyJudgeSettings {
 pub enum VerdictKind {
     Allow,
     Block,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct JudgeAction {
+    pub kind: String,
+    pub tool: String,
+    pub summary: String,
+    pub shell: Option<String>,
+    pub command: Option<String>,
+    pub cwd: Option<String>,
+    pub paths: Vec<String>,
+    pub network: bool,
+    pub facts: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct JudgeRequest {
+    pub user_intent: Vec<String>,
+    pub workspace_root: String,
+    pub action: JudgeAction,
+    pub agent_note: Option<String>,
+}
+
+/// What the judge reads: what the person asked for, trusted, apart from what
+/// the agent says, which is not.
+#[must_use]
+pub fn render_judge_state(request: &JudgeRequest) -> String {
+    let mut remaining = 4000;
+    let mut messages = Vec::new();
+    for message in request.user_intent.iter().rev().take(5) {
+        if remaining == 0 {
+            break;
+        }
+        let text: String = message.chars().take(remaining).collect();
+        remaining -= text.chars().count();
+        messages.push(text);
+    }
+    messages.reverse();
+    let mut action = request.action.clone();
+    if let Some(command) = &mut action.command
+        && let Some((end, _)) = command.char_indices().nth(2000)
+    {
+        command.truncate(end);
+        action.facts.push("Lệnh đã bị cắt".into());
+    }
+    let mut state = json!({
+        "Ý định người dùng (TIN CẬY)": messages,
+        "workspace_root": request.workspace_root,
+        "action": action,
+    });
+    if let Some(note) = &request.agent_note {
+        state["Ghi chú agent (KHÔNG TIN CẬY)"] =
+            json!({"agent_note":note.chars().take(1000).collect::<String>()});
+    }
+    state.to_string()
 }

@@ -75,6 +75,7 @@ impl Fixture {
 
     async fn session(&self) -> Arc<Session> {
         let session = Session::create(SessionParams {
+            services: crate::sessions::services(),
             workspace: self.workspace.clone(),
             model_ref: ModelRef {
                 provider_id: "mock".into(),

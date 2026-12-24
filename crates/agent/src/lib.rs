@@ -8,7 +8,6 @@
 //! command runner (DES-G3-032).
 
 pub mod browser_agent;
-pub mod bundled_skills;
 pub mod checkpoint;
 pub mod code_graph;
 pub mod company_review;
@@ -36,11 +35,10 @@ pub mod review_marker;
 pub mod selection;
 pub mod session;
 pub mod sink;
-pub mod skill_types;
-pub mod skills;
 pub mod submit_gate;
 pub mod summary;
 pub(crate) mod text_segments;
+pub(crate) mod tokens;
 pub mod tool_api;
 mod tool_registry;
 pub mod tools;
@@ -84,7 +82,7 @@ pub use session::permission::{
 };
 pub use session::{
     CompanyContext, DEFAULT_MAX_STEPS, ModelCallOptions, PreparedSummary, RESUME_NOTE, ReviewEvent,
-    SNAPSHOT_PAGE_LIMIT, Session, SessionLoadParams, SessionParams, SnapshotPage,
+    SNAPSHOT_PAGE_LIMIT, Session, SessionLoadParams, SessionParams, SessionServices, SnapshotPage,
 };
 pub use sink::{
     MemorySink, MemoryWorkspaceSink, NoopSink, NoopWorkspaceSink, UpdateSink, WorkspaceSink,
@@ -95,6 +93,17 @@ pub use tool_api::subagent::{
     AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
 };
 pub use tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
-pub use tools::memory::scope_memory_dir;
+pub use tools::memory::memory_dirs;
 pub use turn::{ActiveTurn, STOP_REASON_PAUSED, TurnOutcome, TurnRecord};
 pub use verification::{TurnVerification, VerificationEntry};
+
+/// The rules, skills and memory a real host gives a session.
+#[cfg(test)]
+pub(crate) fn test_services() -> SessionServices {
+    use std::sync::Arc;
+    SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+    }
+}

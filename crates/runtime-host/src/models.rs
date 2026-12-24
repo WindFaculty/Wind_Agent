@@ -52,6 +52,7 @@ pub struct Models {
     base: Arc<Base>,
     pub gateway: Arc<Gateway>,
     pub loopback: Arc<LoopbackGateway>,
+    pub web_search: Arc<dyn windagent_gateway_api::WebSearch>,
     pub credentials: Arc<dyn CredentialSource>,
     pub test_credentials: Option<Arc<MemoryCredentials>>,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
@@ -200,14 +201,14 @@ impl Models {
                     .join("usage")
                     .join("gemini_search_quota.json"),
             )
-            .with_browser(Arc::clone(&browser_search));
+            .with_browser(browser_search);
         let search_client = Arc::new(SearchClient::with_config(
             Arc::clone(&credentials),
             search_config,
         ));
         let loopback = Arc::new(LoopbackGateway::with_search(
             Arc::clone(&gateway),
-            search_client,
+            Arc::clone(&search_client),
             settings.web_search.clone(),
         ));
         let provider_probes = crate::provider_probes::ProviderProbeStore::load(
@@ -217,6 +218,7 @@ impl Models {
             base,
             gateway,
             loopback,
+            web_search: search_client,
             credentials,
             test_credentials,
             usage_calls: Arc::new(Mutex::new(HashMap::new())),

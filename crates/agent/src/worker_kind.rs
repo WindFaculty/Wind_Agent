@@ -236,9 +236,10 @@ mod tests {
             let registry = registry(kind);
             let names = registry.names();
             for skill in kind.spec().skills {
-                let raw = crate::bundled_skills::bundled_skill_markdown(skill)
+                let raw = windagent_skill::bundled_skill_markdown(skill)
                     .unwrap_or_else(|| panic!("{kind:?}: {skill}"));
-                let parsed = crate::skills::parse_skill_markdown(raw, Some(skill)).expect("skill");
+                let parsed =
+                    windagent_skill::parse_skill_markdown(raw, Some(skill)).expect("skill");
                 for tool in &parsed.frontmatter.requires_tools {
                     let provided = registry
                         .get("run_command")

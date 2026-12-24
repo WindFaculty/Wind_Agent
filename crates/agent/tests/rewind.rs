@@ -319,6 +319,7 @@ async fn session_rewind_continue_rewind_again_and_reload_rebuilds_exact_messages
     drop(session);
 
     let reloaded = Session::load(SessionLoadParams {
+        services: services(),
         log_path: fixture.log_path.clone(),
         workspace: fixture.workspace.clone(),
         sink: Arc::new(windagent_agent::MemorySink::new()),

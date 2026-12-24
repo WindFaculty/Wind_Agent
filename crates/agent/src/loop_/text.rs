@@ -134,13 +134,13 @@ pub(super) fn build_auto_context_summary(
             summary.push('\n');
         }
         summary.push_str(&line);
-        if summary.chars().count() >= windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS {
+        if summary.chars().count() >= windagent_gateway_api::MAX_CONTEXT_SUMMARY_CHARS {
             break;
         }
     }
     summary
         .chars()
-        .take(windagent_gateway::auto::MAX_CONTEXT_SUMMARY_CHARS)
+        .take(windagent_gateway_api::MAX_CONTEXT_SUMMARY_CHARS)
         .collect()
 }
 

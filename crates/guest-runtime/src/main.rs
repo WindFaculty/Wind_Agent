@@ -270,6 +270,7 @@ async fn step_agent(
     let tool_count = tools.names().len();
     let system_prompt_len = windagent_agent::prompt::compose_system(&workspace).len();
     let session = Session::create(SessionParams {
+        services: windagent_guest_runtime::session_services(),
         workspace,
         model_ref: ModelRef {
             provider_id: ProviderId::from("selftest"),

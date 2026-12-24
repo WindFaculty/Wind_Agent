@@ -281,6 +281,7 @@ impl SessionActor {
             state: Arc::clone(&state),
         });
         let session = Session::create(SessionParams {
+            services: crate::sessions::services(),
             workspace: Arc::clone(&workspace),
             model_ref: model_ref.clone(),
             title,
@@ -364,6 +365,7 @@ impl SessionActor {
         });
         let session = Session::load_with_recorded_workspace(
             SessionLoadParams {
+                services: crate::sessions::services(),
                 log_path: PathBuf::from(&row.log_path),
                 workspace: Arc::clone(&workspace.workspace),
                 sink,
@@ -686,13 +688,12 @@ async fn wire(
     if let Some(budget) = state.agent_stream_retry_budget {
         session.set_stream_retry_budget(budget);
     }
-    session.set_credentials(Arc::clone(&state.credentials));
     session.set_web_search_settings(settings.web_search.clone());
     session.set_skills_settings(settings.skills.clone());
-    session.set_gateway(Arc::clone(&state.gateway));
+    session.set_models(Arc::clone(&state.gateway) as _);
     session.set_browser_settings(settings.browser.clone());
     session.set_browser_manager(Arc::clone(&state.browser));
-    session.set_browser_search(Arc::clone(&state.browser_search));
+    session.set_web_search(Arc::clone(&state.web_search));
     session.set_lsp_service(state.lsp.clone());
     let browser_enabled = settings
         .browser

@@ -10,8 +10,8 @@ use windagent_browser::{
     ActionPageResult, BrowserError, BrowserManager, CompletedDownload, DownloadRecord,
     DownloadRetrigger, FrameStore, TabCommand,
 };
-use windagent_gateway::search::UNTRUSTED_HEADER;
-use windagent_policy::{Action, BrowserActionKind, Decision, evaluate};
+use windagent_gateway_api::UNTRUSTED_HEADER;
+use windagent_policy_api::{Action, BrowserActionKind, Decision};
 use windagent_session_api::{SessionUpdate, ToolKind};
 use windagent_store::{ObjectStore, Sha256Hex};
 use windagent_types::{ContentRef, SafeU64};
@@ -328,7 +328,7 @@ pub(crate) async fn check_browser_policy(
     action: &Action,
 ) -> PolicyCheck {
     let rules = ctx.session.rules().unwrap_or_default();
-    let decision = evaluate(action, &rules);
+    let decision = ctx.session.policy().evaluate(action, &rules);
     let interactive = !ctx.session.is_background() && !ctx.session.has_safety_guard();
     let waiting = matches!(decision, Decision::Ask { .. }) && interactive;
     match decision {
@@ -1410,7 +1410,7 @@ impl Tool for BrowserScroll {
             serde_json::from_value(args.clone()).map_err(|error| error.to_string())?;
         Ok(vec![Action::BrowserAction {
             kind: BrowserActionKind::Scroll,
-            target: windagent_policy::BrowserTargetFacts::default(),
+            target: windagent_desktop_api::BrowserTargetFacts::default(),
         }])
     }
 
@@ -1600,7 +1600,7 @@ impl Tool for BrowserTabs {
         }
         Ok(vec![Action::BrowserAction {
             kind: BrowserActionKind::Tabs,
-            target: windagent_policy::BrowserTargetFacts::default(),
+            target: windagent_desktop_api::BrowserTargetFacts::default(),
         }])
     }
 

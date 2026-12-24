@@ -361,7 +361,7 @@ async fn browser_task_without_driver_returns_clear_vietnamese_error() {
         )
         .expect("gateway"),
     );
-    session.set_gateway(gateway);
+    session.set_models(gateway);
 
     assert!(session.tool("browser_task").expect("lookup").is_some());
 

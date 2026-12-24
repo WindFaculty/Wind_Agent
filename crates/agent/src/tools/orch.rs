@@ -12,7 +12,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::orchestration::{
@@ -324,7 +324,7 @@ impl Tool for OrchStart {
         } else {
             let first_use_in_session = ctx.session.claim_external_agent(agent);
             Ok(vec![Action::SpawnAgent {
-                kind: windagent_policy::AgentKind::External(agent.to_string()),
+                kind: windagent_policy_api::AgentKind::External(agent.to_string()),
                 first_use_in_session,
             }])
         }
@@ -595,6 +595,7 @@ mod tests {
         mode: Option<SessionMode>,
     ) -> Arc<Session> {
         Session::create(SessionParams {
+            services: crate::test_services(),
             workspace,
             model_ref: ModelRef {
                 provider_id: ProviderId::from("mock"),

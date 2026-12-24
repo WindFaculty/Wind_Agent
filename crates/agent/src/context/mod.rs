@@ -4,7 +4,7 @@ use crate::context_policy::ContextPolicy;
 use crate::review_marker::parse_review_marker;
 use crate::text_segments::{cap_head_tail_bytes, wrap_untrusted_segment};
 use windagent_agent_api::ContextSettings;
-use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
+use windagent_gateway_api::{Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
 pub use windagent_text::estimate_tokens;
@@ -1883,7 +1883,7 @@ pub fn compact_tool_description(description: &str, max_chars: usize) -> String {
 /// Serialized size of tool specs in bytes (name + description + JSON schema),
 /// used both as part of the fixed request overhead and by [`measure_request`].
 #[must_use]
-pub fn tool_specs_bytes(tools: &[windagent_gateway::ToolSpec]) -> u64 {
+pub fn tool_specs_bytes(tools: &[windagent_gateway_api::ToolSpec]) -> u64 {
     tools
         .iter()
         .map(|tool| {
@@ -4641,11 +4641,11 @@ mod spec_tests {
     #[test]
     fn measure_request_accounts_for_every_component_and_masked_results() {
         let turn_id = TurnId::new("turn-1".to_string());
-        let tools = vec![windagent_gateway::ToolSpec {
+        let tools = vec![windagent_gateway_api::ToolSpec {
             name: "list_dir".to_string(),
             description: "Liệt kê thư mục".to_string(),
             parameters: serde_json::json!({"type": "object"}),
-            kind: windagent_gateway::ToolKindIr::Function,
+            kind: windagent_gateway_api::ToolKindIr::Function,
         }];
         let request = ModelRequest {
             call_id: CallId::new("call-1".to_string()),
@@ -4661,7 +4661,7 @@ mod spec_tests {
                         Part::Text("chào".to_string()),
                         Part::Image {
                             media_type: "image/png".to_string(),
-                            source: windagent_gateway::ImageSource::Base64("abc".to_string()),
+                            source: windagent_gateway_api::ImageSource::Base64("abc".to_string()),
                         },
                     ],
                 },

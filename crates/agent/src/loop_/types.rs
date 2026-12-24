@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_gateway::GatewayError;
+use windagent_gateway_api::GatewayError;
 use windagent_types::ItemId;
 
 use crate::error::SessionError;

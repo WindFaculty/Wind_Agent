@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn repo_orientation_skill_folds_named_callers_baseline_and_code_map() {
-        let skill = crate::bundled_skills::bundled_skill_markdown("repo-orientation")
+        let skill = windagent_skill::bundled_skill_markdown("repo-orientation")
             .expect("repo-orientation bundled");
         // A4: caller được gọi tên bởi spec mới nhận hành vi mới; caller còn lại giữ nguyên.
         assert!(

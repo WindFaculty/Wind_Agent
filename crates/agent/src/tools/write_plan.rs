@@ -6,7 +6,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_policy::Action;
+use windagent_policy_api::Action;
 use windagent_session_api::{SessionUpdate, ToolKind};
 
 use crate::plan::{

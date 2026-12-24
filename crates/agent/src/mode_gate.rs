@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use serde_json::Value;
-use windagent_policy::{Action, CanonicalPath};
+use windagent_policy_api::{Action, CanonicalPath};
 use windagent_session_api::{SessionMode, ToolKind};
 
 const ALLOWED_LSP_READ_ACTIONS: &[&str] = &[

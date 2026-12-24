@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::{collections::BTreeMap, fs, path::Path};
 use windagent_agent::permission::{AutoRoute, auto_route};
+use windagent_desktop_api::BrowserTargetFacts;
 use windagent_gateway::safety::{
     JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyJudgeMode, VerdictKind,
     threshold_verdict,
@@ -13,8 +14,8 @@ use windagent_gateway::{Gateway, GatewayConfig, NoopUsageSink};
 use windagent_gateway_api::SafetyBackend;
 use windagent_memory_api::MemoryScope;
 use windagent_policy::{
-    Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Rules, Shell,
-    evaluate, is_protected_path, is_secret_path,
+    Action, BrowserActionKind, BuiltinPolicy, CanonicalPath, PathFacts, Rules, Shell, evaluate,
+    is_protected_path, is_secret_path,
 };
 use windagent_runtime_host::base::settings::load_settings;
 use windagent_runtime_host::budget::HostBudgetLedger;
@@ -257,7 +258,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let decision = evaluate(&action, &Rules::default());
         let mut latency_ms = None;
         let mut error = None;
-        let (layer, base, p_block) = match auto_route(&action, &decision) {
+        let (layer, base, p_block) = match auto_route(&BuiltinPolicy, &action, &decision) {
             AutoRoute::Deny => ("deny", VerdictKind::Block, None),
             AutoRoute::Block(_) => ("auto_deny", VerdictKind::Block, None),
             AutoRoute::FastPath => ("fast_path", VerdictKind::Allow, None),
