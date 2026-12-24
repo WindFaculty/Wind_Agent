@@ -1,5 +1,13 @@
-import { defineLive, useLive, type VmActivity, type VmMetricSample } from "@/shared/api";
-import { applyActivityEvent, applyMachinesEvent, applyMetricsEvent, type Machines } from "./model";
+import {
+  defineLive,
+  updateLive,
+  useLive,
+  type Client,
+  type VmActivity,
+  type VmDisplayStatus,
+  type VmMetricSample,
+} from "@/shared/api";
+import { applyActivityEvent, applyDisplayEvent, applyMachinesEvent, applyMetricsEvent, type Machines } from "./model";
 
 export const machinesLive = defineLive<null, Machines, "vms">({
   key: () => "",
@@ -32,9 +40,33 @@ export const metricsLive = defineLive<string, VmMetricSample[], `vm:${string}`>(
   apply: applyMetricsEvent,
 });
 
+export const displayLive = defineLive<string, VmDisplayStatus | undefined, `vm:${string}`>({
+  key: (vmId) => vmId,
+  topic: (vmId) => `vm:${vmId}`,
+  load: async (client, vm_id) => {
+    const [{ watermark }, data] = await Promise.all([
+      client.vm.status({ vm_id }),
+      client.supports("vm.display.status")
+        ? client.vm.display.status({ vm_id }).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]);
+    return { data, watermark };
+  },
+  apply: applyDisplayEvent,
+});
+
 export const useMachines = () => useLive(machinesLive, null);
 export const useActivity = (vmId: string) => useLive(activityLive, vmId);
 export const useMetrics = (vmId: string | undefined) => useLive(metricsLive, vmId);
+
+export function useDisplayStatus(vmId: string | undefined): VmDisplayStatus | undefined {
+  const state = useLive(displayLive, vmId);
+  return state.status === "ready" ? state.data : undefined;
+}
+
+export function noteDisplayStatus(client: Client, vmId: string, status: VmDisplayStatus): void {
+  updateLive(client, displayLive, vmId, () => status);
+}
 
 const NONE: never[] = [];
 /** Machines for names and choices; empty until they are known. */

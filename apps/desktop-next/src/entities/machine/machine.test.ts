@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { VmActivity } from "@/shared/api";
 import { Live, type LiveState } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { applyActivityEvent, isRunning } from "./model";
+import { applyActivityEvent, applyDisplayEvent, isRunning } from "./model";
 import { activityLive, machinesLive, metricsLive } from "./queries";
 
 const VM = "Máy ảo 1";
@@ -61,4 +61,11 @@ test("measurements keep coming and stay bounded", async () => {
   await run(5000);
   expect(data(live).at(-1)!.at_ms).toBeGreaterThan(first);
   expect(data(live).length).toBeLessThanOrEqual(90);
+});
+
+test("display status follows display.updated and ignores unrelated events", () => {
+  const initial = { vm_id: VM, guest_connected: false, viewer_connected: true, holder: "agent" as const };
+  expect(applyDisplayEvent(initial, { type: "vm.measured", data: { at_ms: 1 } })).toBe(initial);
+  const next = { vm_id: VM, guest_connected: true, viewer_connected: true, holder: "agent" as const };
+  expect(applyDisplayEvent(initial, { type: "display.updated", data: next })).toEqual(next);
 });
