@@ -1,5 +1,9 @@
 //! Small work on text that goes to a model or comes back from one.
 
+mod base64;
+
+pub use base64::{decode_base64, encode_base64};
+
 /// Rough size of a text in tokens, `ceil(utf8_bytes / 3.5)`.
 #[must_use]
 pub fn estimate_tokens(bytes: u64) -> u64 {
@@ -16,6 +20,20 @@ pub fn clip_chars(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+/// The first `limit` bytes, cut on a character boundary, and whether anything
+/// was cut.
+#[must_use]
+pub fn truncate_bytes(text: &str, limit: usize) -> (String, bool) {
+    if text.len() <= limit {
+        return (text.to_string(), false);
+    }
+    let mut end = limit;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (text[..end].to_string(), true)
 }
 
 /// Extracts the first JSON array from a model reply: prefers fenced code

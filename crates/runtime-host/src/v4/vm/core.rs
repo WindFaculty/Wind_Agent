@@ -472,11 +472,7 @@ async fn start(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatu
             "Phiên này chạy trong máy ảo dùng chung; hãy khởi động máy đó.",
         ));
     }
-    let started = bridge
-        .state
-        .vm
-        .start_session_machine(&bridge.state, &actor)
-        .await;
+    let started = bridge.state.start_own_machine(&actor).await;
     match started {
         Ok(()) => {}
         Err(code) => {

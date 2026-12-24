@@ -132,8 +132,9 @@ impl HostState {
             settings.lsp.clone().unwrap_or_default(),
             lsp_tx,
         );
-        let vm_service = Arc::new(crate::vm::service::VmService::from_settings(
-            &settings,
+        let vm_service = Arc::new(windagent_vm_service::service::VmService::from_settings(
+            settings.vm.as_ref(),
+            settings.agent_vm.as_ref(),
             profile_root.root(),
         ));
         let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(

@@ -34,6 +34,7 @@ use crate::display::{random_token, token_matches};
 
 mod connection;
 mod hub;
+pub mod install;
 mod session;
 
 pub mod test_support;

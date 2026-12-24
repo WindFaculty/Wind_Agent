@@ -706,7 +706,7 @@ fn screen_frame(
     height: p::SafeU64,
     source_title: String,
 ) {
-    let Ok(bytes) = crate::rpc::handlers::decode_base64(&data_base64) else {
+    let Ok(bytes) = windagent_text::decode_base64(&data_base64) else {
         return;
     };
     bridge.assistant.screen.offer(FrameJob {

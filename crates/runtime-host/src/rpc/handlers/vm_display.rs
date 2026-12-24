@@ -26,13 +26,13 @@ use windagent_vm::{VmManager, VmNetworkPreset};
 use super::{HostContext, parse, require_session, to_value};
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::vm::service::VmOperationError;
 use crate::vm::session::VmSessionProxy;
 use windagent_vm_service::display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, DisplayLeaseHolder,
     HUMAN_CONTROLS_REASON, display_guest_script, display_guest_script_shared, display_needs_reopen,
 };
 use windagent_vm_service::gui::GuiSessionState;
+use windagent_vm_service::service::VmOperationError;
 
 const DISPLAY_MIN_WIDTH: u64 = 320;
 const DISPLAY_MAX_WIDTH: u64 = 7680;

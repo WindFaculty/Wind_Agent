@@ -26,9 +26,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use windagent_agent_api::guest::{
     GUEST_EXPORT_MAX_FILE_BYTES, GuestBaseFile, GuestChangeChunk, GuestChangeEntry,
-    GuestChangeKind, GuestChangesExportResult, decode_base64,
+    GuestChangeKind, GuestChangesExportResult,
 };
 use windagent_policy::{CanonicalPath, is_secret_path};
+use windagent_text::decode_base64;
 use windagent_types::{ChangeSetId, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace::{ChangeSet, ChangeSetDraft, Edit, Workspace};
 use windagent_workspace_api::ChangeSource;
@@ -1280,9 +1281,10 @@ fn build_ustar_header(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_agent_api::guest::{GuestChangesExportParams, encode_base64};
+    use windagent_agent_api::guest::GuestChangesExportParams;
     use windagent_guest_runtime::export::export_changes;
     use windagent_store::ProfileRoot;
+    use windagent_text::encode_base64;
     use windagent_types::SafeU64;
     use windagent_workspace::WorkspaceRegistry;
 

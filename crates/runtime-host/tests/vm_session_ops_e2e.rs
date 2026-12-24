@@ -284,7 +284,7 @@ async fn open_host(
 }
 
 async fn run_in_session(
-    service: &Arc<windagent_runtime_host::vm::agent::AgentVmService>,
+    service: &Arc<windagent_vm_service::shared::AgentVmService>,
     vm: &str,
     sid: &str,
     cmd: &str,
@@ -753,7 +753,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
         .expect("spawn loop B");
     tokio::time::sleep(Duration::from_millis(1200)).await;
     async fn count_lines(
-        agent_vm: &Arc<windagent_runtime_host::vm::agent::AgentVmService>,
+        agent_vm: &Arc<windagent_vm_service::shared::AgentVmService>,
         vm: &str,
         sid: &str,
         path: &str,

@@ -13,7 +13,7 @@ use windagent_vm::{OrphanKind, VmError};
 
 use super::{HostContext, parse, safe, to_value};
 use crate::rpc::Router;
-use crate::vm::service::{GuiTemplateInfo, GuiTemplateState};
+use windagent_vm_service::service::{GuiTemplateInfo, GuiTemplateState};
 
 pub(crate) fn register(router: &mut Router) {
     router.register_detailed(VM_ORPHANS, "vm", |ctx, params| {
@@ -35,7 +35,7 @@ fn map_orphan_kind(kind: OrphanKind) -> VmOrphanKind {
 async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: VmOrphansParams = parse(params).map_err(RpcError::from_code)?;
     let state = ctx.state();
-    let live = crate::vm::service::live_session_ids(state).await;
+    let live = state.live_session_ids().await;
     let manager = Arc::clone(state.vm.manager());
     let apply = params.apply;
     // Build template GUI đang chạy phiên tạm `guitpl-*`: không bao giờ dọn.
@@ -119,7 +119,7 @@ async fn gui_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
     let state = ctx.state();
     if crate::vm::session::VmSessionManager::shared_sessions_enabled(&state.settings_snapshot()) {
         let settings = state.settings_snapshot();
-        let vm = crate::vm::agent::AgentVmService::resolve_name(
+        let vm = windagent_vm_service::shared::AgentVmService::resolve_name(
             settings
                 .agent_vm
                 .as_ref()

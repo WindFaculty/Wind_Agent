@@ -20,6 +20,25 @@ pub const GUI_SESSION_POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// Số byte cuối nhật ký dịch vụ GUI đọc mỗi lần poll.
 pub const GUI_LOG_MAX_BYTES: u32 = 64 * 1024;
 
+/// Trạng thái build template scratch GUI trong bộ nhớ host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GuiTemplateState {
+    Missing,
+    Building { message: String },
+    Ready,
+    Failed { message: String },
+}
+
+/// Trạng thái template GUI trả cho handler `vm/gui_template`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuiTemplateInfo {
+    pub state: GuiTemplateState,
+    pub version: Option<String>,
+    pub path: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub message: Option<String>,
+}
+
 /// Trạng thái phiên GUI của một phiên VM.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum GuiSessionState {

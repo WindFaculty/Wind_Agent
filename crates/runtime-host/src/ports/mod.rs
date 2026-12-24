@@ -8,3 +8,4 @@ pub mod code;
 pub(crate) mod extension;
 pub(crate) mod memory;
 pub(crate) mod scm;
+pub(crate) mod vm;

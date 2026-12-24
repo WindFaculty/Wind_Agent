@@ -230,7 +230,7 @@ fn part(bytes: &[u8], offset: u64, limit: u64) -> BlobReadResult {
         Some(text) => (BlobEncoding::Utf8, text.to_owned(), text.len()),
         None => (
             BlobEncoding::Base64,
-            crate::rpc::handlers::encode_base64(chunk),
+            windagent_text::encode_base64(chunk),
             chunk.len(),
         ),
     };

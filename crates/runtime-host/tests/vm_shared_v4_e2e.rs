@@ -25,8 +25,8 @@ use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
-use windagent_agent_api::guest::decode_base64;
 use windagent_testkit::wait_until_or_panic;
+use windagent_text::decode_base64;
 use windagent_vm::{VmManager, VmRoot};
 
 const VM: &str = "default";

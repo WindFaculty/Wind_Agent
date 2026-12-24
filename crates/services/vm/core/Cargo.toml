@@ -4,18 +4,28 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Virtual machine service building blocks: guestd hub, live display relay, autoscale policy, feature list and GUI session state."
+description = "Virtual machine service: a machine per session, one shared by many agents, their screens, files and resources."
 
 [dependencies]
 axum = { workspace = true, features = ["ws"] }
 futures-util.workspace = true
 getrandom.workspace = true
+reqwest.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
+uuid.workspace = true
 windagent-guestd-proto = { path = "../guestd-proto" }
+windagent-text.workspace = true
+windagent-types = { path = "../../../foundation/types" }
 windagent-vm = { path = "../manager" }
 windagent-vm-api = { path = "../api" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
+tempfile.workspace = true
 tokio-tungstenite.workspace = true

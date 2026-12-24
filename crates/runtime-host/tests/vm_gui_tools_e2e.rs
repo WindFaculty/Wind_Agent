@@ -30,9 +30,9 @@ use windagent_agent::tools::gui::{
     sanitize_driver_output, with_driver_session,
 };
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
-use windagent_agent_api::guest::decode_base64;
 use windagent_agent_api::{GuiAction, GuiStep};
 use windagent_store::{ProfileRoot, SessionKind};
+use windagent_text::decode_base64;
 use windagent_types::ModelRef;
 use windagent_vm::build_template;
 use windagent_vm::gui_session::{

@@ -28,9 +28,10 @@ use windagent_agent_api::guest::{
     GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
     GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
     GuestShutdownResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON, decode_base64,
+    GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON,
 };
 use windagent_session_api::{SessionMode, SessionUpdate, ToolStatus, TurnState};
+use windagent_text::decode_base64;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId};
 
 fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {

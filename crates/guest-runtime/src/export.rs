@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use windagent_agent_api::guest::{
     GUEST_EXPORT_CHUNK_BYTES, GUEST_EXPORT_MAX_FILE_BYTES, GuestChangeChunk, GuestChangeEntry,
-    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, encode_base64,
+    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
 };
+use windagent_text::encode_base64;
 use windagent_types::SafeU64;
 
 /// Các thư mục bỏ qua khi quét cây làm việc trong guest.
@@ -416,7 +417,8 @@ pub fn export_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_agent_api::guest::{GuestBaseFile, decode_base64};
+    use windagent_agent_api::guest::GuestBaseFile;
+    use windagent_text::decode_base64;
 
     fn sha256_of(bytes: &[u8]) -> String {
         Sha256::digest(bytes)

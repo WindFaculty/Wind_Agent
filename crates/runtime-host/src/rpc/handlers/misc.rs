@@ -23,6 +23,7 @@ use windagent_protocol::v3::{
     UsageSummaryParams, UsageSummaryResult,
 };
 use windagent_store::Sha256Hex;
+use windagent_text::encode_base64;
 
 use super::{HandlerResult, HostContext, parse, safe, to_value};
 use crate::rpc::Router;
@@ -506,39 +507,6 @@ async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     to_value(AgentsListResult(agents))
 }
 
-/// RFC 4648 standard base64 encoder with `=` padding.
-pub(crate) fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = if chunk.len() > 1 {
-            u32::from(chunk[1])
-        } else {
-            0
-        };
-        let b2 = if chunk.len() > 2 {
-            u32::from(chunk[2])
-        } else {
-            0
-        };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
 fn read_blob_slice(
     objects: &windagent_store::ObjectStore,
     hash: &Sha256Hex,
@@ -585,45 +553,8 @@ mod tests {
     use windagent_protocol::v3::{BlobEncoding, BlobReadParams, BlobReadResult, ContentRef};
     use windagent_store::ObjectStore;
 
-    use super::{encode_base64, read_blob_slice, safe};
-
-    fn decode_base64_test(input: &str) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut buf: u32 = 0;
-        let mut bits: u8 = 0;
-        for byte in input.bytes() {
-            if byte == b'=' {
-                break;
-            }
-            let val = match byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                other => panic!("unexpected base64 byte {other}"),
-            };
-            buf = (buf << 6) | u32::from(val);
-            bits += 6;
-            if bits >= 8 {
-                bits -= 8;
-                out.push((buf >> bits) as u8);
-                buf &= (1u32 << bits) - 1;
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn encode_base64_matches_rfc4648_vectors() {
-        assert_eq!(encode_base64(b""), "");
-        assert_eq!(encode_base64(b"f"), "Zg==");
-        assert_eq!(encode_base64(b"fo"), "Zm8=");
-        assert_eq!(encode_base64(b"foo"), "Zm9v");
-        assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
-        assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
-        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
-    }
+    use super::{read_blob_slice, safe};
+    use windagent_text::decode_base64;
 
     #[test]
     fn blob_read_base64_round_trips_jpeg_bytes_and_preserves_utf8_default() {
@@ -662,14 +593,17 @@ mod tests {
         let parsed: BlobReadResult = serde_json::from_value(base64_json).expect("parse result");
         assert_eq!(parsed.encoding, Some(BlobEncoding::Base64));
         assert_eq!(parsed.total_len.get(), jpeg_like.len() as u64);
-        assert_eq!(decode_base64_test(&parsed.content), jpeg_like);
+        assert_eq!(decode_base64(&parsed.content).expect("base64"), jpeg_like);
 
         // Slice round trip via offset + len.
         let (slice_content, slice_total) =
             read_blob_slice(&objects, &hash, 4, 6, Some(BlobEncoding::Base64))
                 .expect("read base64 slice");
         assert_eq!(slice_total, jpeg_like.len() as u64);
-        assert_eq!(decode_base64_test(&slice_content), &jpeg_like[4..10]);
+        assert_eq!(
+            decode_base64(&slice_content).expect("base64"),
+            &jpeg_like[4..10]
+        );
 
         // Default (no encoding field) keeps existing utf8 lossy behaviour and omits encoding.
         let default_params: BlobReadParams = serde_json::from_value(json!({

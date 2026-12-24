@@ -50,7 +50,6 @@ use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_guestd_proto::Stream;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
-use windagent_runtime_host::vm::agent::AgentVmService;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
@@ -62,6 +61,7 @@ use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceI
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
 use windagent_vm_service::guestd::ExecEvent;
+use windagent_vm_service::shared::AgentVmService;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-mock";

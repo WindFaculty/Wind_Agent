@@ -21,8 +21,8 @@ use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::rpc::handlers::encode_base64;
 use crate::state::HostState;
+use windagent_text::encode_base64;
 use windagent_vm_service::display::{random_token, token_matches};
 
 /// Hạn của vé kết nối; khớp mẫu màn hình.
@@ -558,7 +558,7 @@ mod tests {
     use tokio_tungstenite::tungstenite::http::HeaderValue;
 
     use super::*;
-    use crate::rpc::handlers::decode_base64;
+    use windagent_text::decode_base64;
 
     #[derive(Default)]
     struct RecordingSink {

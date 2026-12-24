@@ -832,3 +832,27 @@ impl VmSessionProxy {
         Ok(client)
     }
 }
+
+impl ScreenWaiter for VmSessionProxy {
+    fn screen_ready(
+        &self,
+        display: String,
+        socket: String,
+        holder: DisplayLeaseHolder,
+    ) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let session_id = &self.session_id;
+            if let Err(error) = self.set_gui(true, Some(display), Some(socket)).await {
+                eprintln!(
+                    "windagent-runtime-host: báo bật công cụ GUI cho phiên {session_id} lỗi: {error}"
+                );
+                return;
+            }
+            if let Err(error) = self.set_gui_lease(holder).await {
+                eprintln!(
+                    "windagent-runtime-host: gửi lease GUI cho phiên {session_id} lỗi: {error}"
+                );
+            }
+        })
+    }
+}
