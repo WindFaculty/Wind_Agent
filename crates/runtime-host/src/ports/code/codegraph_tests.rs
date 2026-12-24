@@ -1,7 +1,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-use windagent_agent::code_graph::{CodeGraphReply, CodeGraphRequest};
+use windagent_agent_api::code_graph::{CodeGraphReply, CodeGraphRequest};
 use windagent_code_api::{CodegraphSearchParams, GraphState};
 use windagent_types::Profile;
 

@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use windagent_agent::{STOP_REASON_PAUSED, SessionError, TurnOutcome};
+use windagent_agent::turn::{STOP_REASON_PAUSED, TurnOutcome};
+use windagent_agent_api::error::SessionError;
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun};
 use windagent_session_api::{ContentBlock, TurnState};
 use windagent_types::{SessionId, TurnId};

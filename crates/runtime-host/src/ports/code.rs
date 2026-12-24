@@ -393,11 +393,11 @@ impl LspManager {
     }
 }
 
-impl windagent_agent::lsp::LspService for LspManager {
+impl windagent_agent_api::lsp::LspService for LspManager {
     fn request<'a>(
         &'a self,
         workspace: &'a dyn windagent_workspace_api::Workspace,
-        request: windagent_agent::lsp::LspRequest,
+        request: windagent_agent_api::lsp::LspRequest,
     ) -> BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
             let workspace = workspace_ref(workspace);
@@ -459,16 +459,16 @@ struct HostCodeGraph {
     graph: Arc<SessionGraph>,
 }
 
-impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
+impl windagent_agent_api::code_graph::CodeGraphService for HostCodeGraph {
     fn query<'a>(
         &'a self,
         _workspace: &'a dyn windagent_workspace_api::Workspace,
-        request: windagent_agent::code_graph::CodeGraphRequest,
+        request: windagent_agent_api::code_graph::CodeGraphRequest,
     ) -> BoxFuture<
         'a,
         Result<
-            windagent_agent::code_graph::CodeGraphAnswer,
-            windagent_agent::code_graph::CodeGraphError,
+            windagent_agent_api::code_graph::CodeGraphAnswer,
+            windagent_agent_api::code_graph::CodeGraphError,
         >,
     > {
         Box::pin(self.graph.query(request))
@@ -477,13 +477,16 @@ impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
     fn query_fresh<'a>(
         &'a self,
         _workspace: &'a dyn windagent_workspace_api::Workspace,
-        request: windagent_agent::code_graph::CodeGraphRequest,
+        request: windagent_agent_api::code_graph::CodeGraphRequest,
         paths: Vec<String>,
     ) -> BoxFuture<
         'a,
         Result<
-            (windagent_agent::code_graph::CodeGraphAnswer, Option<bool>),
-            windagent_agent::code_graph::CodeGraphError,
+            (
+                windagent_agent_api::code_graph::CodeGraphAnswer,
+                Option<bool>,
+            ),
+            windagent_agent_api::code_graph::CodeGraphError,
         >,
     > {
         Box::pin(self.graph.query_fresh(request, paths))
@@ -500,7 +503,7 @@ impl windagent_agent::code_graph::CodeGraphService for HostCodeGraph {
 
 /// Binds `code_graph` to a session unless it is switched off.
 pub(crate) fn install(
-    session: &windagent_agent::Session,
+    session: &windagent_agent::session::Session,
     state: &Arc<Sessions>,
     workspace: &Arc<Workspace>,
     settings: &HostSettings,
@@ -509,8 +512,8 @@ pub(crate) fn install(
         .code_graph
         .as_ref()
         .is_none_or(|code_graph| code_graph.agent_tool);
-    let mode = windagent_agent::code_graph::CodeGraphToolMode::from_env(enabled);
-    if mode == windagent_agent::code_graph::CodeGraphToolMode::Off {
+    let mode = windagent_agent_api::code_graph::CodeGraphToolMode::from_env(enabled);
+    if mode == windagent_agent_api::code_graph::CodeGraphToolMode::Off {
         return;
     }
     let host = HostCodeBridge::for_sessions(Arc::clone(state), Some(Arc::clone(workspace)));

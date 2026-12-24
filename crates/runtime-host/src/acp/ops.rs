@@ -28,7 +28,7 @@ pub(crate) async fn registry(
 
 /// Shared external-agent detection (same code path as the adapters).
 fn detect_agent(command: &str) -> Option<(String, Option<String>)> {
-    windagent_agent::external::detect(command)
+    windagent_agent_external::detect(command)
         .map(|(_, version)| (command.to_string(), Some(version.raw)))
 }
 

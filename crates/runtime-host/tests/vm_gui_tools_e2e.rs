@@ -20,20 +20,20 @@ use std::time::{Duration, Instant};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::Session;
+use windagent_agent::session::Session;
 use windagent_agent::session::SessionParams;
-use windagent_agent::sink::{MemorySink, MemoryWorkspaceSink};
-use windagent_agent::tool_api::session::GuiRecorder;
-use windagent_agent::tool_api::{Tool, ToolContext};
-use windagent_agent::tools::gui::{
-    GuiAct, GuiObserve, driver_call_command, driver_session_label, foreground_retry_args,
-    sanitize_driver_output, with_driver_session,
-};
-use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
+use windagent_agent_api::sink::{MemorySink, MemoryWorkspaceSink};
+use windagent_agent_api::tool::session::GuiRecorder;
+use windagent_agent_api::tool::{Tool, ToolContext};
+use windagent_agent_api::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_agent_api::{GuiAction, GuiStep};
 use windagent_disk::ProfileRoot;
 use windagent_session_api::log::SessionKind;
 use windagent_text::decode_base64;
+use windagent_tools_gui::gui::{
+    GuiAct, GuiObserve, driver_call_command, driver_session_label, foreground_retry_args,
+    sanitize_driver_output, with_driver_session,
+};
 use windagent_types::ModelRef;
 use windagent_vm::build_template;
 use windagent_vm::gui_session::{
@@ -528,12 +528,12 @@ fn cong_cu_gui_go_tieng_viet_vao_zenity_bang_element_token() {
     eprintln!("GUI_TOOLS_E2E_OK");
 }
 
-fn services() -> windagent_agent::SessionServices {
-    windagent_agent::SessionServices {
+fn services() -> windagent_agent_api::SessionServices {
+    windagent_agent_api::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
         logs: Arc::new(windagent_session_store::LogFiles),
-        tools: Arc::new(windagent_agent::tool_registry::Builtin),
+        tools: Arc::new(windagent_toolset::Builtin),
     }
 }

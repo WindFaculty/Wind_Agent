@@ -4,12 +4,13 @@ use crate::state::HostState;
 use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
-use windagent_agent::orchestration::{
+use windagent_agent::session::{SessionLoadParams, SessionParams};
+use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_agent_api::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerService,
 };
-use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
-use windagent_agent_api::guest_worker::GuestWorkerBindParams;
+use windagent_agent_api::sink::{NoopWorkspaceSink, UpdateSink};
 use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{OrchDispatchState, OrchTask};
 use windagent_session_api::SessionUpdateNotification;

@@ -18,9 +18,8 @@ use std::{
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{
-    BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
-};
+use windagent_agent::session::permission::{BackgroundOptions, BackgroundVerdict};
+use windagent_agent::summary::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_clock::now_ms;
 use windagent_gateway_api::Budget;
@@ -263,7 +262,7 @@ pub(crate) fn evaluate_background(
     action: &Action,
     decision: &Decision,
     ctx: &GuardContext,
-    session: Option<&windagent_agent::Session>,
+    session: Option<&windagent_agent::session::Session>,
     args: &serde_json::Value,
     tool: &str,
 ) -> InternalVerdict {
@@ -415,10 +414,10 @@ pub struct HostBackgroundGuard {
     approved_budget_identities: Vec<String>,
 }
 
-impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
+impl windagent_agent::session::permission::BackgroundGuard for HostBackgroundGuard {
     fn on_decision<'a>(
         &'a self,
-        session: &'a windagent_agent::Session,
+        session: &'a windagent_agent::session::Session,
         action: &'a Action,
         decision: &'a Decision,
         args: &'a serde_json::Value,
@@ -1991,7 +1990,7 @@ mod tests {
             approved_budget_identities: Vec::new(),
         };
         let budget = budget_fixture();
-        let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(
+        let verdict = windagent_agent::session::permission::BackgroundGuard::on_budget_exhausted(
             &guard,
             Some(&budget),
             "hết ngân sách",
@@ -2005,10 +2004,13 @@ mod tests {
             }
             other => panic!("expected NeedsApproval, got {other:?}"),
         }
-        let allowed =
-            windagent_agent::BackgroundGuard::on_budget_exhausted(&guard, None, "hết ngân sách")
-                .now_or_never()
-                .expect("budget verdict resolves");
+        let allowed = windagent_agent::session::permission::BackgroundGuard::on_budget_exhausted(
+            &guard,
+            None,
+            "hết ngân sách",
+        )
+        .now_or_never()
+        .expect("budget verdict resolves");
         assert_eq!(allowed, BackgroundVerdict::Allow);
 
         let mut preapproved = guard;
@@ -2016,7 +2018,7 @@ mod tests {
             .ctx
             .preapproved_keys
             .push(budget_action_key(&budget));
-        let verdict = windagent_agent::BackgroundGuard::on_budget_exhausted(
+        let verdict = windagent_agent::session::permission::BackgroundGuard::on_budget_exhausted(
             &preapproved,
             Some(&budget),
             "hết ngân sách",

@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 
 use rusqlite::{Connection, Transaction, params};
 use serde_json::json;
-use windagent_agent::company_review::{
+use windagent_agent_api::company_review::{
     CompanyReviewService, ReviewOutcome as SubmissionOutcome, SubmittedReview,
 };
 use windagent_clock::now_ms;

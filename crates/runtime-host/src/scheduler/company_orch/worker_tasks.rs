@@ -3,8 +3,8 @@
 use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
-use windagent_agent::CompanyContext;
-use windagent_agent::company_review::CompanyReviewService;
+use windagent_agent::session::CompanyContext;
+use windagent_agent_api::company_review::CompanyReviewService;
 use windagent_company::prompt;
 use windagent_company::store::tasks::CompanyTaskMeta;
 use windagent_company_api::EmployeeProfile;

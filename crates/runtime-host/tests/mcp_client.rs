@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{
-    CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
-};
+use windagent_agent::session::{CompanyContext, Session, SessionParams};
+use windagent_agent_api::sink::{MemorySink, NoopWorkspaceSink};
+use windagent_agent_api::tool::ToolContext;
 use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_company_api::ConnectorAccount;
 use windagent_disk::ProfileRoot;
@@ -270,7 +270,7 @@ fn write_mock_stdio_script(dir: &Path) -> PathBuf {
 }
 
 // ---------------------------------------------------------------------------
-// Scripted mock ModelGateway for driving `windagent_agent::Session` turns
+// Scripted mock ModelGateway for driving `windagent_agent::session::Session` turns
 // ---------------------------------------------------------------------------
 
 struct ScriptedGateway {
@@ -529,7 +529,7 @@ async fn stdio_echo_list_call_large_output_env_whitelist_and_legacy_fallback() {
     let mut saw_echo_untrusted = false;
     let mut saw_large_content_ref = false;
     for (_, item) in &items {
-        if let windagent_agent::Item::ToolResult {
+        if let windagent_agent_api::item::Item::ToolResult {
             tool,
             text,
             is_error,
@@ -984,7 +984,7 @@ async fn streamable_http_list_call_large_output_pat_and_redirect_block() {
     let mut saw_echo = false;
     let mut saw_large_ref = false;
     for (_, item) in &items {
-        if let windagent_agent::Item::ToolResult {
+        if let windagent_agent_api::item::Item::ToolResult {
             tool,
             text,
             content_ref,
@@ -1299,7 +1299,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
         .any(|(_, item)| {
             matches!(
                 item,
-                windagent_agent::Item::ToolResult {
+                windagent_agent_api::item::Item::ToolResult {
                     tool,
                     text,
                     is_error: true,
@@ -2117,7 +2117,7 @@ async fn wire_employee_session(
 async fn call_session_tool(
     session: &Arc<Session>,
     tool_name: &str,
-) -> windagent_agent::ToolOutcome {
+) -> windagent_agent_api::tool::ToolOutcome {
     let registry = session.tool_registry().expect("tool registry");
     let tool = registry.get(tool_name).expect("registered tool");
     let ctx = ToolContext {
@@ -2345,12 +2345,12 @@ async fn logout_deletes_scoped_oauth_pat_targets_and_drops_scoped_runtimes() {
     server_task.abort();
 }
 
-fn services() -> windagent_agent::SessionServices {
-    windagent_agent::SessionServices {
+fn services() -> windagent_agent_api::SessionServices {
+    windagent_agent_api::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
         logs: Arc::new(windagent_session_store::LogFiles),
-        tools: Arc::new(windagent_agent::tool_registry::Builtin),
+        tools: Arc::new(windagent_toolset::Builtin),
     }
 }

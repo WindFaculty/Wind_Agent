@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::tool_api::{ToolContext, ToolOutcome};
-use windagent_agent::{MemoryWorkspaceSink, Session, SessionParams, sink::MemorySink};
+use windagent_agent::session::{Session, SessionParams};
+use windagent_agent_api::sink::{MemorySink, MemoryWorkspaceSink};
+use windagent_agent_api::tool::{ToolContext, ToolOutcome};
 use windagent_disk::ProfileRoot;
 use windagent_platform::job::is_process_alive;
 use windagent_session_api::log::SessionKind;

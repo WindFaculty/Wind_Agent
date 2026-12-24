@@ -16,8 +16,8 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
-use windagent_agent::worker_kind::WorkerKind;
-use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
+use windagent_agent::session::Session;
+use windagent_agent::session::permission::{BackgroundGuard, BackgroundVerdict};
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_clock::now_ms;
 use windagent_company_api::AutonomyLevel;
@@ -32,6 +32,7 @@ use windagent_redaction::redact_secrets;
 use windagent_run_api::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
+use windagent_toolset::worker_kind::WorkerKind;
 use windagent_types::{
     CompanyTaskId, EmployeeId, ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId,
     RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_agent::tool_api::ToolProfile;
+use windagent_agent_api::tool::ToolProfile;
 use windagent_memory_api::{
     LookAroundRefKind, LookAroundReport, LookAroundStatus, LookAroundSuggestion,
 };

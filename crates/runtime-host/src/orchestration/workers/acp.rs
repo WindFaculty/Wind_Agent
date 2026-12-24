@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use windagent_agent::BackgroundOptions;
-use windagent_agent::external::{
+use windagent_agent::session::permission::BackgroundOptions;
+use windagent_agent_external::{
     ACP_PROTOCOL_VERSION, AcpBackground, AcpMcpServer, AcpPromptOutcome, AcpRunOptions, AcpSession,
     AgentVersion, ExternalContext, pin_matches, resolve_acp_command_current,
     unpinned_package_spec_error,
@@ -895,7 +895,7 @@ pub(super) async fn run_external_worker(
                             next_prompt = Some(item.content);
                             break;
                         }
-                        Err(windagent_agent::SessionError::Busy(_)) => {
+                        Err(windagent_agent_api::error::SessionError::Busy(_)) => {
                             state.log.log(
                                 "orch_worker_wake_busy",
                                 json!({ "dispatch_id": dispatch.id.as_str() }),

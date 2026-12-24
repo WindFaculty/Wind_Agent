@@ -31,7 +31,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
-use windagent_agent::{Session, TurnOutcome};
+use windagent_agent::session::Session;
+use windagent_agent::turn::TurnOutcome;
 use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangeChunk,
     GuestChangeEntry, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,

@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
-use windagent_agent::Session;
-use windagent_agent::tool_api::session::GuiRecorder;
+use windagent_agent::session::Session;
 use windagent_agent_api::GuiStep;
+use windagent_agent_api::tool::session::GuiRecorder;
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, SessionId, TurnId};
 use windagent_workspace::Workspace;

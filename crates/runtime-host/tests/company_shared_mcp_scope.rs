@@ -18,7 +18,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use windagent_agent::CompanyContext;
+use windagent_agent::session::CompanyContext;
 use windagent_company::demo::demo_employees;
 use windagent_company_api::ConnectorAccount;
 use windagent_extension::mcp::{

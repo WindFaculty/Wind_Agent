@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{CapturedCheckpoint, CheckpointService};
+use windagent_agent_api::checkpoint::{CapturedCheckpoint, CheckpointService};
 use windagent_checkpoint::{CheckpointError, CheckpointManager};
 use windagent_session_api::{CheckpointDiffFile, CheckpointKind, CheckpointSummary, RewindScope};
 use windagent_types::{ErrorCode, SafeU64, SessionId, TurnId, WorkspaceId};

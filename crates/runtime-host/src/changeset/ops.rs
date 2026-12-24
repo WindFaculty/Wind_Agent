@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_types::{
     ChangeSetId, ContentRef, ErrorCode, HunkId, ModelRef, SafeU64, SessionId, TurnId, WorkspaceId,
 };

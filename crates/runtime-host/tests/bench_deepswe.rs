@@ -52,8 +52,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use windagent_agent::review_marker::{ReviewVerdict, verdict_label};
-use windagent_agent::selection::{
+use windagent_agent_context::review_marker::{ReviewVerdict, verdict_label};
+use windagent_tools_verify::selection::{
     CandidateEval, PatchSize, ProbeOutcome, ProbeOutcomeKind, ProbeRow, RegressionResult,
     rank_candidates,
 };
@@ -466,7 +466,7 @@ fn parse_base_commit(stdout: &[u8]) -> Option<String> {
 // P5.5: bench selector — the eval-VM select phase. Pure helpers (parsers,
 // classifiers, script builders) are unit-tested below without a VM;
 // `select_candidates` does the guest IO and calls the pure ranking engine
-// in windagent_agent::selection. Probe commands run ONLY in the guest,
+// in windagent_tools_verify::selection. Probe commands run ONLY in the guest,
 // per-probe cap 300 s, total cap DEEP_SELECT_TIMEOUT_SECS (default 900),
 // at most 40 probe commands; exceeding the total cap falls back to
 // candidate 0 (fallback=true, reason recorded). The hidden verifier is
@@ -854,7 +854,7 @@ fn select_reset_script(base: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn selection_json_value(
     bundles: &[SelectBundle],
-    ranking: &windagent_agent::selection::Ranking,
+    ranking: &windagent_tools_verify::selection::Ranking,
     chosen: usize,
     fallback: bool,
     reason: Option<&str>,

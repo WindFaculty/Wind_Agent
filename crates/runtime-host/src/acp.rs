@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_agent::external::{
+use windagent_agent_external::{
     acp_preset, declaration_pin_for, launch_command_hash, pin_matches, probe_acp_agent,
     resolve_acp_command_current, split_package_spec, unpinned_package_spec_error,
 };
@@ -484,9 +484,9 @@ impl AcpService {
         .await
         .unwrap_or_else(|error| {
             (
-                windagent_agent::external::AcpProbeOutcome {
+                windagent_agent_external::AcpProbeOutcome {
                     error: Some(error.to_string()),
-                    ..windagent_agent::external::AcpProbeOutcome::default()
+                    ..windagent_agent_external::AcpProbeOutcome::default()
                 },
                 None,
             )

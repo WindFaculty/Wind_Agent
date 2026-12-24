@@ -14,7 +14,8 @@ use std::{
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::session::UNTITLED;
-use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
+use windagent_agent::session::{Session, SessionLoadParams, SessionParams};
+use windagent_agent_api::sink::{NoopWorkspaceSink, UpdateSink};
 use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, SessionUpdateNotification};
 use windagent_session_store::index::SessionRow;
@@ -141,7 +142,7 @@ impl SessionActor {
         model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
-        company_context: windagent_agent::CompanyContext,
+        company_context: windagent_agent::session::CompanyContext,
     ) -> Result<Arc<Self>, ErrorCode> {
         let log_dir = workspace.session_log_dir()?;
         Self::create_in(
@@ -167,7 +168,7 @@ impl SessionActor {
         model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         match company_context {
             Some(company_context) => {
@@ -190,7 +191,7 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -247,7 +248,7 @@ impl SessionActor {
         mode: Option<SessionMode>,
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
-        company_context: windagent_agent::CompanyContext,
+        company_context: windagent_agent::session::CompanyContext,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -275,7 +276,7 @@ impl SessionActor {
         log_dir: Option<PathBuf>,
         record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
-        company_context: Option<windagent_agent::CompanyContext>,
+        company_context: Option<windagent_agent::session::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -685,7 +686,7 @@ async fn wire(
     session: &Arc<Session>,
     workspace: &Arc<Workspace>,
     settings: &windagent_setting_api::HostSettings,
-    company_context: Option<windagent_agent::CompanyContext>,
+    company_context: Option<windagent_agent::session::CompanyContext>,
 ) -> Result<(), ErrorCode> {
     session.set_command_timeout_s(settings.command_timeout_s.get());
     if let Some(budget) = state.agent_stream_retry_budget {
@@ -738,7 +739,7 @@ fn offer_checkpoints(state: &Sessions, session: &Session, workspace: &Arc<Worksp
 /// Applies user-configured deny rules from settings onto a session while
 /// preserving the MCP-specific fields already synced by the host.
 pub(crate) fn apply_user_rules(
-    session: &windagent_agent::Session,
+    session: &windagent_agent::session::Session,
     settings: &windagent_setting_api::HostSettings,
 ) {
     if let Ok(mut rules) = session.rules() {

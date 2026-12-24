@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_disk::ensure_workspace_gitignore;
 use windagent_policy_api::SandboxMode;
 use windagent_session_store::index::WorkspaceInfo;

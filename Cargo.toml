@@ -1,8 +1,24 @@
 [workspace]
 members = [
     "apps/desktop/src-tauri",
-    "crates/agent",
+    "crates/apps/context-lab",
+    "crates/apps/guest-runtime",
+    "crates/apps/guestd",
     "crates/domains/agent/api",
+    "crates/domains/agent/context",
+    "crates/domains/agent/core",
+    "crates/domains/agent/exec",
+    "crates/domains/agent/external",
+    "crates/domains/agent/testkit",
+    "crates/domains/agent/tools-code",
+    "crates/domains/agent/tools-exec",
+    "crates/domains/agent/tools-fs",
+    "crates/domains/agent/tools-gui",
+    "crates/domains/agent/tools-orch",
+    "crates/domains/agent/tools-verify",
+    "crates/domains/agent/tools-web",
+    "crates/domains/agent/tools-work",
+    "crates/domains/agent/toolset",
     "crates/domains/assistant/api",
     "crates/domains/assistant/core",
     "crates/domains/company/api",
@@ -46,8 +62,6 @@ members = [
     "crates/foundation/testkit",
     "crates/foundation/text",
     "crates/foundation/types",
-    "crates/guest-runtime",
-    "crates/guestd",
     "crates/services/vm/guestd-proto",
     "crates/foundation/log",
     "crates/foundation/platform",
@@ -121,7 +135,21 @@ tree-sitter-typescript = "=0.23.2"
 uuid = { version = "1", features = ["v4"] }
 url = "=2.5.9"
 windagent-api-v4 = { path = "crates/edge/api-v4" }
-windagent-agent = { path = "crates/agent" }
+windagent-agent = { path = "crates/domains/agent/core" }
+windagent-agent-api = { path = "crates/domains/agent/api" }
+windagent-agent-context = { path = "crates/domains/agent/context" }
+windagent-agent-external = { path = "crates/domains/agent/external" }
+windagent-agent-testkit = { path = "crates/domains/agent/testkit" }
+windagent-exec = { path = "crates/domains/agent/exec" }
+windagent-tools-code = { path = "crates/domains/agent/tools-code" }
+windagent-tools-exec = { path = "crates/domains/agent/tools-exec" }
+windagent-tools-fs = { path = "crates/domains/agent/tools-fs" }
+windagent-tools-gui = { path = "crates/domains/agent/tools-gui" }
+windagent-tools-orch = { path = "crates/domains/agent/tools-orch" }
+windagent-tools-verify = { path = "crates/domains/agent/tools-verify" }
+windagent-tools-web = { path = "crates/domains/agent/tools-web" }
+windagent-tools-work = { path = "crates/domains/agent/tools-work" }
+windagent-toolset = { path = "crates/domains/agent/toolset" }
 windagent-audit = { path = "crates/foundation/audit" }
 windagent-log = { path = "crates/foundation/log" }
 windagent-checkpoint = { path = "crates/domains/workspace/checkpoint" }

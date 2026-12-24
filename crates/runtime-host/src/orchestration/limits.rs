@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use windagent_agent::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
+use windagent_agent::summary::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 
 use crate::base::Base;
 
@@ -224,7 +224,7 @@ impl WorkerFailure {
 /// Returns `None` for ordinary turn results (handled by the PH08 paths).
 #[must_use]
 pub fn classify_worker_failure(
-    outcome: &Result<windagent_agent::TurnOutcome, String>,
+    outcome: &Result<windagent_agent::turn::TurnOutcome, String>,
     timed_out: bool,
     cap_turns: u64,
     cap_tokens: u64,
@@ -367,8 +367,8 @@ mod tests {
         state: windagent_session_api::TurnState,
         stop: &str,
         error: Option<&str>,
-    ) -> windagent_agent::TurnOutcome {
-        windagent_agent::TurnOutcome {
+    ) -> windagent_agent::turn::TurnOutcome {
+        windagent_agent::turn::TurnOutcome {
             turn_id: windagent_types::TurnId::from("turn_1"),
             state,
             stop_reason: stop.to_string(),
@@ -422,7 +422,7 @@ mod tests {
         );
         let other = Ok(turn(TurnState::Failed, "error", Some("provider 500")));
         assert_eq!(classify_worker_failure(&other, false, 10, 100, 30), None);
-        let err: Result<windagent_agent::TurnOutcome, String> = Err("boom".to_string());
+        let err: Result<windagent_agent::turn::TurnOutcome, String> = Err("boom".to_string());
         assert_eq!(classify_worker_failure(&err, false, 10, 100, 30), None);
         assert_eq!(
             WorkerFailure::TurnCap(60).display(),

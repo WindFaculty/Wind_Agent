@@ -319,7 +319,7 @@ async fn pump_run_mailbox(state: &Arc<Orchestrator>, run_id: &OrchRunId) -> Resu
         Err(error) => {
             // Busy (raced with a user prompt) or another session error: leave
             // the batch open and unacknowledged; a later hook retries it.
-            if !matches!(error, windagent_agent::SessionError::Busy(_)) {
+            if !matches!(error, windagent_agent_api::error::SessionError::Busy(_)) {
                 state.log.log(
                     "orch_wake_prompt_failed",
                     json!({

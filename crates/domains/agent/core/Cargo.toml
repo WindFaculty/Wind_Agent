@@ -1,0 +1,53 @@
+[package]
+name = "windagent-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-audit.workspace = true
+windagent-clock.workspace = true
+windagent-desktop-api = { path = "../../../services/desktop/api" }
+windagent-disk.workspace = true
+windagent-exec.workspace = true
+windagent-extension-api = { path = "../../extension/api" }
+windagent-gateway-api = { path = "../../../services/gateway/api" }
+windagent-memory-api = { path = "../../memory/api" }
+windagent-net.workspace = true
+windagent-platform.workspace = true
+windagent-policy-api = { path = "../../policy/api" }
+windagent-redaction.workspace = true
+windagent-run-api = { path = "../../run/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-types.workspace = true
+windagent-workspace-api = { path = "../../workspace/api" }
+futures-util.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+windagent-agent-external.workspace = true
+windagent-agent-testkit.workspace = true
+windagent-browser.workspace = true
+windagent-code-api.workspace = true
+windagent-gateway.workspace = true
+windagent-memory.workspace = true
+windagent-policy.workspace = true
+windagent-session-store.workspace = true
+windagent-skill.workspace = true
+windagent-tools-gui.workspace = true
+windagent-tools-verify.workspace = true
+windagent-tools-web.workspace = true
+windagent-toolset.workspace = true
+windagent-workspace.workspace = true
+axum.workspace = true
+lsp-types.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+sha2.workspace = true
+tempfile.workspace = true

@@ -172,7 +172,7 @@ fn registry_fixture_parsing_drops_shell_strings_and_invalid_entries() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("fakebin.cmd"), "@echo off\r\n").expect("fake shim");
     let config = registry_agent_config(&agents[0]).expect("binary config");
-    let launch = windagent_agent::external::resolve_acp_command_in(
+    let launch = windagent_agent_external::resolve_acp_command_in(
         &config,
         dir.path(),
         &[dir.path().to_path_buf()],
@@ -205,7 +205,7 @@ fn registry_fixture_parsing_drops_shell_strings_and_invalid_entries() {
     ] {
         std::fs::write(dir.path().join(runner), "@echo off\r\n").expect("fake runner");
         let config = registry_agent_config(agent).expect("package config");
-        let launch = windagent_agent::external::resolve_acp_command_in(
+        let launch = windagent_agent_external::resolve_acp_command_in(
             &config,
             dir.path(),
             &[dir.path().to_path_buf()],

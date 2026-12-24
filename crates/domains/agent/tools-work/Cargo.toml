@@ -1,0 +1,19 @@
+[package]
+name = "windagent-tools-work"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-extension-api = { path = "../../extension/api" }
+windagent-memory-api = { path = "../../memory/api" }
+windagent-policy-api = { path = "../../policy/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-types.workspace = true
+futures-util.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

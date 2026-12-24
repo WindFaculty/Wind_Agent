@@ -350,7 +350,7 @@ fn orchestration_run(
         .map(|run| run.id.0.into())
 }
 
-fn v3_error(error: windagent_agent::SessionError) -> windagent_api_v4::error::ApiError {
+fn v3_error(error: windagent_agent_api::error::SessionError) -> windagent_api_v4::error::ApiError {
     error::from_code(error.code())
 }
 

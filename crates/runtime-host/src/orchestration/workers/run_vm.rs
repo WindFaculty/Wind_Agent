@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use windagent_agent::TurnOutcome;
+use windagent_agent::turn::TurnOutcome;
 use windagent_agent_api::guest_worker::GuestWorkerBindParams;
 use windagent_types::{SafeU64, TurnId};
 

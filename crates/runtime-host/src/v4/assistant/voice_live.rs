@@ -386,7 +386,7 @@ impl Conversation {
             }
             p::SessionUpdate::ItemCompleted { item_id, kind } => {
                 if self.pending_turn.is_some()
-                    && kind == windagent_agent::item::KIND_AGENT_MESSAGE
+                    && kind == windagent_agent_api::item::KIND_AGENT_MESSAGE
                     && let Some(text) = self.reply_chunks.remove(item_id.as_str())
                     && !text.trim().is_empty()
                 {

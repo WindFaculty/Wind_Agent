@@ -6,11 +6,26 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-code-api.workspace = true
+windagent-company-api = { path = "../../company/api" }
+windagent-desktop-api = { path = "../../../services/desktop/api" }
+windagent-disk.workspace = true
+windagent-extension-api = { path = "../../extension/api" }
+windagent-gateway-api = { path = "../../../services/gateway/api" }
+windagent-memory-api = { path = "../../memory/api" }
+windagent-orchestration-api = { path = "../../orchestration/api" }
+windagent-policy-api = { path = "../../policy/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-text.workspace = true
+windagent-types.workspace = true
+windagent-workspace-api = { path = "../../workspace/api" }
+futures-util.workspace = true
+lsp-types.workspace = true
+percent-encoding.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-windagent-extension-api = { path = "../../extension/api" }
-windagent-gateway-api = { path = "../../../services/gateway/api" }
-windagent-session-api = { path = "../../session/api" }
-windagent-types = { path = "../../../foundation/types" }
-windagent-workspace-api = { path = "../../workspace/api" }
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+uuid.workspace = true

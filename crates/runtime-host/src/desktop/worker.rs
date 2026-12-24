@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::tools::desktop::{
-    DesktopActParams, DesktopCall, DesktopOperation, DesktopService, OBSERVE_BYTES,
-};
 use windagent_desktop_control as dc;
 use windagent_desktop_control::{AxSnapshot, ElementInfo, WindowInfo};
 use windagent_policy::Action;
+use windagent_tools_gui::desktop::{
+    DesktopActParams, DesktopCall, DesktopOperation, DesktopService, OBSERVE_BYTES,
+};
 use windagent_types::SessionId;
 
 use windagent_assistant::decide::DecisionEngine;

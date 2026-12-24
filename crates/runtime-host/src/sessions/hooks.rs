@@ -6,9 +6,10 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{
+use windagent_agent::session::Session;
+use windagent_agent_api::hooks::{
     AfterToolEffect, AfterToolHookInput, BeforeToolDecision, BeforeToolHookInput,
-    HookLifecycleOutcome, InterruptHookInput, Session, SessionEndHookInput, SessionStartHookInput,
+    HookLifecycleOutcome, InterruptHookInput, SessionEndHookInput, SessionStartHookInput,
     StopHookInput, ToolHookRunner, UserPromptHookInput,
 };
 use windagent_extension::Extension;

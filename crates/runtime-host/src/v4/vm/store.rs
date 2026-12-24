@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use windagent_agent::plan::write_atomic;
+use windagent_agent_context::plan::write_atomic;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
 use windagent_vm::winproc;

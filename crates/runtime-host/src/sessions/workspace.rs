@@ -10,7 +10,7 @@ use std::{
 };
 
 use tokio::task::JoinHandle;
-use windagent_agent::wire::WireCode as _;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_disk::{ProfileRoot, ensure_workspace_gitignore};
 use windagent_types::{ChangeSetId, ErrorCode, TurnId};
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};

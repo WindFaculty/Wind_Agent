@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use windagent_agent::{SafetyGuard, SafetyOutcome, Session};
+use windagent_agent::session::Session;
+use windagent_agent::session::permission::{SafetyGuard, SafetyOutcome};
 use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_gateway::Gateway;
 use windagent_gateway::safety::{
@@ -530,7 +531,8 @@ mod tests {
             Json, Router,
             routing::{get, post},
         };
-        use windagent_agent::{MemorySink, MemoryWorkspaceSink, SessionParams};
+        use windagent_agent::session::SessionParams;
+        use windagent_agent_api::sink::{MemorySink, MemoryWorkspaceSink};
         use windagent_disk::ProfileRoot;
         use windagent_session_api::ContentBlock;
         use windagent_session_api::log::SessionKind;

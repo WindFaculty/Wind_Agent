@@ -10,6 +10,13 @@ publish.workspace = true
 g2-test-directives = []
 
 [dependencies]
+windagent-agent-context.workspace = true
+windagent-agent-external.workspace = true
+windagent-exec.workspace = true
+windagent-tools-gui.workspace = true
+windagent-tools-verify.workspace = true
+windagent-tools-web.workspace = true
+windagent-toolset.workspace = true
 windagent-clock.workspace = true
 windagent-db.workspace = true
 windagent-memory.workspace = true
@@ -91,11 +98,11 @@ windagent-vm-api = { path = "../services/vm/api" }
 windagent-workspace-api = { path = "../domains/workspace/api" }
 
 [dev-dependencies]
-toml.workspace = true
 windagent-testkit.workspace = true
+toml.workspace = true
 # Enables the test-only directives (and the debug notification producer) for
 # this crate's own tests only; `cargo build`/release never activates it.
-windagent-guest-runtime = { path = "../guest-runtime" }
+windagent-guest-runtime = { path = "../apps/guest-runtime" }
 windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
 tokio-tungstenite.workspace = true
 

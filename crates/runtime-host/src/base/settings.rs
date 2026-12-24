@@ -39,7 +39,7 @@ pub fn default_settings() -> HostSettings {
         enabled_paid_models: Vec::new(),
         default_model: None,
         summary_model: None,
-        max_steps: SafeU64::new(windagent_agent::DEFAULT_MAX_STEPS as u64),
+        max_steps: SafeU64::new(windagent_agent::session::DEFAULT_MAX_STEPS as u64),
         command_timeout_s: SafeU64::new(120),
         deny_path_globs: Vec::new(),
         deny_command_prefixes: Vec::new(),

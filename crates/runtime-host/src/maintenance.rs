@@ -4,15 +4,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use windagent_agent::tool_registry::BuiltinTools as _;
+use windagent_toolset::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};
-use windagent_agent::tool_api::ToolProfile;
-use windagent_agent::{
-    BackgroundGuard, BackgroundOptions, BackgroundVerdict, NoopWorkspaceSink, Session,
-    SessionParams, ToolRegistry,
-};
+use windagent_agent::session::permission::{BackgroundGuard, BackgroundOptions, BackgroundVerdict};
+use windagent_agent::session::{Session, SessionParams};
+use windagent_agent_api::sink::NoopWorkspaceSink;
+use windagent_agent_api::tool::ToolProfile;
+use windagent_agent_api::tool::ToolRegistry;
 use windagent_clock::now_ms;
 use windagent_policy::Decision;
 use windagent_session_api::log::SessionKind;

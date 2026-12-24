@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use std::{collections::BTreeMap, fs, path::Path};
-use windagent_agent::permission::{AutoRoute, auto_route};
+use windagent_agent::session::permission::{AutoRoute, auto_route};
 use windagent_desktop_api::BrowserTargetFacts;
 use windagent_disk::ProfileRoot;
 use windagent_gateway::SqliteBudgetLedger;

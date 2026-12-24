@@ -19,8 +19,8 @@ use std::{
 };
 
 use futures_util::future::BoxFuture;
-use windagent_agent::Session;
-use windagent_agent::wire::WireCode as _;
+use windagent_agent::session::Session;
+use windagent_agent_api::wire::WireCode as _;
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::{Workspace, WorkspaceRegistry};
@@ -37,13 +37,13 @@ pub use session::{HostUpdateSink, SessionActor};
 pub use workspace::{ExclusiveHolderGuard, WorkspaceActor, commit_user_changeset};
 
 /// The rules, skills and memory every session works with.
-pub(crate) fn services() -> windagent_agent::SessionServices {
-    windagent_agent::SessionServices {
+pub(crate) fn services() -> windagent_agent_api::SessionServices {
+    windagent_agent_api::SessionServices {
         policy: Arc::new(windagent_policy::BuiltinPolicy),
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
         logs: Arc::new(windagent_session_store::LogFiles),
-        tools: Arc::new(windagent_agent::tool_registry::Builtin),
+        tools: Arc::new(windagent_toolset::Builtin),
     }
 }
 

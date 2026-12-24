@@ -2,7 +2,7 @@
 //! every action it approves (DES-ORCH-020).
 
 use serde_json::{Value, json};
-use windagent_agent::Session;
+use windagent_agent::session::Session;
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};

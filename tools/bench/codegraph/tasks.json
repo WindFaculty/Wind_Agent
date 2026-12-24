@@ -196,7 +196,7 @@
   "question": "Khi `SessionActor::close_session` đóng một phiên, method nào của `Session` được nó gọi trực tiếp để đóng phần lưu trữ, và method nào của `BatchWriter` (crate store) được method đó gọi? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/agent/src/session/mod.rs#Session.close_without_hook",
-   "crates/domains/session/store/src/eventlog.rs#BatchWriter.close"
+   "crates/store/src/eventlog.rs#BatchWriter.close"
   ]
  },
  {
@@ -226,7 +226,7 @@
   "question": "Từ `HostState::ensure_session`, chỉ mục phiên được mở qua method nào của `IndexHandle`, và method đó gọi hàm nào của `IndexReader`? Trả lời bằng danh sách hàm, mỗi hàm dạng `đường/dẫn/tệp#Owner.tên` (hàm tự do hoặc hàm TypeScript: `đường/dẫn/tệp#tên`).",
   "answer": [
    "crates/runtime-host/src/state.rs#IndexHandle.reader",
-   "crates/domains/session/store/src/index.rs#IndexReader.open"
+   "crates/store/src/index.rs#IndexReader.open"
   ]
  },
  {
