@@ -768,7 +768,7 @@ async fn watch_execs(bridge: &Bridge) {
         }
         let execs = bridge.state.vm.list_execs_all(&id).await;
         let mut current = HashMap::new();
-        for exec in execs {
+        for exec in execs.into_iter().filter(typed_by_agent) {
             let info = convert::exec(&id, exec);
             current.insert(info.exec_id.0.clone(), info.clone());
             record_command(&bridge.vm, &id, &info);
@@ -802,6 +802,12 @@ async fn watch_execs(bridge: &Bridge) {
                 .publish::<q::VmTopic>(Some(&id), &q::VmEvent::ExecUpdated(info));
         }
     }
+}
+
+/// Lời gọi của công cụ màn hình có dòng riêng trong nhật ký, không phải lệnh
+/// để người dùng đọc.
+pub(super) fn typed_by_agent(exec: &windagent_protocol::v3::VmExecInfo) -> bool {
+    !windagent_agent::tools::gui::is_driver_command(&exec.command)
 }
 
 fn record_command(vm: &Vm, vm_id: &str, info: &q::VmExec) {

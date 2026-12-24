@@ -23,6 +23,7 @@ pub fn register(router: &mut Router<Bridge>) {
             items: result
                 .execs
                 .into_iter()
+                .filter(super::typed_by_agent)
                 .map(|exec| convert::exec(&vm_id, exec))
                 .collect(),
             watermark,

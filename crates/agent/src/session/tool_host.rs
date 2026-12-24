@@ -16,12 +16,13 @@ use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace_api::ChangeSource;
 
 use crate::error::SessionError;
+use crate::gui_screen::GuiScreen;
 use crate::item::Item;
 use crate::plan::ProposedPlanRecord;
 use crate::session::Session;
 use crate::tool_api::session::{
-    ApprovalGate, ApproveOutcome, CommandHost, OrchestrationHost, SessionHistory, SessionRecorder,
-    SubagentHost, ToolServices, ToolSession,
+    ApprovalGate, ApproveOutcome, CommandHost, GuiRecorder, OrchestrationHost, SessionHistory,
+    SessionRecorder, SubagentHost, ToolServices, ToolSession,
 };
 use crate::tool_api::subagent::SubagentService;
 
@@ -244,6 +245,14 @@ impl ToolServices for Session {
 
     fn gui_input_blocked(&self) -> Option<String> {
         Session::gui_input_blocked(self)
+    }
+
+    fn gui_screen(&self) -> &std::sync::Mutex<GuiScreen> {
+        &self.gui_screen
+    }
+
+    fn gui_recorder(&self) -> Option<Arc<dyn GuiRecorder>> {
+        self.gui_recorder.get().cloned()
     }
 
     fn company_review_service(

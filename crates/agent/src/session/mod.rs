@@ -406,6 +406,8 @@ pub struct Session {
     /// Cấu hình GUI do host đẩy vào guest-runtime (`session/set_gui`):
     /// màn hình X (`:N`) và socket cua-driver của phiên.
     gui_driver: Mutex<Option<(String, String)>>,
+    pub(super) gui_screen: Mutex<crate::gui_screen::GuiScreen>,
+    pub(super) gui_recorder: std::sync::OnceLock<Arc<dyn crate::tool_api::session::GuiRecorder>>,
     turn_checkpoint: Mutex<TurnCheckpointState>,
     checkpoint_shutdown: CancellationToken,
     context_window: AtomicU64,
@@ -564,6 +566,8 @@ impl Session {
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
             gui_driver: Mutex::new(None),
+            gui_screen: Mutex::default(),
+            gui_recorder: std::sync::OnceLock::new(),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(context_window),
@@ -874,6 +878,8 @@ impl Session {
             vm_exec: Mutex::new(None),
             gui_input_blocked: Mutex::new(Arc::new(Mutex::new(None))),
             gui_driver: Mutex::new(None),
+            gui_screen: Mutex::default(),
+            gui_recorder: std::sync::OnceLock::new(),
             turn_checkpoint: Mutex::new(TurnCheckpointState::default()),
             checkpoint_shutdown: CancellationToken::new(),
             context_window: AtomicU64::new(crate::context::DEFAULT_CONTEXT_WINDOW),
@@ -2934,6 +2940,11 @@ impl Session {
         *flag
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = reason;
+    }
+
+    /// Nơi nhận nhật ký thao tác GUI; đặt một lần khi mở phiên.
+    pub fn set_gui_recorder(&self, recorder: Arc<dyn crate::tool_api::session::GuiRecorder>) {
+        let _ = self.gui_recorder.set(recorder);
     }
 
     /// Đặt cấu hình GUI (màn hình X, socket cua-driver) cho công cụ GUI chạy

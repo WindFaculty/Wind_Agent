@@ -10,6 +10,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_agent_api::guest::decode_base64;
+use windagent_agent_api::{GuiAction, GuiStep};
 use windagent_redaction::redact_secrets;
 use windagent_store::{AuditKind, AuditRecord, AuditSink, ObjectStore, Sha256Hex};
 use windagent_vm_activity::{ActivityStore, FrameStore, Kind, NewActivity};
@@ -105,6 +107,48 @@ pub fn host_command(record: &AuditRecord, worker: Option<String>) -> Option<NewA
         exec_id: None,
         exit_code,
     })
+}
+
+/// Ghi một thao tác màn hình kèm ảnh chụp ngay sau đó. Chặn trên SQLite.
+pub fn record_step(store: &ActivityStore, vm_id: &str, step: GuiStep, worker: Option<String>) {
+    let frame = step
+        .screen_png_b64
+        .as_deref()
+        .and_then(|text| decode_base64(text).ok());
+    let new = NewActivity {
+        at_ms: step.at_ms.get(),
+        kind: match step.action {
+            GuiAction::Click => Kind::Click,
+            GuiAction::DoubleClick => Kind::DoubleClick,
+            GuiAction::RightClick => Kind::RightClick,
+            GuiAction::TypeText => Kind::Type {
+                secret: step.secret,
+            },
+            GuiAction::PressKey => Kind::PressKey,
+            GuiAction::Hotkey => Kind::Hotkey,
+            GuiAction::Scroll => Kind::Scroll,
+            GuiAction::SetValue => Kind::SetValue {
+                secret: step.secret,
+            },
+            GuiAction::LaunchApp => Kind::LaunchApp,
+            GuiAction::BringToFront => Kind::FocusWindow,
+        },
+        session_id: step.session_id.as_str().to_owned(),
+        worker,
+        summary: redact_secrets(&step.summary).0,
+        text: step.text.map(|text| redact_secrets(&text).0),
+        x: step.x,
+        y: step.y,
+        screen_width: step.screen_width,
+        screen_height: step.screen_height,
+        ok: Some(step.ok),
+        tool_call_id: Some(step.tool_call_id.as_str().to_owned()),
+        exec_id: None,
+        exit_code: None,
+    };
+    if let Err(error) = store.add(vm_id, new, frame.as_deref()) {
+        eprintln!("windagent-runtime-host: thao tác màn hình: {error}");
+    }
 }
 
 /// Nghe audit và ghi mọi lệnh chạy trên host vào [`ActivityStore`] của máy

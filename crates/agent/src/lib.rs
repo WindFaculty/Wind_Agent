@@ -17,6 +17,7 @@ pub mod context_policy;
 pub mod error;
 pub mod exec;
 pub mod external;
+pub mod gui_screen;
 pub mod hooks;
 pub mod item;
 pub mod loop_;
