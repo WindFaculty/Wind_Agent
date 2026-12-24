@@ -260,7 +260,7 @@ pub(crate) async fn stream(
 mod tests {
     use super::*;
     use crate::translate::{DecodeContext, responses::decode_request};
-    use windagent_protocol::v3::{CallId, ModelId, ModelRef, ProviderId};
+    use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
     fn request() -> ModelRequest {
         let context = DecodeContext {

@@ -24,7 +24,7 @@ use windagent_protocol::v3::{
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, session};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 /// Longer texts are cut: the row is a pointer, not the thing itself.
 const MAX_TEXT: usize = 300;

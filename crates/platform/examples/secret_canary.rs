@@ -22,7 +22,7 @@ use std::{
 };
 
 use windagent_platform::cred;
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 const PROVIDERS: [&str; 4] = ["nvidia", "openrouter", "gemini", "exa"];
 const DUMMY_SECRET: &str = "windagent-m1-dummy-key";

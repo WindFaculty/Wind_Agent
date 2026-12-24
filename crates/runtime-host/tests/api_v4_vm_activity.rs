@@ -10,7 +10,7 @@ use common::v4::Client;
 use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 use windagent_protocol::v3::{OrchestrationSettings, SafeU64, SessionExecution};
-use windagent_runtime_host::state::default_settings;
+use windagent_runtime_host::base::settings::default_settings;
 
 fn write_open_catalog(profile: &ProfileFixture, providers: &[(&str, u16)]) {
     let provider_entries: Vec<Value> = providers

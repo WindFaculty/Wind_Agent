@@ -49,10 +49,10 @@ use futures_util::{Stream, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::redaction::register_secret;
-use windagent_protocol::v3::{
-    CallId, ModelRef, SearchCitation, SessionId, TurnId, WebSearchSettings,
-};
+use windagent_agent_api::WebSearchSettings;
+use windagent_redaction::register_secret;
+use windagent_session_api::SearchCitation;
+use windagent_types::{CallId, ModelRef, SessionId, TurnId};
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
@@ -2212,7 +2212,7 @@ fn gateway_error_response(protocol: ErrorProtocol, error: &GatewayError) -> Resp
 }
 
 fn protocol_error_response(protocol: ErrorProtocol, status: StatusCode, message: &str) -> Response {
-    let (clean, _) = windagent_protocol::redaction::redact_secrets(message);
+    let (clean, _) = windagent_redaction::redact_secrets(message);
     let error = match status {
         StatusCode::UNAUTHORIZED => GatewayError::Auth,
         _ => GatewayError::Client {

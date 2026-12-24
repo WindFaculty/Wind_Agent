@@ -15,7 +15,8 @@ use std::{
 };
 
 use tokio::task::futures::TaskLocalFuture;
-use windagent_protocol::v3::{GraphTraceSpan, GraphTraceSummary, SafeU64};
+use windagent_code_api::{GraphTraceSpan, GraphTraceSummary};
+use windagent_types::SafeU64;
 
 pub const MAX_TRACES: usize = 50;
 pub const MAX_SPANS_PER_TRACE: usize = 2_000;

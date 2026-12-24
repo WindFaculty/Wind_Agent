@@ -21,10 +21,8 @@ pub use recover::{
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, FileChangeStatus, HunkId, SessionId, ToolCallId, TurnId,
-    VersionToken, WorkspaceId,
-};
+use windagent_types::{ChangeSetId, HunkId, SessionId, ToolCallId, TurnId, WorkspaceId};
+use windagent_workspace_api::{ChangeSource, FileChangeStatus, VersionToken};
 
 use crate::util::first16;
 use crate::util::sha256_hex;

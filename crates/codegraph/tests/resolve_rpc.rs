@@ -1,10 +1,10 @@
 mod common;
 
 use common::*;
-use windagent_codegraph::facts::*;
-use windagent_protocol::v3::{
+use windagent_code_api::{
     GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage, GraphSymbolKind,
 };
+use windagent_codegraph::facts::*;
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 const TS: GraphLanguage = GraphLanguage::Typescript;

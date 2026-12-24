@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::wire::WireCode as _;
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{

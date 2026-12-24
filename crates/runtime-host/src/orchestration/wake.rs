@@ -310,11 +310,7 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
             // acknowledgement before the new turn starts producing mail.
             flush_orch_updates(state).await;
             actor.index_now().await;
-            crate::rpc::handlers::session::spawn_turn(
-                Arc::clone(state),
-                Arc::clone(&actor),
-                turn_id,
-            );
+            crate::state::spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id);
             Ok(())
         }
         Err(error) => {

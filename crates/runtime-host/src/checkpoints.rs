@@ -22,7 +22,7 @@ use windagent_protocol::v3::{
 use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, now_ms};
 use windagent_workspace::Workspace;
 
-use crate::state::HostLog;
+use crate::base::log::HostLog;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1519,7 +1519,8 @@ impl CheckpointManager {
 
 /// Bridges `Session` turn lifecycle hooks to [`CheckpointManager`].
 pub struct HostCheckpointService {
-    pub state: std::sync::Weak<crate::state::HostState>,
+    pub state: std::sync::Weak<crate::base::Base>,
+    pub manager: Arc<CheckpointManager>,
     pub workspace: Arc<Workspace>,
 }
 
@@ -1536,8 +1537,8 @@ impl CheckpointService for HostCheckpointService {
                 return Ok(None);
             };
             let settings = state.settings_snapshot().checkpoints.unwrap_or_default();
-            match state
-                .checkpoints
+            match self
+                .manager
                 .capture_cancellable(
                     &self.workspace,
                     session_id,
@@ -1582,8 +1583,8 @@ impl CheckpointService for HostCheckpointService {
                 return Ok(None);
             };
             let settings = state.settings_snapshot().checkpoints.unwrap_or_default();
-            match state
-                .checkpoints
+            match self
+                .manager
                 .capture_cancellable(
                     &self.workspace,
                     session_id,

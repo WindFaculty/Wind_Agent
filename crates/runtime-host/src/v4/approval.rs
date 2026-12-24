@@ -18,7 +18,7 @@ use windagent_protocol::v3::{
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, notification, session, turn};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 /// Answered approvals that stay in the list. They are not kept over a restart.
 const MAX_ANSWERED: usize = 500;

@@ -34,13 +34,13 @@ use windagent_protocol::v3::{self, OrchDispatchId, OrchRunId, SafeU64 as V3SafeU
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
+use crate::base::notify::HostEvent;
 use crate::orchestration::control::{self, ReassignWorkerInput};
 use crate::orchestration::lifecycle::LifecycleError;
 use crate::orchestration::orch_view::{
     self, OrchRunViewState, OrchWorkerPlace, OrchWorkerViewState, SessionFacts,
 };
 use crate::orchestration::worker_log;
-use crate::rpc::HostEvent;
 
 /// State of the namespace: last published forms (to send only changes) and the
 /// per-session facts cache. Lives in the bridge, never in a static.

@@ -48,6 +48,7 @@ use windagent_vm::{
 };
 
 use crate::actors::SessionActor;
+use crate::base::Base;
 use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::state::HostState;
 #[cfg(test)]
@@ -3335,7 +3336,7 @@ impl VmService {
 
     /// Đồng bộ cuối lượt: `/tmp/work` → `work\` để host có diff mới nhất
     /// cho `vm/status`/`vm/import`.
-    pub async fn sync_turn_end(&self, _state: &Arc<HostState>, actor: &Arc<SessionActor>) {
+    pub async fn sync_turn_end(&self, _state: &Base, actor: &Arc<SessionActor>) {
         if actor.session.vm_exec().is_none() {
             return;
         }

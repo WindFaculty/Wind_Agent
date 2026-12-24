@@ -14,7 +14,8 @@ use chromiumoxide::page::Page;
 use futures_util::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{BrowserRunState, BrowserUpdate, ContentRef};
+use windagent_desktop_api::{BrowserRunState, BrowserUpdate};
+use windagent_types::ContentRef;
 
 use crate::manager::{BrowserUpdateSink, RunHandle};
 

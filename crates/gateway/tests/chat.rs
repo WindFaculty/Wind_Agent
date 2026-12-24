@@ -177,7 +177,7 @@ async fn error_scenarios_classify_to_expected_gateway_classes() {
                 .expect("catalog entry");
             assert_eq!(
                 entry.health.as_ref().map(|health| health.state),
-                Some(windagent_protocol::v3::HealthState::Degraded),
+                Some(windagent_gateway_api::HealthState::Degraded),
                 "{scenario}: empty/invalid 200 must not count as a breaker success"
             );
         }
@@ -258,7 +258,7 @@ async fn three_overloaded_attempts_fail_with_exactly_three_requests() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].error,
-        Some(windagent_protocol::v3::ErrorCode::ProviderOverloaded)
+        Some(windagent_gateway_api::CallFailure::ProviderOverloaded)
     );
 }
 
@@ -288,7 +288,7 @@ async fn a_stall_before_the_first_byte_retries_once_then_succeeds() {
     assert_eq!(attempts.len(), 1);
     assert_eq!(
         attempts[0].error,
-        Some(windagent_protocol::v3::ErrorCode::Timeout)
+        Some(windagent_gateway_api::CallFailure::Timeout)
     );
     let records = fixture.usage.records();
     assert_eq!(records.len(), 1);
@@ -466,7 +466,7 @@ async fn retry_budget_recovers_after_six_consecutive_overloaded_responses() {
         .expect("catalog entry");
     assert_eq!(
         entry.health.as_ref().map(|health| health.state),
-        Some(windagent_protocol::v3::HealthState::Healthy),
+        Some(windagent_gateway_api::HealthState::Healthy),
         "successful half-open probe must close the breaker"
     );
 }
@@ -495,7 +495,7 @@ async fn retry_budget_exhausted_returns_original_error_class() {
     assert_eq!(fixture.usage.records().len(), 1);
     assert_eq!(
         fixture.usage.records()[0].error,
-        Some(windagent_protocol::v3::ErrorCode::ProviderOverloaded)
+        Some(windagent_gateway_api::CallFailure::ProviderOverloaded)
     );
 }
 

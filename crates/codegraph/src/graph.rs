@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
+use windagent_code_api::{
     GraphBoundary, GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage,
     GraphLanguageStats, GraphSymbolKind,
 };

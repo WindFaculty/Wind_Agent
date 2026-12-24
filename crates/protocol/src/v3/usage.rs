@@ -6,22 +6,13 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+pub use windagent_extension_api::AgentInfo;
+pub use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, UsageGroup, UsageGroupBy};
 
 pub const USAGE_SUMMARY: &str = "usage/summary";
 pub const USAGE_CALLS: &str = "usage/calls";
 pub const AGENTS_LIST: &str = "agents/list";
 pub const BLOB_READ: &str = "blob/read";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ApiCallSource {
-    #[default]
-    Internal,
-    ExternalAgent,
-    Probe,
-    Catalog,
-    System,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -46,107 +37,10 @@ pub struct UsageCallsParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ApiCallLogEntry {
-    pub call_id: CallId,
-    pub provider_id: ProviderId,
-    pub model_id: ModelId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub protocol: Option<Protocol>,
-    pub source: ApiCallSource,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub session_id: Option<SessionId>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub turn_id: Option<TurnId>,
-    pub started_ms: SafeU64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub ended_ms: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub duration_ms: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub first_byte_ms: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub input_tokens: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub output_tokens: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub reasoning_tokens: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub cache_tokens: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub cost_usd: Option<String>,
-    pub ok: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub error_code: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct UsageCallsResult {
     pub calls: Vec<ApiCallLogEntry>,
     pub total: SafeU64,
     pub error_count: SafeU64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum UsageGroupBy {
-    Day,
-    Provider,
-    Model,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -159,24 +53,6 @@ pub struct UsageSummaryParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UsageGroup {
-    pub key: String,
-    pub input_tokens: SafeU64,
-    pub output_tokens: SafeU64,
-    pub reasoning_tokens: SafeU64,
-    pub cache_tokens: SafeU64,
-    pub calls: SafeU64,
-    /// Decimal string; absent until cost accounting lands.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub cost_usd: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct UsageSummaryResult {
     pub groups: Vec<UsageGroup>,
 }
@@ -184,20 +60,6 @@ pub struct UsageSummaryResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentsListParams {}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AgentInfo {
-    pub name: String,
-    pub command: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub version: Option<String>,
-    pub enabled: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

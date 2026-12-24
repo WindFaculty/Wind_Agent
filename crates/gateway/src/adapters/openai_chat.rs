@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use reqwest::Client;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::Protocol;
+use windagent_gateway_api::Protocol;
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;

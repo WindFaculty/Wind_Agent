@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::time::{Duration, SystemTime};
 
-use windagent_protocol::v3::SessionId;
+use windagent_types::SessionId;
 
 use crate::Result;
 

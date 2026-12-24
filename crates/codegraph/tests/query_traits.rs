@@ -1,11 +1,11 @@
 mod common;
 
 use common::*;
+use windagent_code_api::*;
 use windagent_codegraph::facts::*;
 use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::query;
 use windagent_codegraph::semantic::{SemanticFile, SemanticIndex, Target};
-use windagent_protocol::v3::*;
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 

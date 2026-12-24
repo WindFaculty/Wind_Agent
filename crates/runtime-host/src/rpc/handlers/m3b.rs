@@ -7,6 +7,7 @@
 //! H0 stub defaults until phase H3. `background/set_enabled` flips only
 //! `HostSettings.background.enabled`.
 
+use crate::models::validate_model;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use windagent_protocol::v3::{
     WorktreeCleanupPreviewParams, WorktreeListParams,
 };
 
-use super::{HandlerResult, HostContext, parse, to_value, validate_model};
+use super::{HandlerResult, HostContext, parse, to_value};
 use crate::orchestration::approvals;
 use crate::orchestration::events::flush_orch_updates;
 use crate::rpc::Router;
@@ -173,7 +174,7 @@ async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .acp
             .ensure_declaration_pins(&mut next_settings, &schedule.delegate_agents)
         {
-            crate::state::save_settings(&state.profile_root, &next_settings)
+            crate::base::settings::save_settings(&state.profile_root, &next_settings)
                 .map_err(|_| ErrorCode::Internal)?;
             if let Ok(mut slot) = state.settings.write() {
                 *slot = next_settings;
@@ -722,8 +723,9 @@ async fn background_set_enabled(ctx: Arc<HostContext>, params: Value) -> Handler
         .background
         .get_or_insert_with(Default::default)
         .enabled = params.enabled;
-    crate::state::validate_settings(&next_settings).map_err(|_| ErrorCode::InvalidParams)?;
-    crate::state::save_settings(&state.profile_root, &next_settings)
+    crate::settings_check::validate_settings(&next_settings)
+        .map_err(|_| ErrorCode::InvalidParams)?;
+    crate::base::settings::save_settings(&state.profile_root, &next_settings)
         .map_err(|_| ErrorCode::Internal)?;
     if let Ok(mut slot) = state.settings.write() {
         *slot = next_settings;

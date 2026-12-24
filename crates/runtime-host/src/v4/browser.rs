@@ -11,7 +11,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 /// Titles of browser runs, kept from their updates so a status snapshot and an
 /// event describe a run the same way. Updated only together with the event.

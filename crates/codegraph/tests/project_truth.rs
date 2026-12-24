@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use windagent_code_api::{GraphBoundary, GraphEdgeStatus, GraphLanguage};
 use windagent_codegraph::{
     extract::{extract, language_of},
     facts::{Callee, FileFacts, Receiver},
@@ -14,7 +15,6 @@ use windagent_codegraph::{
     resolve::build_project,
     semantic::decode_scip,
 };
-use windagent_protocol::v3::{GraphBoundary, GraphEdgeStatus, GraphLanguage};
 
 fn load(root: &Path) -> (Vec<Arc<FileFacts>>, Vec<Arc<ManifestFacts>>) {
     let listed = std::process::Command::new("git")
@@ -429,7 +429,7 @@ fn project_sample_resolved_edges() {
     let graph = build_project(files, &manifests, None);
     let mut rows: Vec<(String, String, String, String, String, String, String)> = Vec::new();
     for edge in &graph.edges {
-        if edge.kind != windagent_protocol::v3::GraphEdgeKind::Call
+        if edge.kind != windagent_code_api::GraphEdgeKind::Call
             || edge.status != GraphEdgeStatus::Resolved
         {
             continue;

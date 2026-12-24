@@ -28,7 +28,7 @@ use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 /// The note store of a host; one file of the profile. A change is published
 /// while the store is locked, so events leave in the order of the writes.

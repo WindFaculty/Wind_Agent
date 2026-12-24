@@ -18,11 +18,11 @@ use chromiumoxide::page::Page;
 use futures_util::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use windagent_desktop_api::BrowserStatusResult;
+use windagent_desktop_api::{BrowserRunInfo, BrowserRunState, BrowserUpdate};
 use windagent_platform::job::Job;
 use windagent_policy::BrowserTargetFacts;
-use windagent_protocol::v3::{
-    BrowserRunInfo, BrowserRunState, BrowserStatusResult, BrowserUpdate, SessionId,
-};
+use windagent_types::SessionId;
 
 use crate::actions::{self, ACTION_TIMEOUT, ScrollInfo};
 use crate::activity::{self, Activity, ReadyInfo, SettleReport};

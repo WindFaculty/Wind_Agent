@@ -15,7 +15,7 @@ use windagent_voice_call::{Action, Call, CallMachine, Outcome, State, Target};
 
 use super::super::convert;
 use super::super::{Bridge, Result, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 use crate::rpc::handlers::decode_base64;
 
 use super::voice_audio::{AudioServer, TICKET_TTL};

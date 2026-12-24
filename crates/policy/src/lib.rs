@@ -41,4 +41,4 @@ pub use command::{
 pub use decision::{Decision, GitGuard, McpApprovalKey, Rules, evaluate, matches_submit_keyword};
 pub use net::{IpClass, classify_ip};
 pub use secret::{is_secret_file_name, is_secret_path};
-pub use token::{ApprovalToken, ApprovalTokens};
+pub use token::{ApprovalToken, ApprovalTokens, TokenError};

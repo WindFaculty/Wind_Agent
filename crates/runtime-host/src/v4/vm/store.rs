@@ -14,6 +14,7 @@ use windagent_vm::winproc;
 use windagent_vm::{VmManager, VmSpec, VmState};
 use windagent_vm_metrics::{Reading, Source};
 
+use crate::base::Base;
 use crate::state::HostState;
 
 use super::super::convert::now_ms;
@@ -375,7 +376,7 @@ pub fn disk_space(root: &Path) -> (Option<u64>, Option<u64>) {
     }
 }
 
-pub fn host_machine(state: &HostState) -> q::HostMachine {
+pub fn host_machine(state: &Base) -> q::HostMachine {
     let memory = winproc::host_memory();
     let (total, _) = disk_space(state.profile_root.root());
     q::HostMachine {

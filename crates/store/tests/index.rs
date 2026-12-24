@@ -6,13 +6,15 @@ use std::time::Duration;
 use common::{TS, WORKSPACE, session_events};
 use rusqlite::Connection;
 use tempfile::tempdir;
-use windagent_protocol::v3::{ChangeSetId, SessionId, StorageMode, UsageGroupBy, WorkspaceId};
+use windagent_gateway_api::UsageGroupBy;
 use windagent_store::ProfileRoot;
 use windagent_store::eventlog::append_batch;
 use windagent_store::index::{
     ChangeSetFileRow, ChangeSetRow, IndexReader, IndexWriter, ItemRow, SCHEMA_VERSION, SearchHit,
     SessionRow, TurnRow, UsageRow, WorkspaceInfo, needs_rebuild, rebuild,
 };
+use windagent_types::{ChangeSetId, SessionId, WorkspaceId};
+use windagent_workspace_api::StorageMode;
 
 #[derive(Debug, PartialEq)]
 struct Snapshot {
@@ -250,7 +252,7 @@ fn reader_sees_committed_batches_without_sqlite_busy() {
         let event = common::user_message(
             &session,
             seq,
-            &windagent_protocol::v3::ItemId::from(format!("i{seq}")),
+            &windagent_types::ItemId::from(format!("i{seq}")),
             "stress",
             TS + seq as i64,
         );

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_protocol::v3::{
     AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource,
@@ -26,6 +27,8 @@ use windagent_protocol::v3::{
 use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
 
 use super::{HandlerResult, HostContext, catalog_error, parse, safe, to_value};
+use crate::base::Base;
+use crate::models::Models;
 use crate::rpc::Router;
 
 /// Keys that belong to search-only backends, not model providers.
@@ -216,10 +219,7 @@ async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn provider_primary_protocol(
-    state: &crate::state::HostState,
-    provider_id: &ProviderId,
-) -> Option<Protocol> {
+fn provider_primary_protocol(state: &Models, provider_id: &ProviderId) -> Option<Protocol> {
     state
         .gateway
         .providers()
@@ -229,7 +229,7 @@ fn provider_primary_protocol(
 }
 
 async fn record_catalog_call(
-    state: &crate::state::HostState,
+    state: &Models,
     provider_id: &ProviderId,
     protocol: Option<Protocol>,
     started_ms: u64,
@@ -314,7 +314,7 @@ async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     if params.name.trim().is_empty() || params.base_url.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    if !crate::state::secure_base_url(&params.base_url) {
+    if !crate::models::secure_base_url(&params.base_url) {
         return Err(ErrorCode::InvalidParams);
     }
     let protocols = Provider::normalize_protocols(params.protocol, &params.protocols);
@@ -680,7 +680,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
                 }
             }
             state.gateway.clear_provider_quarantine(&params.provider_id);
-            crate::state::register_key(&trimmed);
+            crate::models::register_key(&trimmed);
             CredentialsPromptResult {
                 stored: true,
                 error_code: None,
@@ -712,7 +712,7 @@ async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResu
 }
 
 fn audit_credential_prompt(
-    state: &crate::state::HostState,
+    state: &Base,
     provider_id: &ProviderId,
     result: &str,
     error_code: Option<&str>,
@@ -731,11 +731,7 @@ fn audit_credential_prompt(
         .map_err(|_| ErrorCode::Internal)
 }
 
-async fn notify_credential(
-    state: &crate::state::HostState,
-    provider_id: &ProviderId,
-    has_key: bool,
-) {
+async fn notify_credential(state: &Base, provider_id: &ProviderId, has_key: bool) {
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
@@ -1082,7 +1078,7 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     let state = ctx.state();
     let _guard = state.settings_lock.lock().await;
     check_settings(state, &params.settings).await?;
-    crate::state::save_settings(&state.profile_root, &params.settings)
+    crate::base::settings::save_settings(&state.profile_root, &params.settings)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
     apply_settings(state, params.settings.clone()).await?;
     to_value(SettingsUpdateResult {
@@ -1093,10 +1089,10 @@ async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
 
 /// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
 pub(crate) async fn check_settings(
-    state: &Arc<crate::state::HostState>,
+    state: &Models,
     settings: &windagent_protocol::v3::HostSettings,
 ) -> Result<(), RpcError> {
-    crate::state::validate_settings(settings).map_err(|message| {
+    crate::settings_check::validate_settings(settings).map_err(|message| {
         let mut error = RpcError::from_code(ErrorCode::InvalidParams);
         error.message = message;
         error
@@ -1136,7 +1132,7 @@ pub(crate) async fn check_settings(
             .as_ref()
             .and_then(|value| value.upkeep.model.as_ref()),
     ) {
-        super::validate_model(state, model)
+        crate::models::validate_model(state, model)
             .await
             .map_err(RpcError::from_code)?;
     }
@@ -1149,13 +1145,13 @@ pub(crate) async fn apply_settings(
     state: &Arc<crate::state::HostState>,
     settings: windagent_protocol::v3::HostSettings,
 ) -> Result<(), RpcError> {
-    crate::state::apply_model_selection(&state.gateway, &settings);
+    crate::models::apply_model_selection(&state.gateway, &settings);
     state
         .gateway
         .configure(settings.routing.clone(), settings.budgets.clone());
     state
         .gateway
-        .configure_policy(crate::state::gateway_policy(&settings));
+        .configure_policy(crate::models::gateway_policy(&settings));
     state.gateway.configure_rate_limits(&settings.rate_limits);
     state
         .gateway

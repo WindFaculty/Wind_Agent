@@ -413,7 +413,7 @@ fn approvals_list_filters_company_approvals_by_workspace() {
 }
 
 fn write_settings_file(profile: &ProfileFixture, core: bool) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.background = Some(BackgroundSettings::default());
     settings.budgets = vec![Budget {
         id: "bg".to_string(),

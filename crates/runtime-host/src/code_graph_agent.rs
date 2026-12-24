@@ -22,7 +22,7 @@ use windagent_protocol::v3::{
 use windagent_workspace::Workspace;
 
 use crate::codegraph::{Limits, Pipeline, View, WorkspaceIndex, observed};
-use crate::rpc::handlers::uncommitted_files;
+use crate::git::uncommitted_files;
 use crate::state::HostState;
 
 /// Below the tool's own two seconds, so that giving up is remembered here.

@@ -4,7 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
-use crate::v3::notification::SessionUpdate;
+pub use windagent_session_api::{
+    ContentBlock, ModeSource, PlanExecutePlace, PlanTarget, PlanTargetKind, SessionItem,
+    SessionMode, SessionSummary, SpecTask, SpecTaskStatus,
+};
+pub use windagent_workspace_api::LineRange;
 
 pub const SESSION_NEW: &str = "session/new";
 pub const SESSION_LIST: &str = "session/list";
@@ -21,96 +25,6 @@ pub const SESSION_SET_MODE: &str = "session/set_mode";
 pub const PLAN_EXECUTE: &str = "plan/execute";
 pub const SPEC_GET: &str = "spec/get";
 pub const SPEC_UPDATE_TASK: &str = "spec/update_task";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SessionMode {
-    #[default]
-    Normal,
-    Plan,
-    Spec,
-    Autonomous,
-    Orchestrate,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModeSource {
-    User,
-    Approve,
-    Execute,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanExecutePlace {
-    Here,
-    NewSession,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlanTargetKind {
-    Plan,
-    Spec,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanTarget {
-    pub kind: PlanTargetKind,
-    pub id: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SpecTaskStatus {
-    Pending,
-    Running,
-    Done,
-    Failed,
-    Blocked,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SpecTask {
-    pub id: String,
-    pub title: String,
-    pub status: SpecTaskStatus,
-    pub blocked: bool,
-    pub depends_on: Vec<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub parent_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LineRange {
-    pub start_line: SafeU64,
-    pub end_line: SafeU64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ContentBlock {
-    Text {
-        text: String,
-    },
-    File {
-        path: String,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "optional::deserialize"
-        )]
-        range: Option<LineRange>,
-    },
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -198,40 +112,6 @@ pub struct SessionListParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SessionSummary {
-    pub session_id: SessionId,
-    pub workspace_id: WorkspaceId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub title: Option<String>,
-    pub updated_ms: SafeU64,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub last_turn_state: Option<TurnState>,
-    /// Nơi thực thi phiên (host hoặc máy ảo); vắng ở phiên cũ.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub execution: Option<super::vm::SessionExecution>,
-    /// `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub shared_vm: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct SessionListResult {
     pub sessions: Vec<SessionSummary>,
     #[serde(
@@ -240,13 +120,6 @@ pub struct SessionListResult {
         deserialize_with = "optional::deserialize"
     )]
     pub next_cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SessionItem {
-    pub seq: SafeU64,
-    pub update: SessionUpdate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

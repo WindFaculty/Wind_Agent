@@ -7,10 +7,11 @@ pub(crate) mod project;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
+use windagent_code_api::{
     GraphBoundary, GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage,
-    GraphLanguageStats, SafeU64,
+    GraphLanguageStats,
 };
+use windagent_types::SafeU64;
 
 use crate::facts::{Callee, ChannelRole, FileFacts};
 use crate::graph::{CallCheck, Edge, Graph, Node};

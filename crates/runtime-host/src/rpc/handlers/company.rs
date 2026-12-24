@@ -558,7 +558,7 @@ async fn company_orchestration_core_rollback(
     if let Some(company) = settings.company.as_mut() {
         company.orchestration_core = false;
     }
-    if crate::state::save_settings(&state.profile_root, &settings).is_err() {
+    if crate::base::settings::save_settings(&state.profile_root, &settings).is_err() {
         crate::scheduler::company_orch::clear_pending_restore(&state.profile_root);
         return Err(ErrorCode::Internal);
     }

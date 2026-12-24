@@ -385,7 +385,7 @@ fn ensure_company_columns(conn: &Connection) -> StoreResult<()> {
 /// per-day run cap. Derived from the cron module's civil conversion.
 fn utc_day_key(now_ms: i64) -> String {
     let days = now_ms.div_euclid(86_400_000);
-    let (year, month, day) = super::cron::civil_from_days(days);
+    let (year, month, day) = crate::cron::civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02}")
 }
 

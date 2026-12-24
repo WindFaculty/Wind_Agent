@@ -11,10 +11,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::broadcast;
-use windagent_protocol::v3::{TurnId, WorkspaceId};
 use windagent_store::audit::AuditLog;
 use windagent_store::cas::ObjectStore;
 use windagent_store::paths::ProfileRoot;
+use windagent_types::{TurnId, WorkspaceId};
 
 use crate::error::WorkspaceError;
 use crate::paths::{path_string, relative_under};

@@ -46,6 +46,7 @@ windagent-platform.workspace = true
 windagent-policy.workspace = true
 windagent-preview.workspace = true
 windagent-protocol.workspace = true
+windagent-redaction.workspace = true
 windagent-rpc.workspace = true
 windagent-store.workspace = true
 windagent-vm.workspace = true

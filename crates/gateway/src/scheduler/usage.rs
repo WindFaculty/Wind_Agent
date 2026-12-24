@@ -48,7 +48,7 @@ pub struct UsageRecord {
     pub reasoning_tokens: Option<u64>,
     pub cache_read_tokens: Option<u64>,
     pub cache_write_tokens: Option<u64>,
-    pub error: Option<ErrorCode>,
+    pub error: Option<CallFailure>,
     pub error_detail: Option<String>,
 }
 

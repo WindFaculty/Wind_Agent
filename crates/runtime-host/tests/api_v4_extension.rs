@@ -322,8 +322,9 @@ fn mcp_servers_hide_secrets_and_publish_events() {
 fn profile_and_workspace_hooks_are_listed_approved_and_switched() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), 1)]);
-    let mut settings = serde_json::to_value(windagent_runtime_host::state::default_settings())
-        .expect("default settings");
+    let mut settings =
+        serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
+            .expect("default settings");
     settings["hooks"] = json!({
         "profile_hooks": [{
             "event": "PreToolUse",

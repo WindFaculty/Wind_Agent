@@ -157,7 +157,7 @@ impl Inner {
         detail: impl Into<String>,
     ) {
         let raw_detail: String = detail.into();
-        let (detail, _) = windagent_protocol::redaction::redact_secrets(&raw_detail);
+        let (detail, _) = windagent_redaction::redact_secrets(&raw_detail);
         let event = DiagnosticEvent {
             ts_ms: unix_ms(),
             event_id: format!("gw.{kind}"),

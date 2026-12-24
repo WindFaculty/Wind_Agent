@@ -290,6 +290,20 @@ pub fn next_after(cron: &CronExpr, tz: &TimeZone, after_ms: i64) -> Option<i64> 
     None
 }
 
+/// Validates one cron schedule + timezone pair for settings.
+pub fn validate_schedule(expr: &str, timezone: Option<&str>, label: &str) -> Result<(), String> {
+    CronExpr::parse(expr).map_err(|error| format!("{label}.schedule không hợp lệ: {error}"))?;
+    time_zone(timezone).map_err(|error| format!("{label}.timezone không hợp lệ: {error}"))?;
+    Ok(())
+}
+
+/// Next fire time strictly after `now_ms` for a validated schedule.
+pub(crate) fn next_due_ms(expr: &str, timezone: Option<&str>, now_ms: i64) -> Option<i64> {
+    let cron = CronExpr::parse(expr).ok()?;
+    let tz = time_zone(timezone).ok()?;
+    next_after(&cron, &tz, now_ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,5 +443,22 @@ mod tests {
         // Feb 31 never fires but parses; next_after exhausts the window.
         let cron = CronExpr::parse("0 0 31 2 *").unwrap();
         assert_eq!(next_after(&cron, &utc(), NEW_YEAR_2026), None);
+    }
+
+    #[test]
+    fn validate_schedule_accepts_and_rejects_cron_and_timezone() {
+        assert!(validate_schedule("0 8-20/4 * * 1-5", None, "look_around").is_ok());
+        assert!(validate_schedule("0 3 * * *", Some("Asia/Ho_Chi_Minh"), "upkeep").is_ok());
+        assert!(validate_schedule("not a cron", None, "look_around").is_err());
+        assert!(validate_schedule("0 3 * * *", Some("Not/AZone"), "upkeep").is_err());
+    }
+
+    #[test]
+    fn next_due_is_strictly_after_now_for_valid_schedules() {
+        let now = 1_700_000_000_000i64;
+        let next = next_due_ms("0 3 * * *", None, now).expect("next fire");
+        assert!(next > now);
+        assert!(next - now <= 86_400_000 + 3_600_000);
+        assert!(next_due_ms("bad", None, now).is_none());
     }
 }

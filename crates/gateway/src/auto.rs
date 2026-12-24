@@ -18,10 +18,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use windagent_protocol::v3::{
-    DecisionBackend, DecisionBackendRef, ModelId, ModelRef, ModelTier, Protocol, ProviderId,
-    RoutingSource,
+use windagent_gateway_api::{
+    DecisionBackend, DecisionBackendRef, ModelTier, Protocol, RoutingSource,
 };
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::decision::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
 use crate::error::GatewayError;

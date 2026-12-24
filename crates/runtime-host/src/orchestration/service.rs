@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 
 use super::workers::{DESKTOP_KIND_DISABLED, browser_enabled, worker_tools};
-use crate::state::{catalog_entry, context_window_of};
+use crate::models::{catalog_entry, context_window_of};
 use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;

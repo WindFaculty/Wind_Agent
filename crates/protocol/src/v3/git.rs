@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
 use crate::v3::orch::{OrchDispatchId, OrchRunId, OrchTaskId};
+pub use windagent_scm_api::{
+    GitCiRun, GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry,
+    GitOperationKind, GitPushMode,
+};
 
 pub const GIT_STATUS: &str = "git/status";
 pub const GIT_COMMIT: &str = "git/commit";
@@ -25,70 +29,10 @@ pub const GIT_CI_FAILURES: &str = "git/ci_failures";
 pub const GIT_CI_LOG: &str = "git/ci_log";
 pub const GIT_CI_FIX_TASK: &str = "git/ci_fix_task";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GitOperationKind {
-    Merge,
-    Rebase,
-    CherryPick,
-    Revert,
-    Am,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GitConflictKind {
-    BothModified,
-    BothAdded,
-    DeletedByUs,
-    DeletedByThem,
-    AddedByUs,
-    AddedByThem,
-    BothDeleted,
-    Other,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum GitPushMode {
-    #[default]
-    Normal,
-    ForceWithLease,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GitStatusParams {
     pub workspace_id: WorkspaceId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GitFileEntry {
-    pub path: String,
-    /// Short status: `M`, `A`, `D`, `R`, `C`, `U`, `?` or `!`.
-    pub status: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub orig_path: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GitConflictEntry {
-    pub path: String,
-    pub kind: GitConflictKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GitCommitFailureInfo {
-    pub message: String,
-    pub staged_files: SafeU64,
-    pub created_ms: SafeU64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -320,54 +264,6 @@ pub struct GitCiFailuresParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct GitCiRun {
-    pub run_id: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub workflow_name: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub display_title: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub head_branch: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub status: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub conclusion: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub url: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub created_at: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct GitCiFailuresResult {
     pub available: bool,
     #[serde(
@@ -426,7 +322,7 @@ pub struct GitCiFixResult {
 mod tests {
     use serde_json::json;
 
-    use super::*;
+    use crate::v3::*;
 
     #[test]
     fn git_push_params_default_to_normal_and_require_explicit_mode() {

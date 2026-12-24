@@ -26,8 +26,8 @@ use windagent_agent::{RunSpec, RunStatus, Shell, run_command};
 use windagent_policy::{CanonicalPath, CommandContext};
 use windagent_protocol::v3::SandboxMode;
 
-use crate::state::HostState;
-use crate::subagents::run_git;
+use crate::base::Base;
+use crate::git::repo::run_git;
 
 /// Đường dẫn tệp cấu hình, tương đối so với gốc checkout chính.
 pub const WORKTREE_CONFIG_PATH: &str = ".windagent/worktree.toml";
@@ -892,11 +892,7 @@ fn copy_entry(source: &Path, destination: &Path, depth: u32) -> Result<(), Strin
 /// cấu hình `settings.sandbox` (mặc định restricted), hạ xuống `job_only` khi
 /// lệnh được phân loại cài đặt/tải hoặc git remote, trừ khi quyền ghi
 /// workspace đã bị thu hồi.
-pub(crate) fn script_sandbox_mode(
-    state: &HostState,
-    worktree_root: &Path,
-    script: &str,
-) -> SandboxMode {
+pub(crate) fn script_sandbox_mode(state: &Base, worktree_root: &Path, script: &str) -> SandboxMode {
     let settings = state.settings_snapshot();
     let configured = settings
         .sandbox
@@ -952,7 +948,7 @@ fn tail_excerpt(text: &str) -> String {
 /// môi trường đã lọc, sandbox restricted/job_only như lệnh host) trong
 /// `worktree_root`, thời hạn [`DEFAULT_SCRIPT_TIMEOUT`].
 pub(crate) async fn run_worktree_script(
-    state: &HostState,
+    state: &Base,
     worktree_root: &Path,
     script: &str,
     cancel: CancellationToken,
@@ -1011,7 +1007,7 @@ pub(crate) struct CreateApply {
     pub warnings: Vec<WorktreeConfigWarning>,
 }
 
-fn log_warning(state: &HostState, worktree_id: &str, warning: &WorktreeConfigWarning) {
+fn log_warning(state: &Base, worktree_id: &str, warning: &WorktreeConfigWarning) {
     state.log.log(
         "worktree_config_warning",
         json!({
@@ -1024,14 +1020,14 @@ fn log_warning(state: &HostState, worktree_id: &str, warning: &WorktreeConfigWar
     );
 }
 
-fn log_warnings(state: &HostState, worktree_id: &str, warnings: &[WorktreeConfigWarning]) {
+fn log_warnings(state: &Base, worktree_id: &str, warnings: &[WorktreeConfigWarning]) {
     for warning in warnings {
         log_warning(state, worktree_id, warning);
     }
 }
 
 fn push_warning(
-    state: &HostState,
+    state: &Base,
     worktree_id: &str,
     warnings: &mut Vec<WorktreeConfigWarning>,
     code: &str,
@@ -1048,7 +1044,7 @@ fn push_warning(
 /// junction cho `shared`, sao chép `copy`, ghi tệp trạng thái, rồi chạy
 /// `scripts.setup`. Không có tệp cấu hình → không làm gì (hành vi cũ).
 pub(crate) async fn apply_on_create(
-    state: &HostState,
+    state: &Base,
     main_root: &Path,
     worktree_root: &Path,
     worktree_id: &str,
@@ -1251,7 +1247,7 @@ fn unlink_manifest_links(worktree_root: &Path) -> Result<Vec<String>, String> {
 /// junction/symlink đã ghi trong tệp trạng thái TRƯỚC khi cây worktree bị xóa.
 /// Archive lỗi chỉ ghi log cảnh báo; lỗi gỡ liên kết trả `Err` để bên gọi
 /// không xóa cây.
-pub(crate) async fn prepare_removal(state: &HostState, worktree_root: &Path) -> Result<(), String> {
+pub(crate) async fn prepare_removal(state: &Base, worktree_root: &Path) -> Result<(), String> {
     let Some(manifest) = read_manifest_strict(worktree_root)? else {
         return Ok(());
     };
@@ -1297,12 +1293,12 @@ pub(crate) fn finish_removal(worktree_root: &Path) {
 /// Dọn worktree vừa tạo khi script setup thất bại: gỡ liên kết trước, rồi
 /// `git worktree remove --force`, rồi xóa phần còn sót.
 pub(crate) async fn cleanup_failed_create(
-    state: &std::sync::Arc<crate::state::HostState>,
+    service: &crate::git::GitService,
     main_root: &Path,
     worktree_root: &Path,
 ) -> Result<(), String> {
     unlink_manifest_links(worktree_root)?;
-    let _worktree_lock = crate::subagents::lock_worktree_repo(state, main_root).await;
+    let _worktree_lock = crate::git::repo::lock_worktree_repo(service, main_root).await;
     let _ = run_git(
         worktree_root,
         &[
@@ -1492,6 +1488,7 @@ pub async fn worktree_base_behind_configured(
 mod tests {
     use super::*;
     use crate::memory::HostPaths;
+    use crate::state::HostState;
     use crate::subagents::{create_worktree_from_head, remove_worktree};
     use std::process::Command;
     use std::sync::Arc;
@@ -2271,10 +2268,10 @@ copy = [".env", "ghost2"]
         let probe = create_worktree_from_head(&state, &workspace, "wt-key-probe", &cancel)
             .await
             .expect("probe worktree");
-        let repo_key = crate::subagents::worktree_repo_key(&repo).await;
+        let repo_key = crate::git::repo::worktree_repo_key(&repo).await;
         assert_eq!(
             repo_key,
-            crate::subagents::worktree_repo_key(&probe.path).await
+            crate::git::repo::worktree_repo_key(&probe.path).await
         );
         // The worktree key is the common `.git` dir, distinct from the
         // workspace-root key used by commit/push: holding the root lock must

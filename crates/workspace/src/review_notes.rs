@@ -6,7 +6,7 @@
 //! inserted above) and marks the note `outdated` without dropping it when the
 //! anchored line is gone or cannot be resolved unambiguously.
 
-use windagent_protocol::v3::ReviewNoteAnchor;
+use windagent_workspace_api::ReviewNoteAnchor;
 
 /// Number of context lines stored before the start and after the end line.
 pub const ANCHOR_CONTEXT_LINES: usize = 3;

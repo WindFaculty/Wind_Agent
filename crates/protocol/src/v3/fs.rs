@@ -4,18 +4,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+pub use windagent_workspace_api::{FsSearchMatch, FsTreeEntry, TreeEntryKind};
 
 pub const FS_TREE: &str = "fs/tree";
 pub const FS_READ: &str = "fs/read";
 pub const FS_WRITE: &str = "fs/write";
 pub const FS_SEARCH: &str = "fs/search";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum TreeEntryKind {
-    File,
-    Directory,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,16 +23,6 @@ pub struct FsTreeParams {
         deserialize_with = "optional::deserialize"
     )]
     pub cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FsTreeEntry {
-    pub path: String,
-    pub kind: TreeEntryKind,
-    pub is_secret: bool,
-    /// Matched by .gitignore/.ignore rules or hidden; shown dimmed in the tree.
-    pub is_ignored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -117,14 +101,6 @@ pub struct FsSearchParams {
     )]
     pub glob: Option<String>,
     pub max_results: SafeU64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FsSearchMatch {
-    pub path: String,
-    pub line: SafeU64,
-    pub preview: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

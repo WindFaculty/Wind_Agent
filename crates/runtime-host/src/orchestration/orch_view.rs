@@ -20,6 +20,8 @@ use windagent_store::eventlog::{StoredEvent, read_log};
 use super::lifecycle::LifecycleError;
 use super::store::{fetch_orch_tasks, fetch_orch_worker_meta};
 use super::workers::ExecutorPhase;
+use crate::base::Base;
+use crate::models::Models;
 use crate::scheduler::store::SchedulerStore;
 use crate::state::HostState;
 
@@ -157,7 +159,7 @@ pub struct OrchRunView {
 }
 
 /// Workspace of a run: the one of its coordinator session, when indexed.
-pub async fn run_workspace(state: &Arc<HostState>, coordinator: &SessionId) -> Option<WorkspaceId> {
+pub async fn run_workspace(state: &Base, coordinator: &SessionId) -> Option<WorkspaceId> {
     let id = coordinator.clone();
     state
         .index
@@ -270,7 +272,7 @@ impl SessionFacts {
     /// Advances the facts by one session update from the host feed. Returns
     /// whether the worker view (calls, usage, cost or progress) changed;
     /// streaming text updates cost nothing.
-    pub fn apply_update(&mut self, state: &HostState, seq: u64, update: &SessionUpdate) -> bool {
+    pub fn apply_update(&mut self, state: &Models, seq: u64, update: &SessionUpdate) -> bool {
         if seq <= self.last_seq {
             return false;
         }
@@ -328,7 +330,7 @@ impl SessionFacts {
 
     fn add_cost(
         &mut self,
-        state: &HostState,
+        state: &Models,
         provider_id: &ProviderId,
         model_id: &ModelId,
         input_tokens: u64,
@@ -409,7 +411,7 @@ fn worker_view_state(
     }
 }
 
-async fn files_of(state: &Arc<HostState>, dispatch: &OrchDispatch) -> Vec<OrchFileChange> {
+async fn files_of(state: &Base, dispatch: &OrchDispatch) -> Vec<OrchFileChange> {
     if let Some(changeset_id) = dispatch.changeset_id.clone() {
         let rows = state
             .index

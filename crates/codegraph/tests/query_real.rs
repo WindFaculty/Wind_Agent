@@ -6,13 +6,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use windagent_code_api::*;
 use windagent_codegraph::extract::{extract, language_of};
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::query::{self, Observed};
 use windagent_codegraph::resolve;
 use windagent_codegraph::semantic::decode_scip;
-use windagent_protocol::v3::*;
+use windagent_types::{SafeU64, WorkspaceId};
 
 fn load(root: &Path) -> Vec<Arc<FileFacts>> {
     let listed = std::process::Command::new("git")

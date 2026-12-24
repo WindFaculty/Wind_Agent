@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use windagent_code_api::{GraphEdgeStatus, GraphLanguage};
 use windagent_codegraph::{
     extract::{extract, language_of},
     facts::{Callee, FileFacts, Receiver},
@@ -13,7 +14,6 @@ use windagent_codegraph::{
     resolve::build,
     semantic::decode_scip,
 };
-use windagent_protocol::v3::{GraphEdgeStatus, GraphLanguage};
 
 fn load(root: &Path) -> Vec<Arc<FileFacts>> {
     let listed = std::process::Command::new("git")
@@ -389,15 +389,15 @@ fn every_typed_call_is_extracted_and_fits_its_target() {
             &graph.files[edge.to.file as usize],
         );
         if from.language != GraphLanguage::Rust
-            || edge.basis != windagent_protocol::v3::GraphEdgeBasis::Semantic
+            || edge.basis != windagent_code_api::GraphEdgeBasis::Semantic
         {
             continue;
         }
         let (call, symbol) = (&from.calls[call as usize], &to.symbols[si as usize]);
         if !matches!(
             symbol.kind,
-            windagent_protocol::v3::GraphSymbolKind::Function
-                | windagent_protocol::v3::GraphSymbolKind::Method
+            windagent_code_api::GraphSymbolKind::Function
+                | windagent_code_api::GraphSymbolKind::Method
         ) {
             continue;
         }

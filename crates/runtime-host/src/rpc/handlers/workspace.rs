@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
     ErrorCode, SafeU64, SandboxMode, StorageMode, WORKSPACE_CLOSE, WORKSPACE_GRANT_WRITE,
     WORKSPACE_LIST, WORKSPACE_OPEN, WORKSPACE_REVOKE_WRITE, WORKSPACE_SET_STORAGE,
@@ -15,7 +16,7 @@ use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
 
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::{actors::WorkspaceActor, rpc::Router, state::WorkspaceRecord};
+use crate::{actors::WorkspaceActor, base::settings::WorkspaceRecord, rpc::Router};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(WORKSPACE_OPEN, "workspace", |ctx, params| {

@@ -14,7 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use encoding_rs::{UTF_16BE, UTF_16LE, WINDOWS_1252};
 use similar::{DiffOp, TextDiff};
-use windagent_protocol::v3::{SafeU64, VersionToken};
+use windagent_types::SafeU64;
+use windagent_workspace_api::VersionToken;
 
 use crate::error::WorkspaceError;
 use crate::paths::ResolvedPath;

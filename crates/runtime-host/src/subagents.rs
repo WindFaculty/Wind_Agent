@@ -5,6 +5,7 @@
 //! the UI and their item rows index. Worktree runs use a temporary workspace and
 //! merge back as one reviewable ChangeSet.
 
+use crate::git::repo::{lock_worktree_repo, run_git};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
@@ -35,6 +36,8 @@ use windagent_workspace::{
 };
 
 use crate::actors::SessionActor;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
 
 /// Workspaces above these limits must use worktree isolation (DES-G3-034).
@@ -163,7 +166,7 @@ impl HostSubagents {
             return Err("Agent con đã ở độ sâu tối đa; không thể tạo thêm agent con.".to_string());
         }
         if let Some(reference) = &request.model_ref
-            && crate::state::protocol_of(&state, reference).is_none()
+            && crate::models::protocol_of(&state, reference).is_none()
         {
             return Err(format!(
                 "Model {}/{} không có trong catalog.",
@@ -496,7 +499,7 @@ impl HostSubagents {
     #[allow(clippy::too_many_arguments)]
     async fn run_external(
         &self,
-        state: &Arc<HostState>,
+        state: &Models,
         actor: &Arc<SessionActor>,
         request: &SpawnRequest,
         name: &str,
@@ -964,7 +967,7 @@ fn ensure_company_acp_allowed(parent: &Arc<Session>, name: &str) -> Result<(), S
     }
 }
 
-fn ensure_enabled(state: &HostState, name: &str) -> Result<(), String> {
+fn ensure_enabled(state: &Base, name: &str) -> Result<(), String> {
     let settings = state.settings_snapshot();
     if let Some(entry) = settings.external_agents.iter().find(|entry| {
         entry.agent == name || name.strip_prefix("acp:") == Some(entry.agent.as_str())
@@ -1088,7 +1091,7 @@ fn check_shared_limits(before: &Snapshot) -> Result<(), String> {
 
 #[allow(clippy::too_many_arguments)]
 fn audit_external(
-    state: &HostState,
+    state: &Base,
     agent: &str,
     version: &AgentVersion,
     args: &[String],
@@ -1130,111 +1133,6 @@ pub(crate) struct Worktree {
     pub(crate) setup_log_tail: Option<String>,
     /// Cảnh báo cấu hình worktree có cấu trúc (PH16).
     pub(crate) config_warnings: Vec<crate::worktree::WorktreeConfigWarning>,
-}
-
-pub(crate) async fn run_git(
-    root: &Path,
-    args: &[&str],
-    cancel: CancellationToken,
-) -> Result<windagent_agent::CommandResult, String> {
-    let quoted: Vec<String> = args
-        .iter()
-        .map(|arg| format!("'{}'", arg.replace('\'', "''")))
-        .collect();
-    let command = format!("git {}", quoted.join(" "));
-    let mut spec = RunSpec::new(command, Shell::Pwsh, root.to_path_buf());
-    spec.timeout = Duration::from_secs(120);
-    run_command(spec, None, cancel, |_| {})
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// Resolves the common git directory from the filesystem without spawning a
-/// shell: `.git` (directory or `gitdir:` file) + optional `commondir`.
-fn common_dir_from_fs(path: &Path) -> Option<PathBuf> {
-    let dotgit = path.join(".git");
-    let git_dir = if dotgit.is_dir() {
-        dotgit
-    } else if dotgit.is_file() {
-        let raw = std::fs::read_to_string(&dotgit).ok()?;
-        let line = raw.lines().next()?.trim();
-        let rest = line.strip_prefix("gitdir:")?.trim();
-        if rest.is_empty() {
-            return None;
-        }
-        let candidate = PathBuf::from(rest);
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            path.join(candidate)
-        }
-    } else {
-        return None;
-    };
-    let commondir = git_dir.join("commondir");
-    let common_dir = if commondir.is_file() {
-        let raw = std::fs::read_to_string(&commondir).ok()?;
-        let rest = raw.trim();
-        if rest.is_empty() {
-            return None;
-        }
-        let candidate = PathBuf::from(rest);
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            git_dir.join(candidate)
-        }
-    } else {
-        git_dir
-    };
-    common_dir.canonicalize().ok()
-}
-
-/// Canonical key of the repository that owns a checkout/worktree: the
-/// canonicalized `--git-common-dir` (the same path from the main checkout and
-/// from any linked worktree of it). Used to serialize git worktree admin
-/// mutations per repository.
-pub(crate) async fn worktree_repo_key(path: &Path) -> PathBuf {
-    // Fast path avoids two extra PowerShell + git start-ups on every worktree
-    // create/remove (and keeps the per-repo lock key stable under load).
-    if let Some(key) = common_dir_from_fs(path) {
-        return key;
-    }
-    let output = run_git(
-        path,
-        &["rev-parse", "--git-common-dir"],
-        CancellationToken::new(),
-    )
-    .await;
-    if let Ok(output) = output
-        && output.exit_code == Some(0)
-    {
-        let raw = output.head.trim();
-        if !raw.is_empty() {
-            let candidate = PathBuf::from(raw);
-            let candidate = if candidate.is_absolute() {
-                candidate
-            } else {
-                path.join(candidate)
-            };
-            if let Ok(canonical) = candidate.canonicalize() {
-                return canonical;
-            }
-        }
-    }
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-}
-
-/// Serializes git worktree admin commands (`add`/`remove`/`prune`/`list`)
-/// per repository. Git itself is not safe when several `git worktree add`
-/// run concurrently on one repository: one add can read another in-progress
-/// `.git/worktrees/<id>/commondir` and fail with `failed to read ... commondir`.
-pub(crate) async fn lock_worktree_repo(
-    state: &HostState,
-    path: &Path,
-) -> tokio::sync::OwnedMutexGuard<()> {
-    let key = worktree_repo_key(path).await;
-    state.git.lock_root(&key).await
 }
 
 async fn create_worktree(
@@ -1293,7 +1191,7 @@ pub(crate) async fn create_worktree_from_head(
     let path = parent.join(worktree_id);
     // Serialize `git worktree add` per repository: concurrent adds on one
     // repo race inside git on `.git/worktrees/<id>/commondir`.
-    let worktree_lock = lock_worktree_repo(state, &root).await;
+    let worktree_lock = lock_worktree_repo(&state.git, &root).await;
     let added = run_git(
         &root,
         &[
@@ -1322,7 +1220,7 @@ pub(crate) async fn create_worktree_from_head(
             .await;
     if applied.setup_state == crate::worktree::SetupState::Failed {
         let tail = applied.setup_log_tail.unwrap_or_default();
-        let cleanup = crate::worktree::cleanup_failed_create(state, &root, &path).await;
+        let cleanup = crate::worktree::cleanup_failed_create(&state.git, &root, &path).await;
         return Err(match cleanup {
             Ok(()) => format!("Worktree setup thất bại:\n{tail}"),
             Err(error) => {
@@ -1430,7 +1328,7 @@ pub(crate) async fn remove_worktree(
             {
                 // Hold the per-repo worktree lock only around the git admin
                 // command; leftover directory deletion stays outside it.
-                let _worktree_lock = lock_worktree_repo(state, path).await;
+                let _worktree_lock = lock_worktree_repo(&state.git, path).await;
                 let _ = run_git(
                     path,
                     &[

@@ -13,7 +13,7 @@ mod imp {
     };
 
     use crate::error::PlatformError;
-    use windagent_protocol::Profile;
+    use windagent_types::Profile;
     use zeroize::Zeroizing;
 
     fn blob(data: &mut [u8]) -> CRYPT_INTEGER_BLOB {
@@ -95,7 +95,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use crate::error::PlatformError;
-    use windagent_protocol::Profile;
+    use windagent_types::Profile;
 
     pub fn protect(_profile: Profile, plaintext: &[u8]) -> Result<Vec<u8>, PlatformError> {
         Ok(plaintext.to_vec())

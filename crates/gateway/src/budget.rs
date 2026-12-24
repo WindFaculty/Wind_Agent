@@ -18,9 +18,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{
-    Budget, BudgetPeriod, BudgetScope, BudgetState, BudgetStatus, ProviderId, SafeU64,
-};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope, BudgetState, BudgetStatus};
+use windagent_types::{ProviderId, SafeU64};
 
 use crate::error::GatewayError;
 

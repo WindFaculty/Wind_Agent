@@ -31,7 +31,7 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 pub(super) use self::convert::not_session;
 use self::store::{

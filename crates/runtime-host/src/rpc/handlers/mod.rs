@@ -7,14 +7,12 @@ mod agent_vm;
 mod assistant;
 mod changeset;
 mod codegraph;
-pub(crate) use codegraph::uncommitted_files;
 mod codegraph_trace;
 mod company;
 pub(crate) mod files;
 mod gateway;
 mod git;
 pub(crate) mod m3a;
-pub(crate) use m3a::resolve_scope_dir;
 mod m3b;
 mod maintenance;
 mod misc;
@@ -36,6 +34,7 @@ use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use windagent_agent::wire::WireCode as _;
 use windagent_protocol::v3::{
     CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
     HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,
@@ -250,7 +249,7 @@ async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerRes
         return Err(ErrorCode::NotFound);
     };
     memory.insert(&params.provider_id, &params.value);
-    crate::state::register_key(&params.value);
+    crate::models::register_key(&params.value);
     if let Some(notifier) = state.notifier() {
         notifier
             .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
@@ -384,27 +383,6 @@ pub(crate) async fn require_session(
 ) -> Result<Arc<crate::actors::SessionActor>, ErrorCode> {
     state.wait_journals().await;
     state.ensure_session(id).await
-}
-
-pub(crate) async fn validate_model(
-    state: &HostState,
-    reference: &windagent_protocol::v3::ModelRef,
-) -> Result<(), ErrorCode> {
-    if reference.is_auto() {
-        return Ok(());
-    }
-    if crate::state::catalog_entry(state, reference).is_some() {
-        return Ok(());
-    }
-    if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {
-        let found = state.gateway.list_async().await.into_iter().any(|entry| {
-            entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
-        });
-        if found {
-            return Ok(());
-        }
-    }
-    Err(ErrorCode::NotFound)
 }
 
 /// Maps a gateway catalog error to the protocol code.

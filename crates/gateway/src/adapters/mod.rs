@@ -13,7 +13,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 
 use crate::error::{GatewayError, classify_wrapped_provider_error};
 use crate::sse::{SseEvent, SseParser};

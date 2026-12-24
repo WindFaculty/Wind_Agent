@@ -20,7 +20,8 @@ use windagent_gateway::{
     FinishReason, GatewayError, Message, ModelEvent, ModelRequest, Part, Provider, ReasoningReplay,
     Role, ToolKindIr, ToolSpec, Usage,
 };
-use windagent_protocol::v3::{AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

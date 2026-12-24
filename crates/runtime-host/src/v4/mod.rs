@@ -49,8 +49,11 @@ use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_rpc::{EventHub, HostDescription, Jobs, Router, Server};
 
 use crate::host::HostRuntime;
-use crate::rpc::{self, HostContext, HostEvent, handlers};
 use crate::state::HostState;
+use crate::{
+    base::notify::HostEvent,
+    rpc::{self, HostContext, handlers},
+};
 
 type Result<T> = std::result::Result<T, ApiError>;
 

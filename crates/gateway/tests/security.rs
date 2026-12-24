@@ -27,10 +27,11 @@ use windagent_gateway::{
     PriceTable, Provider, ToolChoice, UsageSink, parse_usd_micros,
     usd_per_token_to_micros_per_mtok,
 };
-use windagent_protocol::v3::{
-    AuthKind, AutoModelSettings, BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId,
-    ModelId, ModelRef, ModelTiers, Protocol, ProviderId, RoutingSettings, SafeU64,
+use windagent_gateway_api::{
+    AuthKind, AutoModelSettings, BreakerSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers,
+    Protocol, RoutingSettings,
 };
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 // ---------------------------------------------------------------------------
 // Loopback security mock: records every request and switches behaviour by path
@@ -297,7 +298,7 @@ fn build_gateway(
     configure: impl FnOnce(GatewayConfig) -> GatewayConfig,
 ) -> Gateway {
     let path = write_catalog(temp, catalog);
-    let config = configure(GatewayConfig::new(path, windagent_protocol::Profile::Dev));
+    let config = configure(GatewayConfig::new(path, windagent_types::Profile::Dev));
     Gateway::new(config, keys, usage).expect("gateway")
 }
 
@@ -305,7 +306,7 @@ fn empty_gateway(catalog: &Value) -> (Gateway, TempDir) {
     let temp = TempDir::new();
     let path = write_catalog(&temp, catalog);
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -399,7 +400,7 @@ fn catalog_load_rejects_a_persisted_insecure_provider() {
     let catalog = single_provider_catalog("http://example.com/v1", None);
     let path = write_catalog(&temp, &catalog);
     let error = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -412,7 +413,7 @@ fn allow_insecure_http_override_keeps_guest_lease_url_working() {
     let temp = TempDir::new();
     let path = temp.path.join("models.user.json");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_allow_insecure_http(true),
+        GatewayConfig::new(path, windagent_types::Profile::Dev).with_allow_insecure_http(true),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -646,7 +647,7 @@ async fn diagnostic_events_after_reroute_breaker_and_quarantine_stay_short_and_c
 
 #[test]
 fn gateway_error_display_and_debug_always_redact_secrets() {
-    use windagent_protocol::redaction::register_secret;
+    use windagent_redaction::register_secret;
     let secret = "registered-display-canary-123456";
     register_secret(secret);
     let network = GatewayError::Network(format!(

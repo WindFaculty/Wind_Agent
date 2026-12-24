@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use sha2::{Digest, Sha256};
 use tree_sitter::{Language, Node, Parser};
-use windagent_protocol::v3::GraphLanguage;
+use windagent_code_api::GraphLanguage;
 
 use crate::facts::{
     CallFacts, Callee, ControlFacts, FileFacts, Receiver, SIGNATURE_MAX_CHARS, SNIPPET_MAX_CHARS,

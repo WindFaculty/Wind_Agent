@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use windagent_code_api::{GraphEdgeStatus, GraphLanguage};
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::{Edge, Graph};
 use windagent_codegraph::project::{Manifest, is_manifest, read_manifest};
 use windagent_codegraph::resolve::build_project;
-use windagent_protocol::v3::{GraphEdgeStatus, GraphLanguage};
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 const TS: GraphLanguage = GraphLanguage::Typescript;
@@ -486,15 +486,15 @@ fn graph_boundaries_follow_features_manifest_and_channels() {
         |path: &str| graph.boundaries[graph.files.iter().position(|f| f.path == path).unwrap()];
     assert_eq!(
         boundary("web/src/lib.ts"),
-        windagent_protocol::v3::GraphBoundary::Ui
+        windagent_code_api::GraphBoundary::Ui
     );
     assert_eq!(
         boundary("web/src/App.tsx"),
-        windagent_protocol::v3::GraphBoundary::Ui
+        windagent_code_api::GraphBoundary::Ui
     );
     assert_eq!(
         boundary("scripts/gen.ts"),
-        windagent_protocol::v3::GraphBoundary::Tooling
+        windagent_code_api::GraphBoundary::Tooling
     );
 }
 
@@ -522,7 +522,7 @@ fn only_channels_in_use_make_a_file_ipc() {
     );
     let boundary =
         |path: &str| graph.boundaries[graph.files.iter().position(|f| f.path == path).unwrap()];
-    use windagent_protocol::v3::GraphBoundary::{Backend, Ipc};
+    use windagent_code_api::GraphBoundary::{Backend, Ipc};
     assert_eq!(boundary("src/names.rs"), Ipc);
     assert_eq!(boundary("src/serve.rs"), Ipc);
     assert_eq!(boundary("src/web.rs"), Backend);

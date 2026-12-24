@@ -7,7 +7,7 @@ use tempfile::tempdir;
 use tokio_util::sync::CancellationToken;
 use windagent_browser::{BrowserManager, LaunchOptions, TabCommand};
 use windagent_platform::edge::find_edge;
-use windagent_protocol::v3::SessionId;
+use windagent_types::SessionId;
 
 #[tokio::test]
 async fn parallel_sessions_get_their_own_run_and_tabs() {

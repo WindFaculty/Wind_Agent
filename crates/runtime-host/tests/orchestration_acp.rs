@@ -274,7 +274,7 @@ fn write_settings(
     external_workers_enabled: bool,
     timeout_secs: Option<u64>,
 ) {
-    let mut settings: HostSettings = windagent_runtime_host::state::default_settings();
+    let mut settings: HostSettings = windagent_runtime_host::base::settings::default_settings();
     settings.host_permission_mode = Some(HostPermissionMode::Ask);
     settings.acp_agents = agents;
     settings.orchestration = Some(OrchestrationSettings {
@@ -2072,7 +2072,7 @@ fn f13_13_timeout_while_waiting_approval_cancels_approval() {
 // ---------------------------------------------------------------------------
 
 fn write_company_settings(profile: &ProfileFixture, agents: Vec<AcpAgentConfig>) {
-    let mut settings: HostSettings = windagent_runtime_host::state::default_settings();
+    let mut settings: HostSettings = windagent_runtime_host::base::settings::default_settings();
     settings.host_permission_mode = Some(HostPermissionMode::Ask);
     settings.acp_agents = agents;
     settings.background = Some(BackgroundSettings::default());

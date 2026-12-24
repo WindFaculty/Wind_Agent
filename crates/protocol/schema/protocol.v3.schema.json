@@ -10791,6 +10791,7 @@
       "type": "string"
     },
     "Profile": {
+      "description": "Development and production keep separate data, keys and app identity.",
       "enum": [
         "dev",
         "production"
@@ -14608,7 +14609,7 @@
       "type": "string"
     },
     "TriggerId": {
-      "description": "Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.",
+      "description": "Slug: `[a-z0-9][a-z0-9_-]{0,47}`.",
       "type": "string"
     },
     "TriggerKind": {

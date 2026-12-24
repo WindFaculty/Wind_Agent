@@ -6,9 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    AuthKind, ModelHealth, ModelId, ModelPrice, ModelRateLimit, ModelRef, Protocol, ProviderId,
-};
+use windagent_gateway_api::{AuthKind, ModelHealth, ModelPrice, ModelRateLimit, Protocol};
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::budget::{format_usd, parse_usd_micros, usd_per_token_to_micros_per_mtok};
 use crate::credentials::CredentialSource;
@@ -59,7 +58,7 @@ pub struct CatalogModel {
 
 mod optional_price {
     use serde::{Deserialize, Deserializer};
-    use windagent_protocol::v3::ModelPrice;
+    use windagent_gateway_api::ModelPrice;
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,

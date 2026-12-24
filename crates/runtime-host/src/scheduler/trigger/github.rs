@@ -17,6 +17,7 @@ use windagent_store::eventlog::now_ms;
 use super::run;
 use super::store::{self, TriggerStateRow};
 use super::template::{self, RawEvent};
+use crate::base::Base;
 use crate::git::exec;
 use crate::state::HostState;
 
@@ -486,7 +487,7 @@ fn parse_issue_bodies(
 }
 
 async fn fetch_account_login(
-    state: &HostState,
+    state: &Base,
     config: &GithubPollConfig,
     state_row: &TriggerStateRow,
     root: &Path,
@@ -914,7 +915,7 @@ fn poll_error(status: &str, error: String) -> OrchTriggerPollResult {
 }
 
 fn handle_failure(
-    state: &HostState,
+    state: &Base,
     trigger: &OrchTrigger,
     outcome: &mut EndpointOutcome,
     error_text: &str,

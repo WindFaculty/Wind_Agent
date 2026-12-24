@@ -14,7 +14,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::Bridge;
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 use crate::state::HostState;
 
 /// Skills last published for each workspace, so topic `extension` sends only

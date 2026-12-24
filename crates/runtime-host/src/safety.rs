@@ -19,15 +19,15 @@ use windagent_protocol::v3::{
 };
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
 
-use crate::state::HostState;
+use crate::models::Models;
 
-pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
+pub(crate) fn install(session: &Session, state: &Arc<Models>) {
     install_with_mode(session, state, None);
 }
 
 pub(crate) fn install_with_mode(
     session: &Session,
-    state: &Arc<HostState>,
+    state: &Arc<Models>,
     mode_override: Option<HostPermissionMode>,
 ) {
     let host = Arc::downgrade(state);
@@ -363,7 +363,7 @@ fn fail_closed_verdict(category: &str, reason: &str) -> SafetyVerdict {
 /// The caller records the verdict inside its single `Permission` audit row;
 /// this function never writes an audit record or emits a session update.
 pub async fn judge_worker_approval(
-    state: &Arc<HostState>,
+    state: &Models,
     request: Option<&JudgeRequest>,
 ) -> SafetyVerdict {
     #[cfg(debug_assertions)]

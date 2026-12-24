@@ -25,10 +25,8 @@ use windagent_gateway::{
     MemoryCredentials, Message, ModelEvent, ModelRequest, Part, RerouteCause, Role, ToolChoice,
     ToolKindIr, ToolSpec,
 };
-use windagent_protocol::v3::{
-    BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef, ProviderId,
-    RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::{BreakerSettings, Budget, BudgetPeriod, BudgetScope, RoutingSettings};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 const PROVIDERS: [&str; 4] = ["chaos-a", "chaos-b", "chaos-c", "chaos-d"];
 const MAX_ATTEMPTS_PER_CALL: usize = 14;
@@ -532,7 +530,7 @@ async fn setup(
     let sink = Arc::new(RecordingSink::default());
     let ledger = Arc::new(MemoryBudgetLedger::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(5))
             .with_routing(Some(routing(chain)))
             .with_budgets(budgets)

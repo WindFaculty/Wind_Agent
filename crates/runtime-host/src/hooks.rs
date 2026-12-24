@@ -11,6 +11,8 @@
 //! inside its own Windows Job Object (`KILL_ON_JOB_CLOSE`, `CREATE_NO_WINDOW`,
 //! core whitelisted environment, event-scoped timeout).
 
+use crate::base::Base;
+use crate::supervisor::ProcessSupervisor;
 use std::{
     collections::{BTreeMap, HashSet},
     fs, io,
@@ -42,10 +44,7 @@ use windagent_protocol::{
 };
 use windagent_store::{AuditKind, AuditRecord};
 
-use crate::{
-    state::HostState,
-    supervisor::{ManagedEnv, ShortLivedSpec, ShortLivedStatus},
-};
+use crate::supervisor::{ManagedEnv, ShortLivedSpec, ShortLivedStatus};
 
 /// Maximum characters kept in `HookRan.summary` (DES-G5-003).
 pub const HOOK_SUMMARY_MAX_CHARS: usize = 200;
@@ -1266,7 +1265,9 @@ fn append_additional_context(target: &mut String, extra: &str) {
 /// Host-backed implementation of [`ToolHookRunner`] attached to every
 /// [`Session`] created or loaded by `SessionActor`.
 pub struct HostHookRunner {
-    state: Arc<HostState>,
+    base: Arc<Base>,
+    approvals: Arc<HookApprovalStore>,
+    supervisor: Arc<ProcessSupervisor>,
     workspace_id: WorkspaceId,
     workspace_root: PathBuf,
     session: Weak<Session>,
@@ -1275,13 +1276,17 @@ pub struct HostHookRunner {
 impl HostHookRunner {
     #[must_use]
     pub fn new(
-        state: Arc<HostState>,
+        base: Arc<Base>,
+        approvals: Arc<HookApprovalStore>,
+        supervisor: Arc<ProcessSupervisor>,
         workspace_id: WorkspaceId,
         workspace_root: PathBuf,
         session: &Arc<Session>,
     ) -> Self {
         Self {
-            state,
+            base,
+            approvals,
+            supervisor,
             workspace_id,
             workspace_root,
             session: Arc::downgrade(session),
@@ -1328,7 +1333,7 @@ impl HostHookRunner {
         duration_ms: u64,
         summary: Option<&str>,
     ) {
-        let _ = self.state.audit.append(AuditRecord::new(
+        let _ = self.base.audit.append(AuditRecord::new(
             AuditKind::Hook,
             json!({
                 "action": "run",
@@ -1357,7 +1362,7 @@ impl HostHookRunner {
         stdin_payload: Value,
         cancel: &CancellationToken,
     ) -> EventRunOutcome {
-        let settings = self.state.settings_snapshot();
+        let settings = self.base.settings_snapshot();
         let hooks_settings = settings.hooks.as_ref();
         let merged = load_merged_hooks(&settings, Some(&self.workspace_root));
 
@@ -1391,7 +1396,7 @@ impl HostHookRunner {
                 let effective = hook.effective_command();
                 let analysis = analyze_command_scripts(effective, &self.workspace_root);
                 let current_hash = compute_approval_hash(&hook_id, &analysis.scripts);
-                let approved_hash = self.state.hook_approvals.get(&self.workspace_id, &hook_id);
+                let approved_hash = self.approvals.get(&self.workspace_id, &hook_id);
                 let mut approved_ok =
                     !analysis.oversized && approved_hash.as_deref() == Some(current_hash.as_str());
                 if approved_ok {
@@ -1444,7 +1449,7 @@ impl HostHookRunner {
                 spec = spec.with_raw_args(raw);
             }
 
-            let run_res = self.state.supervisor.run_short_lived(spec).await;
+            let run_res = self.supervisor.run_short_lived(spec).await;
             // The supervisor has spawned the child by now; the supervisor API
             // offers no spawn point, so handles were held across the run.
             drop(script_handles);

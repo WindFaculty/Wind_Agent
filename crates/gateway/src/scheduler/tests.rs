@@ -464,7 +464,7 @@ fn routing_config_from_settings_clamps_zero_breaker_fields() {
     let custom = RoutingConfig::from_settings(Some(RoutingSettings {
         free_first: false,
         fallback_chain: vec![test_model_ref("p1", "m1")],
-        breaker: windagent_protocol::v3::BreakerSettings {
+        breaker: windagent_gateway_api::BreakerSettings {
             failures: SafeU64::new(0),
             window_s: SafeU64::new(0),
             cooldown_s: SafeU64::new(0),

@@ -12,9 +12,9 @@
 pub mod catalog;
 pub mod company;
 pub mod company_orch;
-pub mod cron;
 pub mod eval;
 pub mod executor;
+mod parallel;
 pub mod store;
 pub mod trigger;
 
@@ -171,8 +171,9 @@ pub fn validate_schedule_input(schedule: &Schedule) -> Result<(), SchedulerError
             ));
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            cron::time_zone(timezone.as_deref()).map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            crate::cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
         }
         _ => {}
     }
@@ -200,11 +201,11 @@ fn initial_next(trigger: &ScheduleTrigger, now_ms: i64) -> Result<Option<i64>, S
             Ok(now_ms.checked_add(i64::try_from(every_seconds.get() * 1_000).unwrap_or(i64::MAX)))
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            let cron =
-                cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            let tz = cron::time_zone(timezone.as_deref())
+            let cron = crate::cron::CronExpr::parse(expr)
                 .map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            match cron::next_after(&cron, &tz, now_ms) {
+            let tz = crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            match crate::cron::next_after(&cron, &tz, now_ms) {
                 Some(next) => Ok(Some(next)),
                 None => Err(SchedulerError::InvalidParams(
                     "cron expression never fires".to_string(),
@@ -236,11 +237,11 @@ fn advance_next(
             Ok(fired_ms.checked_add((skip + 1).saturating_mul(step)))
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            let cron =
-                cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            let tz = cron::time_zone(timezone.as_deref())
+            let cron = crate::cron::CronExpr::parse(expr)
                 .map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            Ok(cron::next_after(&cron, &tz, now_ms))
+            let tz = crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            Ok(crate::cron::next_after(&cron, &tz, now_ms))
         }
     }
 }
@@ -256,12 +257,12 @@ fn is_catch_up(trigger: &ScheduleTrigger, fired_ms: i64, now_ms: i64) -> bool {
         }
         ScheduleTrigger::Cron { expr, timezone } => {
             let (Ok(cron), Ok(tz)) = (
-                cron::CronExpr::parse(expr),
-                cron::time_zone(timezone.as_deref()),
+                crate::cron::CronExpr::parse(expr),
+                crate::cron::time_zone(timezone.as_deref()),
             ) else {
                 return false;
             };
-            cron::next_after(&cron, &tz, fired_ms).is_some_and(|next| next <= now_ms)
+            crate::cron::next_after(&cron, &tz, fired_ms).is_some_and(|next| next <= now_ms)
         }
     }
 }
@@ -487,7 +488,7 @@ pub struct Scheduler {
     /// live entry drops so reclaim can still judge expiry monotonically.
     deadlines: Mutex<HashMap<RunId, (String, i64)>>,
     executor: RwLock<Option<Arc<dyn RunExecutor>>>,
-    notifier: RwLock<Option<crate::rpc::Notifier>>,
+    notifier: RwLock<Option<crate::base::notify::Notifier>>,
     slots: Arc<ParallelSlots>,
 }
 
@@ -573,7 +574,7 @@ impl Scheduler {
             .and_then(|slot| slot.as_ref().map(Arc::clone))
     }
 
-    pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {
+    pub fn attach_notifier(&self, notifier: crate::base::notify::Notifier) {
         if let Ok(mut slot) = self.notifier.write() {
             *slot = Some(notifier);
         }
@@ -2469,7 +2470,7 @@ mod tests {
 
     #[test]
     fn effective_parallel_cap_applies_orchestration_cap_only_when_enabled() {
-        let mut settings = crate::state::default_settings();
+        let mut settings = crate::base::settings::default_settings();
         settings.background = Some(windagent_protocol::v3::BackgroundSettings {
             max_parallel_runs: V3SafeU64::new(4),
             ..Default::default()

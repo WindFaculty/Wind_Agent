@@ -92,7 +92,7 @@ impl TriggerService {
             self.notify();
             return;
         }
-        let bind = match webhook::parse_webhook_bind(&trigger_settings.webhook_bind) {
+        let bind = match crate::settings_check::parse_webhook_bind(&trigger_settings.webhook_bind) {
             Ok(ip) => ip,
             Err(error) => {
                 if let Some(server) = slot.take() {
@@ -308,7 +308,7 @@ pub async fn upsert(
     if input.template.agent == "internal"
         && let Some(model) = &input.template.model_ref
     {
-        crate::rpc::handlers::validate_model(state, model)
+        crate::models::validate_model(state, model)
             .await
             .map_err(|code| {
                 format!(

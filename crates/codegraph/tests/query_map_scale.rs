@@ -4,13 +4,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
+use windagent_code_api::{
+    CodegraphMapParams, CodegraphMapResult, GraphBoundary, GraphEdgeBasis, GraphEdgeKind,
+    GraphEdgeStatus, GraphLanguage,
+};
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::graph::{Edge, Graph, Node};
 use windagent_codegraph::query;
-use windagent_protocol::v3::{
-    CodegraphMapParams, CodegraphMapResult, GraphBoundary, GraphEdgeBasis, GraphEdgeKind,
-    GraphEdgeStatus, GraphLanguage, SafeU64, WorkspaceId,
-};
+use windagent_types::{SafeU64, WorkspaceId};
 
 const FOLDERS: usize = 400;
 const PER_FOLDER: usize = 100;

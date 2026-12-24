@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
-use windagent_protocol::v3::ChangeSource;
+use windagent_workspace_api::ChangeSource;
 
 use crate::error::WorkspaceError;
 use crate::paths::path_string;

@@ -1,0 +1,21 @@
+//! Model providers: catalog, routing, limits, budgets and usage.
+//!
+//! Types only so far; the service trait joins them when the domain moves here.
+
+mod budgets;
+mod common;
+mod credentials;
+mod failure;
+mod models;
+mod notification;
+mod settings;
+mod usage;
+
+pub use budgets::*;
+pub use common::*;
+pub use credentials::*;
+pub use failure::*;
+pub use models::*;
+pub use notification::*;
+pub use settings::*;
+pub use usage::*;

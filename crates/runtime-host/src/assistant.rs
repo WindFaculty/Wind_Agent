@@ -46,8 +46,10 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::{GrepOptions, ReadResult, list_tree, paths::resolve, read_text_range};
 
-use crate::rpc::handlers::session::spawn_turn;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
+use crate::state::spawn_turn;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const CAPTURE_INTERVAL: Duration = Duration::from_millis(1000);
@@ -213,7 +215,7 @@ impl AssistantService {
         }
     }
 
-    pub fn status(&self, state: &HostState) -> AssistantStatusResult {
+    pub fn status(&self, state: &Models) -> AssistantStatusResult {
         let snap = self.read_snapshot();
         let has_gemini_key = state.credentials.exists(&ProviderId::from("gemini"));
         let config = self.config_snapshot();
@@ -360,7 +362,7 @@ impl AssistantService {
 
     pub(crate) async fn set_planner_status(
         &self,
-        state: &HostState,
+        state: &Base,
         new_state: AssistantPlannerState,
         detail: Option<String>,
     ) {
@@ -378,7 +380,7 @@ impl AssistantService {
         }
     }
 
-    pub async fn set_mode(&self, state: &HostState, mode: AssistantMode) -> AssistantMode {
+    pub async fn set_mode(&self, state: &Base, mode: AssistantMode) -> AssistantMode {
         if let Ok(mut slot) = self.mode.write() {
             *slot = mode;
         }
@@ -510,7 +512,7 @@ impl AssistantService {
     }
 
     /// Stops the active planner task, releasing held keys/mouse when the loop exits.
-    pub async fn stop_task(&self, state: Option<&HostState>) -> AssistantPlannerState {
+    pub async fn stop_task(&self, state: Option<&Base>) -> AssistantPlannerState {
         if let Ok(mut reason) = self.stop_reason.lock() {
             *reason = Some("Đã dừng theo yêu cầu.".to_string());
         }
@@ -545,7 +547,7 @@ impl AssistantService {
     /// Transcribes a push-to-talk PCM16k base64 clip via STT.
     pub async fn transcribe(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &Models,
         pcm16k_base64: String,
     ) -> Result<String, String> {
         let model = self.config_snapshot().stt_model;
@@ -595,7 +597,7 @@ impl AssistantService {
 
     pub async fn set_capture(
         &self,
-        state: &Arc<HostState>,
+        state: &Base,
         mode: AssistantCaptureMode,
         target_id: Option<String>,
     ) -> Result<(AssistantCaptureMode, Option<String>, Option<String>), String> {
@@ -826,11 +828,11 @@ impl AssistantService {
         })
     }
 
-    pub async fn stop(&self, state: Option<&HostState>) {
+    pub async fn stop(&self, state: Option<&Base>) {
         self.stop_inner(state, true).await;
     }
 
-    async fn stop_inner(&self, state: Option<&HostState>, emit: bool) {
+    async fn stop_inner(&self, state: Option<&Base>, emit: bool) {
         let prev = {
             let mut guard = self.running.lock().await;
             guard.take()
@@ -891,7 +893,7 @@ impl AssistantService {
         self.context.read().map(|c| c.clone()).unwrap_or_default()
     }
 
-    async fn emit_state(&self, state: &HostState) {
+    async fn emit_state(&self, state: &Base) {
         let snap = self.read_snapshot();
         if let Some(notifier) = state.notifier() {
             notifier
@@ -923,7 +925,7 @@ pub(crate) fn truncate_for_error(value: &str) -> String {
     truncate_chars(value.trim(), 240)
 }
 
-pub(crate) fn resolve_gemini_provider(state: &HostState) -> Provider {
+pub(crate) fn resolve_gemini_provider(state: &Models) -> Provider {
     state
         .gateway
         .providers()

@@ -71,7 +71,7 @@ fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     mutate(&mut settings);
     let config = profile.root().join("config");
     fs::create_dir_all(&config).expect("config dir");

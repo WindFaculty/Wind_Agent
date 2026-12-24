@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use windagent_code_api::{GraphEdgeBasis, GraphEdgeStatus, GraphLanguage, GraphLanguageStats};
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::{Edge, Graph};
 use windagent_codegraph::project::{is_manifest, read_manifest};
 use windagent_codegraph::resolve::build_project;
-use windagent_protocol::v3::{GraphEdgeBasis, GraphEdgeStatus, GraphLanguage, GraphLanguageStats};
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 const TS: GraphLanguage = GraphLanguage::Typescript;
@@ -716,7 +716,7 @@ win = "1"
 
 #[test]
 fn rpc_edges_do_not_use_the_dependency_filter() {
-    use windagent_protocol::v3::GraphEdgeKind;
+    use windagent_code_api::GraphEdgeKind;
 
     let host = r#"
 pub const PING: &str = "demo/ping";

@@ -12,7 +12,7 @@ use crate::types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice,
     ToolKindIr, ToolSpec, Usage,
 };
-use windagent_protocol::v3::Protocol;
+use windagent_gateway_api::Protocol;
 use zeroize::Zeroizing;
 
 use super::{ContentGuard, Flow, StreamTimeouts, drive_sse, parse_json, provider_error, send};

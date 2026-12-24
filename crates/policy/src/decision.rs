@@ -5,7 +5,8 @@ use std::net::IpAddr;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use windagent_protocol::v3::{MemoryScope, PermissionCategory};
+use windagent_memory_api::MemoryScope;
+use windagent_policy_api::PermissionCategory;
 
 use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, Shell};
 use crate::command::{

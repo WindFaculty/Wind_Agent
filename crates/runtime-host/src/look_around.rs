@@ -21,10 +21,10 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::Workspace;
 
+use crate::cron::next_due_ms;
 use crate::maintenance::{
-    clip_chars, extract_json_array, last_run_ms, maintenance_workspace, next_due_ms, now_ms_i64,
-    record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due,
-    take_due_slot,
+    clip_chars, extract_json_array, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
+    resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
 };
 use crate::state::HostState;
 

@@ -46,6 +46,7 @@ use super::store::{
     insert_orch_approval_row, insert_orch_receipt_row, list_pending_orch_approvals,
     new_orch_approval_id, release_orch_approval_claim,
 };
+use crate::base::Base;
 use crate::safety::{describe, judge_worker_approval};
 use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
 use crate::scheduler::store::{SchedulerStore, StoreError};
@@ -1061,7 +1062,7 @@ fn build_answer_body(
 }
 
 async fn append_audit(
-    state: &Arc<HostState>,
+    state: &Base,
     row: &OrchApprovalRow,
     outcome: &ApprovalOutcome,
     approver: &str,

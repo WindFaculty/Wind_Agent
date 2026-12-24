@@ -10,9 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{
-    ModelId, ModelRateLimit, ModelRateLimitConfig, ProviderId, RateLimitSource, SafeU64,
-};
+use windagent_gateway_api::{ModelRateLimit, ModelRateLimitConfig, RateLimitSource};
+use windagent_types::{ModelId, ProviderId, SafeU64};
 
 const ROLLING_MINUTE_MS: u64 = 60_000;
 const MIN_RETRY_SECS: u64 = 1;

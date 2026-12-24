@@ -9,7 +9,7 @@ use windagent_desktop_control::{AxSnapshot, CapturedFrame, ElementInfo, MouseBut
 use windagent_protocol::v3::AssistantMode;
 use windagent_protocol::v3::AssistantTaskStatus;
 
-use crate::state::HostState;
+use crate::base::Base;
 
 use super::AssistantService;
 use super::commands::Command;
@@ -115,7 +115,7 @@ fn background_unsupported(what: &str) -> Result<ExecOutcome, String> {
     ))
 }
 
-async fn emit_tasks(service: &AssistantService, state: &HostState) {
+async fn emit_tasks(service: &AssistantService, state: &Base) {
     let tasks = service.tasks_snapshot();
     if let Some(notifier) = state.notifier() {
         notifier
@@ -126,7 +126,7 @@ async fn emit_tasks(service: &AssistantService, state: &HostState) {
 
 pub async fn execute_command(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &Base,
     ctx: &ExecContext<'_>,
     command: &Command,
     held: &mut HeldState,
@@ -139,7 +139,7 @@ pub async fn execute_command(
 
 async fn execute_inner(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &Base,
     ctx: &ExecContext<'_>,
     command: &Command,
     held: &mut HeldState,

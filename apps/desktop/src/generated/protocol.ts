@@ -636,6 +636,9 @@ export type McpTransport =
 export type SandboxMode = "restricted" | "job_only";
 export type SkillSource = "workspace_agents" | "workspace_claude" | "profile" | "bundled";
 export type SearchBackend = "gemini_grounding" | "exa" | "browser";
+/**
+ * Development and production keep separate data, keys and app identity.
+ */
 export type Profile = "dev" | "production";
 export type HostUpdate =
   | {
@@ -696,7 +699,7 @@ export type OrchApprovalDecision = "allow" | "deny";
 export type OrchAttentionKind = "trigger_result";
 export type OrchOutcome = "succeeded" | "failed";
 /**
- * Trigger id slug: `[a-z0-9][a-z0-9_-]{0,47}`.
+ * Slug: `[a-z0-9][a-z0-9_-]{0,47}`.
  */
 export type TriggerId = string;
 export type TriggerKind = "github_poll" | "webhook";

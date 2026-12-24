@@ -9,11 +9,11 @@
 //! already includes the lines of the change it reports.
 
 use rusqlite::{Connection, params};
-use serde::{Deserialize, Serialize};
 use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::lifecycle::LifecycleError;
 use super::store::{mark_worker_finished, set_worker_activity, to_i64, to_u64};
+pub use crate::base::notify::{OrchLogEntry, WorkerLogNotice};
 use crate::scheduler::store::{SchedulerStore, StoreResult};
 
 /// Lines kept per worker; older lines are dropped as new ones arrive.
@@ -22,22 +22,6 @@ pub const MAX_LINES_PER_WORKER: usize = 2000;
 pub const DEFAULT_PAGE: usize = 50;
 pub const MAX_PAGE: usize = 200;
 const MAX_LINE_CHARS: usize = 500;
-
-/// One line of a worker's log: the shape of `WorkerLogEntry` in API v4.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrchLogEntry {
-    pub at_ms: SafeU64,
-    /// In Vietnamese.
-    pub text: String,
-}
-
-/// A line just committed, for the host event feed (`worker.logged`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerLogNotice {
-    pub run_id: OrchRunId,
-    pub worker_id: OrchDispatchId,
-    pub entry: OrchLogEntry,
-}
 
 /// One page of a worker's log, oldest first inside the page.
 #[derive(Debug, Clone, PartialEq, Eq)]

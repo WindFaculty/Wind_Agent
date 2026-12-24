@@ -15,7 +15,7 @@ use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 use crate::state::HostState;
 
 const MAX_BLOB_BYTES: u64 = 512 * 1024;

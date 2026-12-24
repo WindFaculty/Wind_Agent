@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+pub use windagent_workspace_api::{ReviewNote, ReviewNoteAnchor, ReviewNoteSide};
 
 pub const REVIEW_NOTE_ADD: &str = "review/note.add";
 pub const REVIEW_NOTE_UPDATE: &str = "review/note.update";
@@ -17,86 +18,7 @@ pub const REVIEW_NOTE_RESOLVE: &str = "review/note.resolve";
 pub const REVIEW_NOTE_DELETE: &str = "review/note.delete";
 pub const REVIEW_NOTE_LIST: &str = "review/note.list";
 
-// Mirrors `string_id!` in `common.rs` (that macro is not exported); keep the
-// expansion identical so the id behaves like every other v3 id.
-macro_rules! review_string_id {
-    ($name:ident) => {
-        #[derive(
-            Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-        )]
-        #[serde(transparent)]
-        pub struct $name(pub String);
-
-        impl $name {
-            #[must_use]
-            pub fn new(value: impl Into<String>) -> Self {
-                Self(value.into())
-            }
-
-            #[must_use]
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-        }
-
-        impl From<&str> for $name {
-            fn from(value: &str) -> Self {
-                Self(value.to_string())
-            }
-        }
-
-        impl From<String> for $name {
-            fn from(value: String) -> Self {
-                Self(value)
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str(&self.0)
-            }
-        }
-    };
-}
-
-review_string_id!(ReviewNoteId);
-
-/// Side of the diff a note is anchored on: `new` (post-image) or `old`
-/// (pre-image).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ReviewNoteSide {
-    New,
-    Old,
-}
-
-/// Line anchor used to follow the note when the diff moves. `line_text` is the
-/// verbatim text of `start_line`; the context vectors hold up to three lines
-/// immediately before `start_line` and after `end_line`, in file order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewNoteAnchor {
-    pub line_text: String,
-    pub context_before: Vec<String>,
-    pub context_after: Vec<String>,
-    pub outdated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewNote {
-    pub id: ReviewNoteId,
-    pub changeset_id: ChangeSetId,
-    pub path: String,
-    pub start_line: SafeU64,
-    pub end_line: SafeU64,
-    pub side: ReviewNoteSide,
-    pub body: String,
-    pub resolved: bool,
-    pub created_ms: SafeU64,
-    pub updated_ms: SafeU64,
-    pub anchor: ReviewNoteAnchor,
-}
+pub use windagent_types::ReviewNoteId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -194,7 +116,7 @@ pub struct ReviewNoteListResult {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::v3::*;
 
     fn sample_note() -> ReviewNote {
         ReviewNote {
