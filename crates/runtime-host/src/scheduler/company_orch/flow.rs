@@ -48,12 +48,12 @@ use crate::scheduler::executor::{
 };
 use crate::sessions::SessionActor;
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
-use crate::work::orchestration::{
+use crate::work::{StoreError, WorkStore};
+use windagent_orchestration::store::{
     claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
     finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
     new_orch_run_id, new_orch_task_id, release_company_review_claim,
 };
-use crate::work::{StoreError, WorkStore};
 use windagent_run::RunRow;
 
 fn now_i64() -> i64 {
@@ -856,7 +856,7 @@ async fn handle_synthesis_done(
     let worktree_path: Option<PathBuf> = meta
         .worktree_id
         .as_deref()
-        .and_then(|id| store.get_worktree(id).ok().flatten())
+        .and_then(|id| store.runs().get_worktree(id).ok().flatten())
         .map(|row| PathBuf::from(row.path));
     let plan_text = worktree_path
         .as_deref()
@@ -1060,7 +1060,7 @@ async fn handle_synthesis_done(
                 Ok(())
             });
             if let Some(worktree_id) = meta.worktree_id.as_deref() {
-                let _ = store.update_worktree_state(
+                let _ = store.runs().update_worktree_state(
                     worktree_id,
                     WorktreeState::Leftover,
                     None,
@@ -1112,8 +1112,12 @@ async fn handle_work_done(
             Ok(())
         });
         if let Some(worktree_id) = meta.worktree_id.as_deref() {
-            let _ =
-                store.update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now));
+            let _ = store.runs().update_worktree_state(
+                worktree_id,
+                WorktreeState::Leftover,
+                None,
+                Some(now),
+            );
         }
         return;
     }
@@ -1161,7 +1165,12 @@ async fn handle_work_done(
             let _ = set_meta_state(conn, &mut meta, TaskState::Failed, now);
             Ok(())
         });
-        let _ = store.update_worktree_state(&worktree_id, WorktreeState::Leftover, None, Some(now));
+        let _ = store.runs().update_worktree_state(
+            &worktree_id,
+            WorktreeState::Leftover,
+            None,
+            Some(now),
+        );
         state.log.log(
             "company_diff_failed",
             json!({ "company_task_id": meta.company_task_id, "error": error }),
@@ -1453,7 +1462,7 @@ async fn handle_review_done(
             work_meta
                 .worktree_id
                 .as_deref()
-                .and_then(|id| store.get_worktree(id).ok().flatten())
+                .and_then(|id| store.runs().get_worktree(id).ok().flatten())
                 .map(|row| {
                     read_review_output(
                         std::path::Path::new(&row.path),
@@ -1560,7 +1569,7 @@ async fn handle_review_done(
                         Ok(())
                     });
                     if let Some(worktree_id) = work_meta.worktree_id.as_deref() {
-                        let _ = store.update_worktree_state(
+                        let _ = store.runs().update_worktree_state(
                             worktree_id,
                             WorktreeState::Leftover,
                             None,
@@ -1757,7 +1766,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
                     &dispatch_id,
                     threshold,
                     now,
-                    crate::work::orchestration::StopCause::Other,
+                    windagent_orchestration::store::StopCause::Other,
                 )
                 .map_err(|error| error.to_string());
                 match result {
@@ -1784,7 +1793,7 @@ pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String>
             initial,
             now,
             threshold,
-            crate::work::orchestration::StopCause::Other,
+            windagent_orchestration::store::StopCause::Other,
         )
         .await;
         sync_meta_after_settlement(state, &dispatch_id);

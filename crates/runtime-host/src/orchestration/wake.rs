@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use serde_json::json;
 use tokio::sync::Notify;
+use windagent_orchestration::attention;
 use windagent_orchestration_api::{OrchDispatch, OrchMessage, OrchMessageKind, OrchRun};
 use windagent_session_api::ContentBlock;
 use windagent_store::eventlog::now_ms;
@@ -26,7 +27,7 @@ use super::outcome;
 use super::workers::{ExecutorPhase, WorkerPool};
 use crate::orchestration::Orchestrator;
 use crate::work::WorkStore;
-use crate::work::orchestration::{
+use windagent_orchestration::store::{
     bare, fetch_orch_dispatch_by_worker_session, find_orch_run_by_coordinator,
     list_orch_message_recipients, mailbox_has_pending, orch_dispatch_parents,
 };
@@ -235,7 +236,10 @@ async fn pump_run_mailbox(state: &Arc<Orchestrator>, run_id: &OrchRunId) -> Resu
         .ok_or_else(|| format!("not_found: run {run_id} not found"))?;
     // Trigger-origin Runs (PH20) never wake a coordinator LLM turn; their
     // worker mail stays readable through the read RPCs / manager.
-    if crate::work::triggers::store_is_trigger_run(store, run.id.as_str()).unwrap_or(false) {
+    if store
+        .with_conn(|conn| attention::is_trigger_run(conn, &run.id))
+        .unwrap_or(false)
+    {
         return Ok(());
     }
     // Company Runs on the orchestration core (PH22) are host-driven too: no
@@ -564,7 +568,7 @@ pub(crate) fn reconcile_store(
             // survives the restart, so it is not an orphan to fence.
             if dispatch.state == windagent_orchestration_api::OrchDispatchState::Dispatched
                 && store.with_conn(|conn| {
-                    crate::work::orchestration::worker_is_paused(conn, &dispatch.id)
+                    windagent_orchestration::store::worker_is_paused(conn, &dispatch.id)
                 })?
             {
                 continue;
@@ -752,7 +756,7 @@ mod tests {
     };
     use crate::orchestration::mailbox::{SendMessage, SendOptions, send_message};
     use crate::work::WorkStore;
-    use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
+    use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};
 
     fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
@@ -810,7 +814,7 @@ mod tests {
         parent: Option<&OrchDispatchId>,
         now: u64,
     ) -> OrchDispatch {
-        commands::start_dispatch(
+        commands::start_dispatch_issued(
             store,
             &task.id,
             spec("internal"),
@@ -819,6 +823,7 @@ mod tests {
             SafeU64::new(now),
         )
         .unwrap()
+        .0
     }
 
     #[test]

@@ -87,7 +87,7 @@ fn dependency_artifacts(
         };
         let mut body = dep_meta.brief.clone();
         if let Some(worktree_id) = &dep_meta.worktree_id
-            && let Ok(Some(row)) = store.get_worktree(worktree_id)
+            && let Ok(Some(row)) = store.runs().get_worktree(worktree_id)
         {
             let report = Path::new(&row.path)
                 .join(".windagent/out")

@@ -33,12 +33,12 @@ use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
 use crate::orchestration::Orchestrator;
 use crate::vm::session::VmSessionManager;
-use crate::work::orchestration::{
+use crate::work::{StoreResult, WorkStore};
+use windagent_orchestration::store::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,
     fetch_orch_task, fetch_orch_worker_meta, orch_dispatch_parent, set_worker_activity,
     set_worker_paused, to_i64, worker_is_paused,
 };
-use crate::work::{StoreResult, WorkStore};
 use windagent_run::{ParallelSlots, SlotKey};
 
 /// Runner built into this program.
@@ -53,7 +53,7 @@ pub const RESUMED_ACTIVITY: &str = "Tiếp tục công việc";
 /// Activity line of a freshly created replacement dispatch.
 pub const QUEUED_ACTIVITY: &str = "Chờ tới lượt";
 /// Summary/activity of a worker taken over by `reassign_worker`.
-pub const REASSIGN_SUMMARY: &str = "Giao lại cho worker khác";
+pub use super::outcome::REASSIGN_SUMMARY;
 const REASSIGN_ACTIVITY: &str = "Đã giao lại cho worker khác";
 
 /// Parameters of `orchestration.worker.reassign` in API v4. Omitted fields
@@ -473,7 +473,7 @@ pub async fn reassign_worker(
                     &old.id,
                     now,
                     threshold,
-                    crate::work::orchestration::StopCause::Reassign,
+                    windagent_orchestration::store::StopCause::Reassign,
                 )
                 .await?;
                 let settled = store
@@ -603,7 +603,7 @@ fn stop_begin(
             worker_id,
             threshold,
             now,
-            crate::work::orchestration::StopCause::Reassign,
+            windagent_orchestration::store::StopCause::Reassign,
         );
         match outcome {
             Ok(dispatch) => {
@@ -865,7 +865,7 @@ fn settle_open_old_tx(
     updated.updated_ms = now;
     updated.worker.state = OrchWorkerState::Stopped;
     updated.worker.last_error = Some(REASSIGN_SUMMARY.to_string());
-    crate::work::attention::record_terminal_dispatch_tx(tx, &updated, now)?;
+    windagent_orchestration::attention::record_terminal_dispatch_tx(tx, &updated, now)?;
     append_log(tx, &previous.id, &previous.run_id, REASSIGN_SUMMARY, now)?;
     Ok(())
 }

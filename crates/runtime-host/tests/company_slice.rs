@@ -1193,7 +1193,7 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
     done.state = RunState::Done;
     done.finished_at_ms = Some(1_500);
     for run in [&queued, &running, &needs_approval, &done] {
-        scheduler.store().insert_run(run).unwrap();
+        scheduler.store().runs().insert_run(run).unwrap();
     }
 
     // A non-company schedule with a plain queued run and a legacy
@@ -1253,8 +1253,8 @@ fn company_pause_cancels_active_company_runs_and_blocks_claims() {
     marker_run.prompt = "COMPANY_EMPLOYEE:eng-1
 legacy marker work"
         .to_string();
-    scheduler.store().insert_run(&plain_run).unwrap();
-    scheduler.store().insert_run(&marker_run).unwrap();
+    scheduler.store().runs().insert_run(&plain_run).unwrap();
+    scheduler.store().runs().insert_run(&marker_run).unwrap();
 
     let cancelled = scheduler.company_pause().unwrap();
     assert_eq!(
@@ -1305,9 +1305,10 @@ legacy marker work"
         false,
         4,
     ));
-    scheduler.store().insert_run(&fresh).unwrap();
+    scheduler.store().runs().insert_run(&fresh).unwrap();
     let eligible: Vec<String> = scheduler
         .store()
+        .runs()
         .eligible_queued(windagent_schedule::is_open)
         .unwrap()
         .into_iter()

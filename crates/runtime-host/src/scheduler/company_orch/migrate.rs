@@ -25,12 +25,12 @@ use crate::work::company::{
     task_from_row,
 };
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta, MIGRATION_ID, MigrationRow};
-use crate::work::orchestration::{
+use crate::work::{StoreError, StoreResult, WorkStore};
+use windagent_orchestration::store::{
     APPROVAL_KIND_COMPANY_REVIEW, OrchApprovalRow, company_review_action_summary,
     insert_orch_approval_row, insert_orch_run_row, insert_orch_task_row, new_orch_approval_id,
     new_orch_run_id, new_orch_task_id,
 };
-use crate::work::{StoreError, StoreResult, WorkStore};
 
 /// Keep at most this many `company-orch-*.sqlite` backups in
 /// `<profile>/backups/` after a successful migration.
@@ -1159,7 +1159,7 @@ pub(crate) fn migrated_company_task(
         return Ok(None);
     };
     let Some(orch) =
-        crate::work::orchestration::fetch_orch_task(conn, &OrchTaskId::new(orch_task_id))?
+        windagent_orchestration::store::fetch_orch_task(conn, &OrchTaskId::new(orch_task_id))?
     else {
         return Ok(None);
     };

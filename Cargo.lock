@@ -6461,6 +6461,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-orchestration"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "uuid",
+ "windagent-clock",
+ "windagent-db",
+ "windagent-orchestration-api",
+ "windagent-run-api",
+ "windagent-schedule-api",
+ "windagent-text",
+ "windagent-types",
+ "zeroize",
+]
+
+[[package]]
 name = "windagent-orchestration-api"
 version = "0.1.0"
 dependencies = [
@@ -6659,6 +6680,7 @@ dependencies = [
  "windagent-net",
  "windagent-note",
  "windagent-notification",
+ "windagent-orchestration",
  "windagent-orchestration-api",
  "windagent-platform",
  "windagent-policy",

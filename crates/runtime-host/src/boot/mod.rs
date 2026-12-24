@@ -141,7 +141,7 @@ impl HostState {
         // return them to `pending` so the owner can decide again.
         if let Ok(recovered) = base
             .work
-            .with_conn(crate::work::orchestration::recover_company_review_claims)
+            .with_conn(windagent_orchestration::store::recover_company_review_claims)
             && recovered > 0
         {
             base.log.log(

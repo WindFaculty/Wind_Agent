@@ -306,6 +306,7 @@ fn run_in_use(state: &crate::vm::Machines, row: &WorktreeRow) -> bool {
     };
     state
         .work
+        .runs()
         .get_run(run_id)
         .ok()
         .flatten()
@@ -469,6 +470,7 @@ pub async fn list_worktrees(
 ) -> Result<WorktreeListResult, ErrorCode> {
     let rows = state
         .work
+        .runs()
         .list_worktrees()
         .map_err(|_| ErrorCode::Internal)?;
     let now = now_u64();
@@ -496,6 +498,7 @@ pub async fn preview_cleanup(
     let rules = resolve_rules(&params)?;
     let rows = state
         .work
+        .runs()
         .list_worktrees()
         .map_err(|_| ErrorCode::Internal)?;
     let now = now_u64();
@@ -629,7 +632,7 @@ pub async fn apply_cleanup(
     let mut kept = Vec::new();
     let mut failed = Vec::new();
     for worktree_id in &requested {
-        let row = match state.work.get_worktree(worktree_id) {
+        let row = match state.work.runs().get_worktree(worktree_id) {
             Ok(Some(row)) => row,
             Ok(None) => {
                 failed.push(WorktreeFailedEntry {

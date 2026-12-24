@@ -253,10 +253,9 @@ pub fn list(state: &crate::sessions::Sessions) -> Result<OrchTriggerListResult, 
             let mut states = Vec::with_capacity(triggers.len());
             for trigger in &triggers {
                 let mut state = triggers::load_state_or_default(conn, &trigger.id, now)?.to_dto();
-                state.runs_created = Some(SafeU64::new(triggers::count_trigger_runs(
-                    conn,
-                    &trigger.id,
-                )?));
+                state.runs_created = Some(SafeU64::new(
+                    windagent_orchestration::attention::count_trigger_runs(conn, &trigger.id)?,
+                ));
                 states.push(state);
             }
             Ok((triggers, states))

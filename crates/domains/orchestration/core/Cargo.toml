@@ -1,0 +1,26 @@
+[package]
+name = "windagent-orchestration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Runs handed to workers: tasks, dispatches, mail, approvals and their life cycle."
+
+[dependencies]
+getrandom.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+windagent-clock.workspace = true
+windagent-db.workspace = true
+windagent-orchestration-api = { path = "../api" }
+windagent-run-api = { path = "../../run/api" }
+windagent-schedule-api = { path = "../../schedule/api" }
+windagent-text.workspace = true
+windagent-types.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

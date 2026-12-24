@@ -17,6 +17,7 @@ windagent-memory.workspace = true
 windagent-extension.workspace = true
 windagent-net.workspace = true
 windagent-skill.workspace = true
+windagent-orchestration.workspace = true
 windagent-run.workspace = true
 windagent-schedule.workspace = true
 windagent-text.workspace = true

@@ -53,8 +53,8 @@ use super::lifecycle::{
 use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx};
 use super::tokens::WorkerToken;
 use crate::orchestration::Orchestrator;
-use crate::work::orchestration::{bare, new_orch_run_id, to_i64};
 use crate::work::{StoreError, WorkStore};
+use windagent_orchestration::store::{bare, new_orch_run_id, to_i64};
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -848,7 +848,7 @@ pub(crate) fn stop_in_store(
                 &dispatch_id,
                 breaker_threshold,
                 now,
-                crate::work::orchestration::StopCause::Coordinator,
+                windagent_orchestration::store::StopCause::Coordinator,
             )
         },
     )?;
@@ -1115,7 +1115,7 @@ impl OrchestrationService for HostOrchestrationService {
                 dispatch,
                 now,
                 breaker_threshold,
-                crate::work::orchestration::StopCause::Coordinator,
+                windagent_orchestration::store::StopCause::Coordinator,
             )
             .await
             .map_err(|error| error.to_string());

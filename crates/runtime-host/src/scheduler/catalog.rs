@@ -617,6 +617,7 @@ impl Scheduler {
         if !schedule_ids.is_empty() {
             for run in self
                 .store
+                .runs()
                 .list_runs(None, None, Some(RunState::Queued), 10_000)?
             {
                 if schedule_ids.contains(run.schedule_id.as_str()) {

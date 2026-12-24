@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use windagent_orchestration::attention::{self, TriggerOrigin};
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun, OrchTask};
 use windagent_redaction::register_secret;
 use windagent_schedule_api::TriggerKind;
@@ -22,8 +23,8 @@ use crate::ports::scm::{apply_git_guard, git_timeout_s, resolve_git_ai_model};
 use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
 use crate::work::WorkStore;
-use crate::work::orchestration::{insert_orch_run_row, new_orch_run_id, to_i64 as to_i64_safe};
 use crate::work::triggers::{self, TriggerEventRow};
+use windagent_orchestration::store::{insert_orch_run_row, new_orch_run_id};
 
 pub(crate) const MANUAL_CI_FIX_TRIGGER_ID: &str = "manual:git_ci_fix";
 
@@ -228,7 +229,7 @@ pub(crate) async fn create_run_with_spec(
     task_spec: String,
     isolation: OrchIsolation,
     event: Option<(&TriggerId, &str)>,
-    suppress_coordinator_wake: bool,
+    origin: Option<TriggerOrigin<'_>>,
 ) -> Result<(OrchRunId, SessionId, OrchTaskId, OrchDispatchId), String> {
     let workspace = state.ensure_workspace(workspace_id).await.map_err(|code| {
         format!(
@@ -322,15 +323,9 @@ pub(crate) async fn create_run_with_spec(
                             dispatch.id.as_str(),
                             session_id.as_str(),
                         )?;
-                        if suppress_coordinator_wake {
-                            triggers::mark_trigger_run(
-                                &tx,
-                                run.id.as_str(),
-                                trigger_id,
-                                event_id,
-                                to_i64_safe(now),
-                            )?;
-                        }
+                    }
+                    if let Some(origin) = &origin {
+                        attention::mark_trigger_run(&tx, &run.id, origin, now)?;
                     }
                     Ok((task, dispatch, token))
                 })();
@@ -429,7 +424,12 @@ pub(crate) async fn create_run_for_claimed(
         rendered.task_spec,
         trigger.template.isolation,
         Some((&trigger.id, event_id)),
-        true,
+        Some(TriggerOrigin {
+            trigger,
+            event_id,
+            event_type: &raw.event_type,
+            detail: Some(&template::sanitize_line(&raw.title, 200)),
+        }),
     )
     .await?;
     Ok(run_id)

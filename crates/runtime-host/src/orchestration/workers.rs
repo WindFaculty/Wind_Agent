@@ -61,7 +61,7 @@ use super::tokens;
 use super::worker_log::{append_worker_log_tx, completion_lines, finish_worker_tx};
 use crate::base::Base;
 use crate::sessions::SessionActor;
-use crate::work::orchestration::{
+use windagent_orchestration::store::{
     StopCause, bare, fetch_orch_dispatch, fetch_worker_stop_cause, mark_worker_started_clock,
     set_worker_activity, to_i64,
 };
@@ -105,15 +105,6 @@ fn store_msg(error: impl std::fmt::Display) -> String {
 
 fn lifecycle_msg(error: LifecycleError) -> String {
     format!("{}: {}", error.code().as_str(), error.message)
-}
-
-pub(crate) fn truncate_chars(value: &str, max: usize) -> String {
-    if value.chars().count() <= max {
-        return value.to_string();
-    }
-    let mut out: String = value.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 fn touch_run_tx(tx: &Connection, run_id: &OrchRunId, now: SafeU64) -> Result<(), LifecycleError> {
@@ -1403,7 +1394,7 @@ fn settle_worker_stopped_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
-    crate::work::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    windagent_orchestration::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     let (activity, text) = match settlement.cause {
         StopCause::Reassign => (
             "Đã giao lại cho worker khác".to_string(),
@@ -1425,7 +1416,7 @@ fn settle_worker_stopped_tx(
 }
 
 fn fetch_task_tx(conn: &Connection, task_id: &OrchTaskId) -> Result<OrchTask, LifecycleError> {
-    crate::work::orchestration::fetch_orch_task(conn, task_id)?
+    windagent_orchestration::store::fetch_orch_task(conn, task_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("task {task_id} not found")))
 }
 
@@ -1666,7 +1657,7 @@ fn fail_worker_launch_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
-    crate::work::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    windagent_orchestration::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     let text = "Không khởi động được worker".to_string();
     let activity = "Không khởi động được worker".to_string();
     finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
@@ -1788,7 +1779,7 @@ fn binding_for_dispatch_with_executor(
         .map_err(store_msg)?
         .ok_or_else(|| format!("not_found: run {} not found", dispatch.run_id))?;
     let parent_dispatch_id = store
-        .with_conn(|conn| crate::work::orchestration::orch_dispatch_parent(conn, &dispatch.id))
+        .with_conn(|conn| windagent_orchestration::store::orch_dispatch_parent(conn, &dispatch.id))
         .map_err(store_msg)?
         .or_else(|| {
             executor
@@ -1922,7 +1913,7 @@ pub(crate) async fn ask_binding(
     let subject = if one_line.is_empty() {
         "question".to_string()
     } else {
-        truncate_chars(&one_line, 80)
+        windagent_text::clip_chars(&one_line, 80)
     };
     let draft = SendMessage {
         run_id: binding.run.id.clone(),
@@ -2280,11 +2271,13 @@ async fn merge_worktree_slot(
         return WorkerMerge::default();
     };
     let worktree_id = slot.worktree_id;
-    let _ = state
-        .work
-        .update_worktree_state(&worktree_id, WorktreeState::Merging, None, None);
+    let _ =
+        state
+            .work
+            .runs()
+            .update_worktree_state(&worktree_id, WorktreeState::Merging, None, None);
     let Some(coordinator) = state.session(&run.coordinator_session_id) else {
-        let _ = state.work.update_worktree_state(
+        let _ = state.work.runs().update_worktree_state(
             &worktree_id,
             WorktreeState::Leftover,
             None,
@@ -2308,7 +2301,7 @@ async fn merge_worktree_slot(
                 .map(|changeset| changeset.id.clone());
             if let Some(changeset) = &merged.changeset {
                 let _ = coordinator.session.record_changeset(changeset).await;
-                let _ = state.work.update_worktree_state(
+                let _ = state.work.runs().update_worktree_state(
                     &worktree_id,
                     WorktreeState::Merging,
                     Some(&changeset.id),
@@ -2335,7 +2328,7 @@ async fn merge_worktree_slot(
             }
         }
         Err(error) => {
-            let _ = state.work.update_worktree_state(
+            let _ = state.work.runs().update_worktree_state(
                 &worktree_id,
                 WorktreeState::Leftover,
                 None,
@@ -2643,7 +2636,7 @@ pub(crate) async fn finish_stop(
     if !state.orchestration_workers.has_executor(&current.id) {
         // A paused worker has no live runner: settle its stop right here.
         let paused = store
-            .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &current.id))
+            .with_conn(|conn| windagent_orchestration::store::worker_is_paused(conn, &current.id))
             .unwrap_or(false);
         if paused
             && current.state == OrchDispatchState::Dispatched
@@ -2651,7 +2644,7 @@ pub(crate) async fn finish_stop(
         {
             let parent = store
                 .with_conn(|conn| {
-                    crate::work::orchestration::orch_dispatch_parent(conn, &current.id)
+                    windagent_orchestration::store::orch_dispatch_parent(conn, &current.id)
                 })
                 .map_err(LifecycleError::from)?;
             let settlement = WorkerStopSettlement {
@@ -2911,7 +2904,9 @@ async fn fail_resumed_launch(
         return;
     }
     let paused = store
-        .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &executor.dispatch_id))
+        .with_conn(|conn| {
+            windagent_orchestration::store::worker_is_paused(conn, &executor.dispatch_id)
+        })
         .unwrap_or(false);
     if paused {
         // Paused again while the resumed runner was starting.
@@ -3025,7 +3020,7 @@ async fn existing_worktree_to_reuse(
     accept_leftover: bool,
 ) -> Option<(String, Worktree)> {
     let worktree_id = worktree_id?;
-    let row = state.work.get_worktree(worktree_id).ok()??;
+    let row = state.work.runs().get_worktree(worktree_id).ok()??;
     // Startup worktree reconciliation marks worker worktrees `leftover` (their
     // row has no scheduler run); a resumed or replacement worker (retry_of /
     // resume) still owns its worktree and takes it back.
@@ -3039,9 +3034,11 @@ async fn existing_worktree_to_reuse(
     }
     let workspace = state.registry.open(&path).ok()?;
     if from_leftover {
-        let _ = state
-            .work
-            .update_worktree_state(worktree_id, WorktreeState::Ready, None, None);
+        let _ =
+            state
+                .work
+                .runs()
+                .update_worktree_state(worktree_id, WorktreeState::Ready, None, None);
     }
     // Company revision/review reuse: keep the original clean-HEAD snapshot
     // saved beside the review diff so the final merge diffs against HEAD.
@@ -3118,7 +3115,7 @@ fn exit_reason(
             } else {
                 format!(
                     "turn completed; last message: {}",
-                    truncate_chars(trimmed, 200)
+                    windagent_text::clip_chars(trimmed, 200)
                 )
             }
         }
@@ -3281,7 +3278,7 @@ async fn try_pause_worker_now(
     let _decision = executor.pause_decision().lock().await;
     let still_paused = state
         .work
-        .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &dispatch.id))
+        .with_conn(|conn| windagent_orchestration::store::worker_is_paused(conn, &dispatch.id))
         .unwrap_or(false);
     if !still_paused {
         executor.cancel_pause();

@@ -636,6 +636,7 @@ fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
         ));
     }
     let needs: Vec<_> = store
+        .runs()
         .runs_in_state(RunState::NeedsApproval)
         .unwrap_or_default();
     for run in needs.iter().take(10) {
@@ -646,7 +647,10 @@ fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
             clip_redacted(&run.prompt, 300),
         ));
     }
-    let failed: Vec<_> = store.runs_in_state(RunState::Failed).unwrap_or_default();
+    let failed: Vec<_> = store
+        .runs()
+        .runs_in_state(RunState::Failed)
+        .unwrap_or_default();
     for run in failed.iter().rev().take(5) {
         secondary.push(format!(
             "- [company_run] run_id={} schedule_id={} state=failed error=<untrusted source=\"orch:run\">{}</untrusted>",

@@ -17,7 +17,7 @@ use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{
     PreambleTools, WorkerCleanup, WorkerExecutor, WorkerPreambleInput, browser_enabled,
     flush_orch_updates, lifecycle_msg, load_resumed_worker_session, mark_worker_started, now_safe,
-    report_only, store_msg, truncate_chars, worker_preamble, worker_tools,
+    report_only, store_msg, worker_preamble, worker_tools,
 };
 use crate::orchestration::approvals;
 use crate::orchestration::limits;
@@ -67,7 +67,7 @@ pub(super) async fn create_session(
     let title = format!(
         "Worker {}: {}",
         dispatch.id,
-        truncate_chars(&task.title, 60)
+        windagent_text::clip_chars(&task.title, 60)
     );
     let session_mode = match &run.company_meta {
         Some(meta)

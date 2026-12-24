@@ -465,7 +465,12 @@ fn handle_revoked_request(
     };
     let store = &state.work;
     let receipt = match store.with_conn(|conn| {
-        crate::work::orchestration::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
+        windagent_orchestration::store::fetch_orch_receipt(
+            conn,
+            &dispatch.run_id,
+            method,
+            &request_id,
+        )
     }) {
         Ok(Some(receipt)) => receipt,
         Ok(None) => return revoked_denied(state, tool, dispatch),

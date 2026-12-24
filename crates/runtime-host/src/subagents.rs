@@ -1211,17 +1211,20 @@ async fn keep_unmerged_worktree(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let now = windagent_store::eventlog::now_ms();
-    let registered = state.work.insert_worktree(&windagent_run::WorktreeRow {
-        worktree_id: worktree_id.clone(),
-        run_id: None,
-        workspace_id: Some(main_workspace_id.clone()),
-        path: worktree.path.to_string_lossy().into_owned(),
-        base_head_sha: worktree.base_head_sha.clone(),
-        state: windagent_scm_api::WorktreeState::Leftover,
-        changeset_id: None,
-        created_at_ms: now,
-        finished_at_ms: Some(now),
-    });
+    let registered = state
+        .work
+        .runs()
+        .insert_worktree(&windagent_run::WorktreeRow {
+            worktree_id: worktree_id.clone(),
+            run_id: None,
+            workspace_id: Some(main_workspace_id.clone()),
+            path: worktree.path.to_string_lossy().into_owned(),
+            base_head_sha: worktree.base_head_sha.clone(),
+            state: windagent_scm_api::WorktreeState::Leftover,
+            changeset_id: None,
+            created_at_ms: now,
+            finished_at_ms: Some(now),
+        });
     state.log.log(
         "subagent_worktree_kept",
         serde_json::json!({

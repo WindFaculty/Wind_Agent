@@ -143,6 +143,7 @@ fn seed_worktree(
 ) {
     let workspace = WorkspaceId::from(workspace_id);
     store
+        .runs()
         .insert_worktree(&WorktreeRow {
             worktree_id: worktree_id.to_string(),
             run_id: None,
@@ -313,7 +314,7 @@ fn company_approval_deny_fails_work_and_discards_worktree_mode(core: bool) {
         "{listed}"
     );
     assert_eq!(
-        store.get_worktree("wt-deny").unwrap().unwrap().state,
+        store.runs().get_worktree("wt-deny").unwrap().unwrap().state,
         WorktreeState::Discarded
     );
     assert_eq!(host.shutdown().code(), Some(0));

@@ -310,7 +310,7 @@ pub(super) fn message(message: v3::OrchMessage) -> OrchestrationMessage {
     }
 }
 
-pub(super) fn log_entry(entry: crate::work::orchestration::OrchLogEntry) -> WorkerLogEntry {
+pub(super) fn log_entry(entry: windagent_orchestration::store::OrchLogEntry) -> WorkerLogEntry {
     WorkerLogEntry {
         at_ms: convert::num(entry.at_ms),
         text: entry.text,

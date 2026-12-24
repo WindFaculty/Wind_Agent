@@ -9,15 +9,68 @@
 //! they never merge or revert changes.
 
 use rusqlite::{Connection, OptionalExtension, params};
+use windagent_clock::now_ms;
 use windagent_orchestration_api::{OrchDispatch, OrchDispatchState, OrchOutcome};
-use windagent_schedule_api::{OrchAttentionItem, OrchAttentionKind, TriggerKind};
-use windagent_store::eventlog::now_ms;
+use windagent_schedule_api::{OrchAttentionItem, OrchAttentionKind, OrchTrigger, TriggerKind};
 use windagent_types::{ChangeSetId, ErrorCode, OrchRunId, SafeU64, TriggerId, WorkspaceId};
 
-use crate::work::orchestration::to_i64;
-use crate::work::{StoreError, StoreResult, WorkStore};
+use crate::store::{OrchStore, to_i64, to_u64};
+use crate::{StoreError, StoreResult};
 
-pub(crate) const MAX_ATTENTION_ITEMS: usize = 50;
+pub const MAX_ATTENTION_ITEMS: usize = 50;
+
+/// What started a Run that no person asked for.
+#[derive(Debug, Clone, Copy)]
+pub struct TriggerOrigin<'a> {
+    pub trigger: &'a OrchTrigger,
+    pub event_id: &'a str,
+    pub event_type: &'a str,
+    pub detail: Option<&'a str>,
+}
+
+/// Marks a Run as started by a trigger: it wakes no coordinator, and its
+/// result becomes an attention item. The trigger is copied, so the result
+/// still says where it came from after the trigger changed or is gone.
+pub fn mark_trigger_run(
+    conn: &Connection,
+    run_id: &OrchRunId,
+    origin: &TriggerOrigin<'_>,
+    now: SafeU64,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO orch_trigger_runs \
+         (run_id, trigger_id, event_id, created_ms, trigger_name, trigger_kind, workspace_id, \
+          event_type, detail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            run_id.as_str(),
+            origin.trigger.id.as_str(),
+            origin.event_id,
+            to_i64(now),
+            origin.trigger.name,
+            kind_text(origin.trigger.kind),
+            origin.trigger.workspace_id.as_str(),
+            origin.event_type,
+            origin.detail,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn is_trigger_run(conn: &Connection, run_id: &OrchRunId) -> StoreResult<bool> {
+    Ok(conn
+        .prepare("SELECT 1 FROM orch_trigger_runs WHERE run_id=?1")?
+        .exists([run_id.as_str()])?)
+}
+
+/// How many Runs a trigger started.
+pub fn count_trigger_runs(conn: &Connection, trigger_id: &TriggerId) -> StoreResult<u64> {
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM orch_trigger_runs WHERE trigger_id=?1",
+        [trigger_id.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(to_u64(count))
+}
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -129,7 +182,7 @@ struct MarkerRow {
 /// Non-trigger Runs (no `orch_trigger_runs` marker) are a no-op. Called inside
 /// the same transaction that commits the terminal dispatch, so a crash cannot
 /// leave a finished trigger Run without its persisted result item.
-pub(crate) fn record_terminal_dispatch_tx(
+pub fn record_terminal_dispatch_tx(
     conn: &Connection,
     dispatch: &OrchDispatch,
     now_ms: SafeU64,
@@ -142,14 +195,8 @@ pub(crate) fn record_terminal_dispatch_tx(
     }
     let marker = conn
         .query_row(
-            "SELECT r.trigger_id AS trigger_id, r.event_id AS event_id, \
-                    t.name AS trigger_name, t.kind AS trigger_kind, \
-                    t.workspace_id AS workspace_id, e.event_type AS event_type, \
-                    e.detail AS detail \
-             FROM orch_trigger_runs r \
-             LEFT JOIN orch_triggers t ON t.id = r.trigger_id \
-             LEFT JOIN orch_trigger_events e ON e.trigger_id = r.trigger_id AND e.event_id = r.event_id \
-             WHERE r.run_id = ?1",
+            "SELECT trigger_id, event_id, trigger_name, trigger_kind, workspace_id, event_type, \
+                    detail FROM orch_trigger_runs WHERE run_id = ?1",
             params![dispatch.run_id.as_str()],
             |row| {
                 Ok(MarkerRow {
@@ -296,7 +343,7 @@ fn item_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchAttentionItem>
 /// `orch/attention.list`: newest first; dismissed rows remain listed with
 /// `dismissed_ms` (the desktop filters them) and keep the one-item-per-Run
 /// dedup row.
-pub(crate) fn list(store: &WorkStore, limit: usize) -> Result<Vec<OrchAttentionItem>, ErrorCode> {
+pub fn list(store: &OrchStore, limit: usize) -> Result<Vec<OrchAttentionItem>, ErrorCode> {
     let limit = limit.clamp(1, MAX_ATTENTION_ITEMS) as i64;
     store
         .with_conn(|conn| {
@@ -312,7 +359,7 @@ pub(crate) fn list(store: &WorkStore, limit: usize) -> Result<Vec<OrchAttentionI
 
 /// `orch/attention.dismiss`: marks one item dismissed (idempotent). Returns the
 /// first dismissal timestamp; an unknown id is `NotFound`.
-pub(crate) fn dismiss(store: &WorkStore, item_id: &str) -> Result<SafeU64, ErrorCode> {
+pub fn dismiss(store: &OrchStore, item_id: &str) -> Result<SafeU64, ErrorCode> {
     if item_id.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
@@ -345,46 +392,4 @@ pub(crate) fn dismiss(store: &WorkStore, item_id: &str) -> Result<SafeU64, Error
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn event_metadata_extracts_repo_pr_and_check_ids() {
-        assert_eq!(parse_repo("check_failed:owner/repo:12345"), "owner/repo");
-        assert_eq!(
-            parse_pr_number("pr_opened:owner/repo:7:abc123", "pr_opened", None),
-            Some(SafeU64::new(7))
-        );
-        assert_eq!(
-            parse_pr_number(
-                "mention:owner/repo:comment:99:2026-01-01",
-                "mention",
-                Some("Mention by alice on https://github.com/owner/repo/pull/12#issuecomment-99")
-            ),
-            Some(SafeU64::new(12))
-        );
-        assert_eq!(
-            parse_pr_number("mention:owner/repo:pr:15:2026-01-02", "mention", None),
-            Some(SafeU64::new(15))
-        );
-        assert_eq!(
-            parse_pr_number("mention:owner/repo:issue:15:2026-01-02", "mention", None),
-            None
-        );
-        assert_eq!(
-            parse_check_id("check_failed:owner/repo:12345", "check_failed"),
-            Some("12345".to_string())
-        );
-        assert_eq!(
-            parse_check_id(
-                "check_failed:owner/repo:check_run:check_9:failure",
-                "check_failed"
-            ),
-            Some("check_9".to_string())
-        );
-        assert_eq!(
-            parse_check_id("pr_opened:owner/repo:7:sha", "pr_opened"),
-            None
-        );
-    }
-}
+mod tests;

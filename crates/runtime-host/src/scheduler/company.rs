@@ -1601,13 +1601,13 @@ where
             let workspace_id = stored_review
                 .checkout
                 .as_ref()
-                .and_then(|checkout| store.get_run(&checkout.run_id).ok().flatten())
+                .and_then(|checkout| store.runs().get_run(&checkout.run_id).ok().flatten())
                 .map(|run| run.workspace_id)
                 .or_else(|| {
                     stored_work
                         .worktree_id
                         .as_deref()
-                        .and_then(|id| store.get_worktree(id).ok().flatten())
+                        .and_then(|id| store.runs().get_worktree(id).ok().flatten())
                         .and_then(|row| row.workspace_id)
                 });
             match store_string(store.settle_review_and_insert_approval(
@@ -1895,7 +1895,7 @@ impl Scheduler {
         }
         let mut cancelled = 0u64;
         for state in [RunState::Queued, RunState::Running, RunState::NeedsApproval] {
-            for run in self.store.runs_in_state(state)? {
+            for run in self.store.runs().runs_in_state(state)? {
                 if (company_schedule_ids.contains(&run.schedule_id)
                     || parse_employee_marker(&run.prompt).is_some())
                     && self.cancel_run(&run.id).is_ok()
@@ -1980,6 +1980,7 @@ impl Scheduler {
             }
             for run in self
                 .store
+                .runs()
                 .list_runs(None, None, Some(RunState::Queued), 10_000)?
             {
                 if employee_schedule_ids.contains(&run.schedule_id)
@@ -3207,19 +3208,19 @@ mod tests {
         let mut done =
             windagent_run::RunRow::from(&row.new_run(RunId::from("run-company"), 1_000, false, 1));
         done.state = RunState::Done;
-        scheduler.store().insert_run(&done).unwrap();
+        scheduler.store().runs().insert_run(&done).unwrap();
         let mut marker =
             windagent_run::RunRow::from(&row.new_run(RunId::from("run-marker"), 1_000, false, 2));
         marker.schedule_id = ScheduleId::from("sched-other");
         marker.prompt = "COMPANY_EMPLOYEE:eng-1\nlegacy".to_string();
         marker.state = RunState::Queued;
-        scheduler.store().insert_run(&marker).unwrap();
+        scheduler.store().runs().insert_run(&marker).unwrap();
         let mut plain =
             windagent_run::RunRow::from(&row.new_run(RunId::from("run-plain"), 1_000, false, 3));
         plain.schedule_id = ScheduleId::from("sched-other");
         plain.prompt = "plain work".to_string();
         plain.state = RunState::Failed;
-        scheduler.store().insert_run(&plain).unwrap();
+        scheduler.store().runs().insert_run(&plain).unwrap();
 
         let budgets = vec![BudgetStatus {
             id: "daily".to_string(),

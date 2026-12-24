@@ -266,6 +266,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     run.leftover_worktrees = state
         .scheduler
         .store()
+        .runs()
         .list_worktrees()
         .map_err(scheduler_error)?
         .iter()
@@ -430,7 +431,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
     let unified = host
         .work
         .with_conn(|conn| {
-            crate::work::orchestration::fetch_company_review_approval_by_action_key(
+            windagent_orchestration::store::fetch_company_review_approval_by_action_key(
                 conn,
                 &params.action_key,
             )

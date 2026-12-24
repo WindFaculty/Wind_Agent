@@ -136,6 +136,7 @@ windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-memory = { path = "crates/domains/memory/core" }
 windagent-run = { path = "crates/domains/run/core" }
 windagent-schedule = { path = "crates/domains/schedule/core" }
+windagent-orchestration = { path = "crates/domains/orchestration/core" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
 windagent-platform = { path = "crates/foundation/platform" }

@@ -9,8 +9,8 @@ use windagent_schedule_api::{
 };
 use windagent_types::{SafeU64, TriggerId, WorkspaceId};
 
-use crate::work::orchestration::to_i64;
-use crate::work::{StoreResult, WorkStore};
+use crate::work::StoreResult;
+use windagent_db::to_i64;
 
 const TRIGGER_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_triggers (
@@ -58,36 +58,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS orch_trigger_events_dedup
     ON orch_trigger_events(dedup_key) WHERE dedup_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS orch_trigger_events_trigger_created
     ON orch_trigger_events(trigger_id, created_ms);
-CREATE TABLE IF NOT EXISTS orch_trigger_runs (
-    run_id TEXT PRIMARY KEY,
-    trigger_id TEXT NOT NULL,
-    event_id TEXT NOT NULL,
-    created_ms INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS orch_attention_items (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL,
-    workspace_id TEXT NOT NULL,
-    trigger_id TEXT NOT NULL,
-    trigger_name TEXT NOT NULL,
-    trigger_kind TEXT NOT NULL,
-    event_id TEXT NOT NULL,
-    event_type TEXT NOT NULL,
-    repo TEXT NOT NULL,
-    pr_number INTEGER,
-    check_id TEXT,
-    event_title TEXT NOT NULL,
-    outcome TEXT NOT NULL CHECK (outcome IN ('succeeded', 'failed')),
-    summary TEXT NOT NULL,
-    changeset_id TEXT,
-    worktree_id TEXT,
-    created_ms INTEGER NOT NULL,
-    updated_ms INTEGER NOT NULL,
-    dismissed_ms INTEGER
-);
-CREATE INDEX IF NOT EXISTS orch_attention_items_created
-    ON orch_attention_items(created_ms DESC, id DESC);
 ";
 
 pub(crate) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
@@ -178,8 +148,8 @@ pub(crate) fn insert_trigger(conn: &Connection, trigger: &OrchTrigger) -> StoreR
             serde_json::to_string(&config)?,
             serde_json::to_string(&trigger.template)?,
             serde_json::to_string(&trigger.allowed_actors)?,
-            to_i64(trigger.created_ms),
-            to_i64(trigger.updated_ms),
+            to_i64(trigger.created_ms.get()),
+            to_i64(trigger.updated_ms.get()),
         ],
     )?;
     Ok(())
@@ -202,7 +172,7 @@ pub(crate) fn update_trigger(conn: &Connection, trigger: &OrchTrigger) -> StoreR
             serde_json::to_string(&config)?,
             serde_json::to_string(&trigger.template)?,
             serde_json::to_string(&trigger.allowed_actors)?,
-            to_i64(trigger.updated_ms),
+            to_i64(trigger.updated_ms.get()),
         ],
     )?;
     Ok(())
@@ -247,10 +217,6 @@ pub(crate) fn delete_trigger(conn: &Connection, id: &TriggerId) -> StoreResult<b
     )?;
     conn.execute(
         "DELETE FROM orch_trigger_state WHERE trigger_id=?1",
-        params![id.as_str()],
-    )?;
-    conn.execute(
-        "DELETE FROM orch_trigger_runs WHERE trigger_id=?1",
         params![id.as_str()],
     )?;
     Ok(removed == 1)
@@ -537,15 +503,6 @@ pub(crate) fn count_created_since(
     )?)
 }
 
-pub(crate) fn count_trigger_runs(conn: &Connection, trigger_id: &TriggerId) -> StoreResult<u64> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM orch_trigger_runs WHERE trigger_id=?1",
-        params![trigger_id.as_str()],
-        |row| row.get(0),
-    )?;
-    Ok(u64::try_from(count.max(0)).unwrap_or(0))
-}
-
 pub(crate) fn last_created_ms(
     conn: &Connection,
     trigger_id: &TriggerId,
@@ -556,38 +513,6 @@ pub(crate) fn last_created_ms(
         params![trigger_id.as_str()],
         |row| row.get(0),
     )?)
-}
-
-// -- trigger-origin run marker ----------------------------------------------
-
-pub(crate) fn mark_trigger_run(
-    conn: &Connection,
-    run_id: &str,
-    trigger_id: &TriggerId,
-    event_id: &str,
-    now_ms: i64,
-) -> StoreResult<()> {
-    conn.execute(
-        "INSERT OR REPLACE INTO orch_trigger_runs (run_id, trigger_id, event_id, created_ms) \
-         VALUES (?1, ?2, ?3, ?4)",
-        params![run_id, trigger_id.as_str(), event_id, now_ms],
-    )?;
-    Ok(())
-}
-
-pub(crate) fn is_trigger_run(conn: &Connection, run_id: &str) -> StoreResult<bool> {
-    let found: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM orch_trigger_runs WHERE run_id=?1",
-            params![run_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(found.is_some())
-}
-
-pub(crate) fn store_is_trigger_run(store: &WorkStore, run_id: &str) -> StoreResult<bool> {
-    store.with_conn(|conn| is_trigger_run(conn, run_id))
 }
 
 /// Recent GitHub trigger events for the read-only Look around snapshot

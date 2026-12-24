@@ -45,7 +45,8 @@ use crate::base::Base;
 use crate::orchestration::Orchestrator;
 use crate::runs::approvals::emit_approvals_changed;
 use crate::safety::{describe, judge_worker_approval};
-use crate::work::orchestration::{
+use crate::work::{StoreError, WorkStore};
+use windagent_orchestration::store::{
     APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
     cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
     fetch_orch_approval, fetch_orch_approval_by_message, fetch_orch_dispatch, fetch_orch_message,
@@ -53,7 +54,6 @@ use crate::work::orchestration::{
     insert_orch_approval_row, insert_orch_receipt_row, list_pending_orch_approvals,
     new_orch_approval_id, release_orch_approval_claim,
 };
-use crate::work::{StoreError, WorkStore};
 use windagent_policy::ask::{ApprovalScope, approval_scope, pending_for_action};
 
 /// Id API v4 gives a background approval (worker, run or review): the same
@@ -651,15 +651,6 @@ impl BackgroundGuard for WorkerApprovalGuard {
 // Approval request creation
 // ---------------------------------------------------------------------------
 
-fn truncate_chars(value: &str, max: usize) -> String {
-    if value.chars().count() <= max {
-        return value.to_string();
-    }
-    let mut out: String = value.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
 #[allow(clippy::too_many_arguments)]
 fn build_approval_mail_body(
     task_id: &OrchTaskId,
@@ -691,8 +682,8 @@ fn build_approval_mail_body(
     let header_chars = header.chars().count();
     let footer_chars = footer.chars().count();
     let max_details = 4000usize.saturating_sub(header_chars + footer_chars + 40);
-    let details = truncate_chars(details, max_details);
-    truncate_chars(&format!("{header}{details}{footer}"), 4000)
+    let details = windagent_text::clip_chars(details, max_details);
+    windagent_text::clip_chars(&format!("{header}{details}{footer}"), 4000)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -765,7 +756,7 @@ async fn ensure_approval(
             kind: OrchMessageKind::Approval,
             subject: format!(
                 "approval needed: {category} — {}",
-                truncate_chars(&action_summary, 80)
+                windagent_text::clip_chars(&action_summary, 80)
             ),
             body,
             thread_id: None,

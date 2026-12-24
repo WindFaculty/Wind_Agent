@@ -249,7 +249,7 @@ pub(crate) async fn create_ci_fix_task(
                 spec,
                 OrchIsolation::Worktree,
                 Some((&trigger_id, &event_id)),
-                false,
+                None,
             )
             .await
             {

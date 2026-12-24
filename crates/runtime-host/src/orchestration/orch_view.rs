@@ -26,7 +26,7 @@ use crate::base::Base;
 use crate::models::Models;
 use crate::orchestration::Orchestrator;
 use crate::work::WorkStore;
-use crate::work::orchestration::{fetch_orch_tasks, fetch_orch_worker_meta};
+use windagent_orchestration::store::{fetch_orch_tasks, fetch_orch_worker_meta};
 
 /// State of a worker as the v4 screen shows it. Unlike the v3 enum this one
 /// has `Pausing` and `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.

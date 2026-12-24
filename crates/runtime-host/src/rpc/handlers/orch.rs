@@ -35,7 +35,7 @@ use crate::orchestration::lifecycle::{
 };
 use crate::orchestration::mailbox::run_mailbox;
 use crate::rpc::{DetailedFuture, Router};
-use crate::work::orchestration::touch_orch_run_row;
+use windagent_orchestration::store::touch_orch_run_row;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_RUN_LIST, "orch", |ctx, params| {
@@ -478,12 +478,14 @@ fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchAttentionListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
         let state = ctx.state();
-        let items =
-            crate::work::attention::list(&state.work, crate::work::attention::MAX_ATTENTION_ITEMS)
-                .map_err(|code| {
-                    let message = format!("attention list failed: {}", code.as_str());
-                    detailed_error(code, message)
-                })?;
+        let items = windagent_orchestration::attention::list(
+            &state.work,
+            windagent_orchestration::attention::MAX_ATTENTION_ITEMS,
+        )
+        .map_err(|code| {
+            let message = format!("attention list failed: {}", code.as_str());
+            detailed_error(code, message)
+        })?;
         to_value(OrchAttentionListResult { items })
             .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention list"))
     })
@@ -496,10 +498,12 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
             .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
         let state = ctx.state();
         let dismissed_ms =
-            crate::work::attention::dismiss(&state.work, &params.item_id).map_err(|code| {
-                let message = format!("attention dismiss failed: {}", code.as_str());
-                detailed_error(code, message)
-            })?;
+            windagent_orchestration::attention::dismiss(&state.work, &params.item_id).map_err(
+                |code| {
+                    let message = format!("attention dismiss failed: {}", code.as_str());
+                    detailed_error(code, message)
+                },
+            )?;
         to_value(OrchAttentionDismissResult {
             item_id: params.item_id,
             dismissed_ms,

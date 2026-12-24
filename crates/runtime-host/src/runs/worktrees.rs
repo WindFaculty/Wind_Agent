@@ -30,6 +30,7 @@ pub(crate) async fn discard_worktree_by_id(
 ) -> Result<(), String> {
     let Some(row) = state
         .work
+        .runs()
         .get_worktree(worktree_id)
         .map_err(|error| error.to_string())?
     else {
@@ -47,6 +48,7 @@ pub(crate) async fn discard_worktree_by_id(
         let error = "Từ chối xóa worktree qua reparse point.".to_string();
         state
             .work
+            .runs()
             .update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now_ms()))
             .map_err(|error| error.to_string())?;
         state.log.log(
@@ -73,6 +75,7 @@ pub(crate) async fn discard_worktree_by_id(
     if let Some(error) = remaining {
         state
             .work
+            .runs()
             .update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now_ms()))
             .map_err(|error| error.to_string())?;
         state.log.log(
@@ -99,6 +102,7 @@ pub(crate) async fn discard_worktree_by_id(
     }
     state
         .work
+        .runs()
         .update_worktree_state(worktree_id, WorktreeState::Discarded, None, Some(now_ms()))
         .map_err(|error| error.to_string())?;
     Ok(())
