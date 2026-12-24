@@ -105,24 +105,38 @@ impl GuiRecorder for GuiLog {
             return;
         };
         drop(tokio::task::spawn_blocking(move || {
-            let root = root_session(&state, &step.session_id);
-            let vm_id = shared_vm(&state, &root).unwrap_or_else(|| root.as_str().to_owned());
+            let vm_id = machine_of(
+                &step.session_id,
+                |id| shared_vm(&state, id),
+                |id| {
+                    let actor = state.session(id)?;
+                    actor.session.parent_session_id().ok().flatten()
+                },
+            );
             let worker = worker_name(&state, step.session_id.as_str(), None);
             activity::record_step(&state.vm_activities, &vm_id, step, worker);
         }));
     }
 }
 
-/// Phiên đứng đầu: phiên con chạy trong máy ảo của phiên cha.
-fn root_session(state: &HostState, id: &SessionId) -> SessionId {
-    let mut root = id.clone();
-    while let Some(parent) = state
-        .session(&root)
-        .and_then(|actor| actor.session.parent_session_id().ok().flatten())
-    {
-        root = parent;
+/// Máy mà phiên chạy trong đó: máy dùng chung của chính nó hoặc của phiên cha
+/// gần nhất, không thì máy ảo riêng của phiên đứng đầu. Worker có thể ở trong
+/// máy ảo trong khi phiên điều phối giao việc cho nó chạy trên máy này.
+fn machine_of(
+    id: &SessionId,
+    shared_vm: impl Fn(&SessionId) -> Option<String>,
+    parent: impl Fn(&SessionId) -> Option<SessionId>,
+) -> String {
+    let mut session = id.clone();
+    loop {
+        if let Some(name) = shared_vm(&session) {
+            return name;
+        }
+        match parent(&session) {
+            Some(next) => session = next,
+            None => return session.as_str().to_owned(),
+        }
     }
-    root
 }
 
 /// Tên máy dùng chung mà phiên chạy trong đó.
@@ -174,4 +188,29 @@ fn worker_name(state: &HostState, session_id: &str, session_title: Option<&str>)
         .or_else(|| session_title.map(str::to_owned))?;
     let title = activity::strip_worker_prefix(title.trim());
     (!title.is_empty()).then(|| windagent_redaction::redact_secrets(title).0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gui_step_belongs_to_the_machine_its_session_runs_in() {
+        // worker (in the shared machine) -> coordinator (on this computer)
+        // helper -> chat (in the shared machine); lone_helper -> own (own machine)
+        let shared =
+            |id: &SessionId| matches!(id.as_str(), "worker" | "chat").then(|| "default".to_owned());
+        let parent = |id: &SessionId| {
+            Some(SessionId::from(match id.as_str() {
+                "worker" => "coordinator",
+                "helper" => "chat",
+                "lone_helper" => "own",
+                _ => return None,
+            }))
+        };
+        let machine = |id: &str| machine_of(&SessionId::from(id), shared, parent);
+        assert_eq!(machine("worker"), "default");
+        assert_eq!(machine("helper"), "default");
+        assert_eq!(machine("lone_helper"), "own");
+    }
 }

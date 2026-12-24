@@ -440,6 +440,11 @@ impl VmSessionProxy {
     }
 
     /// Kết nối tới tiến trình trong máy ảo đã mất; phải gắn lại mới dùng tiếp được.
+    /// Còn nối với tiến trình guest và báo sự kiện về đúng bản này của phiên.
+    pub(super) async fn serves(&self, session: &Arc<Session>) -> bool {
+        Arc::ptr_eq(&self.session, session) && !self.is_gone().await
+    }
+
     pub(crate) async fn is_gone(&self) -> bool {
         self.rpc
             .lock()
@@ -809,7 +814,7 @@ impl VmSessionProxy {
                     .await?;
                 reattached_client = Some(client);
             } else {
-                client.abort_reader();
+                client.disconnect().await;
             }
         }
 

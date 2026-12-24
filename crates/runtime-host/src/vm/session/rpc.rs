@@ -15,6 +15,9 @@ impl std::fmt::Display for RpcCallError {
 pub(super) type PendingRpcMap =
     StdMutex<HashMap<u64, oneshot::Sender<Result<Value, RpcCallError>>>>;
 
+/// Nhả một tiến trình chỉ là việc trong host, không chờ guest.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub(super) struct ActiveRpcClient {
     pub(super) exec_id: String,
     pub(super) writer: Arc<dyn GuestStreamWriter>,
@@ -22,6 +25,7 @@ pub(super) struct ActiveRpcClient {
     pub(super) next_id: AtomicU64,
     pub(super) pending: Arc<PendingRpcMap>,
     pub(super) reader_task: StdMutex<Option<JoinHandle<()>>>,
+    released: StdMutex<Option<JoinHandle<()>>>,
 }
 
 impl ActiveRpcClient {
@@ -140,6 +144,7 @@ impl ActiveRpcClient {
             next_id: AtomicU64::new(1),
             pending,
             reader_task: StdMutex::new(Some(reader_task)),
+            released: StdMutex::new(conn.released),
         })
     }
 
@@ -210,6 +215,19 @@ impl ActiveRpcClient {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Ngắt kết nối và chờ tới khi tiến trình được nhả ra, để có thể gắn lại ngay.
+    pub(super) async fn disconnect(&self) {
+        self.abort_reader();
+        let released = self
+            .released
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(released) = released {
+            let _ = tokio::time::timeout(RELEASE_TIMEOUT, released).await;
+        }
     }
 
     pub(super) fn abort_reader(&self) {

@@ -46,4 +46,3 @@ pub mod win32;
 mod wiring;
 pub mod work;
 pub(crate) mod workspace;
-pub mod worktree;

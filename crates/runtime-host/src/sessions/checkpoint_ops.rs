@@ -9,8 +9,8 @@ use windagent_types::{ErrorCode, SafeU64};
 use windagent_workspace_api::{ChangeSource, WorkspaceUpdate};
 
 use super::{SessionActor, Sessions};
-use crate::checkpoints::CheckpointError;
-use crate::checkpoints::ops::{RestoreInput, RestoreOutcome};
+use crate::checkpoints::{RestoreInput, RestoreOutcome};
+use windagent_checkpoint::CheckpointError;
 
 pub(crate) async fn restore(
     state: &Arc<Sessions>,

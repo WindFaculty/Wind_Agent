@@ -9,7 +9,6 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use windagent_scm::repo::{lock_worktree_repo, run_git};
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -1128,11 +1127,11 @@ pub(crate) struct Worktree {
     /// HEAD commit the worktree was created from.
     pub(crate) base_head_sha: String,
     /// Trạng thái script setup (PH16): `not_applicable` khi không cấu hình.
-    pub(crate) setup_state: crate::worktree::SetupState,
+    pub(crate) setup_state: windagent_scm::worktree::SetupState,
     /// Đuôi log của script setup (nếu có chạy).
     pub(crate) setup_log_tail: Option<String>,
     /// Cảnh báo cấu hình worktree có cấu trúc (PH16).
-    pub(crate) config_warnings: Vec<crate::worktree::WorktreeConfigWarning>,
+    pub(crate) config_warnings: Vec<windagent_scm::worktree::config::WorktreeConfigWarning>,
 }
 
 async fn create_worktree(
@@ -1141,25 +1140,7 @@ async fn create_worktree(
     task: &str,
     cancel: &CancellationToken,
 ) -> Result<Worktree, String> {
-    let root = base.display_root().to_path_buf();
-    let in_repo = run_git(
-        &root,
-        &["rev-parse", "--is-inside-work-tree"],
-        CancellationToken::new(),
-    )
-    .await?;
-    if !matches!(in_repo.status, windagent_scm::RunStatus::Exited { code: 0 }) {
-        return Err(
-            "Workspace không phải git repository; isolation=\"worktree\" cần git.".to_string(),
-        );
-    }
-    let status = run_git(&root, &["status", "--porcelain"], CancellationToken::new()).await?;
-    if !status.head.trim().is_empty() || !status.tail.trim().is_empty() {
-        return Err(
-            "Workspace có thay đổi chưa commit; hãy commit hoặc dọn trước khi dùng worktree."
-                .to_string(),
-        );
-    }
+    windagent_scm::worktree::require_clean(base.display_root()).await?;
     let _ = task;
     create_worktree_from_head(state, base, &uuid::Uuid::new_v4().to_string(), cancel).await
 }
@@ -1174,66 +1155,23 @@ pub(crate) async fn create_worktree_from_head(
     worktree_id: &str,
     cancel: &CancellationToken,
 ) -> Result<Worktree, String> {
-    let root = base.display_root().to_path_buf();
-    let in_repo = run_git(
-        &root,
-        &["rev-parse", "--is-inside-work-tree"],
-        cancel.child_token(),
-    )
-    .await?;
-    if !matches!(in_repo.status, windagent_scm::RunStatus::Exited { code: 0 }) {
-        return Err(
-            "Workspace không phải git repository; isolation=\"worktree\" cần git.".to_string(),
-        );
-    }
     let parent = state.profile_root.root().join("worktrees");
     std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
     let path = parent.join(worktree_id);
-    // Serialize `git worktree add` per repository: concurrent adds on one
-    // repo race inside git on `.git/worktrees/<id>/commondir`.
-    let worktree_lock = lock_worktree_repo(&state.git, &root).await;
-    let added = run_git(
-        &root,
-        &[
-            "worktree",
-            "add",
-            path.to_string_lossy().as_ref(),
-            "HEAD",
-            "--detach",
-        ],
-        cancel.child_token(),
+    let host: &Base = state;
+    let added = windagent_scm::worktree::add(
+        &state.git,
+        host,
+        base.display_root(),
+        &path,
+        worktree_id,
+        cancel,
     )
     .await?;
-    drop(worktree_lock);
-    if !matches!(added.status, windagent_scm::RunStatus::Exited { code: 0 }) {
-        return Err(format!(
-            "git worktree add thất bại: {}{}",
-            added.head.trim(),
-            added.tail.trim()
-        ));
-    }
-    // PH16: áp dụng `.windagent/worktree.toml` ngay sau `git worktree add`
-    // (shared → junction, copy → bản sao, scripts.setup) để mọi đường tạo
-    // worktree đều có cùng hành vi.
-    let applied =
-        crate::worktree::apply_on_create(state, &root, &path, worktree_id, &cancel.child_token())
-            .await;
-    if applied.setup_state == crate::worktree::SetupState::Failed {
-        let tail = applied.setup_log_tail.unwrap_or_default();
-        let cleanup = crate::worktree::cleanup_failed_create(&state.git, &root, &path).await;
-        return Err(match cleanup {
-            Ok(()) => format!("Worktree setup thất bại:\n{tail}"),
-            Err(error) => {
-                format!("Worktree setup thất bại:\n{tail}\nKhông dọn được worktree: {error}")
-            }
-        });
-    }
     let workspace = state
         .registry
         .open(&path)
         .map_err(|error| error.to_string())?;
-    let head = run_git(&path, &["rev-parse", "HEAD"], cancel.child_token()).await?;
-    let base_head_sha = head.head.trim().to_string();
     let before = {
         let workspace = Arc::clone(&workspace);
         tokio::task::spawn_blocking(move || snapshot(&workspace))
@@ -1246,10 +1184,10 @@ pub(crate) async fn create_worktree_from_head(
         workspace_id: workspace.id().clone(),
         workspace,
         before,
-        base_head_sha,
-        setup_state: applied.setup_state,
-        setup_log_tail: applied.setup_log_tail,
-        config_warnings: applied.warnings,
+        base_head_sha: added.base_head_sha,
+        setup_state: added.setup_state,
+        setup_log_tail: added.setup_log_tail,
+        config_warnings: added.warnings,
     })
 }
 
@@ -1310,48 +1248,10 @@ pub(crate) async fn remove_worktree(
 ) -> Result<(), String> {
     state.lsp.close_workspace(workspace_id).await;
     state.supervisor.stop_workspace(workspace_id.as_str());
-    let result = async {
-        let exists = !matches!(path.try_exists(), Ok(false));
-        if exists {
-            if windagent_platform::fs::is_reparse_point(path)
-                || std::fs::symlink_metadata(path)
-                    .is_ok_and(|metadata| metadata.file_type().is_symlink())
-            {
-                return Err("Từ chối xóa worktree qua reparse point.".to_string());
-            }
-            // PH16: archive + gỡ junction trước khi xóa cây. Lỗi gỡ liên kết
-            // dừng ở đây để không bao giờ xóa xuyên qua junction vào checkout
-            // chính.
-            crate::worktree::prepare_removal(state, path).await?;
-            {
-                // Hold the per-repo worktree lock only around the git admin
-                // command; leftover directory deletion stays outside it.
-                let _worktree_lock = lock_worktree_repo(&state.git, path).await;
-                let _ = run_git(
-                    path,
-                    &[
-                        "worktree",
-                        "remove",
-                        "--force",
-                        path.to_string_lossy().as_ref(),
-                    ],
-                    CancellationToken::new(),
-                )
-                .await;
-            }
-            match std::fs::remove_dir_all(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-        Ok(())
-    }
-    .await;
+    let host: &Base = state;
+    let result =
+        windagent_scm::worktree::remove(&state.git, host, path, state.shutdown.child_token()).await;
     let _ = state.registry.close(workspace_id);
-    if result.is_ok() {
-        crate::worktree::finish_removal(path);
-    }
     result
 }
 

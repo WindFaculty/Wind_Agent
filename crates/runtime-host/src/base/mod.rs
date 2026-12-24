@@ -8,7 +8,6 @@
 pub mod clock;
 pub mod events;
 pub mod index;
-pub mod log;
 pub mod settings;
 
 use std::io;
@@ -22,10 +21,10 @@ use windagent_store::{AuditLog, ObjectStore, ProfileRoot};
 use windagent_types::Profile;
 
 use self::index::IndexHandle;
-use self::log::HostLog;
 use self::settings::default_settings;
 use crate::memory::HostPaths;
 use crate::work::WorkStore;
+use windagent_log::HostLog;
 
 pub struct Base {
     pub profile: Profile,

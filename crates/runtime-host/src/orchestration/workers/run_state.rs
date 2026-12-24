@@ -66,7 +66,7 @@ pub(super) struct WorkerRun {
     pub(super) company_context: Option<CompanyContext>,
     pub(super) company_before_task_id: Option<String>,
     /// Worktree ghi; Session ghi/đọc.
-    pub(super) base_behind: Option<crate::worktree::BaseBehind>,
+    pub(super) base_behind: Option<windagent_scm::worktree::base::BaseBehind>,
     pub(super) worker_workspace: Option<Arc<Workspace>>,
     /// Session ghi; Configure/Prompt/Exit đọc.
     pub(super) session_mode: Option<SessionMode>,

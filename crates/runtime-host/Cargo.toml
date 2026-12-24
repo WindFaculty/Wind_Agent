@@ -66,6 +66,8 @@ windagent-vm-activity.workspace = true
 windagent-vm-metrics.workspace = true
 windagent-voice-call.workspace = true
 windagent-workspace.workspace = true
+windagent-checkpoint.workspace = true
+windagent-log.workspace = true
 windagent-agent-api = { path = "../domains/agent/api" }
 windagent-assistant-api = { path = "../domains/assistant/api" }
 windagent-code-api = { path = "../services/code/api" }

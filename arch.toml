@@ -78,6 +78,7 @@ windagent-protocol = []
 windagent-runtime-host = [
   "windagent-agent",
   "windagent-browser",
+  "windagent-checkpoint",
   "windagent-code",
   "windagent-codegraph",
   "windagent-desktop-control",
@@ -106,4 +107,3 @@ windagent-runtime-host = [
   "windagent-workspace",
 ]
 windagent-store = []
-windagent-workspace = ["windagent-platform", "windagent-store"]

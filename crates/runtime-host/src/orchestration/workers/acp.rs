@@ -43,7 +43,7 @@ pub(super) struct ExternalWorkerArgs {
     pub actor: Arc<SessionActor>,
     pub session_id: SessionId,
     pub main_workspace_id: WorkspaceId,
-    pub base_behind: Option<crate::worktree::BaseBehind>,
+    pub base_behind: Option<windagent_scm::worktree::base::BaseBehind>,
     pub deadline: tokio::time::Instant,
     pub cap_turns: u64,
     pub cap_tokens: u64,

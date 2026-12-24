@@ -35,7 +35,6 @@ impl WireCode for WorkspaceError {
             Self::OutsideWorkspace { .. } => ErrorCode::PathOutOfScope,
             Self::SecretFile { .. } => ErrorCode::SecretFile,
             Self::Io { .. }
-            | Self::Store(_)
             | Self::Platform(_)
             | Self::RollbackFailed { .. }
             | Self::Internal(_) => ErrorCode::Internal,

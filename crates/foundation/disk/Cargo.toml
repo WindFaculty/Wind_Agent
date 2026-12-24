@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Profile and workspace folder layout, atomic file writes and path keys."
 
 [dependencies]
+sha2.workspace = true
 uuid.workspace = true
 windagent-types = { path = "../types" }
 

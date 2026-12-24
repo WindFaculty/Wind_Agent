@@ -24,6 +24,8 @@ pub struct GuestConnection {
     pub existing: bool,
     pub writer: Arc<dyn GuestStreamWriter>,
     pub events: mpsc::Receiver<TransportEvent>,
+    /// Kết thúc sau khi `events` bị bỏ và tiến trình được nhả ra cho lần gắn sau.
+    pub released: Option<JoinHandle<()>>,
 }
 
 /// Giao diện vận chuyển cho [`VmSessionProxy`]: sản phẩm dùng [`AgentVmTransport`]
@@ -105,8 +107,15 @@ impl AgentVmTransport {
     ) -> GuestConnection {
         let exec_id = handle.exec_id.clone();
         let (tx, rx) = mpsc::channel(256);
-        tokio::spawn(async move {
-            while let Some(event) = handle.next_event().await {
+        let released = tokio::spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    event = handle.next_event() => event,
+                    () = tx.closed() => None,
+                };
+                let Some(event) = event else {
+                    break;
+                };
                 let mapped = match event {
                     ExecEvent::Output {
                         stream: Stream::Stdout,
@@ -139,6 +148,7 @@ impl AgentVmTransport {
             existing,
             writer,
             events: rx,
+            released: Some(released),
         }
     }
 }

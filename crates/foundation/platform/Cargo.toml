@@ -15,6 +15,7 @@ tokio-util.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 windagent-testkit.workspace = true
 serde_json.workspace = true
 

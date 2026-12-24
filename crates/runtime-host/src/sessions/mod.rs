@@ -73,7 +73,7 @@ pub struct Sessions {
     pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub codegraph: crate::codegraph::CodegraphService,
-    pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
+    pub checkpoints: Arc<windagent_checkpoint::CheckpointManager>,
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).
     pub git: Arc<windagent_scm::Scm>,

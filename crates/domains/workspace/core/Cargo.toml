@@ -1,0 +1,29 @@
+[package]
+name = "windagent-workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A project folder: safe paths, reading, searching, change sets with recovery, reviews and watching."
+
+[dependencies]
+windagent-workspace-api = { path = "../api" }
+windagent-types.workspace = true
+encoding_rs.workspace = true
+ignore.workspace = true
+notify.workspace = true
+notify-debouncer-full.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+similar.workspace = true
+tokio.workspace = true
+windagent-platform.workspace = true
+windagent-audit.workspace = true
+windagent-clock.workspace = true
+windagent-disk.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
