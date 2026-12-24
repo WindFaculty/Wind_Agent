@@ -221,35 +221,50 @@ pub(super) async fn sync_attentions(bridge: &Bridge, published: &mut Published) 
     }
 }
 
+/// Publishes the schedule as it is now. `false`: there is no such schedule.
+async fn sync_schedule(
+    bridge: &Bridge,
+    published: &mut Published,
+    schedule_id: &ScheduleId,
+) -> super::super::Result<bool> {
+    let found = async {
+        fetch_schedules(bridge)
+            .await?
+            .into_iter()
+            .find(|schedule| schedule.id.as_ref() == Some(schedule_id))
+            .map(convert::schedule_view)
+            .transpose()
+    }
+    .await
+    .inspect_err(|error| {
+        eprintln!(
+            "windagent-runtime-host: api v4: run: schedule: {}",
+            error.message
+        );
+    })?;
+    let exists = found.is_some();
+    if let Some(view) = found {
+        publish_schedule(bridge, published, view);
+    }
+    Ok(exists)
+}
+
 /// Dự án lại sự kiện của host thành sự kiện topic `run` (dưới khoá của feed).
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
     if let Some(change) = event.get::<p::SchedulesChangedNotification>() {
         let mut published = bridge.run.lock().await;
-        match fetch_schedules(bridge).await {
-            Ok(schedules) => {
-                let found = schedules
-                    .into_iter()
-                    .find(|schedule| schedule.id.as_ref() == Some(&change.schedule_id));
-                match found {
-                    Some(schedule) => match convert::schedule_view(schedule) {
-                        Ok(view) => publish_schedule(bridge, &mut published, view),
-                        Err(error) => eprintln!(
-                            "windagent-runtime-host: api v4: run: schedule: {}",
-                            error.message
-                        ),
-                    },
-                    None => publish_schedule_removed(bridge, &mut published, &change.schedule_id),
-                }
-            }
-            Err(error) => eprintln!(
-                "windagent-runtime-host: api v4: run: schedule list: {}",
-                error.message
-            ),
+        if let Ok(false) = sync_schedule(bridge, &mut published, &change.schedule_id).await {
+            publish_schedule_removed(bridge, &mut published, &change.schedule_id);
         }
     } else if let Some(change) = event.get::<p::RunsChangedNotification>() {
         let mut published = bridge.run.lock().await;
         if let Ok(detail) = fetch_run_detail(bridge, &change.run_id).await {
-            publish_run(bridge, &mut published, convert::run_from_detail(&detail));
+            let run = convert::run_from_detail(&detail);
+            let schedule_id = run.schedule_id.clone();
+            publish_run(bridge, &mut published, run);
+            // A run moves its schedule's counters and next time, and with them
+            // the revision that the next edit has to name.
+            let _ = sync_schedule(bridge, &mut published, &schedule_id).await;
         }
     } else if let Some(changed) = event.get::<LookAroundChanged>() {
         let mut published = bridge.run.lock().await;

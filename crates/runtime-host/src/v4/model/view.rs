@@ -63,7 +63,7 @@ impl Entry {
 }
 
 /// Fields that make up a provider's revision (not its transient health).
-fn provider_revision(base: &ProviderBase, enabled: bool, credential_saved: bool) -> SafeU64 {
+fn provider_revision(base: &ProviderBase, enabled: bool) -> SafeU64 {
     let protocols: Vec<_> = base
         .protocols
         .iter()
@@ -78,7 +78,7 @@ fn provider_revision(base: &ProviderBase, enabled: bool, credential_saved: bool)
         "auth": serde_json::to_value(base.auth).unwrap_or_default(),
         "builtin": base.builtin,
         "enabled": enabled,
-        "credential_saved": credential_saved,
+        "credential_saved": base.credential_saved,
     }))
 }
 
@@ -237,12 +237,6 @@ fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
     }
 }
 
-/// `true` when the provider has what it needs to be called: a key-less
-/// provider always does, one that requires a key only when it is saved.
-fn has_credential(auth: v3::AuthKind, saved: bool) -> bool {
-    auth == v3::AuthKind::None || saved
-}
-
 /// Whether a provider view counts as healthy: a key-requiring provider
 /// without its key is not healthy, even while its state is unknown.
 pub(super) fn provider_is_healthy(provider: &Provider) -> bool {
@@ -267,14 +261,17 @@ pub(super) fn provider_views(state: &Models, models: &[Model]) -> Vec<Provider> 
         .into_iter()
         .map(|provider| {
             let protocols = provider.supported_protocols();
+            let credential_saved = state.has_credential(&provider);
+            let auth = auth_kind(&provider);
             let base = ProviderBase {
                 id: provider.id.as_str().to_string(),
                 name: provider.name,
                 protocol: provider.protocol,
                 protocols,
                 base_url: provider.base_url,
-                auth: provider.auth,
+                auth,
                 builtin: builtins.contains(provider.id.as_str()),
+                credential_saved,
             };
             provider_view(state, &diagnostics, models, base)
         })
@@ -287,8 +284,9 @@ struct ProviderBase {
     protocol: v3::Protocol,
     protocols: Vec<v3::Protocol>,
     base_url: String,
-    auth: v3::AuthKind,
+    auth: AuthKind,
     builtin: bool,
+    credential_saved: bool,
 }
 
 fn provider_view(
@@ -299,30 +297,32 @@ fn provider_view(
 ) -> Provider {
     let v3_id = v3::ProviderId::from(base.id.as_str());
     let enabled = state.gateway.provider_enabled(&v3_id);
-    let credential_saved = has_credential(base.auth, state.credentials.exists(&v3_id));
     let probe = state.provider_probe(&v3_id);
     let health = provider_health(diagnostics, &base.id, probe.as_ref());
     let quota = provider_quota(models, &base.id);
-    let rev = provider_revision(&base, enabled, credential_saved);
+    let rev = provider_revision(&base, enabled);
     Provider {
         provider_id: ProviderId::from(base.id.as_str()),
         name: base.name,
         protocol: convert::protocol(base.protocol),
         protocols: base.protocols.into_iter().map(convert::protocol).collect(),
         base_url: base.base_url,
-        auth: auth_kind(base.auth),
+        auth: base.auth,
         builtin: base.builtin,
         enabled,
         health,
         latency_ms: probe.as_ref().map(|probe| convert::num(probe.latency_ms)),
-        credential_saved,
+        credential_saved: base.credential_saved,
         quota,
         revision: rev,
     }
 }
 
-fn auth_kind(kind: v3::AuthKind) -> AuthKind {
-    match kind {
+fn auth_kind(provider: &windagent_gateway::Provider) -> AuthKind {
+    if provider.id.as_str() == windagent_gateway::CODEX_PROVIDER_ID {
+        return AuthKind::Account;
+    }
+    match provider.auth {
         v3::AuthKind::Bearer => AuthKind::Bearer,
         v3::AuthKind::XApiKey => AuthKind::XApiKey,
         v3::AuthKind::XGoogApiKey => AuthKind::XGoogApiKey,
@@ -404,7 +404,7 @@ pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
         .providers()
         .into_iter()
         .map(|provider| CredentialStatus {
-            has_key: provider.auth == v3::AuthKind::None || state.credentials.exists(&provider.id),
+            has_key: state.has_credential(&provider),
             provider_id: provider.id.0.into(),
         })
         .collect();

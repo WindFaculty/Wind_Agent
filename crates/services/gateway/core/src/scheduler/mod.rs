@@ -507,9 +507,12 @@ impl Gateway {
     /// a paid model was opted in.
     #[must_use]
     pub fn is_model_enabled(&self, provider_id: &ProviderId, model_id: &ModelId) -> bool {
-        if self.inner.provider_disabled(provider_id) {
-            return false;
-        }
+        self.provider_enabled(provider_id) && self.is_model_switched_on(provider_id, model_id)
+    }
+
+    /// The model's own switch, whatever the switch of its provider says.
+    #[must_use]
+    pub fn is_model_switched_on(&self, provider_id: &ProviderId, model_id: &ModelId) -> bool {
         let reference = ModelRef {
             provider_id: provider_id.clone(),
             model_id: model_id.clone(),

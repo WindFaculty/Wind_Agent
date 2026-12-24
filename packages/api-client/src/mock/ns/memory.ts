@@ -9,6 +9,7 @@ import type {
 } from "../../generated/types";
 import { fail, invalid } from "../fail";
 import type { Handlers, MockHost } from "../server";
+import { currentSetting } from "./setting";
 
 interface State {
   entries: MemoryEntry[];
@@ -110,6 +111,10 @@ export const memoryHandlers = {
   },
   "memory.upkeep.run": (params, { host }) => {
     requireWorkspace(params.scope, params.workspace_id);
+    const { memory } = currentSetting(host.store);
+    if (!memory.enabled || !memory.upkeep.enabled) {
+      fail("invalid_state", "Dọn bộ nhớ đang tắt. Hãy bật trong Cài đặt rồi chạy lại.");
+    }
     const state = stateOf(host);
     const job_id = host.jobs.start("memory.upkeep.run", "Chạy dọn bộ nhớ", () => {
       const report: MemoryUpkeepReport = {

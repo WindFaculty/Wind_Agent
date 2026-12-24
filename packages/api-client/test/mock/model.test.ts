@@ -73,6 +73,7 @@ describe("models and providers", () => {
     expect(list.items.map((provider) => provider.provider_id)).toEqual([
       "anthropic",
       "openai",
+      "openai-codex",
       "openrouter",
       "nvidia",
       "gemini",
@@ -189,6 +190,22 @@ describe("models and providers", () => {
     } catch (error) {
       expect((error as RpcFailure).data.code).toBe("invalid_params");
     }
+  });
+
+  test("an account provider signs in and out instead of storing a key", async () => {
+    const { host, eventsOf } = await subscribed();
+    const codex = () =>
+      host.send("provider.list", {}).items.find((item) => item.provider_id === "openai-codex");
+    const models = () => host.send("model.list", { provider_id: "openai-codex" }).items;
+    expect(codex()).toMatchObject({ auth: "account", credential_saved: false });
+    expect(models()).toEqual([]);
+    expect(host.send("credential.prompt", { provider_id: "openai-codex" })).toEqual({ stored: true });
+    expect(codex()?.credential_saved).toBe(true);
+    expect(models().length).toBeGreaterThan(0);
+    host.send("credential.delete", { provider_id: "openai-codex" });
+    expect(codex()?.credential_saved).toBe(false);
+    expect(models()).toEqual([]);
+    expect(eventsOf("model.removed").length).toBeGreaterThan(0);
   });
 
   test("auto model keeps both strategies and guards updates with the revision", async () => {

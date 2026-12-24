@@ -13,14 +13,17 @@ use std::time::Duration;
 
 use serde_json::json;
 use windagent_gateway::{
-    AutoRoutingConfig, Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, MemoryCredentials,
+    AutoRoutingConfig, CODEX_PROVIDER_ID, Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway,
+    MemoryCredentials, Provider,
     catalog::ModelCatalogEntry,
     credentials::CredentialSource,
     providers::is_secure_base_url,
     scheduler::UsageSink,
     search::{BrowserSearchBackend, SearchClient, SearchClientConfig},
 };
-use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, CatalogChanged, ProvidersTestResult};
+use windagent_gateway_api::{
+    ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, ProvidersTestResult,
+};
 use windagent_redaction::register_secret;
 use windagent_setting_api::HostSettings;
 use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
@@ -101,6 +104,15 @@ impl Models {
             models.catalog_probe_running.store(false, Ordering::SeqCst);
             models.events.emit(CatalogChanged).await;
         });
+    }
+
+    /// `true` when the provider has what a call needs, from known state only:
+    /// a key, a signed-in account, or nothing at all for a local runtime.
+    pub fn has_credential(&self, provider: &Provider) -> bool {
+        if provider.id.as_str() == CODEX_PROVIDER_ID {
+            return self.gateway.codex_status_cached() == Some(true);
+        }
+        provider.auth == AuthKind::None || self.credentials.exists(&provider.id)
     }
 
     /// The layer below, for what must hold on to it.

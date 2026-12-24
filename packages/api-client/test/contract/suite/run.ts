@@ -185,6 +185,24 @@ const schedulesScenario: Scenario = {
         event.type === "run.updated" && event.data.run_id === doneId && event.data.state === "done",
       "run.updated khi xong",
     );
+
+    // The run moved the schedule; the revision of that event is good for an edit.
+    const ran = () =>
+      scheduleEvents(scheduleId)
+        .filter((schedule) => schedule.last_outcome === "done")
+        .at(-1);
+    await feed.wait(
+      (event) =>
+        event.type === "schedule.updated" &&
+        event.data.schedule_id === scheduleId &&
+        event.data.last_outcome === "done",
+      "schedule.updated khi việc xong",
+    );
+    const afterRun = await api.schedule.upsert({
+      schedule: { ...edit, name: "Sửa sau khi chạy" },
+      expected_revision: ran()?.revision ?? 0,
+    });
+    expect(afterRun.name).toBe("Sửa sau khi chạy");
     await failure(() => api.run.cancel({ run_id: doneId }), "invalid_state");
 
     // A slow run stays running long enough to cancel.
@@ -306,6 +324,12 @@ const triggersScenario: Scenario = {
   host: "run",
   async run(context) {
     const { api, host } = context;
+    const start = await api.setting.get({});
+    await api.setting.update({
+      expected_revision: start.setting.revision,
+      insight: { ...start.setting.insight, enabled: false },
+    });
+    await failure(() => api.insight.run_now({}), "invalid_state");
     const before = await api.setting.get({});
     const enabled: Setting = await api.setting.update({
       expected_revision: before.setting.revision,

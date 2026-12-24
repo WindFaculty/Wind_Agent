@@ -437,6 +437,14 @@ impl HostProcess {
         response["result"].clone()
     }
 
+    /// Switches orchestration, without the check for free disk space.
+    pub fn set_orchestration(&mut self, enabled: bool) {
+        let mut settings = self.request("settings/get", json!({}))["result"]["settings"].clone();
+        settings["orchestration"] = json!({ "enabled": enabled, "min_free_disk_gb": 0 });
+        let saved = self.request("settings/update", json!({ "settings": settings }));
+        assert!(saved.get("error").is_none(), "{saved}");
+    }
+
     pub fn open_workspace(&mut self, path: &Path) -> String {
         let result = self.request("workspace/open", json!({ "path": path.to_string_lossy() }));
         assert!(

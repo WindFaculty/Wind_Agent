@@ -1,6 +1,7 @@
 //! Nghiệp vụ `models/*`, `providers/*`, `credentials/*` và `ollama/*`.
 //! Handler v3 và v4 cùng gọi các hàm này; lớp thấp nhất cần là [`Models`].
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -11,7 +12,7 @@ use windagent_gateway_api::{
     ModelCatalogEntry, OllamaPull, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
 };
 use windagent_store::{AuditKind, AuditRecord};
-use windagent_types::{CallId, ErrorCode, ModelId, ProviderId};
+use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId};
 
 use super::Models;
 
@@ -73,7 +74,51 @@ pub(crate) async fn list(models: &Models) -> Vec<ModelCatalogEntry> {
         .collect()
 }
 
+/// Fetches the catalogue of one provider or of all. Models that were on stay
+/// on; free models that the refresh would turn on start switched off.
 pub(crate) async fn refresh(
+    models: &Models,
+    provider_id: Option<&ProviderId>,
+) -> Result<u64, ErrorCode> {
+    let before = switched_on_free(models);
+    let outcome = fetch_catalog(models, provider_id).await;
+    let found: Vec<ModelRef> = switched_on_free(models)
+        .difference(&before)
+        .map(|(provider_id, model_id)| ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: model_id.clone(),
+        })
+        .collect();
+    if !found.is_empty() {
+        models
+            .update_model_settings(|settings| settings.disabled_models.extend(found))
+            .await?;
+    }
+    let refreshed_count = outcome?;
+    models.events.emit(CatalogChanged).await;
+    Ok(refreshed_count)
+}
+
+/// Free remote models whose own switch is on. Local models and those of a
+/// signed-in subscription are not part of the rule above.
+fn switched_on_free(models: &Models) -> HashSet<(ProviderId, ModelId)> {
+    models
+        .gateway
+        .list()
+        .into_iter()
+        .filter(|entry| {
+            entry.free
+                && !entry.local
+                && entry.provider_id.as_str() != CODEX_PROVIDER_ID
+                && models
+                    .gateway
+                    .is_model_switched_on(&entry.provider_id, &entry.model_id)
+        })
+        .map(|entry| (entry.provider_id, entry.model_id))
+        .collect()
+}
+
+async fn fetch_catalog(
     models: &Models,
     provider_id: Option<&ProviderId>,
 ) -> Result<u64, ErrorCode> {
@@ -129,7 +174,6 @@ pub(crate) async fn refresh(
             total
         }
     };
-    models.events.emit(CatalogChanged).await;
     Ok(refreshed_count)
 }
 
@@ -592,17 +636,14 @@ pub(crate) async fn delete_credential(
 }
 
 pub(crate) async fn credentials_status(models: &Models) -> Vec<CredentialStatus> {
-    let codex_signed_in = models.gateway.codex_signed_in().await;
+    // Refreshes the answer `has_credential` reads for the Codex account.
+    models.gateway.codex_signed_in().await;
     let mut statuses: Vec<CredentialStatus> = models
         .gateway
         .providers()
         .into_iter()
         .map(|provider| CredentialStatus {
-            has_key: if provider.id.as_str() == CODEX_PROVIDER_ID {
-                codex_signed_in
-            } else {
-                provider.auth == AuthKind::None || models.credentials.exists(&provider.id)
-            },
+            has_key: models.has_credential(&provider),
             provider_id: provider.id,
         })
         .collect();
