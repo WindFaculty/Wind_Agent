@@ -448,21 +448,17 @@ impl HostSubagents {
             match wait_with_deadline(drive.as_mut(), &request.cancel, deadline).await {
                 DeadlineWait::Done(result) => result.map_err(|error| error.to_string())?,
                 DeadlineWait::Cancelled => {
-                    let _ = actor.session.cancel(Some(&turn)).await;
-                    if tokio::time::timeout(Duration::from_secs(5), &mut drive)
-                        .await
-                        .is_err()
-                    {
+                    let session = &actor.session;
+                    let ended = session.cancel_driven(&turn, drive, Duration::from_secs(5));
+                    if ended.await.is_none() {
                         state.supervisor.stop_session(actor.session.id().as_str());
                     }
                     return Ok(ChildResult::cancelled());
                 }
                 DeadlineWait::TimedOut => {
-                    let _ = actor.session.cancel(Some(&turn)).await;
-                    if tokio::time::timeout(Duration::from_secs(5), &mut drive)
-                        .await
-                        .is_err()
-                    {
+                    let session = &actor.session;
+                    let ended = session.cancel_driven(&turn, drive, Duration::from_secs(5));
+                    if ended.await.is_none() {
                         state.supervisor.stop_session(actor.session.id().as_str());
                     }
                     let _ = actor.session.flush().await;

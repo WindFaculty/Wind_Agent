@@ -1427,11 +1427,9 @@ impl BackgroundExecutor {
                 }
                 Some(Err(_)) | None => {
                     timed_out = turn_result.is_some();
-                    let _ = actor.session.cancel(Some(&turn)).await;
-                    if tokio::time::timeout(Duration::from_secs(6), &mut drive)
-                        .await
-                        .is_err()
-                    {
+                    let session = &actor.session;
+                    let ended = session.cancel_driven(&turn, drive, Duration::from_secs(6));
+                    if ended.await.is_none() {
                         state.supervisor.stop_session(session_id.as_str());
                     }
                     // Leaving this block drops the drive future before any

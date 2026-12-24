@@ -158,6 +158,9 @@ pub(super) async fn run_turn(
     Ok(WorkerStep::WaitReady)
 }
 
+/// How long a cancelled turn may take to end.
+const CANCEL_GRACE: Duration = Duration::from_secs(5);
+
 #[allow(clippy::too_many_arguments)]
 async fn lock_shared_workspace(
     state: &Arc<Orchestrator>,
@@ -243,10 +246,9 @@ async fn execute_turn(
             biased;
             () = executor.cancel.cancelled() => {
                 cancelled_by_stop = true;
-                let _ = actor.session.cancel(Some(turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
-                    Ok(result) => result.map_err(|error| error.to_string()),
-                    Err(_) => {
+                match actor.session.cancel_driven(turn, drive, CANCEL_GRACE).await {
+                    Some(result) => result.map_err(|error| error.to_string()),
+                    None => {
                         state.supervisor.stop_session(session_id.as_str());
                         stop_unconfirmed = true;
                         Ok(TurnOutcome::cancelled(turn.clone()))
@@ -255,10 +257,9 @@ async fn execute_turn(
             }
             () = &mut deadline_sleep => {
                 timed_out = true;
-                let _ = actor.session.cancel(Some(turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
-                    Ok(result) => result.map_err(|error| error.to_string()),
-                    Err(_) => {
+                match actor.session.cancel_driven(turn, drive, CANCEL_GRACE).await {
+                    Some(result) => result.map_err(|error| error.to_string()),
+                    None => {
                         state.supervisor.stop_session(session_id.as_str());
                         Ok(TurnOutcome::cancelled(turn.clone()))
                     }

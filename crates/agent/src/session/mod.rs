@@ -3872,6 +3872,23 @@ impl Session {
         Ok(turn_id)
     }
 
+    /// Cancels `turn_id` while `drive`, its [`Self::run_turn`], keeps running,
+    /// and returns what `drive` ended with; `None` when it has not ended within
+    /// `grace`.
+    ///
+    /// Whoever polls `drive` must stop it this way. Awaiting [`Self::cancel`]
+    /// alone leaves `drive` paused, and a paused `drive` may hold the lock of
+    /// the event log that `cancel` waits for: neither would ever go on.
+    pub async fn cancel_driven<F: Future>(
+        &self,
+        turn_id: &TurnId,
+        drive: std::pin::Pin<&mut F>,
+        grace: Duration,
+    ) -> Option<F::Output> {
+        let both = async { tokio::join!(self.cancel(Some(turn_id)), drive).1 };
+        tokio::time::timeout(grace, both).await.ok()
+    }
+
     pub async fn cancel(&self, turn_id: Option<&TurnId>) -> Result<TurnState, SessionError> {
         let target = match turn_id {
             Some(turn_id) => turn_id.clone(),
@@ -6600,6 +6617,29 @@ mod tests {
         .await
         .expect("create session");
         (session, sink)
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_turn_that_holds_the_event_log_lets_it_end() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("session.jsonl");
+        let (session, _sink) = create_test_session(workspace, log_path, None).await;
+        let text = "xin chào".to_string();
+        let turn = session
+            .prompt(vec![ContentBlock::Text { text }], None)
+            .await
+            .expect("prompt");
+        let drive = async {
+            let _writing = session.emit_lock.lock().await;
+            tokio::task::yield_now().await;
+            "ended"
+        };
+        tokio::pin!(drive);
+        assert!(futures_util::poll!(&mut drive).is_pending());
+        let ended = session.cancel_driven(&turn, drive, Duration::from_secs(5));
+        assert_eq!(ended.await, Some("ended"));
+        let state = session.turn(&turn).expect("turn").expect("known").state;
+        assert_eq!(state, TurnState::CancelRequested);
     }
 
     #[tokio::test]

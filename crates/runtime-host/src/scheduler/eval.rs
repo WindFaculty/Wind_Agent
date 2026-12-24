@@ -637,8 +637,10 @@ async fn run_case_inner(
             Err(_) => {
                 execution_ok = false;
                 execution_notes.push(format!("turn timed out after {cap_timeout_secs}s"));
-                let _ = actor.session.cancel(Some(&turn)).await;
-                let _ = tokio::time::timeout(EVAL_TIMEOUT_CLEANUP, &mut drive).await;
+                let session = &actor.session;
+                let _ = session
+                    .cancel_driven(&turn, drive, EVAL_TIMEOUT_CLEANUP)
+                    .await;
             }
         }
     }
