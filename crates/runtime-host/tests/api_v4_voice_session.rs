@@ -15,6 +15,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_util::sync::CancellationToken;
 
 enum ServerAction {
+    Ping(String),
     Json(Value),
     Close,
 }
@@ -82,6 +83,18 @@ impl FakeLive {
         sender
             .send(ServerAction::Json(value))
             .expect("send to fake live socket");
+    }
+
+    /// Returns once the host has fully handled every frame sent before: it reads
+    /// frames in order, and only answers this ping after the last one is done.
+    fn settle(&self) {
+        let tag = format!("settle-{}", self.received().len());
+        let sender = self.state.outbound.lock().expect("outbound").clone();
+        sender
+            .expect("fake live is connected")
+            .send(ServerAction::Ping(tag.clone()))
+            .expect("ping the host");
+        self.wait_for("pong", |value| value["pong"] == tag.as_str());
     }
 
     fn disconnect(&self) {
@@ -158,6 +171,11 @@ async fn serve_socket(
                         break;
                     }
                 }
+                Some(ServerAction::Ping(tag)) => {
+                    if sink.send(WsMessage::Ping(tag.into_bytes().into())).await.is_err() {
+                        break;
+                    }
+                }
                 Some(ServerAction::Close) => {
                     let _ = sink.close().await;
                     break;
@@ -174,6 +192,10 @@ async fn serve_socket(
                     if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
                         state.received.lock().expect("received").push(value);
                     }
+                }
+                Some(Ok(WsMessage::Pong(tag))) => {
+                    let tag = String::from_utf8_lossy(&tag).into_owned();
+                    state.received.lock().expect("received").push(json!({ "pong": tag }));
                 }
                 Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => break,
                 Some(Ok(_)) => {}
@@ -685,6 +707,7 @@ fn a_second_transcript_while_a_turn_runs_is_steered_like_a_typed_message() {
     fake.send_json(input_transcript("Việc một"));
     wait_turn_state(&mut client, &session_id, "running");
     fake.send_json(input_transcript("Việc hai"));
+    fake.settle();
     release.store(true, Ordering::SeqCst);
     wait_turn_state(&mut client, &session_id, "completed");
     let snapshot = client.call("session.get", json!({ "session_id": session_id }));
