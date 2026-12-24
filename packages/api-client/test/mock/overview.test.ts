@@ -64,7 +64,7 @@ describe("overview and notifications", () => {
       target: { type: "session", session_id: run.session },
     });
     const last = run.overviews().at(-1) as Overview;
-    expect(last.providers_healthy).toBe(last.providers_enabled - 1);
+    expect(last.providers_healthy).toBe(run.overview.providers_healthy - 1);
   });
 
   test("reading marks them once", async () => {

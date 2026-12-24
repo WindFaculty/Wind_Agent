@@ -21,8 +21,9 @@ pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 const STATIC_CATALOG: &str = include_str!("models.json");
 const MAX_MODEL_LIST_BYTES: usize = 8 * 1024 * 1024;
 
-/// What a model is for. Only [`ModelKind::Chat`] models are turned on
-/// automatically when they are free; the other kinds wait for the user.
+/// What a model is for. Only a free [`ModelKind::Chat`] model needs no opt-in;
+/// the other kinds wait for the user. A catalogue refresh turns nothing on:
+/// the host switches off the free models it brings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelKind {

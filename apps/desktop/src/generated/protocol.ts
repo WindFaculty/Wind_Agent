@@ -3191,8 +3191,8 @@ export interface OrchestrationSettings {
    */
   coordinator_can_approve?: boolean;
   /**
-   * Cờ bật orchestration (DES-ORCH-011): mặc định `false` cho tới hết đợt C;
-   * khi tắt, chế độ Điều phối và tool `orch_*` không khả dụng.
+   * Cờ bật orchestration (DES-ORCH-011): mặc định bật; khi tắt, chế độ Điều
+   * phối và tool `orch_*` không khả dụng.
    */
   enabled?: boolean;
   /**

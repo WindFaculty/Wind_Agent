@@ -181,6 +181,9 @@ async fn model_list(bridge: &Bridge, params: ModelListParams) -> Result<ModelLis
 }
 
 fn provider_list(bridge: &Bridge) -> ProviderListResult {
+    // Learns whether the Codex account is signed in; the answer arrives as
+    // `provider.updated`.
+    bridge.state.models().kick_catalog_probe();
     let watermark = bridge.hub.watermark::<ModelTopic>(None);
     let models = view::models_from_gateway(&bridge.state);
     ProviderListResult {
@@ -314,7 +317,7 @@ async fn provider_upsert(bridge: &Bridge, params: ProviderUpsertParams) -> Resul
                 .map(convert::v3_protocol)
                 .collect(),
             base_url: params.base_url,
-            auth: v3_auth(params.auth),
+            auth: v3_auth(params.auth)?,
         },
     )
     .await
@@ -431,6 +434,13 @@ async fn credential_prompt(
     let error_code = match outcome.error_code.as_deref() {
         Some("doubled_paste") => Some(CredentialPromptError::DoubledPaste),
         Some("bad_format") => Some(CredentialPromptError::BadFormat),
+        Some("codex_login") => Some(CredentialPromptError::SignInFailed),
+        Some("codex_missing") => Some(CredentialPromptError::SignInMissing),
+        Some("codex_start") => Some(CredentialPromptError::SignInStart),
+        Some("codex_timeout") => Some(CredentialPromptError::SignInTimeout),
+        Some("codex_busy") => Some(CredentialPromptError::SignInBusy),
+        Some("codex_browser") => Some(CredentialPromptError::SignInBrowser),
+        Some("codex_catalog") => Some(CredentialPromptError::CatalogUnavailable),
         _ => None,
     };
     Ok(CredentialPromptResult {
@@ -516,11 +526,18 @@ pub(super) fn conflict(message: &str, current_revision: u64) -> ApiError {
     })
 }
 
-fn v3_auth(kind: AuthKind) -> v3::AuthKind {
-    match kind {
+/// How a provider the user adds or edits sends its key.
+fn v3_auth(kind: AuthKind) -> Result<v3::AuthKind> {
+    Ok(match kind {
         AuthKind::Bearer => v3::AuthKind::Bearer,
         AuthKind::XApiKey => v3::AuthKind::XApiKey,
         AuthKind::XGoogApiKey => v3::AuthKind::XGoogApiKey,
         AuthKind::None => v3::AuthKind::None,
-    }
+        AuthKind::Account => {
+            return Err(error::invalid(
+                "auth",
+                "Chỉ provider có sẵn mới đăng nhập bằng tài khoản.",
+            ));
+        }
+    })
 }
