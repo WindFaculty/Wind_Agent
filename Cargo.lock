@@ -6100,6 +6100,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-db"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "windagent-desktop"
 version = "0.1.0"
 dependencies = [
@@ -6220,6 +6228,18 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "windagent-ipc"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
