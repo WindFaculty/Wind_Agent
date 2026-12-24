@@ -7,11 +7,11 @@
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use windagent_agent_api::WebSearchSettings;
 use windagent_gateway::GatewayError;
 use windagent_gateway::credentials::CredentialSource;
 use windagent_gateway::search::{SearchClient, SearchClientConfig, SearchRequest};
-use windagent_session_api::SearchBackend;
+use windagent_gateway_api::SearchBackend;
+use windagent_gateway_api::WebSearchSettings;
 use windagent_types::{ProviderId, SafeU64};
 use zeroize::Zeroizing;
 

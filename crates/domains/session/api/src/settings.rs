@@ -18,14 +18,6 @@ const fn default_checkpoint_max_untracked_bytes() -> SafeU64 {
     SafeU64::new(2 * 1024 * 1024)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SearchBackend {
-    GeminiGrounding,
-    Exa,
-    Browser,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointSettings {

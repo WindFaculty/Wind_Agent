@@ -1,14 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_session_api::{SearchBackend, SessionMode};
+use windagent_session_api::SessionMode;
 use windagent_types::{SafeU64, optional};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WebSearchSettings {
-    pub backends: Vec<SearchBackend>,
-    pub max_results: SafeU64,
-}
 
 /// Cách suy chính sách ngữ cảnh của một phiên (M4 CT-1/CT-2). `Auto` theo
 /// `SessionMode` của phiên; hai biến thể còn lại là ghi đè tường minh.

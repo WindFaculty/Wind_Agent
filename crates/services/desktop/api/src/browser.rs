@@ -63,3 +63,19 @@ pub struct BrowserStatusResult {
 }
 
 impl Event for BrowserUpdate {}
+
+/// What the page says about the control an action aims at.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BrowserTargetFacts {
+    pub origin: String,
+    pub tag: String,
+    pub role: String,
+    pub text: String,
+    pub is_password_or_otp: bool,
+    pub form_has_password: bool,
+    pub is_submit_control: bool,
+    /// The page and where its link or form leads.
+    pub urls: Vec<String>,
+    pub is_button_or_link: bool,
+    pub form_submit_text: String,
+}

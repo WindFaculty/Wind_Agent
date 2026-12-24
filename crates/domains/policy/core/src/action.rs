@@ -4,6 +4,7 @@ use std::net::IpAddr;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use windagent_desktop_api::BrowserTargetFacts;
 pub use windagent_disk::normalize_path;
 use windagent_memory_api::MemoryScope;
 
@@ -66,20 +67,6 @@ pub enum BrowserActionKind {
     Select,
     Scroll,
     Tabs,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct BrowserTargetFacts {
-    pub origin: String,
-    pub tag: String,
-    pub role: String,
-    pub text: String,
-    pub is_password_or_otp: bool,
-    pub form_has_password: bool,
-    pub is_submit_control: bool,
-    pub payment_url: bool,
-    pub is_button_or_link: bool,
-    pub form_submit_text: String,
 }
 
 /// One tool action, described in terms the policy layer can decide on.

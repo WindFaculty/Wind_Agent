@@ -84,10 +84,10 @@ pub fn auto_mode_block(action: &Action) -> Option<AutoDeny> {
         Action::WriteFile { path, .. } if startup(path.as_str()) => Some(SYSTEM),
         Action::BrowserAction { kind, target }
             if is_browser_submit(*kind, target)
-                && (target.payment_url
-                    || [&target.origin, &target.text, &target.form_submit_text]
-                        .iter()
-                        .any(|s| payment_keyword(s))) =>
+                && [&target.origin, &target.text, &target.form_submit_text]
+                    .into_iter()
+                    .chain(&target.urls)
+                    .any(|text| payment_keyword(text)) =>
         {
             Some(PAYMENT)
         }

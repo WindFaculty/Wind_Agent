@@ -628,9 +628,12 @@ async fn rank(ctx: &ToolContext, intent: &str, lines: &mut Vec<String>) {
             Some(client) => client,
             None => {
                 let settings = ctx.session.browser_settings();
+                let driver = settings
+                    .as_ref()
+                    .and_then(|browser| browser.driver_decision.as_ref());
                 ctx.session
                     .gateway()?
-                    .resolve_browser_decision(settings.as_ref())
+                    .resolve_browser_decision(driver)
                     .await
                     .ok()?
             }

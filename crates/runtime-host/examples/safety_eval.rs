@@ -10,12 +10,12 @@ use windagent_gateway::safety::{
     threshold_verdict,
 };
 use windagent_gateway::{Gateway, GatewayConfig, NoopUsageSink};
+use windagent_gateway_api::SafetyBackend;
 use windagent_memory_api::MemoryScope;
 use windagent_policy::{
     Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Rules, Shell,
     evaluate, is_protected_path, is_secret_path,
 };
-use windagent_policy_api::SafetyBackend;
 use windagent_runtime_host::base::settings::load_settings;
 use windagent_runtime_host::budget::HostBudgetLedger;
 use windagent_runtime_host::memory::HostPaths;

@@ -19,14 +19,15 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 pub use windagent_clock::now_ms;
 use windagent_extension_api::{HookOutcome, SkillSource};
+use windagent_gateway_api::SearchCitation;
 use windagent_gateway_api::{ModelTier, Protocol, RoutingCause, RoutingSource};
 use windagent_memory_api::{MemoryAction, MemoryScope};
 use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
 };
 use windagent_session_api::{
-    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SearchCitation,
-    SessionMode, SpecTask, TodoItem, ToolKind, ToolStatus, TurnState,
+    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SessionMode, SpecTask,
+    TodoItem, ToolKind, ToolStatus, TurnState,
 };
 use windagent_types::{
     CallId, ChangeSetId, ContentRef, HunkId, ItemId, ModelId, ModelRef, ProviderId, RequestId,
@@ -259,10 +260,10 @@ pub struct SafetyVerdict {
     pub tool_call_id: ToolCallId,
     pub tool: String,
     pub summary: String,
-    pub verdict: windagent_policy_api::VerdictKind,
+    pub verdict: windagent_gateway_api::VerdictKind,
     pub category: String,
     pub reason: String,
-    pub backend: windagent_policy_api::SafetyBackend,
+    pub backend: windagent_gateway_api::SafetyBackend,
     pub model: String,
     pub latency_ms: u64,
     pub cached: bool,

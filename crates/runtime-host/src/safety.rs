@@ -12,8 +12,8 @@ use windagent_gateway::safety::{
     JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyVerdict,
     VerdictKind,
 };
+use windagent_gateway_api::SafetyJudgeSettings;
 use windagent_policy::{Action, CommandContext, Decision, classify};
-use windagent_policy_api::SafetyJudgeSettings;
 use windagent_redaction::redact_secrets;
 use windagent_session_api::SessionUpdate;
 use windagent_setting_api::HostPermissionMode;
@@ -143,7 +143,7 @@ impl SafetyGuard for HostSafety {
                 kind: VerdictKind::Block,
                 category: category.into(),
                 reason: reason.into(),
-                backend: windagent_policy_api::SafetyBackend::Local,
+                backend: windagent_gateway_api::SafetyBackend::Local,
                 model: "policy".into(),
                 prompt_version: "policy-g7",
                 latency_ms: 0,
@@ -305,7 +305,7 @@ pub(crate) fn set_test_safety_verdict(value: Option<&str>) -> Result<(), String>
 
 #[cfg(debug_assertions)]
 fn test_judge_verdict() -> Option<SafetyVerdict> {
-    use windagent_policy_api::SafetyBackend;
+    use windagent_gateway_api::SafetyBackend;
     let override_value = *TEST_SAFETY_VERDICT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -351,7 +351,7 @@ fn fail_closed_verdict(category: &str, reason: &str) -> SafetyVerdict {
         kind: VerdictKind::Block,
         category: category.into(),
         reason: reason.into(),
-        backend: windagent_policy_api::SafetyBackend::Local,
+        backend: windagent_gateway_api::SafetyBackend::Local,
         model: "policy".into(),
         prompt_version: PROMPT_VERSION,
         latency_ms: 0,
@@ -526,7 +526,7 @@ pub fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_policy_api::SafetyBackend;
+    use windagent_gateway_api::SafetyBackend;
 
     #[tokio::test]
     async fn host_guard_audits_and_replays_cache_hits_and_reloads_settings() {

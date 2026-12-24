@@ -19,9 +19,9 @@ use futures_util::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::BrowserStatusResult;
+use windagent_desktop_api::BrowserTargetFacts;
 use windagent_desktop_api::{BrowserRunInfo, BrowserRunState, BrowserUpdate};
 use windagent_platform::job::Job;
-use windagent_policy::BrowserTargetFacts;
 use windagent_types::{ContentRef, SessionId};
 
 use crate::actions::{self, ACTION_TIMEOUT, ScrollInfo};

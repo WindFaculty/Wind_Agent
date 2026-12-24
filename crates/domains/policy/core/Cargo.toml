@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 windagent-company-api = { path = "../../company/api" }
+windagent-desktop-api = { path = "../../../services/desktop/api" }
 windagent-disk.workspace = true
 windagent-extension-api = { path = "../../extension/api" }
 windagent-memory-api = { path = "../../memory/api" }

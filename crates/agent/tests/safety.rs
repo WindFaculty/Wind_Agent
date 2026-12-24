@@ -282,7 +282,7 @@ async fn tc_g7_008_one_verdict_per_effect_and_no_broker_or_park_in_auto() {
     let payment = Action::BrowserAction {
         kind: BrowserActionKind::Press { submit: true },
         target: BrowserTargetFacts {
-            payment_url: true,
+            urls: vec!["https://shop.example/checkout".into()],
             ..Default::default()
         },
     };

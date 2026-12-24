@@ -6,8 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-windagent-types = { path = "../foundation/types" }
-windagent-desktop-api = { path = "../services/desktop/api" }
+windagent-types.workspace = true
+windagent-desktop-api = { path = "../api" }
 chromiumoxide.workspace = true
 futures-util.workspace = true
 serde.workspace = true
@@ -16,7 +16,6 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 windagent-platform.workspace = true
-windagent-policy.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
