@@ -39,8 +39,8 @@ use windagent_store::{AuditKind, AuditRecord, now_ms};
 use windagent_workspace::Workspace;
 
 use crate::{
-    actors::SessionActor,
     scheduler::{ClaimedRun, RunExecutor, RunRow, SettleFields, WorktreeRow, company},
+    sessions::SessionActor,
     state::HostState,
     subagents::{Worktree, create_worktree_from_head, merge_worktree_changes},
 };
@@ -2516,7 +2516,7 @@ pub(crate) async fn merge_company_worktree(
 }
 
 async fn checkpoint_id_of(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     workspace_id: &WorkspaceId,
     session_id: &SessionId,
     turn_id: &windagent_protocol::v3::TurnId,
@@ -2706,7 +2706,7 @@ pub(crate) async fn restore_shared_checkpoint(
 /// Git's inventory is advisory when listing fails or its bounded output is
 /// truncated. A directory that remains on disk is always recoverable.
 async fn git_worktree_inventory(
-    state: &HostState,
+    state: &crate::sessions::Sessions,
     rows: &[WorktreeRow],
 ) -> HashMap<WorkspaceId, HashSet<CanonicalPath>> {
     let workspace_ids: HashSet<_> = rows

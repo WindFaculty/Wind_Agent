@@ -16,7 +16,7 @@ use windagent_workspace::{
 };
 
 use super::{HandlerResult, HostContext, parse, safe, to_value};
-use crate::{actors::WorkspaceActor, rpc::Router, state::HostState};
+use crate::{rpc::Router, sessions::WorkspaceActor, state::HostState};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(CHANGESET_LIST, "changeset", |ctx, params| {

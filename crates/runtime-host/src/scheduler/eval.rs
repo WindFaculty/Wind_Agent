@@ -32,9 +32,9 @@ use super::executor::{
     GuardContext, InternalVerdict, budget_pending, delegate_contains, evaluate_background,
 };
 use super::{Scheduler, SchedulerError};
-use crate::actors::SessionActor;
 use crate::base::Base;
 use crate::models::Models;
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
@@ -299,7 +299,7 @@ pub(crate) async fn execute_eval(state: Arc<HostState>, run_id: String) {
     }
 }
 
-fn finish_failed(state: &Arc<HostState>, run: &mut EvalRun, message: &str) {
+fn finish_failed(state: &crate::sessions::Sessions, run: &mut EvalRun, message: &str) {
     run.state = RunState::Failed;
     run.notes = message.to_string();
     run.spent_usd = "0".to_string();

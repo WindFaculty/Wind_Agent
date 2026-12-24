@@ -26,7 +26,6 @@ use super::profile::{
     prompt_for_task, worker_profile_for,
 };
 use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
-use crate::actors::SessionActor;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::tokens::WorkerToken;
@@ -36,6 +35,7 @@ use crate::scheduler::executor::{
     discard_worktree_by_id, emit_approvals_changed, merge_company_worktree, read_ceo_plan,
     read_review_output, write_review_diff,
 };
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
 use crate::work::orchestration::{
@@ -1272,7 +1272,7 @@ async fn handle_work_done(
 }
 
 async fn create_revision_work(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     work_meta: &CompanyTaskMeta,
     review: &TaskReview,
     new_brief: String,
@@ -1616,7 +1616,10 @@ async fn handle_review_done(
 
 /// Reconciles a company metadata row after a dispatch ended without running
 /// the async post-dispatch hook (launch failure, pending stop).
-pub(crate) fn sync_meta_after_settlement(state: &HostState, dispatch_id: &OrchDispatchId) {
+pub(crate) fn sync_meta_after_settlement(
+    state: &crate::sessions::Sessions,
+    dispatch_id: &OrchDispatchId,
+) {
     let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(dispatch_id) else {
         return;
@@ -1957,7 +1960,7 @@ pub(crate) fn agent_name(employee: &windagent_protocol::v3::EmployeeProfile) -> 
 
 #[allow(dead_code)]
 pub(crate) fn context_for_task(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     meta: &CompanyTaskMeta,
     settings: &windagent_protocol::v3::HostSettings,
 ) -> Option<windagent_agent::CompanyContext> {

@@ -16,7 +16,6 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, model, notification, orchestration, vm};
-use crate::state::HostState;
 use crate::usage_ledger;
 
 /// Shortest gap between two overview events that were not asked for by a
@@ -150,7 +149,7 @@ async fn snapshot(bridge: &Bridge) -> Result<Overview> {
 
 /// Original conversations with a turn that is queued or running right now;
 /// worker, sub-agent and background sessions are left out.
-fn running_sessions(state: &HostState) -> Vec<SessionId> {
+fn running_sessions(state: &crate::sessions::Sessions) -> Vec<SessionId> {
     let sessions = state
         .sessions
         .read()

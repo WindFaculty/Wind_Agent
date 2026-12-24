@@ -56,8 +56,8 @@ use super::tokens;
 use super::worker_log::{
     append_worker_log_tx, completion_lines, finish_worker_tx, record_worker_activity,
 };
-use crate::actors::SessionActor;
 use crate::base::Base;
+use crate::sessions::SessionActor;
 use crate::work::orchestration::{
     StopCause, bare, fetch_orch_dispatch, fetch_worker_stop_cause, mark_worker_started_clock,
     set_worker_activity, to_i64,
@@ -389,7 +389,7 @@ pub(crate) struct WorkerExecutor {
     /// so the coordinator and other read-lock turns can run, and re-acquired
     /// before the next turn.
     write_guard: StdMutex<Option<tokio::sync::OwnedRwLockWriteGuard<()>>>,
-    exclusive_holder: StdMutex<Option<crate::actors::ExclusiveHolderGuard>>,
+    exclusive_holder: StdMutex<Option<crate::sessions::ExclusiveHolderGuard>>,
     /// Debug-only test seam: simulates the PH10 wall-clock deadline while the
     /// runner is waiting (e.g. WaitingApproval). Never fired in production.
     #[cfg(debug_assertions)]
@@ -417,7 +417,7 @@ impl WorkerExecutor {
         dispatch: &OrchDispatch,
         parent_dispatch_id: Option<OrchDispatchId>,
         slot: SlotGuard,
-        exclusive_holder: Option<crate::actors::ExclusiveHolderGuard>,
+        exclusive_holder: Option<crate::sessions::ExclusiveHolderGuard>,
     ) -> Self {
         let (finished_tx, _) = tokio::sync::watch::channel(false);
         let (terminal_tx, _) = tokio::sync::watch::channel(false);
@@ -546,7 +546,7 @@ impl WorkerExecutor {
             .unwrap_or(false)
     }
 
-    fn set_exclusive_holder(&self, holder: crate::actors::ExclusiveHolderGuard) {
+    fn set_exclusive_holder(&self, holder: crate::sessions::ExclusiveHolderGuard) {
         if let Ok(mut slot) = self.exclusive_holder.lock() {
             *slot = Some(holder);
         }
@@ -2362,7 +2362,7 @@ enum SharedLockOutcome {
 /// answer) this waits for it to finish.
 async fn acquire_shared_write_lock(
     executor: &WorkerExecutor,
-    workspace: &crate::actors::WorkspaceActor,
+    workspace: &crate::sessions::WorkspaceActor,
     deadline: tokio::time::Instant,
 ) -> SharedLockOutcome {
     let deadline_sleep = tokio::time::sleep_until(deadline);
@@ -2414,7 +2414,7 @@ pub(crate) async fn launch_reserved(
     dispatch_id: OrchDispatchId,
     parent_dispatch_id: Option<OrchDispatchId>,
     guard: SlotGuard,
-    exclusive_holder: Option<crate::actors::ExclusiveHolderGuard>,
+    exclusive_holder: Option<crate::sessions::ExclusiveHolderGuard>,
 ) {
     let pool = &state.orchestration_workers;
     let mut guard = Some(guard);
@@ -2512,7 +2512,7 @@ pub(crate) async fn resume_pending(
 /// immediately (`stop_dispatch_tx`), a `dispatched` worker moves to
 /// `stopping`, terminal dispatches are no-ops.
 fn transition_child_stopping(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     dispatch_id: &OrchDispatchId,
     now: SafeU64,
     threshold: u32,
@@ -2736,7 +2736,7 @@ struct WorkerCleanup {
     desktop: Option<crate::assistant::worker_desktop::WorkerDesktopGuard>,
     /// Workspace actor opened for a resumed worktree worker; kept alive for the
     /// runner lifetime.
-    _workspace_actor: Option<Arc<crate::actors::WorkspaceActor>>,
+    _workspace_actor: Option<Arc<crate::sessions::WorkspaceActor>>,
 }
 
 async fn abort_launch(
@@ -3293,7 +3293,7 @@ async fn load_resumed_worker_session(
             .record(main_workspace_id)
             .map(|record| record.storage_mode)
             .unwrap_or(windagent_protocol::v3::StorageMode::Workspace);
-        let actor = crate::actors::WorkspaceActor::open(
+        let actor = crate::sessions::WorkspaceActor::open(
             Arc::clone(state),
             Arc::clone(worker_workspace),
             storage_mode,

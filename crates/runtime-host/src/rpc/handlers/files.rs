@@ -14,7 +14,7 @@ use windagent_workspace::{
 };
 
 use super::{HandlerResult, HostContext, parse, require_workspace, safe, to_value};
-use crate::{actors::commit_user_changeset, rpc::Router};
+use crate::{rpc::Router, sessions::commit_user_changeset};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(FS_TREE, "fs", |ctx, params| Box::pin(tree(ctx, params)));

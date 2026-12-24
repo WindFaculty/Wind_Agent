@@ -500,7 +500,7 @@ pub async fn reassign_worker(
 
 /// Moves a `dispatched` worker to `stopping` (normal stop transition).
 fn stop_begin(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     worker_id: &OrchDispatchId,
     threshold: u32,
     now: SafeU64,

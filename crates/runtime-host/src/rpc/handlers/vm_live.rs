@@ -22,8 +22,8 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::{StoredEvent, ToolCallRecorded, read_log};
 
 use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
-use crate::actors::SessionActor;
 use crate::rpc::Router;
+use crate::sessions::SessionActor;
 use crate::state::HostState;
 use crate::vm::VmOperationError;
 
@@ -108,7 +108,11 @@ fn now_epoch_ms() -> u64 {
 }
 
 /// Nhật ký event của phiên gốc (dùng cho `vm/exec_*` của phiên dùng chung).
-fn owner_log_path(state: &HostState, actor: &SessionActor, owner: &SessionId) -> Option<PathBuf> {
+fn owner_log_path(
+    state: &crate::sessions::Sessions,
+    actor: &SessionActor,
+    owner: &SessionId,
+) -> Option<PathBuf> {
     if actor.session.id() == owner {
         return Some(actor.session.log_path().to_path_buf());
     }
@@ -250,7 +254,7 @@ fn shared_exec_output(
 }
 
 async fn shared_exec_known(
-    state: &Arc<HostState>,
+    state: &crate::sessions::Sessions,
     actor: &SessionActor,
     owner: &SessionId,
     exec_id: &str,

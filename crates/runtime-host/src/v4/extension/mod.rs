@@ -15,7 +15,6 @@ use windagent_rpc::Router;
 
 use super::Bridge;
 use crate::base::notify::HostEvent;
-use crate::state::HostState;
 
 /// Skills last published for each workspace, so topic `extension` sends only
 /// what changed since the previous snapshot.
@@ -63,7 +62,10 @@ pub(super) fn publish(bridge: &Bridge, event: &ExtensionEvent) {
 }
 
 /// Folder of a workspace on disk: the open actor first, then the registry record.
-pub(super) fn workspace_root(state: &HostState, workspace_id: &v3::WorkspaceId) -> Option<PathBuf> {
+pub(super) fn workspace_root(
+    state: &crate::sessions::Sessions,
+    workspace_id: &v3::WorkspaceId,
+) -> Option<PathBuf> {
     if let Some(actor) = state.workspace(workspace_id) {
         return Some(actor.workspace.display_root().to_path_buf());
     }
@@ -74,7 +76,7 @@ pub(super) fn workspace_root(state: &HostState, workspace_id: &v3::WorkspaceId) 
 
 /// Workspaces whose views follow a profile-wide change: the open ones and
 /// every registered record, in a stable order.
-pub(super) fn known_workspaces(state: &HostState) -> Vec<v3::WorkspaceId> {
+pub(super) fn known_workspaces(state: &crate::sessions::Sessions) -> Vec<v3::WorkspaceId> {
     let mut ids: Vec<String> = state
         .workspaces
         .read()

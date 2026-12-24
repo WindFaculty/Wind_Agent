@@ -652,7 +652,7 @@ pub(super) fn loaded_vm_sessions(bridge: &Bridge) -> Vec<(String, Option<String>
 }
 
 /// Giờ sửa gần nhất của nhật ký phiên, thay vì giờ hiện tại.
-fn session_updated(actor: &crate::actors::SessionActor) -> u64 {
+fn session_updated(actor: &crate::sessions::SessionActor) -> u64 {
     std::fs::metadata(actor.session.log_path())
         .and_then(|meta| meta.modified())
         .ok()

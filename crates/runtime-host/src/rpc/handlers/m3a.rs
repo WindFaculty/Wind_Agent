@@ -35,7 +35,6 @@ use super::{
 use crate::checkpoints::CheckpointError;
 use crate::hooks;
 use crate::rpc::Router;
-use crate::state::HostState;
 
 pub(crate) fn register_mcp(router: &mut Router) {
     router.register(MCP_LIST, "mcp", |ctx, params| {
@@ -262,7 +261,10 @@ async fn mcp_restart(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn workspace_root_for(state: &HostState, workspace_id: &WorkspaceId) -> Option<PathBuf> {
+fn workspace_root_for(
+    state: &crate::sessions::Sessions,
+    workspace_id: &WorkspaceId,
+) -> Option<PathBuf> {
     if let Some(actor) = state.workspace(workspace_id) {
         return Some(actor.workspace.display_root().to_path_buf());
     }
@@ -271,7 +273,10 @@ fn workspace_root_for(state: &HostState, workspace_id: &WorkspaceId) -> Option<P
         .map(|record| PathBuf::from(record.root))
 }
 
-fn is_workspace_hook_in_any_open_workspace(state: &HostState, hook_id: &str) -> bool {
+fn is_workspace_hook_in_any_open_workspace(
+    state: &crate::sessions::Sessions,
+    hook_id: &str,
+) -> bool {
     let roots: Vec<PathBuf> = state
         .workspaces
         .read()
@@ -703,7 +708,7 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
                 source: ChangeSource::Revert,
             })
             .await;
-        let loaded_sessions: Vec<Arc<crate::actors::SessionActor>> = state
+        let loaded_sessions: Vec<Arc<crate::sessions::SessionActor>> = state
             .sessions
             .read()
             .map(|sessions| {
