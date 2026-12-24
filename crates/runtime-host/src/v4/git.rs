@@ -14,7 +14,7 @@ use windagent_api_v4::ns::git::{
 };
 use windagent_api_v4::ns::workspace::WorkspaceTopic;
 use windagent_api_v4::value::{BlobId, CiRunId, SafeU64, WorkspaceId};
-use windagent_protocol::v3;
+use windagent_protocol::v3::{self, RpcCode as _};
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
