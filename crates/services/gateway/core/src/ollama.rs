@@ -21,7 +21,7 @@ use windagent_redaction::redact_secrets;
 use windagent_types::SafeU64;
 
 use crate::adapters::{Flow, StreamTimeouts};
-use crate::error::GatewayError;
+use crate::error::{GatewayError, from_response};
 use crate::providers::{OllamaModelInfo, Provider};
 use crate::types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolKindIr, ToolSpec,
@@ -1002,7 +1002,7 @@ async fn send_ollama_until(
     if status == 500 && is_loading_text(&body) {
         return Err(GatewayError::Overloaded { retry_after: None });
     }
-    Err(GatewayError::from_response(status, &headers, &body))
+    Err(from_response(status, &headers, &body))
 }
 
 fn ollama_reqwest_error(error: reqwest::Error) -> GatewayError {

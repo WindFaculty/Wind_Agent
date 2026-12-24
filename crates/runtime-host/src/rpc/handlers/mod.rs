@@ -3,7 +3,6 @@
 //! Every capability group is registered when it is implemented. Later phases
 //! extend [`router`] with their own handlers.
 
-mod agent_vm;
 mod assistant;
 mod changeset;
 mod codegraph;
@@ -21,18 +20,12 @@ mod review;
 pub(crate) mod session;
 pub(crate) mod skills;
 mod vm;
-mod vm_display;
-mod vm_live;
-pub(crate) use vm::persist_agent_vm_autoscale as persist_shared_autoscale;
-mod vm_ops;
-mod vm_sync;
 mod workspace;
 
 use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
     HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,
@@ -44,6 +37,22 @@ use super::{HostContext, Router};
 use crate::state::HostState;
 
 pub(crate) type HandlerResult = Result<Value, ErrorCode>;
+
+/// Registers a method that is nothing but one operation of the host.
+macro_rules! typed {
+    ($router:expr, $method:expr, $capability:literal, $operation:path) => {
+        $router.register_detailed($method, $capability, |ctx, params| {
+            Box::pin(async move {
+                let params = $crate::rpc::handlers::parse(params)
+                    .map_err(windagent_protocol::v3::RpcError::from_code)?;
+                let result = $operation(ctx.state(), params).await?;
+                $crate::rpc::handlers::to_value(result)
+                    .map_err(windagent_protocol::v3::RpcError::from_code)
+            })
+        })
+    };
+}
+use typed;
 
 pub(crate) fn router() -> (Router, Vec<String>) {
     let mut router = Router::default();
@@ -87,14 +96,9 @@ pub(crate) fn router() -> (Router, Vec<String>) {
     register_group(&mut router, m3b::register_runs);
     register_group(&mut router, m3b::register_acp);
     register_group(&mut router, vm::register);
-    register_group(&mut router, vm_display::register);
-    register_group(&mut router, vm_ops::register);
-    register_group(&mut router, vm_live::register);
-    register_group(&mut router, vm_sync::register);
     register_group(&mut router, company::register);
     register_group(&mut router, maintenance::register);
     register_group(&mut router, orch::register);
-    register_group(&mut router, agent_vm::register);
     register_group(&mut router, assistant::register);
     register_group(&mut router, codegraph::register);
 
@@ -321,7 +325,7 @@ async fn debug_orch_worker_token(
                     .map(|(_, message)| message.to_string())
                     .unwrap_or(error);
                 windagent_protocol::v3::RpcError {
-                    code: code.rpc_code(),
+                    code: windagent_protocol::v3::RpcCode::rpc_code(&code),
                     message,
                     data: code,
                 }
@@ -367,8 +371,7 @@ pub(crate) async fn require_workspace(
     state: &Arc<HostState>,
     id: &windagent_protocol::v3::WorkspaceId,
 ) -> Result<Arc<crate::sessions::WorkspaceActor>, ErrorCode> {
-    state.wait_journals().await;
-    state.ensure_workspace(id).await
+    state.open_workspace(id).await
 }
 
 /// Returns the loaded session actor, loading it from the index when needed.
@@ -376,6 +379,5 @@ pub(crate) async fn require_session(
     state: &Arc<HostState>,
     id: &windagent_protocol::v3::SessionId,
 ) -> Result<Arc<crate::sessions::SessionActor>, ErrorCode> {
-    state.wait_journals().await;
-    state.ensure_session(id).await
+    state.open_session(id).await
 }

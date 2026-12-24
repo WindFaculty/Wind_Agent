@@ -301,7 +301,7 @@ fn last_request(mock: &MockProvider) -> String {
 
 /// Every audit record written by the host, flattened.
 fn audit_records(profile: &ProfileFixture) -> Vec<Value> {
-    let dir = profile.root().join("audit");
+    let dir = profile.root().join("data-v4").join("audit");
     let mut records = Vec::new();
     let Ok(entries) = fs::read_dir(&dir) else {
         return records;

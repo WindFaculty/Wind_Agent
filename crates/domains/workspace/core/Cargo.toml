@@ -10,6 +10,7 @@ description = "A project folder: safe paths, reading, searching, change sets wit
 windagent-workspace-api = { path = "../api" }
 windagent-types.workspace = true
 encoding_rs.workspace = true
+futures-util.workspace = true
 ignore.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true

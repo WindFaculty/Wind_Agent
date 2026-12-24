@@ -97,7 +97,7 @@ fn swebench_one_instance() {
 
     let out = Path::new(&out);
     std::fs::create_dir_all(out).expect("out dir");
-    for entry in walk(&profile.root().join("sessions")) {
+    for entry in walk(&profile.root().join("data-v4").join("sessions")) {
         if entry.extension().is_some_and(|e| e == "jsonl") {
             std::fs::copy(&entry, out.join("session.jsonl")).expect("copy session");
         }

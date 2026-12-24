@@ -10,10 +10,12 @@ use std::{
 
 use tempfile::tempdir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use windagent_audit::AuditLog;
+use windagent_disk::ProfileRoot;
 use windagent_platform::job::{descendant_pids, is_process_alive};
 use windagent_runtime_host::{
+    base::paths::HostPaths,
     host::HostRuntime,
-    memory::HostPaths,
     rpc,
     state::HostState,
     supervisor::{
@@ -23,7 +25,6 @@ use windagent_runtime_host::{
     },
     win32::InMemoryCredentialStore,
 };
-use windagent_store::{AuditLog, ProfileRoot};
 use windagent_types::Profile;
 
 static ENV_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

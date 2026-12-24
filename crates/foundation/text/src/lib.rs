@@ -35,6 +35,31 @@ pub fn clip_chars(text: &str, max: usize) -> String {
     out
 }
 
+/// Truncates text in the middle keeping `head_percent` of the limit at the
+/// start and the rest at the end, with an explicit omission marker.
+#[must_use]
+pub fn truncate_middle(text: &str, limit: usize, head_percent: usize) -> (String, bool) {
+    if text.len() <= limit {
+        return (text.to_string(), false);
+    }
+    let total_chars = text.chars().count();
+    if total_chars <= limit {
+        return (text.to_string(), false);
+    }
+    let head_chars = limit.saturating_mul(head_percent.clamp(1, 99)) / 100;
+    let tail_chars = limit.saturating_sub(head_chars);
+    let omitted = total_chars.saturating_sub(head_chars + tail_chars);
+    let head: String = text.chars().take(head_chars).collect();
+    let tail: String = text
+        .chars()
+        .skip(total_chars.saturating_sub(tail_chars))
+        .collect();
+    (
+        format!("{head}\n[... {omitted} characters omitted ...]\n{tail}"),
+        true,
+    )
+}
+
 /// The first `limit` bytes, cut on a character boundary, and whether anything
 /// was cut.
 #[must_use]
@@ -126,6 +151,27 @@ pub fn extract_json_array(text: &str) -> Option<Vec<serde_json::Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncate_middle_keeps_head_and_tail_with_marker() {
+        let text = "abcdefghijklmnopqrstuvwxyz";
+        let (short, truncated) = truncate_middle(text, 100, 65);
+        assert!(!truncated);
+        assert_eq!(short, text);
+        let (long, truncated) = truncate_middle(text, 10, 65);
+        assert!(truncated);
+        assert!(long.contains("characters omitted"));
+        assert!(long.starts_with("abcde"));
+        assert!(long.ends_with("wxyz"));
+    }
+
+    #[test]
+    fn truncate_middle_is_char_boundary_safe_for_unicode() {
+        let text = "Tiếng Việt có dấu — rất dài để cắt giữa an toàn";
+        let (long, truncated) = truncate_middle(text, 16, 50);
+        assert!(truncated);
+        assert!(long.contains("characters omitted"));
+    }
 
     #[test]
     fn extract_json_array_prefers_fences_and_scans_free_text() {

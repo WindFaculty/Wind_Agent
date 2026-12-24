@@ -15,9 +15,9 @@ use common::{
 };
 use serde_json::{Value, json};
 use windagent_company_api::EvalRun;
+use windagent_disk::ProfileRoot;
 use windagent_runtime_host::work::WorkStore;
 use windagent_skill::render_skill_markdown;
-use windagent_store::ProfileRoot;
 use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64};
 
 fn spawn_host(profile: &ProfileFixture) -> HostProcess {
@@ -164,10 +164,10 @@ fn host_start_reconciles_running_eval_run_and_removes_leftover_case_dir() {
         created_ms: SafeU64::new(1),
     };
     {
-        let store =
-            WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
-                .expect("open scheduler store");
+        let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+            .expect("open scheduler store");
         store
+            .company()
             .insert_eval_run(&run)
             .expect("insert running eval run");
     }

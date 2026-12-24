@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Schedules: when work is due and turning a due time into one queued run."
 
 [dependencies]
+windagent-memory-api = { path = "../../memory/api" }
 windagent-clock.workspace = true
 windagent-company-api = { path = "../../company/api" }
 windagent-db.workspace = true

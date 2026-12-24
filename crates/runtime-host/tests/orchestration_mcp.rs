@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool, wait_until};
 use serde_json::{Value, json};
-use windagent_store::ProfileRoot;
+use windagent_disk::ProfileRoot;
 use windagent_testkit::git_repo;
 
 // ---------------------------------------------------------------------------
@@ -604,7 +604,7 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         "missing bridge call log: {log_text}"
     );
     assert!(!log_text.contains("\"tool\":\"read_file\""), "{log_text}");
-    let db_path = ProfileRoot::new(profile.root().to_path_buf()).schedules_path();
+    let db_path = ProfileRoot::new(profile.root().to_path_buf()).work_db();
     for suffix in ["", "-wal"] {
         let mut path = db_path.clone().into_os_string();
         path.push(suffix);
@@ -1069,7 +1069,7 @@ fn u12_6_child_nonce_isolates_mcp_request_ids() {
     assert_eq!(done_count, 1, "{messages}");
 
     // Receipt request ids follow "<dispatch_id>:<32 hex nonce>:<mcp id>".
-    let db_path = ProfileRoot::new(profile.root().to_path_buf()).schedules_path();
+    let db_path = ProfileRoot::new(profile.root().to_path_buf()).work_db();
     let conn = rusqlite::Connection::open(db_path).expect("open scheduler db");
     let mut stmt = conn
         .prepare(

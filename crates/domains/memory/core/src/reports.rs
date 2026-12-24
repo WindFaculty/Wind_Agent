@@ -1,7 +1,6 @@
-//! Upkeep reports and the time of the next upkeep, in the domain's own
-//! database.
+//! Upkeep reports and the time of the next upkeep.
 
-use std::path::Path;
+use std::sync::Arc;
 
 use windagent_clock::cron::next_due_ms;
 use windagent_db::rusqlite::{self, OptionalExtension, params};
@@ -34,8 +33,7 @@ CREATE INDEX memory_upkeep_reports_created ON memory_upkeep_reports(created_ms D
 CREATE TABLE memory_upkeep_schedule (
     only INTEGER PRIMARY KEY CHECK (only = 1),
     next_run_ms INTEGER,
-    last_run_ms INTEGER,
-    last_error TEXT
+    last_run_ms INTEGER
 );
 INSERT INTO memory_upkeep_schedule (only) VALUES (1);
 ",
@@ -49,11 +47,10 @@ pub struct UpkeepReportPage {
     pub next_cursor: Option<String>,
 }
 
-pub(crate) struct Reports(Db);
+pub(crate) struct Reports(Arc<Db>);
 
 impl Reports {
-    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
-        let db = Db::open(path)?;
+    pub(crate) fn open(db: Arc<Db>) -> Result<Self, DbError> {
         db.migrate("memory", MIGRATIONS)?;
         Ok(Self(db))
     }
@@ -213,11 +210,11 @@ impl Reports {
             .flatten()
     }
 
-    pub(crate) fn record_run(&self, started_ms: i64, error: Option<&str>) {
+    pub(crate) fn record_run(&self, started_ms: i64) {
         let _ = self.0.immediate(|tx| {
             tx.execute(
-                "UPDATE memory_upkeep_schedule SET last_run_ms=?1, last_error=?2",
-                params![started_ms, error],
+                "UPDATE memory_upkeep_schedule SET last_run_ms=?1",
+                [started_ms],
             )?;
             Ok(())
         });

@@ -756,7 +756,7 @@ fn secrets_in_hook_output_are_redacted_in_event_log_and_audit() {
 
     // Check raw session JSONL event log on disk.
     let mut found_session_log = false;
-    for entry in walk_jsonl(&profile.root().join("sessions")) {
+    for entry in walk_jsonl(&profile.root().join("data-v4").join("sessions")) {
         let content = fs::read_to_string(&entry).expect("read session jsonl");
         if content.contains(&session_id) {
             found_session_log = true;
@@ -777,7 +777,7 @@ fn secrets_in_hook_output_are_redacted_in_event_log_and_audit() {
     assert!(found_session_log, "session jsonl log file not found");
 
     // Check audit JSONL log on disk.
-    let audit_files = walk_jsonl(&profile.root().join("audit"));
+    let audit_files = walk_jsonl(&profile.root().join("data-v4").join("audit"));
     assert!(!audit_files.is_empty(), "audit log must exist");
     let mut saw_hook_audit = false;
     for entry in audit_files {

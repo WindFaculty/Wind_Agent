@@ -30,41 +30,28 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use similar::{DiffOp, TextDiff};
 use windagent_types::{SessionId, ToolCallId, TurnId};
 use windagent_workspace_api::{ChangeSource, VersionToken};
 
-use crate::changeset::{ChangeSet, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, OpKind, hunk_id};
+use crate::changeset::{
+    ChangeSet, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, Edit, FileEdit, OpKind, hunk_id,
+    new_changeset,
+};
 use crate::error::WorkspaceError;
 use crate::paths::{self, PathWorkspace, path_string, validate_relative};
 use crate::read::{Document, read_file_with_version};
 use crate::util::sha256_hex;
 
-/// One edit applied to an existing file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Edit {
-    /// Replace the whole file content (line endings are normalised).
-    Text(String),
-    /// Apply a Codex-style `*** Begin Patch` envelope.
-    ApplyPatch(String),
-    /// Replace an exact string; without `replace_all` it must occur once.
-    StrReplace {
-        old: String,
-        new: String,
-        replace_all: bool,
-    },
-}
-
 /// Builds a ChangeSet from file operations.
-pub struct ChangeSetDraft {
-    workspace: Arc<dyn PathWorkspace>,
+pub struct ChangeSetDraft<'w> {
+    workspace: Box<dyn PathWorkspace + 'w>,
     meta: ChangeSetMeta,
     ops: Vec<ChangeSetOp>,
 }
 
-impl std::fmt::Debug for ChangeSetDraft {
+impl std::fmt::Debug for ChangeSetDraft<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ChangeSetDraft")
@@ -74,14 +61,10 @@ impl std::fmt::Debug for ChangeSetDraft {
     }
 }
 
-impl ChangeSetDraft {
-    pub fn new<W>(workspace: Arc<W>) -> Self
-    where
-        W: PathWorkspace + 'static,
-    {
-        let workspace: Arc<dyn PathWorkspace> = workspace;
+impl<'w> ChangeSetDraft<'w> {
+    pub fn new(workspace: impl PathWorkspace + 'w) -> Self {
         Self {
-            workspace,
+            workspace: Box::new(workspace),
             meta: ChangeSetMeta::default(),
             ops: Vec::new(),
         }
@@ -408,6 +391,15 @@ impl ChangeSetDraft {
         Ok(self)
     }
 
+    /// Adds `edit`.
+    pub fn edit(self, edit: FileEdit) -> Result<Self, WorkspaceError> {
+        match edit {
+            FileEdit::Create { path, text } => self.create(&path, text),
+            FileEdit::Update { path, base, edit } => self.update(&path, &base, edit),
+            FileEdit::Patch { text, known } => self.apply_patch_checked(&text, &known),
+        }
+    }
+
     /// Finishes the draft.
     pub fn build(self) -> Result<ChangeSet, WorkspaceError> {
         if self.ops.is_empty() {
@@ -415,7 +407,7 @@ impl ChangeSetDraft {
                 "ChangeSet has no ops".to_string(),
             ));
         }
-        Ok(ChangeSet::new(
+        Ok(new_changeset(
             self.workspace.id().clone(),
             self.meta,
             self.ops,

@@ -20,7 +20,9 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::BrowserTargetFacts;
 
-use crate::activity::{self, Activity, ReadyInfo, SettleReport};
+use crate::activity::{self, Activity, ReadyInfo};
+use windagent_desktop_api::{ScrollInfo, SettleReport};
+
 use crate::error::BrowserError;
 
 pub const ACTION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -643,12 +645,6 @@ pub async fn select_backend(
     let settle = activity.settle(cancel).await?;
     let ready = activity::page_info(page).await;
     Ok((selected, ready, settle))
-}
-
-#[derive(Debug, Clone)]
-pub struct ScrollInfo {
-    pub scroll_x: f64,
-    pub scroll_y: f64,
 }
 
 pub async fn scroll(

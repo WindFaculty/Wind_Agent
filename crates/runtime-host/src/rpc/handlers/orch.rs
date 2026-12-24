@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ErrorCode, ORCH_ATTENTION_DISMISS, ORCH_ATTENTION_LIST, ORCH_GATE_RESOLVE, ORCH_MESSAGE_LIST,
@@ -19,23 +19,16 @@ use windagent_protocol::v3::{
     ORCH_WORKER_RETRY, ORCH_WORKER_STOP, OrchAttentionDismissParams, OrchAttentionDismissResult,
     OrchAttentionListParams, OrchAttentionListResult, OrchGateResolveParams, OrchGateResolveResult,
     OrchMessageListParams, OrchMessageListResult, OrchMessageReplyParams, OrchMessageReplyResult,
-    OrchRunGetParams, OrchRunGetResult, OrchRunListParams, OrchRunListResult, OrchTaskListParams,
-    OrchTaskListResult, OrchTriggerListParams, OrchTriggerPollParams, OrchTriggerRemoveParams,
-    OrchTriggerUpsertParams, OrchWorkerAbandonParams, OrchWorkerAbandonResult,
-    OrchWorkerRetryParams, OrchWorkerRetryResult, OrchWorkerStopParams, OrchWorkerStopResult,
-    RpcError, SafeU64,
+    OrchRunGetParams, OrchRunListParams, OrchRunListResult, OrchTaskListParams, OrchTaskListResult,
+    OrchTriggerListParams, OrchTriggerPollParams, OrchTriggerRemoveParams, OrchTriggerUpsertParams,
+    OrchWorkerAbandonParams, OrchWorkerAbandonResult, OrchWorkerRetryParams, OrchWorkerRetryResult,
+    OrchWorkerStopParams, OrchWorkerStopResult, RpcError,
 };
-use windagent_store::eventlog::now_ms;
 
 use super::{HandlerResult, HostContext, parse, to_value};
-use crate::orchestration::commands;
 use crate::orchestration::events::flush_orch_updates;
-use crate::orchestration::lifecycle::{
-    self, AbandonDispatchRequest, LifecycleError, RetryDispatchRequest, with_receipt,
-};
-use crate::orchestration::mailbox::run_mailbox;
+use crate::orchestration::ops;
 use crate::rpc::{DetailedFuture, Router};
-use crate::work::orchestration::touch_orch_run_row;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_RUN_LIST, "orch", |ctx, params| {
@@ -63,25 +56,11 @@ pub(crate) fn register(router: &mut Router) {
     router.register_detailed(ORCH_ATTENTION_DISMISS, "orch", attention_dismiss);
 }
 
-/// `orch/message.reply { message_id, body, request_id, decision? }`: the
-/// desktop client answers as the human (`approver = human`, `from = human`).
-/// Approval mails require a structured `decision`; question mails refuse it.
 fn message_reply(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     Box::pin(async move {
-        let params: OrchMessageReplyParams = parse(params).map_err(|code| {
-            let message = format!("invalid params: {code:?}");
-            detailed_error(code, message)
-        })?;
-        let request_id = params.request_id.clone();
-        let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
-        let state = ctx.state();
-        let answer =
-            crate::orchestration::approvals::human_reply_rpc(state, &request_id, params, now)
-                .await
-                .map_err(|error| detailed_error(*error.code, error.message))?;
-        flush_orch_updates(state).await;
-        to_value(OrchMessageReplyResult { message: answer })
-            .map_err(|_| detailed_error(ErrorCode::Internal, "encode reply result"))
+        let params: OrchMessageReplyParams = parse(params).map_err(RpcError::from_code)?;
+        let message = ops::reply(ctx.state(), params).await?;
+        to_value(OrchMessageReplyResult { message }).map_err(RpcError::from_code)
     })
 }
 
@@ -93,252 +72,45 @@ fn detailed_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
     }
 }
 
-fn lifecycle_error(error: LifecycleError) -> RpcError {
-    let LifecycleError { code, message } = error;
-    RpcError {
-        code: code.rpc_code(),
-        message,
-        data: *code,
-    }
-}
-
 fn worker_stop(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     Box::pin(async move {
-        let params: OrchWorkerStopParams = parse(params).map_err(|code| {
-            let message = format!("invalid params: {code:?}");
-            detailed_error(code, message)
-        })?;
-        if params.request_id.trim().is_empty() {
-            return Err(detailed_error(
-                ErrorCode::InvalidParams,
-                "request_id must not be empty",
-            ));
-        }
-        let state = ctx.state();
-        let result = crate::orchestration::workers::stop_dispatch_rpc(
-            state,
-            &params.dispatch_id,
-            &params.request_id,
-        )
-        .await;
-        if result.is_ok() {
-            state.orchestration_tokens.remove(&params.dispatch_id);
-        }
-        flush_orch_updates(state).await;
-        match result {
-            Ok(dispatch) => {
-                state
-                    .orchestration_wake
-                    .notify_mailbox(&run_mailbox(&dispatch.run_id));
-                to_value(OrchWorkerStopResult { dispatch }).map_err(|code| {
-                    let message = code.as_str().to_string();
-                    detailed_error(code, message)
-                })
-            }
-            Err(error) => Err(RpcError {
-                code: error.code().rpc_code(),
-                message: error.message,
-                data: *error.code,
-            }),
-        }
+        let params: OrchWorkerStopParams = parse(params).map_err(RpcError::from_code)?;
+        let dispatch =
+            ops::stop_worker(ctx.state(), &params.dispatch_id, &params.request_id).await?;
+        to_value(OrchWorkerStopResult { dispatch }).map_err(RpcError::from_code)
     })
 }
 
 fn worker_retry(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
-    Box::pin(worker_retry_inner(ctx, params))
+    Box::pin(async move {
+        let params: OrchWorkerRetryParams = parse(params).map_err(RpcError::from_code)?;
+        let dispatch =
+            ops::retry_worker(ctx.state(), &params.dispatch_id, &params.request_id).await?;
+        to_value(OrchWorkerRetryResult { dispatch }).map_err(RpcError::from_code)
+    })
 }
 
 fn worker_abandon(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
-    Box::pin(worker_abandon_inner(ctx, params))
-}
-
-/// `orch/worker.abandon { dispatch_id, request_id }`: fences a worker left in
-/// `start_unknown`/`stop_unknown` after a host restart (DES-ORCH-008) through
-/// the receipted `lifecycle::abandon_dispatch` path.
-async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: OrchWorkerAbandonParams = serde_json::from_value(params)
-        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
-    if params.request_id.trim().is_empty() {
-        return Err(detailed_error(
-            ErrorCode::InvalidParams,
-            "request_id must not be empty",
-        ));
-    }
-    let state = ctx.state();
-    if !state.settings_snapshot().effective_orchestration_enabled() {
-        return Err(detailed_error(
-            ErrorCode::PolicyDenied,
-            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
-        ));
-    }
-    let threshold = state
-        .settings_snapshot()
-        .effective_circuit_breaker_failures();
-    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
-    let request = AbandonDispatchRequest {
-        method: "orch/worker.abandon".to_string(),
-        request_id: params.request_id.clone(),
-        dispatch_id: params.dispatch_id.clone(),
-    };
-    let outcome = lifecycle::abandon_dispatch(&state.work, &request, threshold, now)
-        .map_err(lifecycle_error)?;
-    crate::orchestration::limits::cleanup_worker_target(
-        state.as_ref(),
-        params.dispatch_id.as_str(),
-    );
-    state.orchestration_tokens.remove(&params.dispatch_id);
-    crate::orchestration::approvals::cancel_pending_for_dispatch(
-        state,
-        &outcome.result.dispatch.id,
-        "worker abandoned",
-        now,
-    )
-    .await;
-    state
-        .orchestration_wake
-        .notify_message(&outcome.result.status);
-    if let Some(message) = &outcome.result.escalation {
-        state.orchestration_wake.notify_message(message);
-    }
-    if let Some(message) = &outcome.result.stuck {
-        state.orchestration_wake.notify_message(message);
-    }
-    flush_orch_updates(state).await;
-    to_value(OrchWorkerAbandonResult {
-        dispatch: outcome.result.dispatch,
+    Box::pin(async move {
+        let params: OrchWorkerAbandonParams = parse(params).map_err(RpcError::from_code)?;
+        let dispatch =
+            ops::abandon_worker(ctx.state(), &params.dispatch_id, &params.request_id).await?;
+        to_value(OrchWorkerAbandonResult { dispatch }).map_err(RpcError::from_code)
     })
-    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
-}
-
-/// `orch/worker.retry { dispatch_id, request_id }`: retries a `failed`
-/// dispatch whose task is `ready` through the PH05 `retry_dispatch` receipt
-/// path (method `orch/worker.retry`, keyed by the client `request_id`).
-async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: OrchWorkerRetryParams = serde_json::from_value(params)
-        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
-    let state = ctx.state();
-    if !state.settings_snapshot().effective_orchestration_enabled() {
-        return Err(detailed_error(
-            ErrorCode::PolicyDenied,
-            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
-        ));
-    }
-    let store = &state.work;
-    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
-    let request = RetryDispatchRequest {
-        method: "orch/worker.retry".to_string(),
-        request_id: params.request_id.clone(),
-        dispatch_id: params.dispatch_id.clone(),
-        worktree_id: None,
-        isolation: None,
-    };
-    let (outcome, token) =
-        lifecycle::retry_dispatch_issued(store, &request, now).map_err(lifecycle_error)?;
-    if let Some(token) = token {
-        state
-            .orchestration_tokens
-            .store(outcome.result.dispatch.id.clone(), token);
-    }
-    // A replayed receipt changed nothing; skip the run touch and worker launch
-    // so no extra `orch/update` is emitted for an idempotent retry.
-    if !outcome.replayed {
-        let _ =
-            store.with_conn(|conn| touch_orch_run_row(conn, &outcome.result.dispatch.run_id, now));
-        let parent = outcome
-            .result
-            .dispatch
-            .retry_of
-            .as_ref()
-            .and_then(|previous| state.orchestration_workers.parent_of(previous));
-        crate::orchestration::workers::enqueue(state, outcome.result.dispatch.id.clone(), parent);
-        state
-            .orchestration_wake
-            .notify_mailbox(&run_mailbox(&outcome.result.dispatch.run_id));
-    }
-    flush_orch_updates(state).await;
-    to_value(OrchWorkerRetryResult {
-        dispatch: outcome.result.dispatch,
-    })
-    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
 fn gate_resolve(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
-    Box::pin(gate_resolve_inner(ctx, params))
-}
-
-/// `orch/gate.resolve { gate_id, resolution, request_id }`: resolves a
-/// decision gate from the "Cần bạn" inbox (PH15). The first resolution wins
-/// (`resolve_gate_tx`: same answer is idempotent, a different answer is
-/// `answer_conflict`), wrapped in a receipt on `(run_id, "orch/gate.resolve",
-/// request_id)` so retries return the stored gate without emitting updates.
-async fn gate_resolve_inner(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: OrchGateResolveParams = serde_json::from_value(params)
-        .map_err(|_| RpcError::from_code(ErrorCode::InvalidParams))?;
-    let resolution = params.resolution.trim().to_string();
-    if resolution.is_empty() {
-        return Err(detailed_error(
-            ErrorCode::InvalidParams,
-            "resolution must not be empty".to_string(),
-        ));
-    }
-    if params.request_id.trim().is_empty() {
-        return Err(detailed_error(
-            ErrorCode::InvalidParams,
-            "request_id must not be empty".to_string(),
-        ));
-    }
-    let state = ctx.state();
-    if !state.settings_snapshot().effective_orchestration_enabled() {
-        return Err(detailed_error(
-            ErrorCode::PolicyDenied,
-            "orchestration đang tắt (orchestration.enabled=false)".to_string(),
-        ));
-    }
-    let store = &state.work;
-    let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
-    let gate = store
-        .get_orch_gate(&params.gate_id)
-        .map_err(|error| detailed_error(ErrorCode::Internal, error.to_string()))?
-        .ok_or_else(|| {
-            detailed_error(
-                ErrorCode::NotFound,
-                format!("gate {} not found", params.gate_id),
-            )
-        })?;
-    let run_id = gate.run_id;
-    let payload = json!({
-        "gate_id": params.gate_id.as_str(),
-        "resolution": resolution,
-    });
-    let outcome = store
-        .with_conn(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            match with_receipt(
-                &tx,
-                "orch/gate.resolve",
-                &params.request_id,
-                &run_id,
-                &payload,
-                now,
-                |tx| commands::resolve_gate_tx(tx, &params.gate_id, &resolution, now),
-            ) {
-                Ok(receipt) => {
-                    tx.commit()?;
-                    Ok(Ok(receipt))
-                }
-                Err(error) => Ok(Err(error)),
-            }
-        })
-        .map_err(|error| detailed_error(ErrorCode::Internal, error.to_string()))?
-        .map_err(lifecycle_error)?;
-    if !outcome.replayed {
-        let _ = lifecycle::detect_stuck(store, &run_id, now);
-    }
-    flush_orch_updates(state).await;
-    to_value(OrchGateResolveResult {
-        gate: outcome.result,
+    Box::pin(async move {
+        let params: OrchGateResolveParams = parse(params).map_err(RpcError::from_code)?;
+        let gate = ops::resolve_gate(
+            ctx.state(),
+            &params.gate_id,
+            &params.resolution,
+            &params.request_id,
+        )
+        .await?;
+        to_value(OrchGateResolveResult { gate }).map_err(RpcError::from_code)
     })
-    .map_err(|_| RpcError::from_code(ErrorCode::Internal))
 }
 
 async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -354,28 +126,10 @@ async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchRunGetParams = parse(params)?;
-    let state = ctx.state();
-    flush_orch_updates(state).await;
-    let store = &state.work;
-    let run = store
-        .get_orch_run(&params.run_id)
-        .map_err(|_| ErrorCode::Internal)?
-        .ok_or(ErrorCode::NotFound)?;
-    let tasks = store
-        .list_orch_tasks(&params.run_id, None)
-        .map_err(|_| ErrorCode::Internal)?;
-    let dispatches = store
-        .list_orch_dispatches(&params.run_id)
-        .map_err(|_| ErrorCode::Internal)?;
-    let gates = store
-        .list_orch_gates(&params.run_id)
-        .map_err(|_| ErrorCode::Internal)?;
-    to_value(OrchRunGetResult {
-        run,
-        tasks,
-        dispatches,
-        gates,
-    })
+    let result = ops::run(ctx.state(), &params.run_id)
+        .await
+        .map_err(|error| error.code)?;
+    to_value(result)
 }
 
 async fn task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -420,7 +174,7 @@ fn trigger_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchTriggerListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger list params"))?;
         let state = ctx.state();
-        let result = crate::scheduler::trigger::list(state).map_err(trigger_error)?;
+        let result = state.triggers.list().map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -430,9 +184,7 @@ fn trigger_upsert(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerUpsertParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger upsert params"))?;
         let state = ctx.state();
-        let result = crate::scheduler::trigger::upsert(state, params)
-            .await
-            .map_err(trigger_error)?;
+        let result = state.triggers.upsert(params).await.map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -442,8 +194,10 @@ fn trigger_remove(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerRemoveParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger remove params"))?;
         let state = ctx.state();
-        let result =
-            crate::scheduler::trigger::remove(state, &params.trigger_id).map_err(trigger_error)?;
+        let result = state
+            .triggers
+            .remove(&params.trigger_id)
+            .map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
     })
 }
@@ -453,13 +207,9 @@ fn trigger_poll(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchTriggerPollParams =
             parse(params).map_err(|code| detailed_error(code, "invalid trigger poll params"))?;
         let state = ctx.state();
-        if !state.settings_snapshot().effective_triggers_enabled() {
-            return Err(detailed_error(
-                ErrorCode::PolicyDenied,
-                "triggers đang tắt (orchestration.triggers.enabled=false)",
-            ));
-        }
-        let result = crate::scheduler::trigger::poll(state, &params.trigger_id)
+        let result = state
+            .triggers
+            .poll(&params.trigger_id)
             .await
             .map_err(trigger_error)?;
         to_value(result).map_err(trigger_value_error)
@@ -478,12 +228,14 @@ fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchAttentionListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
         let state = ctx.state();
-        let items =
-            crate::work::attention::list(&state.work, crate::work::attention::MAX_ATTENTION_ITEMS)
-                .map_err(|code| {
-                    let message = format!("attention list failed: {}", code.as_str());
-                    detailed_error(code, message)
-                })?;
+        let items = windagent_orchestration::attention::list(
+            &state.work,
+            windagent_orchestration::attention::MAX_ATTENTION_ITEMS,
+        )
+        .map_err(|code| {
+            let message = format!("attention list failed: {}", code.as_str());
+            detailed_error(code, message)
+        })?;
         to_value(OrchAttentionListResult { items })
             .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention list"))
     })
@@ -496,10 +248,12 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
             .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
         let state = ctx.state();
         let dismissed_ms =
-            crate::work::attention::dismiss(&state.work, &params.item_id).map_err(|code| {
-                let message = format!("attention dismiss failed: {}", code.as_str());
-                detailed_error(code, message)
-            })?;
+            windagent_orchestration::attention::dismiss(&state.work, &params.item_id).map_err(
+                |code| {
+                    let message = format!("attention dismiss failed: {}", code.as_str());
+                    detailed_error(code, message)
+                },
+            )?;
         to_value(OrchAttentionDismissResult {
             item_id: params.item_id,
             dismissed_ms,
@@ -508,21 +262,8 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
     })
 }
 
-fn trigger_error(error: String) -> RpcError {
-    let (code_name, message) = match error.split_once(": ") {
-        Some((code, message)) => (code, message.to_string()),
-        None => ("internal", error),
-    };
-    let code = match code_name {
-        "invalid_params" => ErrorCode::InvalidParams,
-        "not_found" => ErrorCode::NotFound,
-        "policy_denied" => ErrorCode::PolicyDenied,
-        "lifecycle_conflict" => ErrorCode::LifecycleConflict,
-        "request_conflict" => ErrorCode::RequestConflict,
-        "stale_dispatch" => ErrorCode::StaleDispatch,
-        _ => ErrorCode::Internal,
-    };
-    detailed_error(code, message)
+fn trigger_error(error: windagent_types::Failure) -> RpcError {
+    detailed_error(error.code, error.message)
 }
 
 #[cfg(test)]

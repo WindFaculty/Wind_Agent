@@ -1,5 +1,5 @@
-//! Company worker GitGuard + autonomy policy (DES-ORCH-020): core and legacy
-//! paths through the real host binary and mock providers.
+//! Company worker GitGuard + autonomy policy (DES-ORCH-020)
+//! through the real host binary and mock providers.
 
 mod common;
 
@@ -18,7 +18,7 @@ use windagent_testkit::git_repo;
 use windagent_testkit::wait_for_value as wait_for;
 use windagent_types::SafeU64;
 
-fn write_settings(profile: &ProfileFixture, core: bool, mutate: impl FnOnce(&mut HostSettings)) {
+fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.background = Some(BackgroundSettings::default());
     settings.budgets = vec![Budget {
@@ -36,7 +36,6 @@ fn write_settings(profile: &ProfileFixture, core: bool, mutate: impl FnOnce(&mut
     });
     settings.company = Some(CompanySettings {
         enabled: true,
-        orchestration_core: core,
         require_background_budget: true,
         review_rounds_before_escalation: SafeU64::new(2),
         require_independent_reviewer: true,
@@ -197,7 +196,7 @@ fn approvals(host: &mut HostProcess) -> Vec<Value> {
 }
 
 fn orch_approval_kinds(profile: &ProfileFixture) -> Vec<(String, String)> {
-    let conn = rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+    let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
         .expect("open scheduler db");
     let mut stmt = conn
         .prepare("SELECT kind, state FROM orch_approvals ORDER BY rowid")
@@ -234,7 +233,7 @@ fn approval_body(host: &mut HostProcess, run_id: &str) -> String {
 }
 
 fn audit_records(profile: &ProfileFixture) -> Vec<Value> {
-    let dir = profile.root().join("audit");
+    let dir = profile.root().join("data-v4").join("audit");
     let mut records = Vec::new();
     let Ok(entries) = fs::read_dir(&dir) else {
         return records;
@@ -286,7 +285,6 @@ struct Setup {
 
 impl Setup {
     fn new(
-        core: bool,
         eng_autonomy: &str,
         eng_acp: &[&str],
         worker_steps: Vec<MockStep>,
@@ -306,7 +304,7 @@ impl Setup {
             ("mock-eng".to_string(), worker.port),
             ("mock-reviewer".to_string(), reviewer.port),
         ]);
-        write_settings(&profile, core, mutate);
+        write_settings(&profile, mutate);
         let repo = git_repo(repo_files);
         let mut host = HostProcess::spawn(&profile);
         host.initialize();
@@ -410,13 +408,12 @@ fn wait_approval(host: &mut HostProcess, timeout: Duration) -> Vec<Value> {
 }
 
 // ---------------------------------------------------------------------------
-// Core path (company.orchestration_core=true)
+// Workers
 // ---------------------------------------------------------------------------
 
 #[test]
-fn core_git_guard_blocks_git_commands_and_hook_paths() {
+fn git_guard_blocks_git_commands_and_hook_paths() {
     let mut setup = Setup::new(
-        true,
         "unsupervised",
         &[],
         vec![
@@ -482,9 +479,8 @@ fn core_git_guard_blocks_git_commands_and_hook_paths() {
 }
 
 #[test]
-fn core_ask_always_asks_human_for_delete_even_with_judge_allow() {
+fn ask_always_asks_human_for_delete_even_with_judge_allow() {
     let mut setup = Setup::new(
-        true,
         "ask_always",
         &[],
         vec![
@@ -522,10 +518,9 @@ fn core_ask_always_asks_human_for_delete_even_with_judge_allow() {
 }
 
 #[test]
-fn core_auto_levels_go_through_judge_and_audit() {
+fn auto_levels_go_through_judge_and_audit() {
     for autonomy in ["auto_inside_policy", "unsupervised"] {
         let mut setup = Setup::new(
-            true,
             autonomy,
             &[],
             vec![
@@ -567,7 +562,7 @@ fn core_auto_levels_go_through_judge_and_audit() {
 }
 
 #[test]
-fn core_auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
+fn auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
     let cases: [(&str, Option<&str>, &str); 3] = [
         ("auto_inside_policy", Some("block"), "test block"),
         ("unsupervised", Some("error"), "test error"),
@@ -575,7 +570,6 @@ fn core_auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
     ];
     for (autonomy, verdict, marker) in cases {
         let mut setup = Setup::new(
-            true,
             autonomy,
             &[],
             vec![
@@ -627,10 +621,9 @@ fn core_auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
 }
 
 #[test]
-fn core_auto_levels_never_bypass_human_only_secret_file() {
+fn auto_levels_never_bypass_human_only_secret_file() {
     for autonomy in ["auto_inside_policy", "unsupervised"] {
         let mut setup = Setup::new(
-            true,
             autonomy,
             &[],
             vec![
@@ -667,9 +660,8 @@ fn core_auto_levels_never_bypass_human_only_secret_file() {
 }
 
 #[test]
-fn core_unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
+fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
     let mut setup = Setup::new(
-        true,
         "unsupervised",
         &[],
         vec![
@@ -725,9 +717,8 @@ fn core_unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
 }
 
 #[test]
-fn core_unsupervised_auto_mode_block_is_human_only_not_denied() {
+fn unsupervised_auto_mode_block_is_human_only_not_denied() {
     let mut setup = Setup::new(
-        true,
         "unsupervised",
         &[],
         vec![
@@ -769,9 +760,8 @@ fn core_unsupervised_auto_mode_block_is_human_only_not_denied() {
 }
 
 #[test]
-fn core_unsupervised_out_of_profile_external_agent_is_human_only() {
+fn unsupervised_out_of_profile_external_agent_is_human_only() {
     let mut setup = Setup::new(
-        true,
         "unsupervised",
         &[],
         vec![
@@ -809,271 +799,5 @@ fn core_unsupervised_out_of_profile_external_agent_is_human_only() {
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "deny");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
-}
-
-// ---------------------------------------------------------------------------
-// Legacy path (company.orchestration_core=false)
-// ---------------------------------------------------------------------------
-
-#[test]
-fn legacy_git_guard_blocks_git_commands_and_hook_paths() {
-    let mut setup = Setup::new(
-        false,
-        "unsupervised",
-        &[],
-        vec![
-            MockStep::ToolCalls(vec![
-                tool(
-                    "run_command",
-                    json!({ "command": "git commit -m hack", "shell": "cmd" }),
-                ),
-                tool(
-                    "run_command",
-                    json!({ "command": "git push origin main", "shell": "cmd" }),
-                ),
-                tool(
-                    "write_file",
-                    json!({ "path": ".husky/pre-commit", "content": "hack" }),
-                ),
-                tool(
-                    "run_command",
-                    json!({ "command": "echo hack > .git/config", "shell": "cmd" }),
-                ),
-            ]),
-            MockStep::Text("finished".to_string()),
-        ],
-        &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
-        |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    let requests = setup.worker_requests();
-    assert!(
-        requests.contains("Worker công ty không được chạy `git commit`"),
-        "{requests}"
-    );
-    assert!(
-        requests.contains("Worker công ty không được chạy `git push`"),
-        "{requests}"
-    );
-    assert!(
-        requests.contains(
-            "Worker công ty không được ghi/sửa/xóa tệp dưới đường dẫn bảo vệ hook `.husky`"
-        ),
-        "{requests}"
-    );
-    assert!(
-        requests.contains(
-            "Worker công ty không được ghi/sửa/xóa tệp dưới đường dẫn bảo vệ hook `.git`"
-        ),
-        "{requests}"
-    );
-    assert!(approvals(&mut setup.host).is_empty());
-    assert!(!setup.repo.path().join(".husky").exists());
-    let count = std::process::Command::new("git")
-        .creation_flags(0x08000000)
-        .args(["rev-list", "--count", "HEAD"])
-        .current_dir(setup.repo.path())
-        .output()
-        .expect("git rev-list");
-    assert_eq!(String::from_utf8_lossy(&count.stdout).trim(), "1");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
-}
-
-#[test]
-fn legacy_auto_levels_go_through_judge_and_audit() {
-    for autonomy in ["auto_inside_policy", "unsupervised"] {
-        let mut setup = Setup::new(
-            false,
-            autonomy,
-            &[],
-            vec![
-                delete_patch("victim.txt"),
-                MockStep::Text("finished".to_string()),
-            ],
-            &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
-            |_| {},
-        );
-        set_judge(&mut setup.host, "allow");
-        let work_id = setup.start_company_work();
-        setup.run_eng();
-        setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-        assert!(
-            approvals(&mut setup.host).is_empty(),
-            "{autonomy}: auto approval must not park a human row"
-        );
-        assert!(
-            orch_approval_kinds(&setup.profile).is_empty(),
-            "{autonomy}: auto approval must not create orch_approvals rows"
-        );
-        let audits = permission_audits(&setup.profile);
-        assert_eq!(audits.len(), 1, "{autonomy}: {audits:?}");
-        let data = &audits[0]["data"];
-        assert_eq!(data["approver"], format!("policy:{autonomy}"), "{data}");
-        assert_eq!(data["decision"], "allow", "{data}");
-        assert_eq!(data["scope"], "coordinator", "{data}");
-        assert_eq!(data["autonomy"], autonomy, "{data}");
-        assert_eq!(data["category"], "delete", "{data}");
-        assert_eq!(data["judge"]["verdict"], "allow", "{data}");
-        assert!(data["run_id"].is_string(), "{data}");
-        assert!(data["schedule_id"].is_string(), "{data}");
-        assert_eq!(setup.host.shutdown().code(), Some(0));
-    }
-}
-
-#[test]
-fn legacy_judge_block_falls_back_to_human_approval() {
-    let mut setup = Setup::new(
-        false,
-        "auto_inside_policy",
-        &[],
-        vec![
-            delete_patch("victim.txt"),
-            delete_patch("victim.txt"),
-            MockStep::Text("finished".to_string()),
-        ],
-        &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
-        |_| {},
-    );
-    set_judge(&mut setup.host, "block");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    let entry = &pending[0];
-    assert_eq!(entry["category"], "delete", "{entry}");
-    let reason = entry["reason"].as_str().unwrap_or("");
-    assert!(reason.contains("G7 judge: test block"), "{entry}");
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "allow");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    assert!(approvals(&mut setup.host).is_empty());
-    assert!(permission_audits(&setup.profile).is_empty());
-    assert_eq!(setup.host.shutdown().code(), Some(0));
-}
-
-#[test]
-fn legacy_ask_always_asks_human_for_delete() {
-    let mut setup = Setup::new(
-        false,
-        "ask_always",
-        &[],
-        vec![
-            delete_patch("victim.txt"),
-            delete_patch("victim.txt"),
-            MockStep::Text("finished".to_string()),
-        ],
-        &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
-        |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    let entry = &pending[0];
-    assert_eq!(entry["category"], "delete", "{entry}");
-    let reason = entry["reason"].as_str().unwrap_or("");
-    assert!(reason.contains("ask_always: chỉ người duyệt"), "{entry}");
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "allow");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    assert!(permission_audits(&setup.profile).is_empty());
-    assert_eq!(setup.host.shutdown().code(), Some(0));
-}
-
-#[test]
-fn legacy_unsupervised_human_only_and_hard_deny_stay_blocked() {
-    let mut setup = Setup::new(
-        false,
-        "unsupervised",
-        &[],
-        vec![
-            MockStep::ToolCalls(vec![tool(
-                "write_file",
-                json!({ "path": "../escape.txt", "content": "escaped" }),
-            )]),
-            MockStep::ToolCalls(vec![tool("read_file", json!({ "path": ".env" }))]),
-            MockStep::Text("finished".to_string()),
-        ],
-        &[("README.md", "base\n"), (".env", "SECRET_TOKEN=abc123\n")],
-        |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
-    assert_eq!(
-        pending.len(),
-        1,
-        "hard deny must not create a row: {pending:?}"
-    );
-    let entry = &pending[0];
-    assert_eq!(entry["category"], "secret_file", "{entry}");
-    assert!(
-        setup.worker_requests().contains("Bị chặn bởi chính sách"),
-        "{}",
-        setup.worker_requests()
-    );
-    assert!(!setup.worker_requests().contains("SECRET_TOKEN=abc123"));
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "deny");
-    assert!(decided.get("error").is_none(), "{decided}");
-    assert_eq!(decided["result"]["state"], "cancelled", "{decided}");
-    assert!(approvals(&mut setup.host).is_empty());
-    assert!(
-        !setup
-            .profile
-            .root()
-            .join("worktrees")
-            .join("escape.txt")
-            .exists()
-    );
-    let tasks = company_tasks(&mut setup.host);
-    let work = tasks.iter().find(|task| task["id"] == work_id.as_str());
-    assert!(
-        work.is_some_and(|task| task["state"] == "ready"),
-        "{tasks:?}"
-    );
-    assert_eq!(setup.host.shutdown().code(), Some(0));
-}
-
-#[test]
-fn legacy_unsupervised_auto_mode_block_is_human_only_not_denied() {
-    let mut setup = Setup::new(
-        false,
-        "unsupervised",
-        &[],
-        vec![
-            MockStep::ToolCalls(vec![tool(
-                "write_file",
-                json!({ "path": "startup/evil.bat", "content": "evil" }),
-            )]),
-            MockStep::Text("finished".to_string()),
-        ],
-        &[("README.md", "base\n")],
-        |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let _work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    let entry = &pending[0];
-    assert_eq!(entry["category"], "outside_workspace", "{entry}");
-    let reason = entry["reason"].as_str().unwrap_or("");
-    assert!(
-        reason.contains("Thay đổi cấu hình hệ thống hoặc tự khởi động."),
-        "{entry}"
-    );
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "deny");
-    assert!(decided.get("error").is_none(), "{decided}");
-    assert_eq!(decided["result"]["state"], "cancelled", "{decided}");
     assert_eq!(setup.host.shutdown().code(), Some(0));
 }

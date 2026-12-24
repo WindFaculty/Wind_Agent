@@ -1,0 +1,35 @@
+[package]
+name = "windagent-tools-verify"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-company-api = { path = "../../company/api" }
+windagent-disk.workspace = true
+windagent-exec.workspace = true
+windagent-platform.workspace = true
+windagent-policy-api = { path = "../../policy/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-tools-exec.workspace = true
+windagent-types.workspace = true
+windagent-workspace-api = { path = "../../workspace/api" }
+futures-util.workspace = true
+regex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+unicode-normalization = "=0.1.26"
+
+[dev-dependencies]
+windagent-agent.workspace = true
+windagent-agent-testkit.workspace = true
+windagent-policy.workspace = true
+windagent-toolset.workspace = true
+windagent-workspace.workspace = true
+tempfile.workspace = true

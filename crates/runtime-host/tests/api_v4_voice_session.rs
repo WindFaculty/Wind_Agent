@@ -950,6 +950,14 @@ impl LiveCall {
         self.client.call("voice.call.get", json!({}))["active"]["state"].take()
     }
 
+    fn wait_state(&mut self, wanted: &str) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while self.state() != wanted {
+            assert!(Instant::now() < deadline, "cuộc gọi không về {wanted}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// `spoken` của mọi tin nhắn trong phiên, theo thứ tự.
     fn spoken(client: &mut Client, session_id: &str) -> Vec<(String, bool)> {
         let snapshot = client.call("session.get", json!({ "session_id": session_id }));
@@ -1050,8 +1058,7 @@ fn a_listening_turn_that_ends_late_does_not_cut_the_reply() {
     assert_eq!(call.state(), "speaking");
     call.fake.send_json(audio_reply(&[9, 9, 9, 9], true));
     call.hears([9, 9, 9, 9]);
-    call.fake.settle();
-    assert_eq!(call.state(), "listening");
+    call.wait_state("listening");
     assert_eq!(call.mock.requests().len(), 1);
     call.client.close();
 }

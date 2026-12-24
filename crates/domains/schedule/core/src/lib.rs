@@ -5,11 +5,13 @@
 //! queues the run. This crate reaches the queue only through [`RunSink`].
 
 mod error;
+mod look_around;
 mod store;
 mod timetable;
 mod timing;
 
 pub use error::ScheduleError;
+pub use look_around::LookAroundStore;
 pub use store::{
     MaterializeOutcome, RunNowOutcome, RunSink, SECRET_PROMPT_WARNING, ScheduleRow, ScheduleStore,
     insert_schedule, is_open,

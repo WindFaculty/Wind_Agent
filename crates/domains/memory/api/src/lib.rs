@@ -4,8 +4,10 @@
 
 mod maintenance;
 mod memory;
+mod service;
 mod settings;
 
 pub use maintenance::*;
 pub use memory::*;
+pub use service::*;
 pub use settings::*;

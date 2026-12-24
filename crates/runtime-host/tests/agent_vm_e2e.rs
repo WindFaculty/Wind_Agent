@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use windagent_guestd_proto::Stream;
-use windagent_runtime_host::memory::HostPaths;
+use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::{base::settings::default_settings, state::HostState};
 use windagent_types::Profile;
 use windagent_types::SafeU64;

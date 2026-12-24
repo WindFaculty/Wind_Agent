@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { describe, test } from "bun:test";
 
+import { oldDataTest } from "./host/old-data";
 import { openHost, unusable } from "./host/open";
 import { contractSuite } from "./suite";
 
@@ -13,5 +14,6 @@ if (reason) {
   console.warn(`Bỏ qua hợp đồng trên host thật: ${reason}.`);
   describe("hợp đồng v4: host thật", () => test.skip("không chạy được", () => undefined));
 } else {
+  describe("dữ liệu v4", () => oldDataTest(binary));
   await contractSuite("host thật", openHost(binary));
 }

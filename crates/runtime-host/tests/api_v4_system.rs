@@ -75,7 +75,7 @@ fn a_service_change_is_published_when_the_vm_probe_changes() {
 fn a_failed_index_rebuild_publishes_a_user_notice() {
     let profile = ProfileFixture::new();
     // A directory where the index file should be makes the rebuild fail.
-    let index_file = profile.root().join("index").join("windagent.sqlite");
+    let index_file = profile.root().join("data-v4").join("session.db");
     fs::create_dir_all(&index_file).expect("blocking index directory");
 
     let (mut client, _) = Client::open_with_env(

@@ -77,36 +77,32 @@ fn detailed_error(code: ErrorCode, message: String) -> RpcError {
 async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AssistantStatusParams = parse(params)?;
     let state = ctx.state();
-    to_value(state.assistant.status(state))
+    to_value(state.assistant.status())
 }
 
 async fn list_sources(_ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AssistantListSourcesParams = parse(params)?;
-    to_value(crate::assistant::AssistantService::list_sources().await)
+    to_value(windagent_assistant::Assistant::list_sources().await)
 }
 
 async fn start(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: AssistantStartParams = parse(params).map_err(RpcError::from_code)?;
     let state = Arc::clone(ctx.state());
-    let result = state
-        .assistant
-        .start(Arc::clone(&state), params)
-        .await
-        .map_err(|msg| {
-            let code = if msg.contains("API key") {
-                ErrorCode::ProviderAuth
-            } else {
-                ErrorCode::Internal
-            };
-            detailed_error(code, msg)
-        })?;
+    let result = state.assistant.start(params).await.map_err(|msg| {
+        let code = if msg.contains("API key") {
+            ErrorCode::ProviderAuth
+        } else {
+            ErrorCode::Internal
+        };
+        detailed_error(code, msg)
+    })?;
     to_value(result).map_err(RpcError::from_code)
 }
 
 async fn stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AssistantStopParams = parse(params)?;
     let state = ctx.state();
-    state.assistant.stop(Some(state)).await;
+    state.assistant.stop().await;
     to_value(AssistantStopResult {
         state: AssistantState::Idle,
     })
@@ -137,7 +133,7 @@ async fn set_capture(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     let state = ctx.state();
     let (capture_mode, capture_target_id, capture_target_title) = state
         .assistant
-        .set_capture(state, params.mode, params.target_id)
+        .set_capture(params.mode, params.target_id)
         .await
         .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
     to_value(AssistantSetCaptureResult {
@@ -159,7 +155,7 @@ async fn set_context(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn set_mode(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: AssistantSetModeParams = parse(params)?;
     let state = ctx.state();
-    let mode = state.assistant.set_mode(state, params.mode).await;
+    let mode = state.assistant.set_mode(params.mode).await;
     to_value(AssistantSetModeResult { mode })
 }
 
@@ -168,7 +164,7 @@ async fn run_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcErro
     let state = ctx.state();
     let result = state
         .assistant
-        .run_task(Arc::clone(state), params)
+        .run_task(params)
         .await
         .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
     to_value(result).map_err(RpcError::from_code)
@@ -177,7 +173,7 @@ async fn run_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcErro
 async fn stop_task(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AssistantStopTaskParams = parse(params)?;
     let state = ctx.state();
-    let planner_state = state.assistant.stop_task(Some(state)).await;
+    let planner_state = state.assistant.stop_task().await;
     to_value(AssistantStopTaskResult {
         state: planner_state,
     })
@@ -200,7 +196,7 @@ async fn transcribe(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcEr
     let state = ctx.state();
     let text = state
         .assistant
-        .transcribe(state, params.pcm16k_base64)
+        .transcribe(params.pcm16k_base64)
         .await
         .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
     to_value(AssistantTranscribeResult { text }).map_err(RpcError::from_code)

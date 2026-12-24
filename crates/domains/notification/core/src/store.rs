@@ -1,20 +1,20 @@
 use std::collections::HashSet;
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, Transaction, params};
+use windagent_db::{Db, Migration};
 
 use crate::{
     Change, Error, Level, ListQuery, MAX_NOTIFICATIONS, NewNotification, Notification, Page,
     RETENTION_MS, ReadOutcome, Settings, Target,
 };
 
-/// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 1;
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
-const SCHEMA: &str = "
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
 CREATE TABLE notifications (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     notification_id TEXT NOT NULL UNIQUE,
@@ -29,7 +29,8 @@ CREATE TABLE notifications (
     resolved INTEGER NOT NULL
 );
 CREATE INDEX notifications_newest ON notifications(created_ms DESC, notification_id);
-";
+",
+)];
 
 const BY_ID: &str = "SELECT notification_id, level, title, body, workspace_id, target, created_ms, read, resolved FROM notifications WHERE seq = ?1";
 
@@ -42,22 +43,19 @@ ORDER BY created_ms DESC, notification_id ASC
 LIMIT ?5
 ";
 
-/// Notifications kept in a SQLite file. Safe to share between threads; each
+/// Notifications kept in a database. Safe to share between threads; each
 /// call takes the connection lock.
 pub struct NotificationStore {
-    conn: Mutex<Connection>,
+    db: Arc<Db>,
 }
 
 impl NotificationStore {
-    /// Opens or creates the database at `path`, creating its schema on first
-    /// use.
+    /// Creates the tables of this store in `db` when they are missing.
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        let conn = open_connection(path.as_ref())?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+    pub fn open(db: Arc<Db>) -> Result<Self, Error> {
+        db.migrate("notification", MIGRATIONS)?;
+        Ok(Self { db })
     }
 
     /// Adds `new`, or updates the notification with the same key in place:
@@ -78,7 +76,7 @@ impl NotificationStore {
         }
         let created = millis(now_ms);
         let target = new.target.as_ref().map(serde_json::to_string).transpose()?;
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let existing: Option<String> = tx
             .query_row(
@@ -165,7 +163,7 @@ impl NotificationStore {
         settings: &Settings,
         now_ms: u64,
     ) -> Result<Option<Change>, Error> {
-        let waiting = lock(&self.conn).query_row(
+        let waiting = self.db.lock()?.query_row(
             "SELECT EXISTS (SELECT 1 FROM notifications WHERE key = ?1 AND resolved = 0)",
             params![new.key],
             |row| row.get(0),
@@ -180,7 +178,7 @@ impl NotificationStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn unresolved_keys(&self, prefix: &str) -> Result<Vec<String>, Error> {
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         let mut statement = conn.prepare(
             "SELECT key FROM notifications
              WHERE resolved = 0 AND substr(key, 1, length(?1)) = ?1",
@@ -203,7 +201,7 @@ impl NotificationStore {
             }
             None => (0, 0, String::new()),
         };
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         let mut statement = conn.prepare(PAGE)?;
         let rows = statement.query_map(
             params![
@@ -239,7 +237,7 @@ impl NotificationStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn unread_count(&self) -> Result<u32, Error> {
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         Ok(unread_count(&conn)?)
     }
 
@@ -249,7 +247,7 @@ impl NotificationStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn mark_read(&self, ids: &[String]) -> Result<ReadOutcome, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut changed = Vec::new();
         let mut seen = HashSet::new();
@@ -286,7 +284,7 @@ impl NotificationStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn mark_all_read(&self) -> Result<ReadOutcome, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut statement = tx.prepare(
             "SELECT notification_id, level, title, body, workspace_id, target, created_ms, read, resolved
@@ -316,7 +314,7 @@ impl NotificationStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn resolve_key(&self, key: &str) -> Result<Option<Notification>, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let row: Option<(i64, i64)> = tx
             .query_row(
@@ -346,7 +344,7 @@ impl NotificationStore {
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn resolve_target(&self, target: &Target) -> Result<Vec<Notification>, Error> {
         let target = serde_json::to_string(target)?;
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut statement = tx.prepare(
             "SELECT notification_id, level, title, body, workspace_id, target, created_ms, read, resolved
@@ -369,31 +367,6 @@ impl NotificationStore {
         tx.commit()?;
         Ok(changed)
     }
-}
-
-fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
-    conn.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn open_connection(path: &Path) -> Result<Connection, Error> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = u32::try_from(version).unwrap_or(u32::MAX);
-    match version {
-        0 => {
-            conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        found if found == SCHEMA_VERSION => {}
-        found => {
-            return Err(Error::SchemaVersion {
-                found,
-                expected: SCHEMA_VERSION,
-            });
-        }
-    }
-    Ok(conn)
 }
 
 fn prune(tx: &Transaction<'_>, now_ms: u64) -> Result<(), rusqlite::Error> {
@@ -480,39 +453,4 @@ fn millis(value: u64) -> i64 {
 
 fn from_millis(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unknown_schema_version_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notifications.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.pragma_update(None, "user_version", 99).unwrap();
-        }
-        let error = NotificationStore::open(&path).err().unwrap();
-        assert!(matches!(
-            error,
-            Error::SchemaVersion {
-                found: 99,
-                expected: SCHEMA_VERSION
-            }
-        ));
-    }
-
-    #[test]
-    fn a_new_database_records_its_schema_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notifications.db");
-        drop(NotificationStore::open(&path).unwrap());
-        let conn = Connection::open(&path).unwrap();
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, i64::from(SCHEMA_VERSION));
-    }
 }

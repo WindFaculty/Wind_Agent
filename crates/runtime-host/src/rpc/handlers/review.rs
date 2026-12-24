@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use windagent_disk::Sha256Hex;
 use windagent_protocol::v3::{
     ChangeSetId, ErrorCode, REVIEW_NOTE_ADD, REVIEW_NOTE_DELETE, REVIEW_NOTE_LIST,
     REVIEW_NOTE_RESOLVE, REVIEW_NOTE_UPDATE, ReviewNote, ReviewNoteAddParams, ReviewNoteAddResult,
@@ -15,8 +16,7 @@ use windagent_protocol::v3::{
     ReviewNoteListResult, ReviewNoteResolveParams, ReviewNoteResolveResult, ReviewNoteSide,
     ReviewNoteUpdateParams, ReviewNoteUpdateResult, SafeU64, SessionId,
 };
-use windagent_store::Sha256Hex;
-use windagent_store::eventlog::{ReviewNoteEvent, ReviewNoteReceipt};
+use windagent_session_api::log::{ReviewNoteEvent, ReviewNoteReceipt};
 use windagent_workspace::paths::path_string;
 use windagent_workspace::review_notes::{make_anchor, relocate_anchor};
 use windagent_workspace::{ChangeSetOp, StoredChangeSet};

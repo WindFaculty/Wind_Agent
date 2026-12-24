@@ -2884,7 +2884,6 @@
         "company/connector/upsert",
         "company/connector/list",
         "company/summary",
-        "company/orchestration_core.rollback",
         "assistant/status",
         "assistant/list_sources",
         "assistant/start",
@@ -3770,33 +3769,6 @@
       ],
       "type": "object"
     },
-    "CompanyOrchestrationCoreRollbackParams": {
-      "additionalProperties": false,
-      "description": "PH22 follow-up: schedule a controlled rollback of the one-way company\norchestration migration. The restore runs on the next host start, before\nthe scheduler database is opened.",
-      "properties": {
-        "backup": {
-          "description": "Backup file name inside `<profile>/backups/` (or its full path there);\nabsent = the backup recorded by the applied migration marker.",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "CompanyOrchestrationCoreRollbackResult": {
-      "additionalProperties": false,
-      "properties": {
-        "backup_path": {
-          "type": "string"
-        },
-        "restart_required": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "backup_path",
-        "restart_required"
-      ],
-      "type": "object"
-    },
     "CompanyOrgGetParams": {
       "additionalProperties": false,
       "type": "object"
@@ -3943,11 +3915,6 @@
         },
         "max_parallel_department_runs": {
           "$ref": "#/$defs/SafeU64"
-        },
-        "orchestration_core": {
-          "default": false,
-          "description": "PH22: run company tasks on the orchestration core (one-way migration\nwith backup when enabled). Default false keeps the legacy path.",
-          "type": "boolean"
         },
         "require_background_budget": {
           "default": true,
@@ -9967,6 +9934,7 @@
     },
     "OrchRunGetResult": {
       "additionalProperties": false,
+      "description": "A run with everything in it.",
       "properties": {
         "dispatches": {
           "items": {

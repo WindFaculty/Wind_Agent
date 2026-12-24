@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskState, OrchWorker,
     OrchWorkerState,
@@ -14,7 +15,6 @@ use windagent_orchestration_api::{
 use windagent_run::WorktreeRow;
 use windagent_runtime_host::work::WorkStore;
 use windagent_scm_api::WorktreeState;
-use windagent_store::ProfileRoot;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, RunId, SafeU64, SessionId};
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -33,7 +33,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn schedules_path(profile: &ProfileFixture) -> PathBuf {
-    ProfileRoot::new(profile.root().to_path_buf()).schedules_path()
+    ProfileRoot::new(profile.root().to_path_buf()).work_db()
 }
 
 fn worktree_dir(profile: &ProfileFixture, id: &str) -> PathBuf {
@@ -66,6 +66,7 @@ fn insert_row(
     run_id: Option<&str>,
 ) {
     store
+        .runs()
         .insert_worktree(&WorktreeRow {
             worktree_id: id.to_string(),
             run_id: run_id.map(RunId::from),
@@ -109,7 +110,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     .unwrap();
 
     let day = 86_400_000i64;
-    let now = windagent_store::eventlog::now_ms();
+    let now = windagent_clock::now_ms();
     let old = now - 10 * day;
     let young = now - 1_000;
 
@@ -565,11 +566,16 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     assert!(!git(repo, &["worktree", "list"]).contains("wt-run"));
     let store = WorkStore::open(&schedules_path(&profile)).unwrap();
     assert_eq!(
-        store.get_worktree("wt-run").unwrap().unwrap().state,
+        store.runs().get_worktree("wt-run").unwrap().unwrap().state,
         WorktreeState::Discarded
     );
     assert_eq!(
-        store.get_worktree("wt-clean").unwrap().unwrap().state,
+        store
+            .runs()
+            .get_worktree("wt-clean")
+            .unwrap()
+            .unwrap()
+            .state,
         WorktreeState::Leftover
     );
     drop(store);

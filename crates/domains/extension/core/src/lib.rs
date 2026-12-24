@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use windagent_db::DbError;
+use windagent_db::{Db, DbError};
 use windagent_disk::ProfileRoot;
 use windagent_extension_api::McpServerConfig;
 use windagent_platform::supervisor::ProcessSupervisor;
@@ -25,10 +25,9 @@ use mcp::approvals::McpApprovalStore;
 use mcp::credentials::McpCredentialStore;
 use mcp::{McpAudit, McpManager};
 
-const DATABASE_FILE: &str = "extension.sqlite";
-
 /// What [`Extension::open`] needs.
 pub struct ExtensionParts {
+    pub db: Arc<Db>,
     pub profile: Profile,
     pub profile_root: ProfileRoot,
     pub host: Arc<dyn ExtensionHost>,
@@ -57,6 +56,7 @@ pub struct Extension {
 impl Extension {
     pub fn open(parts: ExtensionParts) -> Result<Arc<Self>, DbError> {
         let ExtensionParts {
+            db,
             profile,
             profile_root,
             host,
@@ -65,7 +65,7 @@ impl Extension {
             credentials,
             mcp_servers,
         } = parts;
-        let store = Store::open(&profile_root.root().join(DATABASE_FILE))?;
+        let store = Store::open(db)?;
         let audit: McpAudit = {
             let host = Arc::clone(&host);
             Arc::new(move |data| host.audit(ExtensionAudit::Process, data))

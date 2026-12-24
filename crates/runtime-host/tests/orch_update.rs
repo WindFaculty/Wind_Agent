@@ -9,12 +9,12 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
 };
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
     OrchDispatch, OrchIsolation, OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker,
     OrchWorkerState,
 };
 use windagent_runtime_host::work::WorkStore;
-use windagent_store::ProfileRoot;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
 fn set_mock_credential(host: &mut HostProcess) {
@@ -38,7 +38,7 @@ fn change_type(update: &Value) -> &str {
 }
 
 fn change_log_len(profile: &ProfileFixture) -> i64 {
-    let path = ProfileRoot::new(profile.root().to_path_buf()).schedules_path();
+    let path = ProfileRoot::new(profile.root().to_path_buf()).work_db();
     let conn = rusqlite::Connection::open(path).expect("open scheduler db");
     conn.query_row("SELECT COUNT(*) FROM orch_changes", [], |row| row.get(0))
         .expect("count orch_changes")
@@ -207,8 +207,7 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
     let dispatch_two = OrchDispatchId::from("disp_seed_2");
     {
         let store =
-            WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
-                .unwrap();
+            WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db()).unwrap();
         store
             .insert_orch_run(&OrchRun {
                 id: run_id.clone(),

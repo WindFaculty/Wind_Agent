@@ -12,13 +12,13 @@ use windagent_types::ChangeSetId;
 use windagent_workspace_api::FileChangeStatus;
 
 use crate::changeset::commit::{
-    CommitStage, CommittedChangeSet, CommittedFile, PreparedStep, check_base, check_hash,
-    collect_files, remove_temps, temp_path, with_retry, write_temp,
+    CommitStage, PreparedStep, check_base, check_hash, collect_files, remove_temps, temp_path,
+    with_retry, write_temp,
 };
 use crate::changeset::journal::{
     self, COMMITTED, JournalHeader, JournalStep, ROLLED_BACK, StepKind,
 };
-use crate::changeset::{ChangeSet, OpKind};
+use crate::changeset::{ChangeSet, CommittedChangeSet, CommittedFile, OpKind};
 use crate::error::WorkspaceError;
 use crate::paths::{ensure_parent_dirs, path_string, validate_parent_chain, validate_relative};
 use crate::read::read_file_with_version;
@@ -388,7 +388,7 @@ impl Workspace {
                     path: step.path.clone(),
                 }
             } else {
-                WorkspaceError::Platform(error)
+                crate::error::platform(error)
             }
         })
     }

@@ -18,7 +18,8 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use windagent_agent::CompanyContext;
+use windagent_agent::session::CompanyContext;
+use windagent_company::demo::demo_employees;
 use windagent_company_api::ConnectorAccount;
 use windagent_extension::mcp::{
     credentials::{connector_account_scope_prefix, scoped_connector_target},
@@ -26,8 +27,7 @@ use windagent_extension::mcp::{
 };
 use windagent_extension_api::{McpServerConfig, McpTimeouts, McpTransport, McpVarRef};
 use windagent_runtime_host::{
-    memory::HostPaths,
-    scheduler::company::demo_employees,
+    base::paths::HostPaths,
     sessions::{SessionActor, WorkspaceActor},
     state::HostState,
 };
@@ -112,6 +112,7 @@ async fn shared_company_session_uses_scoped_credential_on_first_mcp_connect() {
     employee.connector_accounts = vec!["acct-scope".to_string()];
     state
         .work
+        .company()
         .upsert_employee(&employee)
         .expect("seed employee");
     let account = ConnectorAccount {
@@ -124,7 +125,8 @@ async fn shared_company_session_uses_scoped_credential_on_first_mcp_connect() {
     };
     state
         .scheduler
-        .company_connector_upsert(&account)
+        .company
+        .upsert_connector(&account)
         .expect("seed connector account");
     let default_target =
         derive_var_credential_target(Profile::Dev, server_id, "Authorization").unwrap();

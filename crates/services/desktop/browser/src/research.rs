@@ -21,11 +21,10 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
+pub use windagent_desktop_api::RequestGuard;
+
 use crate::error::BrowserError;
 use crate::manager::BrowserManager;
-
-/// Decides whether the research tab may send one document request.
-pub type RequestGuard = Arc<dyn Fn(String) -> BoxFuture<'static, bool> + Send + Sync>;
 
 /// How long the page text may keep changing after `readyState=complete`.
 const TEXT_SETTLE_STEP: Duration = Duration::from_millis(250);
@@ -161,6 +160,28 @@ impl ResearchTab {
     pub async fn close(mut self) {
         self.closed = true;
         close_target(Arc::clone(&self.browser), self.page.clone()).await;
+    }
+}
+
+impl windagent_desktop_api::ResearchTab for ResearchTab {
+    fn navigate<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<(), BrowserError>> {
+        Box::pin(ResearchTab::navigate(self, url))
+    }
+
+    fn blocked(&self) -> Vec<String> {
+        ResearchTab::blocked(self)
+    }
+
+    fn search_results(&self) -> BoxFuture<'_, Result<Value, BrowserError>> {
+        Box::pin(async move { self.evaluate(&search_results_script()).await })
+    }
+
+    fn page_content(&self) -> BoxFuture<'_, Result<Value, BrowserError>> {
+        Box::pin(async move { self.evaluate(&page_content_script()).await })
+    }
+
+    fn close(self: Box<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(ResearchTab::close(*self))
     }
 }
 

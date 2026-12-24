@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-disk.workspace = true
 windagent-types.workspace = true
 windagent-desktop-api = { path = "../api" }
 chromiumoxide.workspace = true

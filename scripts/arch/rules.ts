@@ -4,8 +4,10 @@ export interface Crate {
   name: string;
   /** Đường dẫn thư mục tính từ gốc repo, dùng `/`. */
   path: string;
-  /** Phụ thuộc trong workspace. */
+  /** Phụ thuộc trong workspace, gồm cả dev. */
   internal: string[];
+  /** Phần của `internal` chỉ mã test dùng. */
+  dev?: string[];
   /** Phụ thuộc thường và build từ crates.io; không gồm dev. */
   external: string[];
 }
@@ -14,6 +16,8 @@ export interface Layer {
   name: string;
   paths: string[];
   allow: string[];
+  /** Được thêm cho mã test, để kiểm cùng lõi thật của mảng khác. */
+  allow_dev?: string[];
   forbid_external?: string[];
 }
 
@@ -63,13 +67,15 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
 
   for (const crate of crates) {
     const dependencies = [...new Set(crate.internal)].filter((name) => name !== crate.name).sort();
+    const testOnly = new Set(crate.dev);
     const frozen = config.legacy[crate.name];
     if (frozen) {
-      for (const name of dependencies)
+      const product = dependencies.filter((name) => !testOnly.has(name));
+      for (const name of product)
         if (!frozen.includes(name) && !shared(name) && !excepted(crate.name, name))
           errors.push(`${crate.name} -> ${name}: phụ thuộc mới của crate cũ. Danh sách ở [legacy] chỉ được ngắn đi.`);
       for (const name of frozen)
-        if (!dependencies.includes(name))
+        if (!product.includes(name))
           errors.push(`${crate.name} -> ${name}: không còn dùng, hãy xóa khỏi [legacy] trong arch.toml.`);
       continue;
     }
@@ -92,7 +98,7 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
       const ok =
         target !== undefined &&
         config.legacy[name] === undefined &&
-        layer.allow.some((pattern) => matchPath(fill(pattern, values), target.path) !== null);
+        [...layer.allow, ...(testOnly.has(name) ? (layer.allow_dev ?? []) : [])].some((pattern) => matchPath(fill(pattern, values), target.path) !== null);
       if (!ok && !excepted(crate.name, name))
         errors.push(`${crate.name} -> ${name}: tầng "${layer.name}" không được phụ thuộc ${target?.path ?? name}.`);
     }

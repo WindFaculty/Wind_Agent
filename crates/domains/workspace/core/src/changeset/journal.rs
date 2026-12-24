@@ -186,9 +186,9 @@ pub(crate) fn read_journal(path: &Path) -> Result<ParsedJournal, WorkspaceError>
     Ok(ParsedJournal { header, state })
 }
 
-/// Every journal file under `profile/journal/<workspace_id>/`.
+/// Every journal file under `data-v4/journal/<workspace_id>/`.
 pub(crate) fn list_journals(profile: &ProfileRoot) -> Result<Vec<PathBuf>, WorkspaceError> {
-    let root = profile.root().join("journal");
+    let root = profile.journals_dir();
     let mut journals = Vec::new();
     let workspaces = match fs::read_dir(&root) {
         Ok(entries) => entries,

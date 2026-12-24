@@ -60,7 +60,7 @@ impl RunLedger {
     pub fn insert_worktree(&self, row: &WorktreeRow) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO background_worktrees (worktree_id, run_id, workspace_id, path, \
+            "INSERT INTO run_worktrees (worktree_id, run_id, workspace_id, path, \
              base_head_sha, state, changeset_id, created_at_ms, finished_at_ms) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![
@@ -87,7 +87,7 @@ impl RunLedger {
     ) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
-            "UPDATE background_worktrees SET state=?2, \
+            "UPDATE run_worktrees SET state=?2, \
              changeset_id=COALESCE(?3, changeset_id), finished_at_ms=COALESCE(?4, finished_at_ms) \
              WHERE worktree_id=?1",
             params![
@@ -102,7 +102,7 @@ impl RunLedger {
     pub fn set_worktree_base_sha(&self, worktree_id: &str, sha: &str) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
-            "UPDATE background_worktrees SET base_head_sha=?2 WHERE worktree_id=?1",
+            "UPDATE run_worktrees SET base_head_sha=?2 WHERE worktree_id=?1",
             params![worktree_id, sha],
         )? == 1)
     }
@@ -112,7 +112,7 @@ impl RunLedger {
         let mut stmt = conn.prepare(
             "SELECT worktree_id, run_id, workspace_id, path, base_head_sha, state, \
              changeset_id, created_at_ms, finished_at_ms \
-             FROM background_worktrees WHERE worktree_id=?1",
+             FROM run_worktrees WHERE worktree_id=?1",
         )?;
         stmt.query_row(params![worktree_id], worktree_from_row)
             .optional()
@@ -124,7 +124,7 @@ impl RunLedger {
         let mut stmt = conn.prepare(
             "SELECT worktree_id, run_id, workspace_id, path, base_head_sha, state, \
              changeset_id, created_at_ms, finished_at_ms \
-             FROM background_worktrees ORDER BY created_at_ms, worktree_id",
+             FROM run_worktrees ORDER BY created_at_ms, worktree_id",
         )?;
         let rows = stmt.query_map([], worktree_from_row)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -133,7 +133,7 @@ impl RunLedger {
     pub fn delete_worktree(&self, worktree_id: &str) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
-            "DELETE FROM background_worktrees WHERE worktree_id=?1",
+            "DELETE FROM run_worktrees WHERE worktree_id=?1",
             params![worktree_id],
         )? == 1)
     }

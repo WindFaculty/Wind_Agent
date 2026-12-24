@@ -9,6 +9,7 @@
 
 mod changes;
 mod extract;
+mod files;
 mod host;
 mod prompt;
 mod reports;
@@ -24,6 +25,7 @@ pub use changes::{
 pub use extract::{
     Extraction, ExtractionOutcome, ExtractionRunReport, ScopeExtractionLocks, has_new_user_messages,
 };
+pub use files::MemoryFiles;
 pub use host::{FinishedSession, MemoryConfig, MemoryHost, ModelCall};
 pub use prompt::{
     MAX_INJECTED_MEMORY_TOKENS, USER_INJECT_BASE_TOKENS, WORKSPACE_INJECT_BASE_TOKENS,

@@ -35,7 +35,6 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
     });
     settings.company = Some(CompanySettings {
         enabled: true,
-        orchestration_core: true,
         require_background_budget: true,
         review_rounds_before_escalation: SafeU64::new(2),
         require_independent_reviewer: true,
@@ -507,29 +506,6 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
 }
 
 #[test]
-fn f22_legacy_company_path_blocked_after_migration_until_restore() {
-    let profile = ProfileFixture::new();
-    write_settings(&profile, |_| {});
-    let workspace = tempfile::tempdir().expect("workspace temp");
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    host.open_workspace(workspace.path());
-    // Disable the flag while the migration marker is applied.
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["company"]["orchestration_core"] = json!(false);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-    let started = host.request(
-        "company/start",
-        json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
-    );
-    assert_eq!(common::error_code(&started), "policy_denied", "{started}");
-    let listed = host.request("company/task/list", json!({}));
-    assert_eq!(common::error_code(&listed), "policy_denied", "{listed}");
-    assert_eq!(host.shutdown().code(), Some(0));
-}
-
-#[test]
 fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     let ceo_calls: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
     let ceo_mock = MockProvider::start(vec![
@@ -651,20 +627,10 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     );
     let run_id = entry["run_id"].as_str().unwrap().to_string();
 
-    // The escalation row lives in the unified table; the legacy table is empty.
+    // The escalation is a row of the approvals table, sent by no message.
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
-        let legacy: i64 = conn
-            .query_row("SELECT COUNT(*) FROM company_approvals", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(
-            legacy, 0,
-            "core escalation must not write company_approvals"
-        );
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         let (kind, state, message_id): (String, String, Option<String>) = conn
             .query_row(
                 "SELECT kind, state, message_id FROM orch_approvals WHERE action_key=?1",
@@ -717,9 +683,8 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     );
     assert_eq!(common::error_code(&again), "answer_conflict", "{again}");
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         let (state, decided_by, decision_reason, decided_ms): (
             String,
             Option<String>,

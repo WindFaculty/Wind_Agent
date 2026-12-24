@@ -11,7 +11,7 @@ use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::budget::{format_usd, parse_usd_micros, usd_per_token_to_micros_per_mtok};
 use crate::credentials::CredentialSource;
-use crate::error::GatewayError;
+use crate::error::{GatewayError, from_reqwest, from_response};
 use crate::providers::Provider;
 
 /// Context window assumed for threshold calculations until the user sets one.
@@ -1399,20 +1399,20 @@ pub(crate) async fn fetch_remote_models_for_protocol(
     let response = tokio::time::timeout(timeout, request.send())
         .await
         .map_err(|_| GatewayError::Timeout)?
-        .map_err(|error| GatewayError::from_reqwest(&error))?;
+        .map_err(|error| from_reqwest(&error))?;
     let status = response.status().as_u16();
     let headers = response.headers().clone();
     let body = tokio::time::timeout(timeout, response.bytes())
         .await
         .map_err(|_| GatewayError::Timeout)?
-        .map_err(|error| GatewayError::from_reqwest(&error))?;
+        .map_err(|error| from_reqwest(&error))?;
     if body.len() > MAX_MODEL_LIST_BYTES {
         return Err(GatewayError::Network(
             "model list response is too large".into(),
         ));
     }
     if !(200..300).contains(&status) {
-        return Err(GatewayError::from_response(
+        return Err(from_response(
             status,
             &headers,
             &String::from_utf8_lossy(&body),

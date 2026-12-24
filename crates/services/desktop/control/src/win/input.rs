@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_YVIRTUALSCREEN,
 };
 
-use crate::types::MouseButton;
+use crate::MouseButton;
 
 use super::keys::{parse_chord_keys, single_key_vk};
 

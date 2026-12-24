@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR};
 
-use crate::types::{Rect, WindowInfo};
+use crate::{Rect, WindowInfo};
 
 const MIN_WINDOW_WIDTH: i32 = 120;
 const MIN_WINDOW_HEIGHT: i32 = 80;

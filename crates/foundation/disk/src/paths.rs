@@ -14,6 +14,11 @@ pub const WORKSPACE_STATE_DIR: &str = ".windagent";
 /// (`<profile>/catalog/teams/<key>/`, Phase 8).
 pub const TEAMS_CATALOG_DIR: &str = "teams";
 
+/// Folder of the profile that holds everything the app records. Settings,
+/// keys, skills and memory files stay outside it. A layout that old code
+/// cannot read gets a new folder, so data of an earlier version is left as is.
+const DATA_DIR: &str = "data-v4";
+
 /// Root of a WindAgent profile or workspace-local storage directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileRoot {
@@ -34,8 +39,14 @@ impl ProfileRoot {
         &self.root
     }
 
+    /// `data-v4/`: databases, session logs, objects, journals, checkpoints and
+    /// the audit trail.
+    pub fn data_dir(&self) -> PathBuf {
+        self.root.join(DATA_DIR)
+    }
+
     pub fn sessions_dir(&self) -> PathBuf {
-        self.root.join("sessions")
+        self.data_dir().join("sessions")
     }
 
     /// `sessions/<yyyy>/<session_id>.jsonl`.
@@ -45,27 +56,34 @@ impl ProfileRoot {
             .join(format!("{session_id}.jsonl"))
     }
 
-    pub fn index_path(&self) -> PathBuf {
-        self.root.join("index").join("windagent.sqlite")
+    /// Index of the session logs. It can be rebuilt from them.
+    pub fn session_db(&self) -> PathBuf {
+        self.data_dir().join("session.db")
     }
 
-    /// `usage/budgets.sqlite`, outside the rebuildable index.
-    pub fn budget_ledger_path(&self) -> PathBuf {
-        self.root.join("usage").join("budgets.sqlite")
+    /// Schedules, runs, orchestration and the company tier.
+    pub fn work_db(&self) -> PathBuf {
+        self.data_dir().join("work.db")
     }
 
-    /// Background scheduler store, beside the budget ledger (DES-G5-302).
-    pub fn schedules_path(&self) -> PathBuf {
-        self.root.join("usage").join("schedules.sqlite")
+    /// What the user keeps: memory reports, extensions, notes, notifications,
+    /// session settings and the assistant's conversations.
+    pub fn library_db(&self) -> PathBuf {
+        self.data_dir().join("library.db")
     }
 
-    /// Consistent SQLite backups (PH22 company migration).
-    pub fn backups_dir(&self) -> PathBuf {
-        self.root.join("backups")
+    /// Money spent on models.
+    pub fn gateway_db(&self) -> PathBuf {
+        self.data_dir().join("gateway.db")
+    }
+
+    /// Activity of the virtual machines.
+    pub fn vm_db(&self) -> PathBuf {
+        self.data_dir().join("vm.db")
     }
 
     pub fn audit_dir(&self) -> PathBuf {
-        self.root.join("audit")
+        self.data_dir().join("audit")
     }
 
     /// `audit/<yyyy-mm>.jsonl`.
@@ -74,17 +92,22 @@ impl ProfileRoot {
     }
 
     pub fn objects_dir(&self) -> PathBuf {
-        self.root.join("store").join("objects")
+        self.data_dir().join("objects")
     }
 
-    /// `store/objects/<aa>/<sha256>`.
+    /// `objects/<aa>/<sha256>`.
     pub fn object_path(&self, hash: &Sha256Hex) -> PathBuf {
         let text = hash.as_str();
         self.objects_dir().join(&text[..2]).join(text)
     }
 
+    /// Journals of every workspace, one folder each.
+    pub fn journals_dir(&self) -> PathBuf {
+        self.data_dir().join("journal")
+    }
+
     pub fn journal_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
-        self.root.join("journal").join(workspace_id.as_str())
+        self.journals_dir().join(workspace_id.as_str())
     }
 
     pub fn catalog_dir(&self) -> PathBuf {
@@ -143,9 +166,11 @@ impl ProfileRoot {
         self.cache_dir().join("skills-staging")
     }
 
-    /// Per-workspace checkpoint storage directory (`<profile>/checkpoints/<workspace_id>`).
+    /// Per-workspace checkpoint storage directory (`data-v4/checkpoints/<workspace_id>`).
     pub fn checkpoints_dir(&self, workspace_id: &WorkspaceId) -> PathBuf {
-        self.root.join("checkpoints").join(workspace_id.as_str())
+        self.data_dir()
+            .join("checkpoints")
+            .join(workspace_id.as_str())
     }
 
     /// Persistent memory directory (`<profile>/memory/` or `<workspace>/.windagent/memory/`).
@@ -229,27 +254,27 @@ mod tests {
         let session = SessionId::from("s1");
         assert_eq!(
             profile.session_log(2026, &session),
-            PathBuf::from("C:/profile/sessions/2026/s1.jsonl")
+            PathBuf::from("C:/profile/data-v4/sessions/2026/s1.jsonl")
         );
         assert_eq!(
-            profile.index_path(),
-            PathBuf::from("C:/profile/index/windagent.sqlite")
+            profile.session_db(),
+            PathBuf::from("C:/profile/data-v4/session.db")
         );
         assert_eq!(
-            profile.schedules_path(),
-            PathBuf::from("C:/profile/usage/schedules.sqlite")
+            profile.work_db(),
+            PathBuf::from("C:/profile/data-v4/work.db")
         );
         assert_eq!(
             profile.audit_path(2026, 1),
-            PathBuf::from("C:/profile/audit/2026-01.jsonl")
+            PathBuf::from("C:/profile/data-v4/audit/2026-01.jsonl")
         );
         assert_eq!(
             profile.journal_dir(&WorkspaceId::from("w1")),
-            PathBuf::from("C:/profile/journal/w1")
+            PathBuf::from("C:/profile/data-v4/journal/w1")
         );
         assert_eq!(
             profile.checkpoints_dir(&WorkspaceId::from("w1")),
-            PathBuf::from("C:/profile/checkpoints/w1")
+            PathBuf::from("C:/profile/data-v4/checkpoints/w1")
         );
         assert_eq!(profile.catalog_dir(), PathBuf::from("C:/profile/catalog"));
         assert_eq!(

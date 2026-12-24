@@ -8,4 +8,10 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+windagent-desktop-api = { path = "../../../services/desktop/api" }
+windagent-disk = { path = "../../../foundation/disk" }
+windagent-extension-api = { path = "../../extension/api" }
+windagent-memory-api = { path = "../../memory/api" }
 windagent-types = { path = "../../../foundation/types" }

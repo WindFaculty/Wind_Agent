@@ -1,0 +1,63 @@
+[package]
+name = "windagent-host-orchestration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent.workspace = true
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-agent-external.workspace = true
+windagent-assistant.workspace = true
+windagent-audit.workspace = true
+windagent-clock.workspace = true
+windagent-company.workspace = true
+windagent-company-api = { path = "../../domains/company/api" }
+windagent-desktop-control.workspace = true
+windagent-extension-api = { path = "../../domains/extension/api" }
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-host-base.workspace = true
+windagent-host-machines.workspace = true
+windagent-host-sessions.workspace = true
+windagent-orchestration.workspace = true
+windagent-orchestration-api = { path = "../../domains/orchestration/api" }
+windagent-platform.workspace = true
+windagent-policy.workspace = true
+windagent-policy-api = { path = "../../domains/policy/api" }
+windagent-redaction.workspace = true
+windagent-run.workspace = true
+windagent-run-api = { path = "../../domains/run/api" }
+windagent-scm.workspace = true
+windagent-scm-api = { path = "../../domains/scm/api" }
+windagent-session-api = { path = "../../domains/session/api" }
+windagent-session-store.workspace = true
+windagent-setting-api = { path = "../../domains/setting/api" }
+windagent-text.workspace = true
+windagent-tools-gui.workspace = true
+windagent-tools-verify.workspace = true
+windagent-toolset.workspace = true
+windagent-types.workspace = true
+windagent-vm.workspace = true
+windagent-workspace.workspace = true
+windagent-workspace-api = { path = "../../domains/workspace/api" }
+axum = { workspace = true, features = ["ws"] }
+futures-util.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+windagent-testkit.workspace = true
+windagent-tools-web.workspace = true
+tempfile.workspace = true

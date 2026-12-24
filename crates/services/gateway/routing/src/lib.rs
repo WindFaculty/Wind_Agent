@@ -10,8 +10,9 @@ mod validate;
 
 use serde::{Deserialize, Serialize};
 
-pub use decide::{Cause, Decision, TurnFacts, decide};
+pub use decide::{Decision, TurnFacts, decide};
 pub use validate::{MAX_RULES, MAX_TIER_MODELS, Problem, validate};
+pub use windagent_gateway_api::{CallerKind, Cause, Strength};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelRef {
@@ -28,15 +29,6 @@ impl ModelRef {
     }
 }
 
-/// From the weakest up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Strength {
-    Light,
-    Standard,
-    Strong,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskKind {
@@ -45,14 +37,6 @@ pub enum TaskKind {
     Edit,
     Research,
     Browse,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CallerKind {
-    Main,
-    Worker,
-    Assistant,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

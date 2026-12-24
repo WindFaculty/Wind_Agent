@@ -57,18 +57,6 @@ impl Drop for WorkspaceGuard {
     }
 }
 
-/// Active `run_command` guard for a workspace; increments on creation and
-/// decrements on drop so `workspace/revoke_write` can report `active_runs`.
-pub struct CommandRunGuard<'a> {
-    counter: &'a AtomicU64,
-}
-
-impl Drop for CommandRunGuard<'_> {
-    fn drop(&mut self) {
-        self.counter.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 /// One open workspace.
 pub struct Workspace {
     id: WorkspaceId,
@@ -185,11 +173,8 @@ impl Workspace {
         self.active_command_runs.load(Ordering::SeqCst)
     }
 
-    pub fn enter_command_run(&self) -> CommandRunGuard<'_> {
-        self.active_command_runs.fetch_add(1, Ordering::SeqCst);
-        CommandRunGuard {
-            counter: &self.active_command_runs,
-        }
+    pub fn enter_command_run(&self) -> windagent_workspace_api::CommandRun<'_> {
+        windagent_workspace_api::CommandRun::start(&self.active_command_runs)
     }
 
     pub fn lock_state(&self) -> WorkspaceLockState {
@@ -303,14 +288,15 @@ impl WorkspaceRegistry {
     /// Opens (or returns the already open) workspace at `path`.
     pub fn open(&self, path: impl AsRef<Path>) -> Result<Arc<Workspace>, WorkspaceError> {
         let path = path.as_ref();
-        let root = windagent_platform::fs::final_path(path)?;
+        let root = windagent_platform::fs::final_path(path).map_err(crate::error::platform)?;
         if !root.is_dir() {
             return Err(WorkspaceError::InvalidParams(format!(
                 "not a directory: {}",
                 path.display()
             )));
         }
-        let display_root = windagent_platform::fs::final_path_display(&root)?;
+        let display_root =
+            windagent_platform::fs::final_path_display(&root).map_err(crate::error::platform)?;
         let id = workspace_id_for(&display_root);
         {
             let workspaces = self

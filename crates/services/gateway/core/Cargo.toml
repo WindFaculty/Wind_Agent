@@ -6,7 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-db.workspace = true
+windagent-clock.workspace = true
 windagent-redaction.workspace = true
+windagent-text.workspace = true
 windagent-types.workspace = true
 windagent-gateway-api = { path = "../api" }
 async-tungstenite.workspace = true

@@ -1,6 +1,6 @@
 use std::{io, path::PathBuf, sync::Arc};
 use windagent_runtime_host::{
-    host::HostRuntime, memory::HostPaths, profile_lock, profile_lock::ProfileLock, stdio,
+    base::paths::HostPaths, host::HostRuntime, profile_lock, profile_lock::ProfileLock, stdio,
     win32::WindowsCredentialManagerStore,
 };
 use windagent_types::Profile;
@@ -198,7 +198,7 @@ async fn run() -> io::Result<()> {
     )?);
     #[cfg(debug_assertions)]
     if let Some(port) = cli.dev_api {
-        return windagent_runtime_host::v4::dev::serve(runtime, port).await;
+        return windagent_runtime_host::v4::dev::serve(runtime.v3_state()?, port).await;
     }
     stdio::serve(runtime).await
 }

@@ -39,6 +39,7 @@ fn worktree_path(state: &Arc<HostState>, worker: &windagent_types::OrchDispatchI
     let row = state
         .scheduler
         .store()
+        .runs()
         .get_worktree(&worktree_id)
         .unwrap()
         .expect("worktree row");

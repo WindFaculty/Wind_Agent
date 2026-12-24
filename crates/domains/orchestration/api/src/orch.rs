@@ -337,3 +337,13 @@ pub struct OrchUpdateNotification {
 }
 
 impl Event for OrchUpdateNotification {}
+
+/// A run with everything in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchRunGetResult {
+    pub run: OrchRun,
+    pub tasks: Vec<OrchTask>,
+    pub dispatches: Vec<OrchDispatch>,
+    pub gates: Vec<OrchGate>,
+}

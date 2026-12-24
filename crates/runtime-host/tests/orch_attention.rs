@@ -5,9 +5,9 @@ mod common;
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{OrchGate, OrchGateState, OrchRun, OrchTask, OrchTaskState};
 use windagent_runtime_host::work::WorkStore;
-use windagent_store::ProfileRoot;
 use windagent_types::{OrchGateId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
 fn orch_updates(frames: &[Value]) -> Vec<Value> {
@@ -26,7 +26,7 @@ fn change_types(updates: &[Value]) -> Vec<&str> {
 }
 
 fn change_log_len(profile: &ProfileFixture) -> i64 {
-    let path = ProfileRoot::new(profile.root().to_path_buf()).schedules_path();
+    let path = ProfileRoot::new(profile.root().to_path_buf()).work_db();
     let conn = rusqlite::Connection::open(path).expect("open scheduler db");
     conn.query_row("SELECT COUNT(*) FROM orch_changes", [], |row| row.get(0))
         .expect("count orch_changes")
@@ -36,8 +36,7 @@ fn seed_gate_fixture(profile: &ProfileFixture) -> (OrchRunId, OrchTaskId, OrchGa
     let run_id = OrchRunId::from("run_gate");
     let task_id = OrchTaskId::from("task_gate");
     let gate_id = OrchGateId::from("gate_seed");
-    let store =
-        WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path()).unwrap();
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db()).unwrap();
     store
         .insert_orch_run(&OrchRun {
             id: run_id.clone(),

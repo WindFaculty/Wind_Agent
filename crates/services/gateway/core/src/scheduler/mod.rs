@@ -25,11 +25,11 @@ use windagent_gateway_api::{
     HealthState, ModelHealth, ModelPrice, ModelRateLimitConfig, ModelTier, Protocol,
     RoutingSettings,
 };
-use windagent_gateway_api::{CallFailure, OllamaStatusResult, ProvidersTestResult};
+use windagent_gateway_api::{OllamaStatusResult, ProvidersTestResult};
 use windagent_model_routing::Config as AutoRoutingConfig;
 use windagent_redaction::register_secret;
 use windagent_types::Profile;
-use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64, SessionId, TurnId};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 use zeroize::Zeroizing;
 
 use crate::adapters::{self, StreamTimeouts};
@@ -58,7 +58,7 @@ use crate::providers::{CODEX_PROVIDER_ID, DEFAULT_IDLE_TIMEOUT, OllamaModelInfo,
 use crate::ratelimit::RateLimitTracker;
 use crate::types::{
     AutoResolution, AutoResolveInput, CallMeta, ModelEvent, ModelGateway, ModelRequest, Part,
-    RerouteCause, Role, SpendScope, Usage, UsageSource,
+    RerouteCause, Role, SpendScope, Usage,
 };
 
 const MAX_ATTEMPTS: u32 = 3;

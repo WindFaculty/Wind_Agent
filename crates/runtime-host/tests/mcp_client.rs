@@ -24,10 +24,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::{
-    CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
-};
+use windagent_agent::session::{CompanyContext, Session, SessionParams};
+use windagent_agent_api::sink::{MemorySink, NoopWorkspaceSink};
+use windagent_agent_api::tool::ToolContext;
+use windagent_audit::{AuditKind, AuditLog, AuditRecord};
 use windagent_company_api::ConnectorAccount;
+use windagent_disk::ProfileRoot;
 use windagent_extension::mcp::{
     McpAudit, McpManager,
     approvals::McpApprovalStore,
@@ -53,8 +55,8 @@ use windagent_runtime_host::{
     sessions::mcp as mcp_port,
     supervisor::{ProcessKey, ProcessSupervisor, RestartPolicy},
 };
+use windagent_session_api::log::SessionKind;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
-use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, eventlog::SessionKind};
 use windagent_types::Profile;
 use windagent_types::{EmployeeId, ModelId, ModelRef, ProviderId, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
@@ -268,7 +270,7 @@ fn write_mock_stdio_script(dir: &Path) -> PathBuf {
 }
 
 // ---------------------------------------------------------------------------
-// Scripted mock ModelGateway for driving `windagent_agent::Session` turns
+// Scripted mock ModelGateway for driving `windagent_agent::session::Session` turns
 // ---------------------------------------------------------------------------
 
 struct ScriptedGateway {
@@ -341,6 +343,7 @@ async fn make_test_session(
     let workspace = registry.open(ws_dir).expect("open workspace");
     let sink = Arc::new(MemorySink::default());
     let session = Session::create(SessionParams {
+        services: services(),
         workspace,
         model_ref: ModelRef {
             provider_id: ProviderId::from("mock"),
@@ -526,7 +529,7 @@ async fn stdio_echo_list_call_large_output_env_whitelist_and_legacy_fallback() {
     let mut saw_echo_untrusted = false;
     let mut saw_large_content_ref = false;
     for (_, item) in &items {
-        if let windagent_agent::Item::ToolResult {
+        if let windagent_agent_api::item::Item::ToolResult {
             tool,
             text,
             is_error,
@@ -981,7 +984,7 @@ async fn streamable_http_list_call_large_output_pat_and_redirect_block() {
     let mut saw_echo = false;
     let mut saw_large_ref = false;
     for (_, item) in &items {
-        if let windagent_agent::Item::ToolResult {
+        if let windagent_agent_api::item::Item::ToolResult {
             tool,
             text,
             content_ref,
@@ -1296,7 +1299,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
         .any(|(_, item)| {
             matches!(
                 item,
-                windagent_agent::Item::ToolResult {
+                windagent_agent_api::item::Item::ToolResult {
                     tool,
                     text,
                     is_error: true,
@@ -1327,7 +1330,8 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
 async fn rpc_import_creates_disabled_and_upsert_enables() {
     use windagent_protocol::v3::{read_frame, write_frame};
     use windagent_runtime_host::{
-        host::HostRuntime, memory::HostPaths, rpc, state::HostState, win32::InMemoryCredentialStore,
+        base::paths::HostPaths, host::HostRuntime, rpc, state::HostState,
+        win32::InMemoryCredentialStore,
     };
 
     // Enable memory credentials for the in-process HostState.
@@ -2114,7 +2118,7 @@ async fn wire_employee_session(
 async fn call_session_tool(
     session: &Arc<Session>,
     tool_name: &str,
-) -> windagent_agent::ToolOutcome {
+) -> windagent_agent_api::tool::ToolOutcome {
     let registry = session.tool_registry().expect("tool registry");
     let tool = registry.get(tool_name).expect("registered tool");
     let ctx = ToolContext {
@@ -2340,4 +2344,14 @@ async fn logout_deletes_scoped_oauth_pat_targets_and_drops_scoped_runtimes() {
     manager.shutdown().await;
     supervisor.shutdown();
     server_task.abort();
+}
+
+fn services() -> windagent_agent_api::SessionServices {
+    windagent_agent_api::SessionServices {
+        policy: Arc::new(windagent_policy::BuiltinPolicy),
+        skills: Arc::new(windagent_skill::SkillFiles),
+        memories: Arc::new(windagent_memory::MemoryFiles),
+        logs: Arc::new(windagent_session_store::LogFiles),
+        tools: Arc::new(windagent_toolset::Builtin),
+    }
 }

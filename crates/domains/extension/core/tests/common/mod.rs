@@ -58,7 +58,9 @@ impl FakeHost {
     }
 
     pub fn open(self: &Arc<Self>) -> Arc<Extension> {
+        let db = windagent_db::Db::open(self.profile_root.library_db()).expect("open database");
         Extension::open(ExtensionParts {
+            db: Arc::new(db),
             profile: Profile::Dev,
             profile_root: self.profile_root.clone(),
             host: self.clone(),

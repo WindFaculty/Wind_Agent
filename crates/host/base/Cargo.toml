@@ -1,0 +1,56 @@
+[package]
+name = "windagent-host-base"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent.workspace = true
+windagent-agent-api.workspace = true
+windagent-agent-external.workspace = true
+windagent-audit.workspace = true
+windagent-checkpoint.workspace = true
+windagent-clock.workspace = true
+windagent-company.workspace = true
+windagent-company-api = { path = "../../domains/company/api" }
+windagent-db.workspace = true
+windagent-disk.workspace = true
+windagent-events.workspace = true
+windagent-exec.workspace = true
+windagent-extension.workspace = true
+windagent-extension-api = { path = "../../domains/extension/api" }
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-log.workspace = true
+windagent-orchestration.workspace = true
+windagent-platform.workspace = true
+windagent-policy.workspace = true
+windagent-policy-api = { path = "../../domains/policy/api" }
+windagent-redaction.workspace = true
+windagent-run.workspace = true
+windagent-schedule.workspace = true
+windagent-scm.workspace = true
+windagent-scm-api = { path = "../../domains/scm/api" }
+windagent-session-api = { path = "../../domains/session/api" }
+windagent-session-store.workspace = true
+windagent-setting-api = { path = "../../domains/setting/api" }
+windagent-trigger.workspace = true
+windagent-types.workspace = true
+windagent-vm.workspace = true
+windagent-workspace.workspace = true
+windagent-workspace-api = { path = "../../domains/workspace/api" }
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+windagent-agent-testkit.workspace = true
+windagent-desktop-api = { path = "../../services/desktop/api" }
+axum = { workspace = true, features = ["ws"] }
+tempfile.workspace = true

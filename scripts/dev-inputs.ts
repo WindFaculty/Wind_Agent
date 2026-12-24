@@ -5,10 +5,11 @@ import { join } from "node:path";
 const trees = [
   "apps/desktop/src-tauri/src",
   "apps/desktop/src-tauri/capabilities",
-  "crates/protocol/src",
-  "crates/runtime-host/src",
+  "crates",
 ];
-const parents = [".", "apps/desktop/src-tauri", "crates/protocol", "crates/runtime-host"];
+const parents = [".", "apps/desktop/src-tauri"];
+// The Desktop does not contain them.
+const skipped = new Set(["tests", "examples", "benches"]);
 const manifest = /^(Cargo\.(toml|lock)|build\.rs|tauri(\.dev)?\.conf\.json)$/;
 const devConfig = join("apps/desktop/src-tauri", "tauri.dev.conf.json");
 
@@ -20,7 +21,7 @@ function snapshot(root: string) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = join(directory, entry.name);
       if (recursive && entry.isDirectory()) {
-        scan(path, true);
+        if (!skipped.has(entry.name)) scan(path, true);
       } else if (entry.isFile() && (recursive || manifest.test(entry.name))) {
         files.set(path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex"));
       }

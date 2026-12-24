@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
+use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessageKind, OrchRun, OrchTask,
     OrchTaskState, OrchWorker, OrchWorkerState,
@@ -20,8 +22,6 @@ use windagent_runtime_host::orchestration::mailbox::{
     SendMessage, SendOptions, ack_batch, receive_batch, run_mailbox, send_message,
 };
 use windagent_runtime_host::work::WorkStore;
-use windagent_runtime_host::work::orchestration::{new_orch_run_id, new_orch_task_id};
-use windagent_store::ProfileRoot;
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
 use windagent_types::SafeU64;
@@ -695,7 +695,7 @@ fn f09_3_restart_marks_worker_unknown_wakes_coordinator_and_abandon_fences_it() 
 }
 
 fn open_seed_store(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
         .expect("open scheduler store")
 }
 
@@ -738,7 +738,7 @@ fn seed_pending_dispatch(
     created_ms: u64,
 ) -> OrchDispatch {
     let dispatch = OrchDispatch {
-        id: windagent_runtime_host::work::orchestration::new_orch_dispatch_id(),
+        id: windagent_orchestration::store::new_orch_dispatch_id(),
         run_id: run.id.clone(),
         task_id: task.id.clone(),
         retry_of: None,

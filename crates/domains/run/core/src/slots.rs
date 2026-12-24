@@ -174,11 +174,11 @@ pub fn effective_parallel_cap(settings: &HostSettings) -> usize {
         .background
         .as_ref()
         .map_or(6, |background| background.max_parallel_runs.get());
-    let company_core = settings
+    let company = settings
         .company
         .as_ref()
-        .is_some_and(|company| company.enabled && company.orchestration_core);
-    let cap = if settings.effective_orchestration_enabled() || company_core {
+        .is_some_and(|company| company.enabled);
+    let cap = if settings.effective_orchestration_enabled() || company {
         background.min(settings.effective_orchestration_max_parallel_workers())
     } else {
         background

@@ -73,10 +73,8 @@ fn upsert_and_run(host: &mut HostProcess, workspace_id: &str, schedule: Value) -
 }
 
 fn registry(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(
-        &windagent_store::ProfileRoot::new(profile.root().to_path_buf()).schedules_path(),
-    )
-    .unwrap()
+    WorkStore::open(&windagent_disk::ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .unwrap()
 }
 
 fn schedule_json(isolation: &str) -> Value {
@@ -130,6 +128,7 @@ fn wait_worktree_discarded(
     let deadline = started + timeout;
     loop {
         let row = register
+            .runs()
             .get_worktree(worktree)
             .unwrap_or_else(|error| panic!("worktree registry read failed: {error}"))
             .unwrap_or_else(|| panic!("worktree {worktree} missing from registry"));
@@ -167,7 +166,7 @@ fn wait_worktree_discarded(
 }
 
 fn audit_text(profile: &ProfileFixture) -> String {
-    let mut stack = vec![profile.root().join("audit")];
+    let mut stack = vec![profile.root().join("data-v4").join("audit")];
     let mut text = String::new();
     while let Some(directory) = stack.pop() {
         if let Ok(entries) = fs::read_dir(&directory) {
@@ -570,11 +569,12 @@ fn seventh_run_queues_and_kill_recovers_without_orphan_worktrees() {
     host.kill();
 
     let registry = registry(&profile);
-    let rows = registry.list_worktrees().unwrap();
+    let rows = registry.runs().list_worktrees().unwrap();
     assert_eq!(rows.len(), 6);
     let worktrees = profile.root().join("worktrees");
     fs::create_dir(worktrees.join("unregistered")).unwrap();
     registry
+        .runs()
         .insert_worktree(&windagent_run::WorktreeRow {
             worktree_id: "missing".to_string(),
             run_id: None,
@@ -635,7 +635,7 @@ fn seventh_run_queues_and_kill_recovers_without_orphan_worktrees() {
         };
         assert_eq!(run_detail(&mut restarted, id)["state"], expected);
     }
-    let reconciled = registry.list_worktrees().unwrap();
+    let reconciled = registry.runs().list_worktrees().unwrap();
     assert_eq!(reconciled.len(), 7);
     assert!(
         reconciled
@@ -887,7 +887,7 @@ fn worktree_approval_survives_restart_recreates_worktree_and_can_be_denied() {
     let pending = wait_run_state(&mut host, &id, &["needs_approval"]);
     let previous = pending["worktree_id"].as_str().unwrap();
     let register = registry(&profile);
-    let row = register.get_worktree(previous).unwrap().unwrap();
+    let row = register.runs().get_worktree(previous).unwrap().unwrap();
     assert_eq!(row.state, WorktreeState::Ready);
     assert!(PathBuf::from(&row.path).is_dir());
     let retry = host.request("run/retry", json!({"run_id": id}));
@@ -909,7 +909,12 @@ fn worktree_approval_survives_restart_recreates_worktree_and_can_be_denied() {
     assert_ne!(completed["session_id"], pending["session_id"]);
     assert!(!PathBuf::from(&row.path).exists());
     assert_eq!(
-        register.get_worktree(previous).unwrap().unwrap().state,
+        register
+            .runs()
+            .get_worktree(previous)
+            .unwrap()
+            .unwrap()
+            .state,
         WorktreeState::Discarded
     );
 
@@ -920,6 +925,7 @@ fn worktree_approval_survives_restart_recreates_worktree_and_can_be_denied() {
     }));
     assert_eq!(deny["result"]["state"], "cancelled", "{deny}");
     let row = register
+        .runs()
         .get_worktree(pending["worktree_id"].as_str().unwrap())
         .unwrap()
         .unwrap();
@@ -1047,7 +1053,7 @@ fn broken_audit_log_blocks_automatic_command_approval() {
     let workspace = WorkspaceFixture::new(&[("old.txt", "keep if audit fails")]);
     let mut host = spawn_host(&profile);
     let ws = host.open_workspace(workspace.path());
-    let audit = profile.root().join("audit");
+    let audit = profile.root().join("data-v4").join("audit");
     fs::rename(&audit, profile.root().join("audit-before")).unwrap();
     fs::write(&audit, "blocks audit directory creation").unwrap();
     let id = upsert_and_run(&mut host, &ws, schedule_json("shared"));
@@ -1244,7 +1250,7 @@ fn failed_worktree_removal_keeps_directory_listed_as_leftover() {
     let pending = wait_run_state(&mut host, &id, &["needs_approval"]);
     let worktree_id = pending["worktree_id"].as_str().unwrap();
     let register = registry(&profile);
-    let row = register.get_worktree(worktree_id).unwrap().unwrap();
+    let row = register.runs().get_worktree(worktree_id).unwrap().unwrap();
     let locked = fs::OpenOptions::new()
         .read(true)
         .share_mode(0x1 | 0x2) // FILE_SHARE_READ | FILE_SHARE_WRITE, with deletion blocked
@@ -1255,7 +1261,7 @@ fn failed_worktree_removal_keeps_directory_listed_as_leftover() {
         "run_id": id, "action_key": pending["pending_approval"]["action_key"], "decision": "deny"
     }));
     assert_eq!(denied["result"]["state"], "cancelled", "{denied}");
-    let row = register.get_worktree(worktree_id).unwrap().unwrap();
+    let row = register.runs().get_worktree(worktree_id).unwrap().unwrap();
     assert_eq!(row.state, WorktreeState::Leftover);
     assert!(PathBuf::from(&row.path).is_dir());
     let run = run_detail(&mut host, &id);

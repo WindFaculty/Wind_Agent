@@ -3,7 +3,7 @@
 //! Hook-fix prompts carry the complete hook output verbatim (bounded only for
 //! huge outputs) and never contain executable commit/push command strings.
 
-use crate::exec::truncate_middle;
+use windagent_text::truncate_middle;
 
 /// Hook output is kept verbatim up to this size (64 KiB).
 pub const HOOK_OUTPUT_LIMIT: usize = 64 * 1024;

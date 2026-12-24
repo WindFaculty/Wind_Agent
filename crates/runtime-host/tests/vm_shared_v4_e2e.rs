@@ -186,7 +186,7 @@ impl Drop for SharedVm {
         if !std::thread::panicking() {
             return;
         }
-        let years = std::fs::read_dir(self.profile.root().join("sessions"));
+        let years = std::fs::read_dir(self.profile.root().join("data-v4").join("sessions"));
         let logs = years
             .into_iter()
             .flatten()

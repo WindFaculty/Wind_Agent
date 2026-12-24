@@ -31,8 +31,7 @@ use crate::types::{AutoResolution, AutoResolveInput};
 
 /// Default classification deadline in milliseconds (NFR-M2-002).
 pub const DEFAULT_AUTO_DEADLINE_MS: u64 = 400;
-/// Maximum context summary length passed to the Stage 2 classifier (DES-G4-028).
-pub const MAX_CONTEXT_SUMMARY_CHARS: usize = 2_000;
+pub use windagent_gateway_api::MAX_CONTEXT_SUMMARY_CHARS;
 
 pub const TASK_CHAT: &str = "chat";
 pub const TASK_CODE: &str = "code";

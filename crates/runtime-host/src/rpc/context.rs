@@ -60,13 +60,6 @@ impl HostContext {
         Self::open(runtime, state, sender, available_capabilities)
     }
 
-    /// Context for calling v3 handlers from API v4: there is no client to
-    /// write frames to.
-    pub(crate) fn detached(runtime: Arc<HostRuntime>, state: Arc<HostState>) -> Self {
-        let (sender, _) = FrameSender::start(tokio::io::sink(), usize::MAX);
-        Self::open(runtime, state, sender, Vec::new())
-    }
-
     fn open(
         runtime: Arc<HostRuntime>,
         state: Arc<HostState>,

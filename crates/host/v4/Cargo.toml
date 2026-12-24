@@ -1,0 +1,80 @@
+[package]
+name = "windagent-host-v4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-db.workspace = true
+windagent-agent.workspace = true
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-api-v4.workspace = true
+windagent-assistant.workspace = true
+windagent-assistant-api = { path = "../../domains/assistant/api" }
+windagent-code.workspace = true
+windagent-code-api.workspace = true
+windagent-company.workspace = true
+windagent-company-api = { path = "../../domains/company/api" }
+windagent-desktop-api = { path = "../../services/desktop/api" }
+windagent-disk.workspace = true
+windagent-events.workspace = true
+windagent-extension.workspace = true
+windagent-extension-api = { path = "../../domains/extension/api" }
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-host-base.workspace = true
+windagent-host-core.workspace = true
+windagent-host-machines.workspace = true
+windagent-host-orchestration.workspace = true
+windagent-host-schedules.workspace = true
+windagent-host-sessions.workspace = true
+windagent-memory-api = { path = "../../domains/memory/api" }
+windagent-note.workspace = true
+windagent-notification.workspace = true
+windagent-orchestration.workspace = true
+windagent-orchestration-api = { path = "../../domains/orchestration/api" }
+windagent-platform.workspace = true
+windagent-policy.workspace = true
+windagent-policy-api = { path = "../../domains/policy/api" }
+windagent-preview.workspace = true
+windagent-rpc.workspace = true
+windagent-run.workspace = true
+windagent-run-api = { path = "../../domains/run/api" }
+windagent-schedule-api = { path = "../../domains/schedule/api" }
+windagent-scm.workspace = true
+windagent-scm-api = { path = "../../domains/scm/api" }
+windagent-session-api = { path = "../../domains/session/api" }
+windagent-session-store.workspace = true
+windagent-setting-api = { path = "../../domains/setting/api" }
+windagent-skill.workspace = true
+windagent-text.workspace = true
+windagent-tools-gui.workspace = true
+windagent-types.workspace = true
+windagent-vm.workspace = true
+windagent-vm-activity.workspace = true
+windagent-vm-api = { path = "../../services/vm/api" }
+windagent-vm-metrics.workspace = true
+windagent-vm-service.workspace = true
+windagent-voice-call.workspace = true
+windagent-workspace.workspace = true
+windagent-workspace-api = { path = "../../domains/workspace/api" }
+axum = { workspace = true, features = ["ws"] }
+futures-util.workspace = true
+jiff.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio-tungstenite.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

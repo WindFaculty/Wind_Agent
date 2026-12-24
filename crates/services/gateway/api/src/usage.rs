@@ -1,4 +1,4 @@
-use crate::Protocol;
+use crate::{CallFailure, Protocol, UsageSource};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use windagent_types::{CallId, ModelId, ProviderId, SafeU64, SessionId, TurnId, optional};
@@ -127,4 +127,26 @@ pub struct UsageGroup {
         deserialize_with = "optional::deserialize"
     )]
     pub cost_usd: Option<String>,
+}
+
+/// One finished model call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageRecord {
+    pub call_id: CallId,
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
+    pub provider_id: ProviderId,
+    pub model_id: ModelId,
+    pub protocol: Option<Protocol>,
+    pub started_ms: u64,
+    pub first_byte_ms: Option<u64>,
+    pub ended_ms: u64,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+    pub error: Option<CallFailure>,
+    pub error_detail: Option<String>,
 }

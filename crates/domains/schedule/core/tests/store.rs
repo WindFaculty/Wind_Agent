@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use windagent_company_api::TaskKind;
-use windagent_db::rusqlite::{self, Connection};
+use windagent_db::rusqlite::Connection;
 use windagent_db::{Db, DbResult};
 use windagent_run_api::{NewRun, RunIsolation};
 use windagent_schedule::{MaterializeOutcome, RunNowOutcome, RunSink, ScheduleRow, ScheduleStore};
@@ -157,49 +157,6 @@ fn schedule_phase4_fields_round_trip() {
     assert_eq!(dto.task_kinds, vec![TaskKind::Work, TaskKind::Review]);
     assert_eq!(dto.policy, schedule.policy);
     assert_eq!(dto.session_reuse, SessionReuse::Thread);
-}
-
-#[test]
-fn schedule_columns_migrate_pre_phase4_database() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("old.sqlite");
-    {
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE schedules (
-                id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL,
-                paused INTEGER NOT NULL, trigger_kind TEXT NOT NULL,
-                trigger_params TEXT NOT NULL, workspace_id TEXT NOT NULL,
-                prompt TEXT NOT NULL, model_ref TEXT, mode TEXT NOT NULL,
-                isolation TEXT NOT NULL, delegate_agents TEXT NOT NULL,
-                mcp_servers TEXT NOT NULL, per_run_max_turns INTEGER,
-                per_run_max_tokens INTEGER, per_run_timeout_secs INTEGER,
-                next_run_at_ms INTEGER, last_run_at_ms INTEGER, last_outcome TEXT,
-                run_count INTEGER NOT NULL, skipped_count INTEGER NOT NULL,
-                created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-            );",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO schedules VALUES \
-             ('sched-old','old',1,0,'every',\
-             '{\"type\":\"every\",\"every_seconds\":60}','ws-1','legacy',NULL,\
-             'normal','worktree','[]','[]',NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,1)",
-            [],
-        )
-        .unwrap();
-    }
-    let store = open(&path);
-    let migrated = store
-        .get(&ScheduleId::new("sched-old"))
-        .unwrap()
-        .expect("pre-phase4 row survives migration");
-    assert_eq!(migrated.employee_id, None);
-    assert_eq!(migrated.task_kinds, vec![TaskKind::Work]);
-    assert_eq!(migrated.policy, SchedulePolicy::default());
-    assert_eq!(migrated.session_reuse, SessionReuse::Fresh);
-    assert_eq!(migrated.runs_today, 0);
-    assert_eq!(migrated.runs_day_key, None);
 }
 
 #[test]

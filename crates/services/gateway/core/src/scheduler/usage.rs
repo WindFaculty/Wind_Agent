@@ -3,26 +3,7 @@
 use super::candidates::*;
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UsageRecord {
-    pub call_id: CallId,
-    pub source: UsageSource,
-    pub session_id: Option<SessionId>,
-    pub turn_id: Option<TurnId>,
-    pub provider_id: ProviderId,
-    pub model_id: ModelId,
-    pub protocol: Option<Protocol>,
-    pub started_ms: u64,
-    pub first_byte_ms: Option<u64>,
-    pub ended_ms: u64,
-    pub input_tokens: Option<u64>,
-    pub output_tokens: Option<u64>,
-    pub reasoning_tokens: Option<u64>,
-    pub cache_read_tokens: Option<u64>,
-    pub cache_write_tokens: Option<u64>,
-    pub error: Option<CallFailure>,
-    pub error_detail: Option<String>,
-}
+pub use windagent_gateway_api::UsageRecord;
 
 /// Receives exactly one record per gateway call, whatever its outcome.
 pub trait UsageSink: Send + Sync {

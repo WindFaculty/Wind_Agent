@@ -16,7 +16,7 @@ use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
     OrchWorker, OrchWorkerState,
 };
-use windagent_runtime_host::memory::HostPaths;
+use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{
@@ -264,7 +264,7 @@ impl Drop for Mocks {
 }
 
 pub fn now() -> SafeU64 {
-    SafeU64::new(u64::try_from(windagent_store::now_ms().max(0)).unwrap_or(0))
+    SafeU64::new(u64::try_from(windagent_clock::now_ms().max(0)).unwrap_or(0))
 }
 
 pub async fn wait_for<F, Fut>(timeout: Duration, mut check: F)

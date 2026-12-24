@@ -6,10 +6,14 @@
 //! points to their final path, and refuses anything that leaves the root
 //! unless an exact [`OutsideApproval`] is supplied.
 
+pub use windagent_disk::{path_string, paths_equal_ci, relative_under};
+
 use std::ffi::OsString;
-use std::fmt;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+pub use windagent_workspace_api::{
+    OutsideApproval, PathError, ResolvedPath, SECRET_DIRS, is_secret_file,
+};
 
 use windagent_types::WorkspaceId;
 
@@ -18,6 +22,20 @@ pub trait PathWorkspace: Send + Sync {
     fn root(&self) -> &Path;
     fn relative_of(&self, path: &Path) -> Option<PathBuf>;
     fn id(&self) -> &WorkspaceId;
+}
+
+impl<T: PathWorkspace + ?Sized> PathWorkspace for &T {
+    fn id(&self) -> &WorkspaceId {
+        (**self).id()
+    }
+
+    fn root(&self) -> &Path {
+        (**self).root()
+    }
+
+    fn relative_of(&self, path: &Path) -> Option<PathBuf> {
+        (**self).relative_of(path)
+    }
 }
 
 impl<T: PathWorkspace + ?Sized> PathWorkspace for std::sync::Arc<T> {
@@ -34,101 +52,10 @@ impl<T: PathWorkspace + ?Sized> PathWorkspace for std::sync::Arc<T> {
     }
 }
 
-/// Directories whose `*.sqlite3` files are treated as secret (SEC-G3-004).
-///
-/// The list is deliberately a constant for M1; the policy layer may extend it
-/// when it starts reading configuration.
-pub const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config", "secrets"];
-
-/// Error raised while resolving a path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PathError {
-    /// The resolved path is outside the workspace root.
-    OutsideWorkspace {
-        path: String,
-    },
-    /// The input is malformed: alternate data stream, device name, ...
-    Invalid {
-        path: String,
-        reason: String,
-    },
-    NotFound {
-        path: String,
-    },
-    Io {
-        path: String,
-        message: String,
-    },
-}
-
-impl fmt::Display for PathError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OutsideWorkspace { path } => {
-                write!(formatter, "path is outside the workspace: {path}")
-            }
-            Self::Invalid { path, reason } => write!(formatter, "invalid path {path}: {reason}"),
-            Self::NotFound { path } => write!(formatter, "not found: {path}"),
-            Self::Io { path, message } => write!(formatter, "{path}: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for PathError {}
-
-impl From<PathError> for crate::WorkspaceError {
-    fn from(error: PathError) -> Self {
-        match error {
-            PathError::OutsideWorkspace { path } => Self::OutsideWorkspace { path },
-            PathError::Invalid { path, reason } => {
-                Self::InvalidParams(format!("invalid path {path}: {reason}"))
-            }
-            PathError::NotFound { path } => Self::NotFound(path),
-            PathError::Io { path, message } => Self::Internal(format!("{path}: {message}")),
-        }
-    }
-}
-
-/// Approval for one exact canonical path outside the workspace root.
-///
-/// The caller obtains it from the policy layer after the user agrees. It is
-/// bound to the canonical path, so a different path (even with the same prefix)
-/// is still refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutsideApproval {
-    canonical: PathBuf,
-}
-
-impl OutsideApproval {
-    pub fn new(path: impl AsRef<Path>) -> Result<Self, PathError> {
-        let (canonical, _) = canonicalize_candidate(path.as_ref())?;
-        Ok(Self { canonical })
-    }
-
-    pub fn canonical_path(&self) -> &Path {
-        &self.canonical
-    }
-
-    fn matches(&self, path: &Path) -> bool {
-        paths_equal_ci(&self.canonical, path)
-    }
-}
-
-/// A path that passed resolution.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedPath {
-    /// Canonical absolute path.
-    pub absolute: PathBuf,
-    /// Path relative to the workspace root; empty when [`Self::outside`].
-    pub relative: PathBuf,
-    /// Relative display path with forward slashes (absolute when outside).
-    pub display: String,
-    /// True when an outside approval was supplied for this exact path.
-    pub outside: bool,
-    /// True when SEC-G3-004 marks this file secret.
-    pub secret: bool,
-    /// Workspace this path was resolved against.
-    pub workspace_id: WorkspaceId,
+/// Approves the path `input` names now, wherever it is.
+pub fn approve_outside(path: impl AsRef<Path>) -> Result<OutsideApproval, PathError> {
+    let (canonical, _) = canonicalize_candidate(path.as_ref())?;
+    Ok(OutsideApproval::for_canonical(canonical))
 }
 
 /// Resolves `input` (relative or absolute) for `workspace`.
@@ -315,86 +242,6 @@ fn check_alternate_data_stream(input: &str) -> Result<(), String> {
         return Err("alternate data streams are not allowed".to_string());
     }
     Ok(())
-}
-
-/// Component-wise comparison: case-insensitive on Windows, exact on POSIX.
-fn component_eq(left: Component<'_>, right: Component<'_>) -> bool {
-    #[cfg(windows)]
-    {
-        left.as_os_str()
-            .to_string_lossy()
-            .to_lowercase()
-            .eq(&right.as_os_str().to_string_lossy().to_lowercase())
-    }
-    #[cfg(not(windows))]
-    {
-        left.as_os_str() == right.as_os_str()
-    }
-}
-
-/// Case-insensitive equality of two absolute paths.
-pub fn paths_equal_ci(left: &Path, right: &Path) -> bool {
-    let left: Vec<_> = left.components().collect();
-    let right: Vec<_> = right.components().collect();
-    left.len() == right.len() && left.iter().zip(&right).all(|(a, b)| component_eq(*a, *b))
-}
-
-/// Returns the suffix of `path` below `root`, case-insensitively.
-pub fn relative_under(root: &Path, path: &Path) -> Option<PathBuf> {
-    let root_components: Vec<_> = root.components().collect();
-    let path_components: Vec<_> = path.components().collect();
-    if path_components.len() < root_components.len() {
-        return None;
-    }
-    if !root_components
-        .iter()
-        .zip(&path_components)
-        .all(|(a, b)| component_eq(*a, *b))
-    {
-        return None;
-    }
-    Some(path_components[root_components.len()..].iter().collect())
-}
-
-/// Display form of a path with forward slashes.
-pub fn path_string(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-/// True when SEC-G3-004 marks `path` as a secret file.
-pub fn is_secret_file(path: &Path) -> bool {
-    let Some(name) = path.file_name() else {
-        return false;
-    };
-    let name = name.to_string_lossy().to_ascii_lowercase();
-    if name == ".env"
-        || name.starts_with(".env.")
-        || name == ".npmrc"
-        || name == ".pypirc"
-        || name == ".git-credentials"
-        || name.starts_with("id_rsa")
-        || name.starts_with("id_ed25519")
-        || name.starts_with("secrets.")
-        || name.ends_with(".pem")
-        || name.ends_with(".key")
-        || name.ends_with(".pfx")
-        || name.ends_with(".p12")
-        || name.ends_with(".kdbx")
-    {
-        return true;
-    }
-    if name.starts_with("credentials") && name.ends_with(".json") {
-        return true;
-    }
-    if name.ends_with(".sqlite3") {
-        return path.components().any(|component| {
-            matches!(component, Component::Normal(dir)
-                if SECRET_DIRS
-                    .iter()
-                    .any(|secret| dir.to_string_lossy().eq_ignore_ascii_case(secret)))
-        });
-    }
-    false
 }
 
 /// Validates the parent chain of `target` below `root` without creating

@@ -70,12 +70,7 @@ async fn main() {
     };
     let started = std::time::Instant::now();
     match client
-        .search(
-            &request,
-            Some(&settings),
-            Some(&state),
-            &CancellationToken::new(),
-        )
+        .search(&request, Some(&settings), &CancellationToken::new())
         .await
     {
         Ok(output) => {
