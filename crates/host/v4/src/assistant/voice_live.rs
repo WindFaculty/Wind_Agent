@@ -642,11 +642,11 @@ impl Conversation {
                 "turnComplete": true
             }
         });
-        send(out, payload).await?;
         self.speaking_reply = true;
         self.had_output = false;
         self.ignore_old_turn_end = waited_out;
         voice::set_call_phase(bridge, &self.call_id, State::Speaking);
+        send(out, payload).await?;
         session::read_aloud(bridge, &self.session_id, &reply.item_id).await;
         Ok(())
     }
