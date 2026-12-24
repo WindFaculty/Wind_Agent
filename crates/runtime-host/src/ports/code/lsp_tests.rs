@@ -11,9 +11,8 @@ use windagent_store::{ProfileRoot, SessionKind};
 use windagent_types::{ModelRef, SafeU64, ToolCallId, TurnId};
 
 use super::*;
-use windagent_code_api::{LspLanguage, LspServerState, LspSettings};
+use windagent_code_api::{LspLanguage, LspServerState, LspSettings, LspStatusNotification};
 use windagent_platform::supervisor::ProcessSupervisor;
-use windagent_protocol::v3::LspStatusNotification;
 use windagent_store::AuditLog;
 use windagent_workspace::WorkspaceRegistry;
 use windagent_workspace::registry::Workspace;

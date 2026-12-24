@@ -29,13 +29,12 @@ use windagent_agent::{
 };
 use windagent_company_api::ConnectorAccount;
 use windagent_extension_api::{
-    McpServerConfig, McpServerState, McpTimeouts, McpTransport, McpVarRef,
+    McpServerConfig, McpServerState, McpStatusNotification, McpTimeouts, McpTransport, McpVarRef,
 };
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_policy::{Action, McpApprovalKey, canonical_schema_hash};
 use windagent_policy_api::{PermissionCategory, PermissionDecision};
 use windagent_protocol::Profile;
-use windagent_protocol::v3::McpStatusNotification;
 use windagent_runtime_host::{
     mcp::{
         McpManager,

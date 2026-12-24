@@ -11,7 +11,9 @@
 //! 1. Boot VM, exec `echo hi && uname -a` trong guest.
 //! 2. Host sửa tệp → hợp nhất + đồng bộ xuống guest → exec `cat` thấy bản mới (H2).
 //! 3. Guest tạo tệp mới → đồng bộ về `work\` → `import_plan` thấy tệp đó.
-//! 4. Dừng êm + xóa dữ liệu phiên smoke.
+//! 4. Tệp của host trong `work\.windagent` còn nguyên sau khi đồng bộ về.
+//! 5. Dừng êm rồi bật lại được trên cùng dữ liệu.
+//! 6. Dừng êm + xóa dữ liệu phiên smoke.
 
 use std::path::Path;
 use std::time::Duration;
@@ -252,9 +254,44 @@ fn smoke_whep_boot_exec_merge_import() {
         "không kỳ vọng xung đột: {plan:?}"
     );
 
-    // 4) Dọn dẹp: dừng êm + xóa dữ liệu phiên smoke.
+    // 4) Đồng bộ chiều xuống không được xóa thư mục riêng của host.
+    let host_file = paths
+        .work_dir()
+        .join(".windagent")
+        .join("bin")
+        .join("guestd");
+    std::fs::create_dir_all(host_file.parent().expect("parent")).expect("mkdir .windagent");
+    std::fs::write(&host_file, b"host").expect("ghi tệp của host");
+    manager
+        .sync_guest_to_work(sid)
+        .expect("sync về work lần hai");
+    assert!(host_file.is_file(), "đồng bộ đã xóa .windagent của host");
+
+    // 5) Dừng êm rồi bật lại trên cùng dữ liệu.
     let stopped = manager.stop(sid, Duration::from_secs(120)).expect("stop");
     eprintln!("sau stop: state={}", stopped.state.as_str());
+    let used = stopped.scratch_used_bytes.expect("đĩa đã có");
+    assert!(used > 0 && used < manager.disk_total_bytes(sid, &spec));
+    let again = manager
+        .ensure_vm(sid, &spec, &shares)
+        .expect("bật lại sau khi dừng");
+    assert_eq!(again.state, windagent_vm::VmState::Running);
+    assert!(paths.vm_dir().join("openvmm.previous.log").is_file());
+    let kept = manager
+        .exec(
+            sid,
+            "cat made-by-guest.txt",
+            "/tmp/work",
+            Duration::from_secs(120),
+            &|| false,
+        )
+        .expect("exec sau khi bật lại");
+    assert_eq!(String::from_utf8_lossy(&kept.stdout), "guest-made\n");
+
+    // 6) Dọn dẹp: dừng êm + xóa dữ liệu phiên smoke.
+    manager
+        .stop(sid, Duration::from_secs(120))
+        .expect("stop lần hai");
     manager.delete(sid, true).expect("delete smoke session");
     assert!(!paths.dir().exists(), "thư mục phiên smoke phải bị xóa");
     assert_no_openvmm_for_dir(&paths.dir());
