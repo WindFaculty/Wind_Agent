@@ -83,7 +83,7 @@ pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> R
         *slot = settings.clone();
     }
     state
-        .lsp
+        .code
         .configure(settings.lsp.clone().unwrap_or_default())
         .await;
     state

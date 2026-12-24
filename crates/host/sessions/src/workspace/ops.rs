@@ -171,8 +171,7 @@ pub async fn close(state: &Arc<Sessions>, workspace_id: &WorkspaceId) -> Result<
         actor.cancel_running().await;
         actor.close().await;
     }
-    state.codegraph.close(workspace_id);
-    state.lsp.close_workspace(workspace_id).await;
+    state.code.close_workspace(workspace_id).await;
     state.supervisor.stop_workspace(workspace_id.as_str());
     let _ = state.registry.close(workspace_id);
     Ok(())

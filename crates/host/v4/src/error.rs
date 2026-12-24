@@ -24,6 +24,19 @@ pub fn invalid(field: &str, message: &str) -> ApiError {
     })
 }
 
+/// A service with a process of its own did not answer.
+pub fn service_unavailable(service: &str, reason: &str) -> ApiError {
+    eprintln!("windagent-runtime-host: api v4: {reason}");
+    ApiError::new(
+        ErrorCode::ServiceUnavailable,
+        "Dịch vụ nền đang khởi động lại. Hãy thử lại sau ít giây.",
+    )
+    .with_details(ErrorDetails {
+        service: Some(service.to_owned()),
+        ..ErrorDetails::default()
+    })
+}
+
 pub fn invalid_state(message: &str) -> ApiError {
     ApiError::new(ErrorCode::InvalidState, message)
 }

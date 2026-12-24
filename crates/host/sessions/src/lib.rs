@@ -7,8 +7,8 @@
 
 pub mod browser;
 pub mod changeset;
+pub mod code;
 pub mod files;
-pub mod lsp;
 pub mod ports;
 pub mod sessions;
 pub mod subagents;

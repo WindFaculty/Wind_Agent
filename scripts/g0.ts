@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { dev } from "./dev";
+import { packageArgs, PROGRAMS } from "./programs";
 
 const root = resolve(import.meta.dir, "..");
 const desktop = join(root, "apps", "desktop");
@@ -65,13 +66,15 @@ async function main() {
       break;
     case "build": {
       await frontend();
-      await run(["cargo", "build", "--locked", "--release", "--target", target, "-p", "windagent-runtime-host"]);
+      await run(["cargo", "build", "--locked", "--release", "--target", target, ...packageArgs(PROGRAMS)]);
       const binaries = join(desktop, "src-tauri", "binaries");
       await mkdir(binaries, { recursive: true });
-      await copyFile(
-        join(root, "target", target, "release", "windagent-runtime-host.exe"),
-        join(binaries, `windagent-runtime-host-${target}.exe`),
-      );
+      for (const program of PROGRAMS) {
+        await copyFile(
+          join(root, "target", target, "release", `${program}.exe`),
+          join(binaries, `${program}-${target}.exe`),
+        );
+      }
       await run([bun, "x", "--no-install", "tauri", "build", "--ci", "--target", target, "--config", "src-tauri/tauri.production.conf.json", "--", "--locked"], desktop);
       break;
     }

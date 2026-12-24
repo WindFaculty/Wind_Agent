@@ -1,14 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
 use windagent_code_api::LspLanguage;
-
-pub struct LspRequest {
-    pub language: LspLanguage,
-    pub document: Option<(PathBuf, String)>,
-    pub method: &'static str,
-    pub params: Value,
-}
 
 #[must_use]
 pub fn language_id(path: &Path) -> Option<(LspLanguage, &'static str)> {

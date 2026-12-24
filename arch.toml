@@ -37,7 +37,7 @@ forbid_external = ["tauri", "windows", "windows-sys"]
 [[layer]]
 name = "service-api"
 paths = ["crates/services/{x}/api"]
-allow = ["crates/services/*/api", "crates/foundation/types", "crates/foundation/redaction"]
+allow = ["crates/services/*/api", "crates/foundation/types", "crates/foundation/redaction", "crates/foundation/service"]
 forbid_external = ["axum", "reqwest", "reqwest13", "rusqlite", "tauri", "windows", "windows-sys"]
 
 [[layer]]

@@ -7921,6 +7921,33 @@
         }
       ]
     },
+    "HostStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "host_version": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/HostPhase"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress",
+          "description": "Set while recovering or indexing."
+        },
+        "services": {
+          "items": {
+            "$ref": "#/$defs/ServiceStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "phase",
+        "host_version",
+        "services"
+      ],
+      "type": "object"
+    },
     "ImageSource": {
       "oneOf": [
         {
@@ -15118,7 +15145,7 @@
           "additionalProperties": false,
           "properties": {
             "data": {
-              "$ref": "#/$defs/SystemStatusResult"
+              "$ref": "#/$defs/HostStatus"
             },
             "type": {
               "const": "status.changed",
@@ -15183,27 +15210,16 @@
     "SystemStatusResult": {
       "additionalProperties": false,
       "properties": {
-        "host_version": {
-          "type": "string"
+        "status": {
+          "$ref": "#/$defs/HostStatus"
         },
-        "phase": {
-          "$ref": "#/$defs/HostPhase"
-        },
-        "progress": {
-          "$ref": "#/$defs/Progress",
-          "description": "Set while recovering or indexing."
-        },
-        "services": {
-          "items": {
-            "$ref": "#/$defs/ServiceStatus"
-          },
-          "type": "array"
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
         }
       },
       "required": [
-        "phase",
-        "host_version",
-        "services"
+        "status",
+        "watermark"
       ],
       "type": "object"
     },

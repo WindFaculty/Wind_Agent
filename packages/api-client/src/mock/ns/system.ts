@@ -22,7 +22,10 @@ export const systemHandlers = {
     };
   },
   "system.health": () => ({}),
-  "system.status": (_, { host }) => host.store.status(),
+  "system.status": (_, { host }) => ({
+    status: host.store.status(),
+    watermark: host.bus.watermark("system"),
+  }),
   "system.shutdown": (_, { host, after }) => {
     host.store.shuttingDown = true;
     host.bus.publish("system", { type: "status.changed", data: host.store.status() });

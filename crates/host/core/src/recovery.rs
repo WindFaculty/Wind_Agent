@@ -432,7 +432,10 @@ impl HostState {
         )
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
-        self.lsp.shutdown().await;
+        self.code.shutdown().await;
+        for service in &self.services {
+            service.stop().await;
+        }
         let _ =
             tokio::time::timeout(Duration::from_millis(500), self.extension.mcp().shutdown()).await;
         let _ =

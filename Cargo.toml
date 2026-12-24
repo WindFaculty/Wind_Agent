@@ -59,6 +59,8 @@ members = [
     "crates/foundation/events",
     "crates/foundation/ipc",
     "crates/foundation/redaction",
+    "crates/foundation/service",
+    "crates/foundation/service-process",
     "crates/foundation/testkit",
     "crates/foundation/text",
     "crates/foundation/types",
@@ -77,6 +79,7 @@ members = [
     "crates/services/code/api",
     "crates/services/code/codegraph",
     "crates/services/code/core",
+    "crates/services/code/server",
     "crates/services/desktop/api",
     "crates/services/desktop/browser",
     "crates/services/desktop/control",
@@ -196,6 +199,8 @@ windagent-company = { path = "crates/domains/company/core" }
 windagent-trigger = { path = "crates/domains/schedule/trigger" }
 windagent-text = { path = "crates/foundation/text" }
 windagent-redaction = { path = "crates/foundation/redaction" }
+windagent-service = { path = "crates/foundation/service" }
+windagent-service-process = { path = "crates/foundation/service-process" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-skill = { path = "crates/domains/extension/skill" }
 windagent-scm = { path = "crates/domains/scm/core" }

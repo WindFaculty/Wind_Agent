@@ -15,6 +15,8 @@ windagent-checkpoint.workspace = true
 windagent-clock.workspace = true
 windagent-desktop-api = { path = "../../services/desktop/api" }
 windagent-desktop-control.workspace = true
+windagent-code.workspace = true
+windagent-code-api.workspace = true
 windagent-disk.workspace = true
 windagent-events.workspace = true
 windagent-extension.workspace = true
@@ -35,6 +37,7 @@ windagent-policy.workspace = true
 windagent-policy-api = { path = "../../domains/policy/api" }
 windagent-redaction.workspace = true
 windagent-scm.workspace = true
+windagent-service-process.workspace = true
 windagent-session-api = { path = "../../domains/session/api" }
 windagent-session-store.workspace = true
 windagent-setting-api = { path = "../../domains/setting/api" }
@@ -52,8 +55,6 @@ tokio = { workspace = true, features = ["net"] }
 [dev-dependencies]
 windagent-host-machines = { workspace = true, features = ["testkit"] }
 windagent-audit.workspace = true
-windagent-code.workspace = true
-windagent-code-api.workspace = true
 windagent-testkit.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

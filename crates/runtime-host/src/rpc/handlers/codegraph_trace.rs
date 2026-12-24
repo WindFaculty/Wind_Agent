@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_code::codegraph::{record_traces, traces};
+use windagent_host_sessions::code::{record_traces, traces};
 use windagent_protocol::v3::{
     CODEGRAPH_TRACE_CONTROL, CODEGRAPH_TRACE_GET, CODEGRAPH_TRACE_LIST,
     CodegraphTraceControlParams, CodegraphTraceControlResult, CodegraphTraceGetParams,

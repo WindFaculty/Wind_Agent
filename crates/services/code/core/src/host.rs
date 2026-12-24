@@ -1,74 +1,22 @@
-//! Narrow host interface used by the code service.
+//! What the code service needs around it.
 //!
-//! The host process implements every trait in `runtime-host/src/ports/code.rs`.
-//! Arguments and return values are owned data (`WorkspaceRef`, `PathBuf`, ids,
-//! strings) so the service can later run in a separate process.
+//! Inside the host's process the host implements these traits itself; in a
+//! process of its own the service asks the host through
+//! [`HostFiles`](windagent_code_api::HostFiles).
 
 use std::path::PathBuf;
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::broadcast;
-use windagent_code_api::{GraphSemanticState, GraphState, LspLanguage, LspServerState};
-use windagent_types::WorkspaceId;
+pub use windagent_code_api::{CodeEvent, WorkspaceChange, WorkspaceRef};
 
-/// Data snapshot of one open workspace. The core never keeps this across
-/// requests, except for the running index and LSP servers (keyed by id).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceRef {
-    pub id: WorkspaceId,
-    pub root: PathBuf,
-    pub display_root: PathBuf,
-    pub name: String,
-    /// Identity of this opening of the workspace (host `Arc::as_ptr` address).
-    /// The host bridge keeps the `Arc` alive for indexes; core compares this
-    /// to distinguish a close-and-reopen of the same folder from the same open.
-    pub opening: usize,
-}
-
-/// File changes delivered to the index. Paths are relative to the workspace
-/// root with `/` separators and may name secret or ignored files: the index
-/// reads a file it does not know only after `list_files` returned it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WorkspaceChange {
-    FilesChanged { paths: Vec<String> },
-    RescanNeeded,
-}
-
-/// Host-facing events. Notification payloads stay protocol DTOs in the host;
-/// the host maps these fields unchanged to `LspStatusNotification` and
-/// `WorkspaceUpdate::CodegraphChanged`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CodeEvent {
-    LspStatus {
-        workspace_id: WorkspaceId,
-        language: LspLanguage,
-        state: LspServerState,
-        server_path: Option<String>,
-        version: Option<String>,
-        error: Option<String>,
-    },
-    CodegraphChanged {
-        workspace_id: WorkspaceId,
-        snapshot: u64,
-        state: GraphState,
-        semantic: GraphSemanticState,
-        changed_files: Vec<String>,
-    },
-}
-
-/// Workspace lookup, profile path and batched file/change queries.
+/// Profile path and batched file queries.
 pub trait WorkspaceHost: Send + Sync {
     /// Profile folder (graph caches, installed language servers).
     fn profile_root(&self) -> PathBuf;
-    /// An open workspace by id.
-    fn workspace(&self, id: &WorkspaceId) -> Option<WorkspaceRef>;
-    /// All open workspaces.
-    fn workspaces(&self) -> Vec<WorkspaceRef>;
-    /// Opens the workspace actor if the host has a record for it.
-    fn ensure_workspace<'a>(&'a self, id: &'a WorkspaceId) -> BoxFuture<'a, Option<WorkspaceRef>>;
     /// All workspace files in one batch, already filtered by ignore rules and
-    /// secret-file rules, with `/` separators relative to the root.
+    /// secret-file rules, with `/` separators relative to the root. Blocks.
     fn list_files(&self, workspace: &WorkspaceRef) -> Result<Vec<String>, String>;
     /// Uncommitted workspace-relative paths in one batch.
     fn uncommitted_files<'a>(&'a self, workspace: &'a WorkspaceRef) -> BoxFuture<'a, Vec<String>>;
@@ -76,7 +24,9 @@ pub trait WorkspaceHost: Send + Sync {
 
 /// Watcher subscription and start for the code graph index.
 pub trait WorkspaceWatch: Send + Sync {
+    /// Every change that a later `list_files` may miss is reported.
     fn subscribe(&self, workspace: &WorkspaceRef) -> broadcast::Receiver<WorkspaceChange>;
+    /// Blocks while the watcher walks the tree.
     fn start_watcher(&self, workspace: &WorkspaceRef) -> Result<(), String>;
 }
 

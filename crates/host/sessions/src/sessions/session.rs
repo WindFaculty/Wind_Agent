@@ -690,7 +690,7 @@ async fn wire(
     session.set_browser_settings(settings.browser.clone());
     session.set_browser(state.browser.shared());
     session.set_web_search(Arc::clone(&state.web_search));
-    session.set_lsp_service(state.lsp.clone());
+    session.set_lsp_service(state.code.clone());
     let browser_enabled = settings
         .browser
         .as_ref()

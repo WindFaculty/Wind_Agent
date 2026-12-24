@@ -95,6 +95,8 @@ pub enum ProcessKind {
     Mcp,
     Lsp,
     Hook,
+    /// A part of the app that runs in a process of its own.
+    Service,
 }
 
 impl ProcessKind {
@@ -104,6 +106,7 @@ impl ProcessKind {
             Self::Mcp => "mcp",
             Self::Lsp => "lsp",
             Self::Hook => "hook",
+            Self::Service => "service",
         }
     }
 }
@@ -134,6 +137,9 @@ pub enum ProcessKey {
         session_id: String,
         run_id: String,
     },
+    Service {
+        name: String,
+    },
 }
 
 /// Every scope whose stop must reach a process with `key` and `owner`.
@@ -148,13 +154,14 @@ impl ProcessKey {
             Self::Mcp { .. } | Self::McpScoped { .. } => ProcessKind::Mcp,
             Self::Lsp { .. } => ProcessKind::Lsp,
             Self::Hook { .. } => ProcessKind::Hook,
+            Self::Service { .. } => ProcessKind::Service,
         }
     }
 
     #[must_use]
     pub fn default_owner(&self) -> OwnerScope {
         match self {
-            Self::Mcp { .. } | Self::McpScoped { .. } => OwnerScope::Profile,
+            Self::Mcp { .. } | Self::McpScoped { .. } | Self::Service { .. } => OwnerScope::Profile,
             Self::Lsp { workspace_id, .. } => OwnerScope::Workspace(workspace_id.clone()),
             Self::Hook { session_id, .. } => OwnerScope::Session(session_id.clone()),
         }
@@ -173,6 +180,7 @@ impl ProcessKey {
                 language,
             } => format!("lsp:{workspace_id}:{language}"),
             Self::Hook { session_id, run_id } => format!("hook:{session_id}:{run_id}"),
+            Self::Service { name } => format!("service:{name}"),
         }
     }
 }
@@ -382,6 +390,26 @@ impl LongLivedSpec {
             cwd: None,
             env: ManagedEnv::default(),
             restart: RestartPolicy::default(),
+        }
+    }
+
+    /// A service of the app. Whoever starts it also starts it again, because a
+    /// new process needs a new handshake.
+    #[must_use]
+    pub fn service(name: &str, program: impl Into<String>, args: Vec<String>) -> Self {
+        let key = ProcessKey::Service {
+            name: name.to_string(),
+        };
+        let owner = key.default_owner();
+        Self {
+            key,
+            owner,
+            program: program.into(),
+            args,
+            raw_args: None,
+            cwd: None,
+            env: ManagedEnv::default(),
+            restart: RestartPolicy::never(),
         }
     }
 
@@ -711,12 +739,15 @@ fn spawn_stderr_drainer(
         });
 }
 
-fn supervisor_job_limits() -> JobLimits {
+/// A service is the app's own code: it starts process trees of its own and may
+/// work with the windows of other programs.
+fn supervisor_job_limits(kind: ProcessKind) -> JobLimits {
+    let service = matches!(kind, ProcessKind::Service);
     JobLimits {
         kill_on_close: true,
-        active_process_limit: Some(ACTIVE_PROCESS_LIMIT),
+        active_process_limit: (!service).then_some(ACTIVE_PROCESS_LIMIT),
         job_memory_limit_bytes: None,
-        ui_restrictions: true,
+        ui_restrictions: !service,
     }
 }
 
@@ -988,7 +1019,7 @@ impl ProcessSupervisor {
             return Ok(Arc::clone(&existing.job));
         }
         let job = Arc::new(
-            Job::create(supervisor_job_limits())
+            Job::create(supervisor_job_limits(key.kind()))
                 .map_err(|error| SupervisorError::Platform(error.to_string()))?,
         );
         let generation = self.inner.next_generation.fetch_add(1, Ordering::SeqCst);
@@ -1020,9 +1051,9 @@ impl ProcessSupervisor {
             return Err(SupervisorError::Shutdown);
         }
         let kind = spec.key.kind();
-        if !matches!(kind, ProcessKind::Mcp | ProcessKind::Lsp) {
+        if matches!(kind, ProcessKind::Hook) {
             return Err(SupervisorError::InvalidKind(format!(
-                "spawn_long_lived only accepts mcp or lsp, got {}",
+                "spawn_long_lived does not accept {}",
                 kind.as_str()
             )));
         }
@@ -1050,7 +1081,7 @@ impl ProcessSupervisor {
             ProcessState::Starting,
         );
 
-        let spawned = Job::create(supervisor_job_limits())
+        let spawned = Job::create(supervisor_job_limits(kind))
             .map_err(|error| SupervisorError::Platform(error.to_string()))
             .and_then(|job| {
                 let job = Arc::new(job);
@@ -1226,7 +1257,7 @@ impl ProcessSupervisor {
         )?;
 
         let job = Arc::new(
-            Job::create(supervisor_job_limits())
+            Job::create(supervisor_job_limits(kind))
                 .map_err(|error| SupervisorError::Platform(error.to_string()))?,
         );
         let mut child = if spec.stdin.is_some() {
@@ -1725,7 +1756,7 @@ async fn supervise_long_lived(
                 &env,
             )?;
             let job = Arc::new(
-                Job::create(supervisor_job_limits())
+                Job::create(supervisor_job_limits(kind))
                     .map_err(|error| SupervisorError::Platform(error.to_string()))?,
             );
             let child = job::spawn_in_job_piped_stdin(&command_spec, &job, Some(&env))

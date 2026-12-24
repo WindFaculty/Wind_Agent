@@ -1,0 +1,18 @@
+[package]
+name = "windagent-service-process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Runs a service in a supervised process of its own and carries the calls to it."
+
+[dependencies]
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+windagent-ipc.workspace = true
+windagent-platform.workspace = true
+windagent-service.workspace = true
+

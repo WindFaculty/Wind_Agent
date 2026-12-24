@@ -181,6 +181,8 @@ async fn run() -> io::Result<()> {
             ));
         }
     };
+    let beside = std::env::current_exe()?.parent().map(PathBuf::from);
+    let paths = paths.with_programs(beside);
     // Before anything reads the profile: opening the stores already takes
     // unfinished work for work that a crash left behind.
     let _lock = match ProfileLock::acquire(&paths.data_dir, profile_lock::WAIT).await {

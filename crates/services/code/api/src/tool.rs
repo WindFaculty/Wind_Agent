@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     CodegraphFlowParams, CodegraphFlowResult, CodegraphImpactParams, CodegraphImpactResult,
     CodegraphInspectParams, CodegraphInspectResult, CodegraphNeighborsParams,
@@ -11,6 +13,7 @@ use crate::{
     GraphEdgeStatus, GraphNodeRef,
 };
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum CodeGraphRequest {
     Search(CodegraphSearchParams),
     Inspect(CodegraphInspectParams),
@@ -26,7 +29,7 @@ pub enum CodeGraphRequest {
 }
 
 /// One function from which calls lead to the target.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntryPoint {
     pub node: GraphNodeRef,
     /// RPC channels it handles; empty when it is no RPC handler but nothing in
@@ -42,7 +45,7 @@ pub struct EntryPoint {
 }
 
 /// How every call written with one function's name was settled, tests included.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NamedCalls {
     pub name: String,
     /// By the type checker.
@@ -56,6 +59,7 @@ pub struct NamedCalls {
 }
 
 /// The result matching the request variant.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum CodeGraphReply {
     Search(CodegraphSearchResult),
     Inspect(Box<CodegraphInspectResult>),
@@ -73,13 +77,14 @@ pub enum CodeGraphReply {
     EntryPoints(Vec<EntryPoint>),
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CodeGraphAnswer {
     pub reply: CodeGraphReply,
     /// Type information lags behind the sources.
     pub semantic_stale: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CodeGraphError {
     /// No index (yet): the message says why.
     Unavailable(String),

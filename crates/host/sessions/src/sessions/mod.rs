@@ -80,8 +80,7 @@ pub struct Sessions {
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
     pub browser: Arc<windagent_browser::BrowserManager>,
-    pub lsp: Arc<crate::lsp::LspManager>,
-    pub codegraph: windagent_code::codegraph::CodegraphService,
+    pub code: Arc<crate::code::Code>,
     pub checkpoints: Arc<windagent_checkpoint::CheckpointManager>,
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).

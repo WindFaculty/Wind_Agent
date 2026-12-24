@@ -13,7 +13,10 @@ use lsp_types::{Diagnostic, InitializeResult, PositionEncodingKind, WorkspaceEdi
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
-use windagent_code_api::{LspInstallResult, LspLanguage, LspServerState, LspSettings};
+use windagent_code_api::{
+    InstallError, InstallErrorCode, LspInstallResult, LspLanguage, LspRequest, LspServerState,
+    LspSettings,
+};
 use windagent_platform::supervisor::{LongLivedSpec, ProcessKey, ProcessSupervisor, RestartPolicy};
 use windagent_types::WorkspaceId;
 
@@ -22,8 +25,7 @@ use client::Rpc;
 use discover::{Launch, installed_launch, language_name, path_launch, server_id};
 use uri::{file_uri, language_id, normalize_uri};
 
-pub use install::{InstallError, InstallErrorCode};
-pub use uri::{LspRequest, uri_path};
+pub use uri::uri_path;
 
 /// The rust-analyzer the user has, found the way the language server is.
 pub(crate) async fn rust_analyzer(
@@ -237,6 +239,9 @@ pub struct LspManager {
     supervisor: Arc<ProcessSupervisor>,
     settings: RwLock<LspSettings>,
     slots: Mutex<HashMap<Key, Slot>>,
+    /// How often each workspace was closed: a request that began before a close
+    /// starts no server after it.
+    closes: std::sync::Mutex<HashMap<WorkspaceId, u64>>,
     events: mpsc::UnboundedSender<CodeEvent>,
     install_lock: Mutex<()>,
     test_launch: std::sync::OnceLock<TestLaunch>,
@@ -261,6 +266,7 @@ impl LspManager {
             supervisor,
             settings: RwLock::new(settings),
             slots: Mutex::new(HashMap::new()),
+            closes: std::sync::Mutex::default(),
             events,
             install_lock: Mutex::new(()),
             test_launch: std::sync::OnceLock::new(),
@@ -362,15 +368,19 @@ impl LspManager {
         language: LspLanguage,
     ) -> Result<(Key, Arc<Server>), String> {
         let key = (workspace.id.clone(), language);
+        let closes = self.closes_of(&workspace.id);
         {
             let mut slots = self.slots.lock().await;
-            if let Some(server) = self.existing(&mut slots, &key, workspace)? {
+            if let Some(server) = self.existing(&mut slots, &key)? {
                 return Ok((key, server));
             }
         }
         let discovered = self.discover(Some(workspace), language).await;
         let mut slots = self.slots.lock().await;
-        if let Some(server) = self.existing(&mut slots, &key, workspace)? {
+        if self.closes_of(&workspace.id) != closes {
+            return Err("Workspace is closed".into());
+        }
+        if let Some(server) = self.existing(&mut slots, &key)? {
             return Ok((key, server));
         }
         let launch = match discovered {
@@ -465,15 +475,7 @@ impl LspManager {
         });
         // Initialization outlives a timed-out diagnostics snapshot. Future
         // callers wait for the same initialization instead of sending it twice.
-        let Some(workspace) = self.host.workspace(&key.0) else {
-            self.fail(
-                &mut slots,
-                &key,
-                Some(&server.launch),
-                "Workspace is closed".into(),
-            );
-            return Err("Workspace is closed".into());
-        };
+        let workspace = workspace.clone();
         let initialization = Arc::clone(&server);
         let mut state = Arc::clone(&server.state).lock_owned().await;
         let weak_manager = self.weak.clone();
@@ -525,7 +527,6 @@ impl LspManager {
         &self,
         slots: &mut HashMap<Key, Slot>,
         key: &Key,
-        workspace: &WorkspaceRef,
     ) -> Result<Option<Arc<Server>>, String> {
         let settings = self.config();
         if !settings.enabled {
@@ -533,13 +534,6 @@ impl LspManager {
         }
         if settings.max_servers.get() == 0 {
             return Err("LSP server limit is zero. Increase max_servers in Settings.".into());
-        }
-        if self
-            .host
-            .workspace(&key.0)
-            .is_none_or(|open| open.opening != workspace.opening)
-        {
-            return Err("Workspace is closed".into());
         }
         if let Some(server) = slots.get(key).and_then(|slot| slot.active.clone())
             && server.rpc.closed.is_cancelled()
@@ -635,7 +629,21 @@ impl LspManager {
         }
     }
 
+    fn closes_of(&self, id: &WorkspaceId) -> u64 {
+        let closes = self
+            .closes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        closes.get(id).copied().unwrap_or(0)
+    }
+
     pub async fn close_workspace(&self, id: &WorkspaceId) {
+        *self
+            .closes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(id.clone())
+            .or_default() += 1;
         self.stop_matching(&mut *self.slots.lock().await, |key| &key.0 == id)
             .await;
     }
@@ -649,7 +657,20 @@ impl LspManager {
         self.stop_matching(&mut slots, |_| true).await;
     }
 
-    pub async fn install(&self, language: LspLanguage) -> Result<LspInstallResult, InstallError> {
+    /// Whether a server runs or is being installed.
+    pub fn busy(&self) -> bool {
+        self.install_lock.try_lock().is_err()
+            || self.slots.try_lock().map_or(true, |slots| {
+                slots.values().any(|slot| slot.active.is_some())
+            })
+    }
+
+    /// Reports to `workspaces` while it downloads.
+    pub async fn install(
+        &self,
+        language: LspLanguage,
+        workspaces: &[WorkspaceId],
+    ) -> Result<LspInstallResult, InstallError> {
         let _install = self.install_lock.lock().await;
         let found = self.discover(None, language).await;
         let mut downloaded = false;
@@ -661,7 +682,7 @@ impl LspManager {
             }
             let entry = install::catalog(language)
                 .ok_or_else(|| InstallError::new(InstallErrorCode::NotFound, missing(language)))?;
-            self.install_status(language, LspServerState::Starting, None, None)
+            self.install_status(workspaces, language, LspServerState::Starting, None, None)
                 .await;
             let profile = self.host.profile_root();
             install::install(&profile, entry, &self.host).await?;
@@ -684,8 +705,14 @@ impl LspManager {
                 } else {
                     LspServerState::Failed
                 };
-                self.install_status(language, state, None, Some(error.message.clone()))
-                    .await;
+                self.install_status(
+                    workspaces,
+                    language,
+                    state,
+                    None,
+                    Some(error.message.clone()),
+                )
+                .await;
                 return Err(error);
             }
         };
@@ -698,8 +725,14 @@ impl LspManager {
                 }
             }
         }
-        self.install_status(language, LspServerState::Stopped, Some(&launch), None)
-            .await;
+        self.install_status(
+            workspaces,
+            language,
+            LspServerState::Stopped,
+            Some(&launch),
+            None,
+        )
+        .await;
         Ok(LspInstallResult {
             language,
             path: launch.path.to_string_lossy().into_owned(),
@@ -711,6 +744,7 @@ impl LspManager {
 
     async fn install_status(
         &self,
+        workspaces: &[WorkspaceId],
         language: LspLanguage,
         state: LspServerState,
         launch: Option<&Launch>,
@@ -719,8 +753,8 @@ impl LspManager {
         // Installation is profile-wide. Only send workspace notifications
         // where there is no active server to report its own running state.
         let slots = self.slots.lock().await;
-        for workspace in self.host.workspaces() {
-            let key = (workspace.id, language);
+        for workspace in workspaces {
+            let key = (workspace.clone(), language);
             if slots.get(&key).is_none_or(|slot| slot.active.is_none()) {
                 self.emit(&key, state, launch, None, error.clone());
             }
@@ -789,7 +823,7 @@ impl LspManager {
             if let Some((path, text)) = request.document {
                 server.sync_document(&mut state, &path, text).await?;
             }
-            let result = server.rpc.request(request.method, request.params).await;
+            let result = server.rpc.request(&request.method, request.params).await;
             state.used = Instant::now();
             let result = result?;
             if request.method == "textDocument/rename" && !result.is_null() {

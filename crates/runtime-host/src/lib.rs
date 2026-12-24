@@ -24,12 +24,13 @@ pub use windagent_host_core::{boot, conversation, git_sessions, recovery, settin
 pub use windagent_host_machines::{guest_io, maintenance, vm};
 pub use windagent_host_orchestration::{desktop, orchestration, runs};
 pub use windagent_host_schedules::{look_around, scheduler};
-pub use windagent_host_sessions::{browser, changeset, files, lsp, sessions, subagents, workspace};
+pub use windagent_host_sessions::{
+    browser, changeset, code, files, sessions, subagents, workspace,
+};
 pub use windagent_host_v4 as v4;
 pub use windagent_platform::supervisor;
 
 /// What the domains and services ask of the host.
 pub mod ports {
     pub use windagent_host_base::ports::scm;
-    pub use windagent_host_sessions::ports::code;
 }
