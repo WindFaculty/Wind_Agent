@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ports::vm::folder;
 use serde_json::Value;
 use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
@@ -23,8 +24,8 @@ use super::{
 };
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::vm::service::{VmOperationError, protocol_preset, protocol_state};
 use windagent_store::index::IndexReader;
+use windagent_vm_service::service::{VmOperationError, protocol_preset, protocol_state};
 
 pub(crate) fn register(router: &mut Router) {
     router.register(VM_STATUS, "vm", |ctx, params| Box::pin(status(ctx, params)));
@@ -135,7 +136,7 @@ async fn shared_vm_status_result(
         root: true,
         processors: status.processors,
         memory_mib: status.memory_mib,
-        memory_capacity_mib: Some(crate::vm::agent::agent_memory_capacity_mib(
+        memory_capacity_mib: Some(windagent_vm_service::shared::agent_memory_capacity_mib(
             status.memory_mib,
         )),
         gui: gui_enabled,
@@ -774,7 +775,7 @@ async fn import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .ok_or(ErrorCode::NotFound)?;
     let report = state
         .vm
-        .import_from_work(params.session_id.as_str(), &ws.workspace)
+        .import_from_work(params.session_id.as_str(), &folder(&ws.workspace))
         .await
         .map_err(|e| import_failed(&state.log, params.session_id.as_str(), &e))?;
     for (path, reason) in report.reasons {
@@ -815,7 +816,7 @@ async fn resolve_conflict(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         .vm
         .resolve_conflict(
             params.session_id.as_str(),
-            &ws.workspace,
+            &folder(&ws.workspace),
             &params.path,
             keep_guest,
         )

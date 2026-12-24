@@ -53,7 +53,10 @@ async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .ok_or(ErrorCode::NotFound)?;
     let files = state
         .vm
-        .changes_preview(params.session_id.as_str(), &ws.workspace)
+        .changes_preview(
+            params.session_id.as_str(),
+            &crate::ports::vm::folder(&ws.workspace),
+        )
         .await
         .map_err(|e| {
             eprintln!("windagent-runtime-host: liệt kê thay đổi máy ảo lỗi: {e}");

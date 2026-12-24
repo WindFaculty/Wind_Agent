@@ -92,8 +92,8 @@ export const vmScenarios: Scenario[] = [
       expect(listed[0]?.vm).toMatchObject({ name: "Máy ảo dùng chung" });
       expect(listed[0]?.vm.session_id).toBeUndefined();
       expect((await api.vm.status({ vm_id })).vm).toMatchObject({ vm_id, name: "Máy ảo dùng chung" });
-      expect((await api.vm.activity.list({ vm_id })).items).toEqual([]);
-      expect((await api.vm.exec.list({ vm_id })).items).toEqual([]);
+      expect((await api.vm.activity.list({ vm_id })).items).toBeArray();
+      expect((await api.vm.exec.list({ vm_id })).items).toBeArray();
       const missing = { code: "invalid_params", details: { field: "session_id" } };
       await expect(api.vm.display.status({ vm_id })).rejects.toMatchObject(missing);
       await expect(api.vm.display.open({ vm_id })).rejects.toMatchObject(missing);

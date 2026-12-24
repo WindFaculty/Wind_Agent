@@ -22,6 +22,8 @@ use windagent_types::{SafeU64, ToolCallId, TurnId};
 
 use crate::models::Models;
 
+pub(crate) mod company;
+
 pub(crate) fn install(session: &Session, state: &Arc<Models>) {
     install_with_mode(session, state, None);
 }

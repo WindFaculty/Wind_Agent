@@ -69,7 +69,7 @@ use crate::tool_api::session::ApproveOutcome;
 use permission::PermissionBroker;
 
 /// Persists a remembered MCP approval on the host (SEC-G5-004).
-pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
+pub type McpApprovalSink = Arc<dyn Fn(windagent_extension_api::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
 use crate::tool_api::{Tool, ToolProfile, ToolRegistry};
@@ -348,6 +348,8 @@ pub struct Session {
     /// Hàng đợi chỉ dẫn giữa lượt (G6 V6-B): chờ được đọc trước lần gọi model
     /// kế tiếp.
     steers: Mutex<SteerQueue>,
+    /// Lượt sẽ dừng ở đầu bước kế tiếp, xem [`Session::pause_turn`].
+    pausing: Mutex<Option<TurnId>>,
     /// Set when the host stops the turn because the app is closing: the turn
     /// then ends `interrupted` (resumable) instead of `cancelled`.
     shutting_down: AtomicBool,
@@ -523,6 +525,7 @@ impl Session {
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
+            pausing: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
             read_only: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
@@ -835,6 +838,7 @@ impl Session {
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
+            pausing: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
             read_only: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
@@ -2323,7 +2327,7 @@ impl Session {
     pub fn update_mcp_rules(
         &self,
         disabled_servers: HashSet<String>,
-        approved_tools: HashSet<windagent_policy::McpApprovalKey>,
+        approved_tools: HashSet<windagent_extension_api::McpApprovalKey>,
     ) -> Result<(), SessionError> {
         let mut rules = self.lock(&self.rules)?;
         rules.disabled_mcp_servers = disabled_servers;
@@ -2335,7 +2339,7 @@ impl Session {
     /// and hands it to the host's persistent store, when one is wired.
     pub fn remember_mcp_approval(
         &self,
-        key: windagent_policy::McpApprovalKey,
+        key: windagent_extension_api::McpApprovalKey,
     ) -> Result<(), SessionError> {
         self.lock(&self.rules)?
             .approved_mcp_tools
@@ -3549,6 +3553,23 @@ impl Session {
         }
         queue.items.push((turn_id.clone(), content));
         Ok(true)
+    }
+
+    /// Xin lượt dừng sau bước đang làm, hoặc rút lời xin đó (`on = false`).
+    /// Lượt dừng vì lời xin này kết thúc `Completed` với lý do
+    /// [`crate::STOP_REASON_PAUSED`].
+    pub fn pause_turn(&self, turn_id: &TurnId, on: bool) -> Result<(), SessionError> {
+        let mut pausing = self.lock(&self.pausing)?;
+        if on {
+            *pausing = Some(turn_id.clone());
+        } else if pausing.as_ref() == Some(turn_id) {
+            *pausing = None;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_pausing(&self, turn_id: &TurnId) -> Result<bool, SessionError> {
+        Ok(self.lock(&self.pausing)?.as_ref() == Some(turn_id))
     }
 
     /// Gọi khi model vừa trả lời xong mà không gọi công cụ. Còn chỉ dẫn chờ

@@ -166,7 +166,7 @@ async fn wait_event(
     #[cfg(not(debug_assertions))]
     let debug_timeout = std::future::pending::<()>();
     tokio::pin!(debug_timeout);
-    let pause_wait = executor.pause_notify.notified();
+    let pause_wait = executor.pause_wanted();
     tokio::pin!(pause_wait);
     tokio::select! {
         biased;

@@ -46,12 +46,14 @@ export interface PlanRecord {
 }
 
 type Workers = OrchestrationWorkerState;
-const BUSY: ReadonlySet<Workers> = new Set(["starting", "running"]);
+const PAUSABLE: ReadonlySet<Workers> = new Set(["starting", "running"]);
+const BUSY: ReadonlySet<Workers> = new Set([...PAUSABLE, "pausing"]);
 const OPEN: ReadonlySet<Workers> = new Set([
   "queued",
   "starting",
   "running",
   "waiting_user",
+  "pausing",
   "paused",
 ]);
 const RESTARTABLE: ReadonlySet<Workers> = new Set(["failed", "stopped", "abandoned"]);
@@ -202,7 +204,8 @@ export class Orchestration {
   interruptAll(): void {
     for (const record of this.store.plans.values()) {
       for (const worker of this.workers(record)) {
-        if (BUSY.has(worker.state)) {
+        if (worker.state === "pausing") this.park(record, worker);
+        else if (BUSY.has(worker.state)) {
           worker.state = "uncertain";
           worker.activity = "Không rõ kết quả sau khi host khởi động lại";
         }
@@ -346,7 +349,18 @@ export class Orchestration {
     });
   }
 
+  /** The step a pausing worker was in is over. */
+  private park(record: PlanRecord, worker: OrchestrationWorker): void {
+    worker.state = "paused";
+    worker.activity = "Tạm dừng theo yêu cầu của bạn";
+    this.log(record, worker.worker_id, "Đã tạm dừng");
+  }
+
   private advance(record: PlanRecord, worker: OrchestrationWorker): void {
+    if (worker.state === "pausing") {
+      this.park(record, worker);
+      return;
+    }
     if (worker.state === "starting") {
       worker.state = "running";
       worker.progress ??= 0;
@@ -484,16 +498,19 @@ export const orchestrationHandlers = {
   },
   "orchestration.worker.pause": ({ worker_id }, { host }) => {
     const { record, worker } = host.orchestration.worker(worker_id);
-    requireState(worker, BUSY);
-    worker.state = "paused";
-    worker.activity = "Tạm dừng theo yêu cầu của bạn";
+    if (worker.runner !== "internal") {
+      fail("invalid_state", "Chỉ worker nội bộ mới tạm dừng được.", { state: worker.state });
+    }
+    requireState(worker, PAUSABLE);
+    worker.state = "pausing";
+    worker.activity = "Đang dừng sau bước đang làm";
     host.orchestration.log(record, worker_id, "Bạn tạm dừng");
     host.orchestration.commit(record);
     return worker;
   },
   "orchestration.worker.resume": ({ worker_id }, { host }) => {
     const { record, worker } = host.orchestration.worker(worker_id);
-    requireState(worker, new Set(["paused"]));
+    requireState(worker, new Set(["pausing", "paused"]));
     worker.state = "running";
     worker.activity = "Tiếp tục công việc";
     host.orchestration.log(record, worker_id, "Bạn cho tiếp tục");

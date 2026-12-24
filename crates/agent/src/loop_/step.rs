@@ -116,6 +116,9 @@ where
             .persist_user_message(new_item_id(), turn_id, content)
             .await?;
     }
+    if session.is_pausing(turn_id)? {
+        return Ok(TurnStep::Finish(LoopEnd::Paused));
+    }
     session.remind_draft(turn_id, state.step).await?;
     // Brief I graceful cap: the last allowed step goes out without
     // tools and completes with the model's text instead of failing.

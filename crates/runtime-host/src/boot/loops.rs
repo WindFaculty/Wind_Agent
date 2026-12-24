@@ -21,7 +21,7 @@ pub(super) async fn forward<E: Event>(events: Events, mut updates: mpsc::Unbound
 
 /// Lists the machines nobody owns, once. Removing them needs the user.
 pub(super) async fn report_orphan_machines(state: Arc<HostState>) {
-    let live = crate::vm::service::live_session_ids(&state).await;
+    let live = state.live_session_ids().await;
     state.vm.sweep_orphans_dry_run(&live).await;
 }
 
@@ -90,7 +90,8 @@ pub(super) async fn tick(state: Arc<HostState>) {
 /// 20% of the disk is free. Never starts the machine (Q-G7-18).
 pub(super) async fn clean_agent_machine(state: Arc<HostState>) {
     let clock = crate::base::clock::SystemClock::new();
-    let mut interval = tokio::time::interval(crate::vm::agent::AGENT_VM_CLEANUP_INTERVAL);
+    let mut interval =
+        tokio::time::interval(windagent_vm_service::shared::AGENT_VM_CLEANUP_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Bỏ nhịp đầu ngay lúc khởi động để tránh ảnh hưởng tốc độ mở app/test.
     interval.tick().await;
@@ -99,7 +100,7 @@ pub(super) async fn clean_agent_machine(state: Arc<HostState>) {
             () = state.shutdown.cancelled() => break,
             _ = interval.tick() => {
                 if let Err(error) =
-                    crate::vm::agent::run_host_cleanup_pass(&state, &clock).await
+                    crate::vm::cleanup::run_host_cleanup_pass(&state, crate::base::clock::Clock::wall_ms(&clock)).await
                 {
                     state.log.log(
                         "agent_vm_cleanup_failed",

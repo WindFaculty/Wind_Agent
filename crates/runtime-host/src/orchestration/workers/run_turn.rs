@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use windagent_agent::{SessionError, TurnOutcome};
+use windagent_agent::{STOP_REASON_PAUSED, SessionError, TurnOutcome};
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun};
 use windagent_session_api::{ContentBlock, TurnState};
 use windagent_types::{SessionId, TurnId};
@@ -169,6 +169,8 @@ pub(super) async fn run_turn(
         })
     } else if turn_completed && actor.session.worker_waiting() {
         Some(WaitingKind::Answer)
+    } else if matches!(outcome, Ok(turn) if turn.stop_reason == STOP_REASON_PAUSED) {
+        return continue_after_pause(state, run, &actor, &dispatch).await;
     } else if turn_completed
         && state
             .orchestration_workers
@@ -183,6 +185,25 @@ pub(super) async fn run_turn(
     };
     run.waiting = Some(kind);
     Ok(WorkerStep::WaitReady)
+}
+
+/// The pause was withdrawn after it had already stopped the turn: the worker
+/// goes on in a new one.
+async fn continue_after_pause(
+    state: &Arc<Orchestrator>,
+    run: &mut WorkerRun,
+    actor: &Arc<SessionActor>,
+    dispatch: &OrchDispatch,
+) -> Result<WorkerStep, String> {
+    let task = require(&run.task, "task")?;
+    let prompt = super::worker_resume_prompt(&task.id, &dispatch.id, &task.spec);
+    actor.session.reset_worker_turn_flags();
+    let turn = start(state, run, actor, prompt)
+        .await
+        .map_err(|error| format!("worker prompt after pause failed: {error}"))?;
+    actor.index_now().await;
+    run.turn = Some(turn);
+    Ok(WorkerStep::RunTurn)
 }
 
 /// How long a cancelled turn may take to end.
@@ -212,42 +233,45 @@ async fn lock_shared_workspace(
     // entering a waiting phase and re-acquires it here (waiting for the
     // coordinator turn to finish) while keeping the exclusive holder and
     // slot for the whole lifetime.
-    match acquire_shared_write_lock(executor, &workspace_actor, deadline).await {
-        SharedLockOutcome::Acquired(guard) => {
-            executor.set_write_guard(guard);
-            if !executor.has_exclusive_holder()
-                && workspace_actor.exclusive_holder_owner().is_none()
-            {
-                let holder =
-                    workspace_actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id));
-                executor.set_exclusive_holder(holder);
+    loop {
+        match acquire_shared_write_lock(executor, &workspace_actor, deadline).await {
+            SharedLockOutcome::Acquired(guard) => {
+                executor.set_write_guard(guard);
+                if !executor.has_exclusive_holder()
+                    && workspace_actor.exclusive_holder_owner().is_none()
+                {
+                    let holder =
+                        workspace_actor.acquire_exclusive_holder(format!("worker:{}", dispatch.id));
+                    executor.set_exclusive_holder(holder);
+                }
+                return Ok(LockTurn::Proceed);
             }
-        }
-        SharedLockOutcome::Stopped => {
-            stop_worker_between_turns(
-                state,
-                executor,
-                cleanup,
-                session_id,
-                &orch_run.id,
-                dispatch,
-                Some(turn),
-                "stopped by coordinator while waiting for workspace lock",
-            )
-            .await;
-            return Ok(LockTurn::Finish);
-        }
-        SharedLockOutcome::Paused => {
-            if try_pause_worker_now(state, executor, cleanup, session_id, dispatch).await {
+            SharedLockOutcome::Stopped => {
+                stop_worker_between_turns(
+                    state,
+                    executor,
+                    cleanup,
+                    session_id,
+                    &orch_run.id,
+                    dispatch,
+                    Some(turn),
+                    "stopped by coordinator while waiting for workspace lock",
+                )
+                .await;
                 return Ok(LockTurn::Finish);
             }
-        }
-        SharedLockOutcome::TimedOut => {
-            run.forced_failure = Some(limits::WorkerFailure::Timeout(run.cap_timeout_secs));
-            return Ok(LockTurn::Exit);
+            // A pause that was withdrawn meanwhile: wait for the lock again.
+            SharedLockOutcome::Paused => {
+                if try_pause_worker_now(state, executor, cleanup, session_id, dispatch).await {
+                    return Ok(LockTurn::Finish);
+                }
+            }
+            SharedLockOutcome::TimedOut => {
+                run.forced_failure = Some(limits::WorkerFailure::Timeout(run.cap_timeout_secs));
+                return Ok(LockTurn::Exit);
+            }
         }
     }
-    Ok(LockTurn::Proceed)
 }
 
 async fn execute_turn(
@@ -293,6 +317,10 @@ async fn execute_turn(
                 }
             }
             result = &mut drive => result.map_err(|error| error.to_string()),
+            never = executor.follow_pause(|on| {
+                let told = actor.session.pause_turn(turn, on);
+                std::future::ready(told.map_err(|error| error.to_string()))
+            }) => match never {},
         }
     };
     TurnRun {

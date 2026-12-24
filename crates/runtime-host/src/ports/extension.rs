@@ -6,10 +6,12 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
-use windagent_extension::{ExtensionAudit, ExtensionHost, SkillSettingChange};
+use windagent_extension::{ExtensionAudit, ExtensionHost, McpServersChange, SkillSettingChange};
 use windagent_extension_api::{
-    SkillSource, SkillStateEntry, SkillsChangedNotification, SkillsSettings,
+    HooksSettings, McpServerConfig, SkillSource, SkillStateEntry, SkillsChangedNotification,
+    SkillsSettings,
 };
+use windagent_setting_api::HostSettings;
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
@@ -53,15 +55,7 @@ impl ExtensionHost for ExtensionPort {
         let Some(state) = self.sessions() else {
             return Vec::new();
         };
-        let mut roots: Vec<PathBuf> = state
-            .workspaces
-            .read()
-            .map(|map| {
-                map.values()
-                    .map(|actor| actor.workspace.display_root().to_path_buf())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut roots = open_roots(&state);
         for record in state.records() {
             let path = PathBuf::from(record.root);
             if !roots.contains(&path) {
@@ -94,11 +88,7 @@ impl ExtensionHost for ExtensionPort {
                         workspace_id,
                         enabled,
                     );
-                    crate::base::settings::save_settings(&state.profile_root, &settings)
-                        .map_err(|_| ErrorCode::Internal)?;
-                    if let Ok(mut slot) = state.settings.write() {
-                        *slot = settings.clone();
-                    }
+                    save(state, settings.clone())?;
                 }
                 SkillSettingChange::RemoveProfile { name } => {
                     if let Some(skills_settings) = settings.skills.as_mut() {
@@ -107,11 +97,7 @@ impl ExtensionHost for ExtensionPort {
                             !(entry.name == name && entry.source == SkillSource::Profile)
                         });
                         if skills_settings.states.len() != before {
-                            crate::base::settings::save_settings(&state.profile_root, &settings)
-                                .map_err(|_| ErrorCode::Internal)?;
-                            if let Ok(mut slot) = state.settings.write() {
-                                *slot = settings.clone();
-                            }
+                            save(state, settings.clone())?;
                         }
                     }
                 }
@@ -152,6 +138,71 @@ impl ExtensionHost for ExtensionPort {
         })
     }
 
+    fn open_workspace_roots(&self) -> Vec<PathBuf> {
+        self.sessions()
+            .map(|state| open_roots(&state))
+            .unwrap_or_default()
+    }
+
+    fn hooks_settings(&self) -> Option<HooksSettings> {
+        self.sessions()?.settings_snapshot().hooks
+    }
+
+    fn switch_hook(&self, key: String, enabled: bool) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        Box::pin(async move {
+            let state = self.require()?;
+            let _guard = state.settings_lock.lock().await;
+            let mut settings = state.settings_snapshot();
+            let hooks = settings.hooks.get_or_insert_with(Default::default);
+            hooks.disabled.retain(|entry| entry != &key);
+            if !enabled {
+                hooks.disabled.push(key);
+            }
+            save(&state, settings)
+        })
+    }
+
+    fn mcp_servers(&self) -> Vec<McpServerConfig> {
+        self.sessions()
+            .and_then(|state| state.settings_snapshot().mcp_servers)
+            .unwrap_or_default()
+    }
+
+    fn change_mcp_servers(&self, change: McpServersChange) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        Box::pin(async move {
+            let state = self.require()?;
+            let _guard = state.settings_lock.lock().await;
+            let mut settings = state.settings_snapshot();
+            let servers = settings.mcp_servers.get_or_insert_with(Vec::new);
+            match change {
+                McpServersChange::Remove(id) => servers.retain(|server| server.id != id),
+                McpServersChange::Put(changed) => {
+                    for server in changed {
+                        match servers.iter_mut().find(|known| known.id == server.id) {
+                            Some(known) => *known = server,
+                            None => servers.push(server),
+                        }
+                    }
+                    crate::settings_check::validate_settings(&settings)
+                        .map_err(|_| ErrorCode::InvalidParams)?;
+                }
+            }
+            let servers = settings.mcp_servers.clone().unwrap_or_default();
+            save(&state, settings)?;
+            state.extension.mcp().sync_configs(&servers).await;
+            state.refresh_sessions_mcp().await;
+            Ok(())
+        })
+    }
+
+    fn refresh_mcp_sessions(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            if let Some(state) = self.sessions() {
+                state.refresh_sessions_mcp().await;
+            }
+        })
+    }
+
     fn audit(&self, kind: ExtensionAudit, data: Value) {
         let Some(state) = self.sessions() else {
             return;
@@ -182,6 +233,28 @@ impl ExtensionHost for ExtensionPort {
             .has_passing_eval_run(employee_id, version)
             .map_err(|_| ErrorCode::Internal)
     }
+}
+
+fn open_roots(state: &Sessions) -> Vec<PathBuf> {
+    state
+        .workspaces
+        .read()
+        .map(|map| {
+            map.values()
+                .map(|actor| actor.workspace.display_root().to_path_buf())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Writes the settings and puts them in force. The caller holds the lock.
+fn save(state: &Sessions, settings: HostSettings) -> Result<(), ErrorCode> {
+    crate::base::settings::save_settings(&state.profile_root, &settings)
+        .map_err(|_| ErrorCode::Internal)?;
+    if let Ok(mut slot) = state.settings.write() {
+        *slot = settings;
+    }
+    Ok(())
 }
 
 fn upsert_skill_state(

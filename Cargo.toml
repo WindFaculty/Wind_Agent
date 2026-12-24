@@ -9,6 +9,9 @@ members = [
     "crates/domains/company/api",
     "crates/domains/extension/api",
     "crates/domains/extension/core",
+    "crates/domains/extension/skill",
+    "crates/domains/policy/core",
+    "crates/foundation/net",
     "crates/domains/memory/api",
     "crates/domains/memory/core",
     "crates/domains/note/core",
@@ -42,7 +45,6 @@ members = [
     "crates/guestd",
     "crates/services/vm/guestd-proto",
     "crates/foundation/platform",
-    "crates/policy",
     "crates/protocol",
     "crates/runtime-host",
     "crates/services/code/api",
@@ -130,12 +132,14 @@ windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
 windagent-platform = { path = "crates/foundation/platform" }
 windagent-gateway = { path = "crates/gateway" }
-windagent-policy = { path = "crates/policy" }
+windagent-net = { path = "crates/foundation/net" }
+windagent-policy = { path = "crates/domains/policy/core" }
 windagent-preview = { path = "crates/edge/preview" }
 windagent-protocol = { path = "crates/protocol" }
 windagent-text = { path = "crates/foundation/text" }
 windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
+windagent-skill = { path = "crates/domains/extension/skill" }
 windagent-scm = { path = "crates/domains/scm/core" }
 windagent-store = { path = "crates/store" }
 windagent-testkit = { path = "crates/foundation/testkit" }

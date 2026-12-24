@@ -17,9 +17,9 @@ use super::company::{
     validate_connector_account, validate_connector_refs, validate_employee, validated_department,
 };
 use super::{Scheduler, SchedulerError};
-use crate::hooks::sha256_hex;
 use crate::work::catalog::CatalogInstallRows;
 use crate::work::schedules::ScheduleRow;
+use windagent_text::sha256_hex;
 
 const TEAM_FILE: &str = "TEAM.json";
 const DEPARTMENTS_FILE: &str = "departments.json";

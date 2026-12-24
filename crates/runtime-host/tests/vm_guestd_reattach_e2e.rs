@@ -159,8 +159,7 @@ async fn child(base: PathBuf) {
     // In id sớm để tiến trình cha dọn VM kể cả khi con lỗi giữa chừng.
     println!("{SID_PREFIX}{sid}");
     state
-        .vm
-        .attach_session(&state, &actor, Some(&session_vm()), &ModelRef::auto())
+        .attach_own_machine(&actor, Some(&session_vm()), &ModelRef::auto())
         .await
         .expect("attach_session VM");
     let vm = actor.session.vm_exec().expect("vm_exec");
@@ -307,8 +306,7 @@ async fn vm_guestd_gan_lai_sau_khi_host_khoi_dong_lai() {
     eprintln!("[cha] đã nạp lại phiên");
     let started = Instant::now();
     state
-        .vm
-        .attach_session(&state, &actor, Some(&session_vm()), &ModelRef::auto())
+        .attach_own_machine(&actor, Some(&session_vm()), &ModelRef::auto())
         .await
         .expect("gắn lại VM");
     eprintln!("gắn lại VM sau {:?}", started.elapsed());

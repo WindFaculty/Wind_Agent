@@ -1,7 +1,7 @@
 //! Agent-side skill view: re-exports the extension domain's skill library and
 //! keeps the agent-only file access helpers used by `activate_skill`.
 
-pub use windagent_extension::skills::*;
+pub use windagent_skill::*;
 
 use std::collections::HashSet;
 use std::fs;

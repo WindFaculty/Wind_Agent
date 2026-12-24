@@ -1121,7 +1121,7 @@ mod tests {
     fn machine_stops_from_inside_the_host_are_remembered() {
         let tmp = tempfile::tempdir().expect("temp");
         let root = windagent_vm::VmRoot::new(tmp.path().join("vm-data"));
-        let service = crate::vm::service::VmService::new(root.clone());
+        let service = windagent_vm_service::service::VmService::new(root.clone());
         service.note_intentional_stop("s1");
         assert!(!service.take_intentional_stop("other"));
         assert!(service.take_intentional_stop("s1"));
@@ -1129,7 +1129,7 @@ mod tests {
         service.note_intentional_stop("s2");
         service.clear_intentional_stop("s2");
         assert!(!service.take_intentional_stop("s2"));
-        let agent = crate::vm::agent::AgentVmService::new(root);
+        let agent = windagent_vm_service::shared::AgentVmService::new(root);
         agent.note_intentional_stop("shared");
         assert!(agent.take_intentional_stop("shared"));
         assert!(!agent.take_intentional_stop("shared"));

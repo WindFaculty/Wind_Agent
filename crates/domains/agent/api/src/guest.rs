@@ -21,6 +21,7 @@ pub const GUEST_RUNTIME_PROTOCOL_VERSION: u32 = 1;
 pub const METHOD_INITIALIZE: &str = "initialize";
 pub const METHOD_TURN_START: &str = "turn/start";
 pub const METHOD_TURN_CANCEL: &str = "turn/cancel";
+pub const METHOD_TURN_PAUSE: &str = "turn/pause";
 pub const METHOD_TURN_STEER: &str = "turn/steer";
 pub const METHOD_SESSION_SET_MODEL: &str = "session/set_model";
 pub const METHOD_SESSION_SET_MODE: &str = "session/set_mode";
@@ -166,6 +167,20 @@ pub struct GuestTurnCancelResult {
     pub turn_id: TurnId,
     pub state: TurnState,
 }
+
+/// Tham số phương thức `turn/pause`: dừng lượt sau bước đang làm, hoặc rút lời
+/// xin đó khi `on = false`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestTurnPauseParams {
+    pub turn_id: TurnId,
+    pub on: bool,
+}
+
+/// Kết quả phương thức `turn/pause`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestTurnPauseResult {}
 
 /// Tham số phương thức `turn/steer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -476,88 +491,6 @@ pub struct GuestChangesExportResult {
     pub entries: Vec<GuestChangeEntry>,
 }
 
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Mã hóa lát byte sang chuỗi base64 chuẩn RFC 4648 (có padding `=`).
-#[must_use]
-pub fn encode_base64(input: &[u8]) -> String {
-    if input.is_empty() {
-        return String::new();
-    }
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(BASE64_TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(BASE64_TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(BASE64_TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(BASE64_TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-/// Giải mã chuỗi base64 chuẩn RFC 4648 (từ chối ký tự lạ hoặc padding sai).
-pub fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
-    let bytes = input.as_bytes();
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !bytes.len().is_multiple_of(4) {
-        return Err("độ dài chuỗi base64 không chia hết cho 4");
-    }
-    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
-    let mut seen_pad = false;
-    for chunk in bytes.chunks_exact(4) {
-        if seen_pad {
-            return Err("dữ liệu xuất hiện sau padding base64");
-        }
-        let mut vals = [0u8; 4];
-        let mut pad = 0usize;
-        for (idx, &b) in chunk.iter().enumerate() {
-            if b == b'=' {
-                if idx < 2 {
-                    return Err("vị trí padding base64 không hợp lệ");
-                }
-                pad += 1;
-                vals[idx] = 0;
-            } else {
-                if pad > 0 {
-                    return Err("ký tự dữ liệu xuất hiện sau padding base64");
-                }
-                vals[idx] = match b {
-                    b'A'..=b'Z' => b - b'A',
-                    b'a'..=b'z' => b - b'a' + 26,
-                    b'0'..=b'9' => b - b'0' + 52,
-                    b'+' => 62,
-                    b'/' => 63,
-                    _ => return Err("ký tự base64 không hợp lệ"),
-                };
-            }
-        }
-        if pad > 0 {
-            seen_pad = true;
-        }
-        out.push((vals[0] << 2) | (vals[1] >> 4));
-        if pad < 2 {
-            out.push((vals[1] << 4) | (vals[2] >> 2));
-        }
-        if pad < 1 {
-            out.push((vals[2] << 6) | vals[3]);
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -644,17 +577,13 @@ mod tests {
             export_id: Some("exp-1".to_string()),
             rel: "src/lib.rs".to_string(),
             chunk_index: SafeU64::new(0),
-            data_base64: encode_base64(b"hello world"),
+            data_base64: "aGVsbG8gd29ybGQ=".to_string(),
             eof: true,
         };
         let chunk_raw = serde_json::to_string(&chunk).expect("serialize chunk");
         let chunk_back: GuestChangeChunk =
             serde_json::from_str(&chunk_raw).expect("deserialize chunk");
         assert_eq!(chunk_back, chunk);
-        assert_eq!(
-            decode_base64(&chunk_back.data_base64).expect("decode"),
-            b"hello world"
-        );
 
         let result = GuestChangesExportResult {
             export_id: Some("exp-1".to_string()),
@@ -681,28 +610,5 @@ mod tests {
         let res_back: GuestChangesExportResult =
             serde_json::from_str(&res_raw).expect("deserialize result");
         assert_eq!(res_back, result);
-
-        // Kiểm tra biên base64 (0, 1, 2, 3, 256 byte) và chuỗi lỗi.
-        for sample in [
-            &b""[..],
-            &b"f"[..],
-            &b"fo"[..],
-            &b"foo"[..],
-            &b"foob"[..],
-            &b"fooba"[..],
-            &b"foobar"[..],
-        ] {
-            let b64 = encode_base64(sample);
-            assert_eq!(decode_base64(&b64).expect("valid"), sample);
-        }
-        let all_bytes: Vec<u8> = (0u8..=255).collect();
-        assert_eq!(
-            decode_base64(&encode_base64(&all_bytes)).expect("all bytes"),
-            all_bytes
-        );
-        assert!(decode_base64("abc").is_err());
-        assert!(decode_base64("Zm9v!").is_err());
-        assert!(decode_base64("Zg=a").is_err());
-        assert!(decode_base64("====").is_err());
     }
 }

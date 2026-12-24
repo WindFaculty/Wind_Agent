@@ -28,9 +28,10 @@ use windagent_agent_api::guest::{
     GuestInitializeResult, GuestNoticeLevel, GuestPingResult, GuestSessionSetGuiParams,
     GuestSessionSetGuiResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
     GuestSessionSetModelParams, GuestSessionSetModelResult, GuestShutdownResult,
-    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_ACTIVITY,
-    NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnPauseParams, GuestTurnPauseResult,
+    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    HUMAN_CONTROLS_REASON, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE,
+    NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_agent_api::guest_worker::{
     GuestHostReplyParams, GuestHostReplyResult, GuestWorkerBindParams, GuestWorkerBindResult,
@@ -433,6 +434,21 @@ impl GuestRuntime {
             turn_id: params.turn_id,
             state,
         })
+    }
+
+    pub async fn turn_pause(
+        &self,
+        params: GuestTurnPauseParams,
+    ) -> Result<GuestTurnPauseResult, RpcError> {
+        let guard = self.state.lock().await;
+        let active = guard
+            .as_ref()
+            .ok_or_else(|| RpcError::new(ERR_NOT_INITIALIZED, "Phiên chưa được khởi tạo."))?;
+        active
+            .session
+            .pause_turn(&params.turn_id, params.on)
+            .map_err(map_session_error)?;
+        Ok(GuestTurnPauseResult {})
     }
 
     pub async fn turn_steer(

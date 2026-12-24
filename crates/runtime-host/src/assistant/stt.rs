@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use windagent_agent_api::guest::decode_base64;
 use windagent_assistant_api::DEFAULT_ASSISTANT_STT_MODEL;
 use windagent_gateway::providers::Provider;
 use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_text::decode_base64;
 use windagent_types::ProviderId;
 
 use crate::models::Models;
@@ -130,7 +130,7 @@ async fn transcribe_gemini(state: &Models, model: &str, pcm: &[u8]) -> Result<St
             "role": "user",
             "parts": [
                 { "text": "Transcribe the speech in this audio clip verbatim in its original language. Output only the transcript text, without quotes or commentary." },
-                { "inline_data": { "mime_type": "audio/wav", "data": super::encode_base64(&wav) } }
+                { "inline_data": { "mime_type": "audio/wav", "data": windagent_text::encode_base64(&wav) } }
             ]
         }],
         "generationConfig": { "temperature": 0 }

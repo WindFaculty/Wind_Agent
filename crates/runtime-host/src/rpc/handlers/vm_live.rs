@@ -26,7 +26,8 @@ use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
 use crate::state::HostState;
-use crate::vm::service::VmOperationError;
+use windagent_text::{decode_base64, encode_base64};
+use windagent_vm_service::service::VmOperationError;
 
 /// Mặc định / tối đa của đuôi console (`vm/console`).
 const CONSOLE_DEFAULT_BYTES: u64 = 64 * 1024;
@@ -547,79 +548,6 @@ async fn terminal_close(ctx: Arc<HostContext>, params: Value) -> Result<Value, R
     .map_err(RpcError::from_code)
 }
 
-/// Base64 chuẩn RFC 4648 (có padding) cho dữ liệu terminal.
-fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = if chunk.len() > 1 {
-            u32::from(chunk[1])
-        } else {
-            0
-        };
-        let b2 = if chunk.len() > 2 {
-            u32::from(chunk[2])
-        } else {
-            0
-        };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-pub(crate) fn decode_base64(input: &str) -> Result<Vec<u8>, ()> {
-    if !input.len().is_multiple_of(4) {
-        return Err(());
-    }
-    let mut out = Vec::with_capacity(input.len() / 4 * 3);
-    for chunk in input.as_bytes().chunks(4) {
-        let mut padding = 0usize;
-        while padding < 4 && chunk[3 - padding] == b'=' {
-            padding += 1;
-        }
-        if padding > 2 {
-            return Err(());
-        }
-        let symbols = 4 - padding;
-        let mut values = [0u8; 4];
-        for (index, byte) in chunk.iter().take(symbols).enumerate() {
-            values[index] = match *byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                _ => return Err(()),
-            };
-        }
-        let triple = (u32::from(values[0]) << 18)
-            | (u32::from(values[1]) << 12)
-            | (u32::from(values[2]) << 6)
-            | u32::from(values[3]);
-        out.push(((triple >> 16) & 0xff) as u8);
-        if padding < 2 {
-            out.push(((triple >> 8) & 0xff) as u8);
-        }
-        if padding == 0 {
-            out.push((triple & 0xff) as u8);
-        }
-    }
-    Ok(out)
-}
-
 async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: VmProcessesParams = parse(params)?;
     let state = ctx.state();
@@ -710,28 +638,8 @@ async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_base64, encode_base64, invalid_dimension};
+    use super::invalid_dimension;
     use windagent_protocol::v3::SafeU64;
-
-    #[test]
-    fn base64_terminal_roundtrip_va_tu_choi_du_lieu_hong() {
-        for input in [
-            b"".as_slice(),
-            b"a",
-            b"ab",
-            b"abc",
-            &[0u8, 255, 128, 1, 2, 3],
-            b"echo $((40+2))\r\n",
-        ] {
-            let encoded = encode_base64(input);
-            assert_eq!(decode_base64(&encoded).expect("giải mã"), input);
-        }
-        assert_eq!(encode_base64(b"hello"), "aGVsbG8=");
-        assert_eq!(decode_base64("aGVsbG8=").expect("hello"), b"hello");
-        for bad in ["abc", "aGVs bG8=", "TQ=A", "====", "a===", "!!!!"] {
-            assert!(decode_base64(bad).is_err(), "{bad:?}");
-        }
-    }
 
     #[test]
     fn kich_thuoc_terminal_chi_nhan_1_den_u16_max() {

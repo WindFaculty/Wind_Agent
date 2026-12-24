@@ -178,8 +178,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         ..VmSettings::default()
     };
     state
-        .vm
-        .attach_session(&state, &actor, Some(&session_vm), &ModelRef::auto())
+        .attach_own_machine(&actor, Some(&session_vm), &ModelRef::auto())
         .await
         .expect("attach_session VM");
     let vm = actor.session.vm_exec().expect("vm_exec");
@@ -491,8 +490,7 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
         ..VmSettings::default()
     };
     state
-        .vm
-        .attach_session(&state, &actor, Some(&session_vm), &ModelRef::auto())
+        .attach_own_machine(&actor, Some(&session_vm), &ModelRef::auto())
         .await
         .expect("attach_session VM");
     let vm = actor.session.vm_exec().expect("vm_exec");

@@ -65,7 +65,7 @@ impl SessionHooks for HostWiring {
                 }
             } else {
                 // G6: phiên cũ có máy ảo riêng thì gắn lại backend (không boot lại VM).
-                state.vm.attach_loaded_session(&state, actor).await;
+                state.reattach_own_machine(actor).await;
             }
         })
     }

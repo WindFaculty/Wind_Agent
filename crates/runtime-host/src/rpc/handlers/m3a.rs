@@ -98,44 +98,65 @@ pub(crate) fn register_lsp(router: &mut Router) {
 
 async fn mcp_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: McpListParams = parse(params)?;
-    let servers = crate::sessions::mcp_ops::list(ctx.state()).await;
+    let servers = ctx.state().extension.list_mcp_servers().await;
     to_value(McpListResult { servers })
 }
 
 async fn mcp_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpUpsertParams = parse(params)?;
-    let server_id =
-        crate::sessions::mcp_ops::upsert(ctx.state(), params.server, params.secrets).await?;
+    let server_id = ctx
+        .state()
+        .extension
+        .put_mcp_server(params.server, params.secrets)
+        .await?;
     to_value(McpUpsertResult { server_id })
 }
 
 async fn mcp_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpRemoveParams = parse(params)?;
-    crate::sessions::mcp_ops::remove(ctx.state(), &params.server_id).await?;
+    ctx.state()
+        .extension
+        .remove_mcp_server(&params.server_id)
+        .await?;
     to_value(McpRemoveResult {})
 }
 
 async fn mcp_import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpImportParams = parse(params)?;
-    let server_ids = crate::sessions::mcp_ops::import(ctx.state(), &params.config_json).await?;
+    let server_ids = ctx
+        .state()
+        .extension
+        .import_mcp_servers(&params.config_json)
+        .await?;
     to_value(McpImportResult { server_ids })
 }
 
 async fn mcp_login(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpLoginParams = parse(params)?;
-    let started = crate::sessions::mcp_ops::login(ctx.state(), &params.server_id).await?;
+    let started = ctx
+        .state()
+        .extension
+        .log_in_to_mcp_server(&params.server_id)
+        .await?;
     to_value(McpLoginResult { started })
 }
 
 async fn mcp_logout(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpLogoutParams = parse(params)?;
-    crate::sessions::mcp_ops::logout(ctx.state(), &params.server_id).await?;
+    ctx.state()
+        .extension
+        .log_out_of_mcp_server(&params.server_id)
+        .await?;
     to_value(McpLogoutResult {})
 }
 
 async fn mcp_restart(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: McpRestartParams = parse(params)?;
-    let server_state = crate::sessions::mcp_ops::restart(ctx.state(), &params.server_id).await?;
+    let server_state = ctx
+        .state()
+        .extension
+        .restart_mcp_server(&params.server_id)
+        .await?;
     to_value(McpRestartResult {
         server_id: params.server_id,
         state: server_state,
@@ -144,7 +165,7 @@ async fn mcp_restart(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn hooks_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: HooksListParams = parse(params)?;
-    let listed = crate::sessions::hooks_ops::list(ctx.state(), &params.workspace_id);
+    let listed = ctx.state().extension.list_hooks(&params.workspace_id);
     to_value(HooksListResult {
         hooks: listed.hooks,
         warnings: listed.warnings,
@@ -153,8 +174,7 @@ async fn hooks_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: HooksApproveParams = parse(params).map_err(RpcError::from_code)?;
-    let approved = crate::sessions::hooks_ops::approve(
-        ctx.state(),
+    let approved = ctx.state().extension.approve_hook(
         params.workspace_id.as_ref(),
         &params.hook_id,
         &params.approved_hash,
@@ -168,13 +188,14 @@ async fn hooks_approve(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
 
 async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: HooksSetEnabledParams = parse(params)?;
-    crate::sessions::hooks_ops::set_enabled(
-        ctx.state(),
-        params.workspace_id.as_ref(),
-        &params.hook_id,
-        params.enabled,
-    )
-    .await?;
+    ctx.state()
+        .extension
+        .set_hook_enabled(
+            params.workspace_id.as_ref(),
+            &params.hook_id,
+            params.enabled,
+        )
+        .await?;
     to_value(HooksSetEnabledResult {
         hook_id: params.hook_id,
         enabled: params.enabled,

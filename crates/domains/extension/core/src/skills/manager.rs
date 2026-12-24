@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use windagent_disk::ProfileRoot;
 use windagent_types::{ErrorCode, WorkspaceId};
 
-use super::format::{
+use windagent_skill::{
     SKILL_FILE_NAME, WORKSPACE_AGENTS_SKILLS_REL, WORKSPACE_CLAUDE_SKILLS_REL,
     render_skill_markdown, validate_skill_description, validate_skill_name,
 };

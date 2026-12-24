@@ -6,9 +6,8 @@ use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use windagent_disk::ProfileRoot;
-use windagent_extension::skills::{
-    SKILL_FILE_NAME, SkillManager, parse_skill_markdown, render_skill_markdown,
-};
+use windagent_extension::SkillManager;
+use windagent_skill::{SKILL_FILE_NAME, parse_skill_markdown, render_skill_markdown};
 use windagent_testkit::git::run as run_git;
 use windagent_types::ErrorCode;
 

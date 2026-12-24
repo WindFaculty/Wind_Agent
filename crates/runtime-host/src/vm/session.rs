@@ -42,13 +42,13 @@ use windagent_agent_api::guest::{
     GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
     GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
     GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult,
-    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestTurnSteerParams, GuestTurnSteerResult, GuestWorkspaceUpdateNotification,
-    METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
-    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
-    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
-    METHOD_TURN_STEER, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE,
-    NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnPauseParams, GuestTurnPauseResult,
+    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
+    METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING,
+    METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN,
+    METHOD_TURN_CANCEL, METHOD_TURN_PAUSE, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_ACTIVITY,
+    NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
@@ -69,10 +69,12 @@ use crate::guest_io::{
 use crate::models::Models;
 use crate::models::{context_window_of, protocol_of};
 use crate::sessions::{SessionActor, WorkspaceActor};
-use crate::vm::agent::AgentVmService;
-use crate::vm::service::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
+use windagent_text::sha256_hex;
 use windagent_vm_service::display::DisplayLeaseHolder;
 use windagent_vm_service::guestd::ExecEvent;
+use windagent_vm_service::ports::ScreenWaiter;
+use windagent_vm_service::service::MAX_GUESTD_INPUT_BYTES;
+use windagent_vm_service::shared::AgentVmService;
 
 mod manager;
 mod metadata;

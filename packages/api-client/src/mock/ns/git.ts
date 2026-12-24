@@ -87,7 +87,7 @@ function activeWorker(store: Store, workerId: string | undefined): boolean {
     for (const task of plan.tasks) {
       for (const worker of task.workers) {
         if (worker.worker_id !== workerId) continue;
-        return ["queued", "starting", "running", "waiting_user", "paused"].includes(worker.state);
+        return ["queued", "starting", "running", "waiting_user", "pausing", "paused"].includes(worker.state);
       }
     }
   }

@@ -406,11 +406,9 @@ pub(crate) struct WorkerExecutor {
     /// Set when the dispatch completed through the MCP bridge (`done_binding`)
     /// so an external ACP runner can stop its process (PH13).
     terminal_tx: tokio::sync::watch::Sender<bool>,
-    /// Set by `pause_worker`: the runner finishes the turn in flight and then
-    /// parks the worker instead of starting another turn.
-    pause_requested: AtomicBool,
-    /// Wakes a waiting runner so it notices the pause request promptly.
-    pause_notify: tokio::sync::Notify,
+    /// Set by `pause_worker`: the turn in flight stops after its current step
+    /// and the runner parks the worker instead of starting another turn.
+    pause_tx: tokio::sync::watch::Sender<bool>,
     /// Serialises the runner parking a paused worker (`try_pause_worker_now`)
     /// with `resume_worker` cancelling the pause while the runner is live.
     pause_decision: tokio::sync::Mutex<()>,
@@ -448,8 +446,7 @@ impl WorkerExecutor {
             #[cfg(debug_assertions)]
             debug_timeout: tokio::sync::Notify::new(),
             terminal_tx,
-            pause_requested: AtomicBool::new(false),
-            pause_notify: tokio::sync::Notify::new(),
+            pause_tx: tokio::sync::watch::Sender::new(false),
             pause_decision: tokio::sync::Mutex::new(()),
             keep_worktree: AtomicBool::new(false),
             resume_session: StdMutex::new(None),
@@ -472,18 +469,47 @@ impl WorkerExecutor {
     }
 
     pub(crate) fn request_pause(&self) {
-        self.pause_requested.store(true, Ordering::SeqCst);
-        self.pause_notify.notify_one();
+        self.pause_tx.send_replace(true);
     }
 
     pub(crate) fn pause_requested(&self) -> bool {
-        self.pause_requested.load(Ordering::SeqCst)
+        *self.pause_tx.borrow()
+    }
+
+    /// Resolves once a pause is requested, at once when it already is.
+    async fn pause_wanted(&self) {
+        let _ = self.pause_tx.subscribe().wait_for(|on| *on).await;
+    }
+
+    /// Passes every pause request and withdrawal to the running turn. Runs
+    /// until dropped.
+    async fn follow_pause<F>(&self, tell: impl Fn(bool) -> F) -> std::convert::Infallible
+    where
+        F: Future<Output = Result<(), String>>,
+    {
+        let mut wanted = self.pause_tx.subscribe();
+        let mut told = false;
+        loop {
+            let on = *wanted.borrow_and_update();
+            if on != told {
+                if let Err(error) = tell(on).await {
+                    eprintln!(
+                        "windagent-runtime-host: worker {} pauses only when its turn ends: {error}",
+                        self.dispatch_id
+                    );
+                }
+                told = on;
+            }
+            if wanted.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+        }
     }
 
     /// Called by `resume_worker` while this runner is still live: the pause is
     /// withdrawn and the runner keeps going without parking.
     pub(crate) fn cancel_pause(&self) {
-        self.pause_requested.store(false, Ordering::SeqCst);
+        self.pause_tx.send_replace(false);
     }
 
     pub(crate) fn pause_decision(&self) -> &tokio::sync::Mutex<()> {
@@ -2385,7 +2411,7 @@ async fn acquire_shared_write_lock(
         () = executor.cancel.cancelled() => SharedLockOutcome::Stopped,
         () = &mut deadline_sleep => SharedLockOutcome::TimedOut,
         () = &mut debug_timeout => SharedLockOutcome::TimedOut,
-        () = executor.pause_notify.notified() => SharedLockOutcome::Paused,
+        () = executor.pause_wanted() => SharedLockOutcome::Paused,
         guard = workspace.execution_lock.clone().write_owned() => {
             SharedLockOutcome::Acquired(guard)
         }
@@ -3198,7 +3224,7 @@ async fn finalize_stopped(
     finish_worker(state, executor, Some(actor), Some(session_id)).await;
 }
 
-/// Parks a paused worker after its turn ended: cancels pending approvals,
+/// Parks a paused worker after its turn stopped: cancels pending approvals,
 /// keeps the worktree registry row for resume/reassign, closes the session
 /// actor (its log stays on disk and indexed) and frees the parallel slot. The
 /// durable `paused_ms` flag was already set by `pause_worker`.
@@ -3223,6 +3249,12 @@ async fn finalize_paused(
     state.orchestration_workers.remove(&executor.dispatch_id);
     executor.release_resources();
     executor.finish();
+    if let Err(error) = super::control::record_parked(&state.work, dispatch, now_safe()) {
+        eprintln!(
+            "windagent-runtime-host: worker {} paused without a log line: {error}",
+            dispatch.id
+        );
+    }
     flush_orch_updates(state).await;
 }
 

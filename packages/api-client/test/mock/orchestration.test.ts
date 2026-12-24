@@ -110,14 +110,17 @@ describe("sample plan", () => {
   test("stop, retry and pause change what the clock does", async () => {
     const run = await open();
     const { host } = run;
-    const worker_id = run.titled(SIDEBAR).worker_id;
-    host.send("orchestration.worker.pause", { worker_id });
-    const paused = run.titled(SIDEBAR);
+    const worker_id = run.titled(CHAT).worker_id;
+    expect(host.send("orchestration.worker.pause", { worker_id }).state).toBe("pausing");
+    expect(code(() => host.send("orchestration.worker.pause", { worker_id }))).toBe("invalid_state");
+    host.advance(3_000);
+    const paused = run.titled(CHAT);
+    expect(paused.state).toBe("paused");
     host.advance(10_000);
-    expect(run.titled(SIDEBAR)).toEqual(paused);
+    expect(run.titled(CHAT)).toEqual(paused);
     host.send("orchestration.worker.resume", { worker_id });
     host.advance(5_000);
-    expect(run.titled(SIDEBAR).calls).toBeGreaterThan(paused.calls);
+    expect(run.titled(CHAT).calls).toBeGreaterThan(paused.calls);
 
     expect(code(() => host.send("orchestration.worker.retry", { worker_id }))).toBe("invalid_state");
     host.send("orchestration.worker.stop", { worker_id });
@@ -126,8 +129,21 @@ describe("sample plan", () => {
     expect(next).toMatchObject({ calls: 0, task_id: paused.task_id });
     expect(code(() => host.send("orchestration.worker.retry", { worker_id }))).toBe("invalid_state");
     host.advance(10_000);
-    expect(run.titled(SIDEBAR).state).toBe("running");
+    expect(run.titled(CHAT).state).toBe("running");
     expect(run.rebuilt()).toEqual(orchestrationView(run.get()));
+  });
+
+  test("only internal workers can be paused, and a pause can be withdrawn", async () => {
+    const run = await open();
+    const external = run.titled(SIDEBAR).worker_id;
+    expect(code(() => run.host.send("orchestration.worker.pause", { worker_id: external }))).toBe(
+      "invalid_state",
+    );
+    const { worker_id } = run.titled(CHAT);
+    run.host.send("orchestration.worker.pause", { worker_id });
+    expect(run.host.send("orchestration.worker.resume", { worker_id }).state).toBe("running");
+    run.host.advance(5_000);
+    expect(run.titled(CHAT).state).toBe("running");
   });
 
   test("stopping a waiting worker withdraws its approval", async () => {

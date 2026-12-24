@@ -165,6 +165,9 @@ pub enum OrchestrationWorkerState {
     Running,
     /// Needs an approval or a decision from the owner.
     WaitingUser,
+    /// Asked to pause: stops after the model call and tools it is in. Resuming
+    /// now withdraws the pause.
+    Pausing,
     /// Paused by the owner; continue with `orchestration.worker.resume`.
     Paused,
     Stopping,

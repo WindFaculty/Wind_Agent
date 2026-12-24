@@ -41,7 +41,6 @@ use super::lifecycle::receipt_payload_hash;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
-use crate::asks::{ApprovalScope, approval_scope, pending_for_action};
 use crate::base::Base;
 use crate::orchestration::Orchestrator;
 use crate::runs::approvals::emit_approvals_changed;
@@ -55,6 +54,7 @@ use crate::work::orchestration::{
     new_orch_approval_id, release_orch_approval_claim,
 };
 use crate::work::{StoreError, WorkStore};
+use windagent_policy::ask::{ApprovalScope, approval_scope, pending_for_action};
 
 /// Id API v4 gives a background approval (worker, run or review): the same
 /// question keeps its id between two lists, and a worker view reports the
@@ -332,7 +332,7 @@ impl WorkerApprovalGuard {
         let root = CanonicalPath::new(&session.workspace().display_root().to_string_lossy());
         let mcp = self.company_mcp_servers.as_deref().unwrap_or(&[]);
         let acp = self.company_acp_agents.as_deref().unwrap_or(&[]);
-        let ask = match crate::company_policy::company_pending_ask(
+        let ask = match windagent_policy::company::company_pending_ask(
             action, decision, &root, args, tool, mcp, acp,
         ) {
             Ok(Some(ask)) => ask,
@@ -362,18 +362,18 @@ impl WorkerApprovalGuard {
         let coordinator_can_approve = state
             .settings_snapshot()
             .effective_coordinator_can_approve();
-        match crate::company_policy::autonomy_route(autonomy, &scope, coordinator_can_approve) {
-            crate::company_policy::AutonomyRoute::HardDeny(reason) => {
+        match windagent_policy::company::autonomy_route(autonomy, &scope, coordinator_can_approve) {
+            windagent_policy::company::AutonomyRoute::HardDeny(reason) => {
                 return BackgroundVerdict::Deny(reason);
             }
-            crate::company_policy::AutonomyRoute::HumanOnly { reason, converted } => {
+            windagent_policy::company::AutonomyRoute::HumanOnly { reason, converted } => {
                 if converted {
                     pending.reason = format!("{} ({reason})", pending.reason);
                 }
                 scope = ApprovalScope::HumanOnly(reason);
             }
-            crate::company_policy::AutonomyRoute::Judge => {
-                let (judge_action, judge_request) = crate::company_policy::prepare_judge(
+            windagent_policy::company::AutonomyRoute::Judge => {
+                let (judge_action, judge_request) = crate::safety::company::prepare_judge(
                     session,
                     action,
                     &ask.effective_decision,
@@ -383,7 +383,7 @@ impl WorkerApprovalGuard {
                 let verdict = judge_worker_approval(state, judge_request.as_ref()).await;
                 let judge_allowed = verdict.kind == VerdictKind::Allow && !verdict.fail_closed;
                 let note = if judge_allowed {
-                    let base = crate::company_policy::AutoAllowAudit {
+                    let base = crate::safety::company::AutoAllowAudit {
                         run_id: self.run_id.as_str(),
                         task_id: Some(self.task_id.as_str()),
                         dispatch_id: Some(self.dispatch_id.as_str()),
@@ -395,7 +395,7 @@ impl WorkerApprovalGuard {
                         action_summary: &judge_action.summary,
                         details: &pending.details,
                     };
-                    if crate::company_policy::audit_company_auto_allow(
+                    if crate::safety::company::audit_company_auto_allow(
                         state, &base, autonomy, &verdict,
                     )
                     .await
@@ -406,9 +406,9 @@ impl WorkerApprovalGuard {
                                 "run_id": self.run_id.as_str(),
                                 "task_id": self.task_id.as_str(),
                                 "dispatch_id": self.dispatch_id.as_str(),
-                                "autonomy": crate::company_policy::autonomy_label(autonomy),
+                                "autonomy": windagent_policy::company::autonomy_label(autonomy),
                                 "action_key": pending.action_key,
-                                "category": crate::company_policy::category_label(pending.category),
+                                "category": windagent_policy::company::category_label(pending.category),
                             }),
                         );
                         return BackgroundVerdict::AutoAllow;
@@ -568,8 +568,9 @@ impl BackgroundGuard for WorkerApprovalGuard {
                     };
                     let scope =
                         ApprovalScope::HumanOnly(format!("auto mode block: {}", rule.category));
-                    let pending =
-                        crate::company_policy::auto_block_pending(action, rule, &root, args, tool);
+                    let pending = windagent_policy::company::auto_block_pending(
+                        action, rule, &root, args, tool,
+                    );
                     (pending, scope)
                 }
                 Decision::Deny { .. } => unreachable!("handled above"),
@@ -933,7 +934,7 @@ async fn append_audit(
         "reason": outcome.reason(),
     });
     if let Some(verdict) = outcome.judge() {
-        data["judge"] = crate::company_policy::judge_audit_value(verdict);
+        data["judge"] = crate::safety::company::judge_audit_value(verdict);
     }
     state
         .audit
@@ -1025,7 +1026,7 @@ pub(crate) async fn resolve_approval(
     };
     let reason = outcome.reason().to_string();
     let judge_json = outcome.judge().and_then(|verdict| {
-        serde_json::to_string(&crate::company_policy::judge_audit_value(verdict)).ok()
+        serde_json::to_string(&crate::safety::company::judge_audit_value(verdict)).ok()
     });
     let answer = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;

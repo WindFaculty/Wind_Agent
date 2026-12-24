@@ -582,7 +582,7 @@ fn crop_frame_png(frame: &CapturedFrame, x: i32, y: i32, w: u32, h: u32) -> Resu
         }
     }
     let png = super::encode_png_rgb(crop_w, crop_h, &rgb);
-    Ok(super::encode_base64(&png))
+    Ok(windagent_text::encode_base64(&png))
 }
 
 /// Builds decision images from the latest frame (single screenshot).
@@ -590,7 +590,7 @@ fn crop_frame_png(frame: &CapturedFrame, x: i32, y: i32, w: u32, h: u32) -> Resu
 pub fn decision_images(frame: &CapturedFrame) -> DecisionImages {
     let png = super::encode_png_rgb(frame.width, frame.height, &frame.rgb);
     DecisionImages {
-        png_base64: vec![super::encode_base64(&png)],
+        png_base64: vec![windagent_text::encode_base64(&png)],
     }
 }
 

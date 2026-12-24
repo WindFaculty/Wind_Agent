@@ -195,7 +195,7 @@ async fn encode_frame_png(frame: &CapturedFrame) -> Result<String, String> {
     let rgb = frame.rgb.clone();
     tokio::task::spawn_blocking(move || {
         let png = super::encode_png_rgb(width, height, &rgb);
-        super::encode_base64(&png)
+        windagent_text::encode_base64(&png)
     })
     .await
     .map_err(|error| format!("không mã hóa được ảnh chụp: {error}"))

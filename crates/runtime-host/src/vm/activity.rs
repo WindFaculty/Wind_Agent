@@ -13,10 +13,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_agent_api::guest::decode_base64;
 use windagent_agent_api::{GuiAction, GuiStep};
 use windagent_redaction::redact_secrets;
 use windagent_store::{AuditKind, AuditRecord, AuditSink, ObjectStore, Sha256Hex};
+use windagent_text::decode_base64;
 use windagent_vm_activity::{ActivityStore, FrameStore, Kind, NewActivity};
 
 /// `vm_id` của máy đang chạy host.

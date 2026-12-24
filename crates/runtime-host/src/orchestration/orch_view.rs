@@ -29,13 +29,15 @@ use crate::work::WorkStore;
 use crate::work::orchestration::{fetch_orch_tasks, fetch_orch_worker_meta};
 
 /// State of a worker as the v4 screen shows it. Unlike the v3 enum this one
-/// has `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.
+/// has `Pausing` and `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrchWorkerViewState {
     Queued,
     Starting,
     Running,
     WaitingUser,
+    /// Asked to pause; the step in flight is not finished yet.
+    Pausing,
     Paused,
     Stopping,
     Stopped,
@@ -391,7 +393,11 @@ fn worker_view_state(
         },
         OrchDispatchState::Dispatched => {
             if paused {
-                return OrchWorkerViewState::Paused;
+                return if state.orchestration_workers.has_executor(worker_id) {
+                    OrchWorkerViewState::Pausing
+                } else {
+                    OrchWorkerViewState::Paused
+                };
             }
             if worker_state == OrchWorkerState::Ready
                 && let Some(live) = live_phase(state, worker_id)
@@ -789,6 +795,7 @@ pub async fn read_run_with_facts(
                 | OrchWorkerViewState::Starting
                 | OrchWorkerViewState::Running
                 | OrchWorkerViewState::WaitingUser
+                | OrchWorkerViewState::Pausing
                 | OrchWorkerViewState::Paused
                 | OrchWorkerViewState::Stopping
         )

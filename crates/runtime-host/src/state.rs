@@ -72,11 +72,11 @@ pub(crate) fn spawn_turn(state: Arc<HostState>, actor: Arc<SessionActor>, turn_i
     let workspace = state.workspace(&actor.workspace_id);
     tokio::spawn(async move {
         // G6: đồng bộ workspace → VM đầu lượt (chỉ khi phiên có máy ảo).
-        state.vm.sync_turn_start(&state, &actor).await;
+        state.sync_turn_start(&actor).await;
         let _ = session.run_turn(&turn_id, Arc::clone(&state.gateway)).await;
         let _ = session.flush().await;
         // G6: đồng bộ ngược guest → work\ cuối lượt để có diff mới nhất.
-        state.vm.sync_turn_end(&state, &actor).await;
+        state.sync_turn_end(&actor).await;
         actor.index_now().await;
         if let Some(workspace) = workspace {
             workspace.end_turn(&turn_id).await;

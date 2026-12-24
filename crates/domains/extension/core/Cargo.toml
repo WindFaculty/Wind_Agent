@@ -7,17 +7,27 @@ publish.workspace = true
 description = "What a user adds to the agent: skills, hooks, MCP servers and external agents."
 
 [dependencies]
+axum.workspace = true
 futures-util.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+reqwest13.workspace = true
+rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
+tokio-util.workspace = true
 uuid.workspace = true
 windagent-clock.workspace = true
 windagent-db.workspace = true
 windagent-disk.workspace = true
+windagent-company-api = { path = "../../company/api" }
 windagent-extension-api = { path = "../api" }
+windagent-net.workspace = true
 windagent-platform.workspace = true
+windagent-redaction.workspace = true
+windagent-skill.workspace = true
 windagent-text.workspace = true
 windagent-types = { path = "../../../foundation/types" }
 

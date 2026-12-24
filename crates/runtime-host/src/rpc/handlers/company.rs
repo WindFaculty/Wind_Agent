@@ -154,7 +154,7 @@ fn known_catalogs(
         ),
         None => (None, None),
     };
-    let discovery = windagent_extension::skills::discover_skills(
+    let discovery = windagent_skill::discover_skills(
         root.as_deref(),
         workspace_id.as_ref(),
         &state.profile_root,

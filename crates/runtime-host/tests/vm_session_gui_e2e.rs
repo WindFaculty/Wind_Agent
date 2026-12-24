@@ -40,7 +40,6 @@ use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_guestd_proto::Stream;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
-use windagent_runtime_host::vm::agent::AgentVmService;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
@@ -53,6 +52,7 @@ use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
 use windagent_vm_service::display::{DisplayLeaseHolder, display_guest_script_shared};
 use windagent_vm_service::guestd::ExecEvent;
+use windagent_vm_service::shared::AgentVmService;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-gui";
@@ -637,7 +637,7 @@ async fn vm_session_gui_p9a_hai_man_hinh_lease_va_tat_phien_khong_anh_huong() {
     let template = agent_vm.shared_gui_template(&vm_name, false).await;
     assert_eq!(
         template.state,
-        windagent_runtime_host::vm::service::GuiTemplateState::Ready,
+        windagent_vm_service::service::GuiTemplateState::Ready,
         "vm/gui_template phải báo Ready cho máy ảo dùng chung sau khi cài GUI"
     );
     eprintln!("[E2E] cả hai phiên GUI đã Ready");

@@ -111,15 +111,16 @@ impl VmSessionManager {
             .await
     }
 
-    /// Như [`Self::create_session`], cho phiên của một worker: không màn hình,
-    /// và bộ điều phối quyết định lúc nào lấy thay đổi về.
+    /// Như [`Self::create_session`], cho phiên của một worker: bộ điều phối
+    /// quyết định lúc nào lấy thay đổi về.
     pub async fn create_worker_session(
         &self,
         state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
     ) -> Result<Arc<VmSessionProxy>, String> {
-        self.open_session(state, actor, requested_model, false, true)
+        let gui_enabled = state.settings_snapshot().vm.is_some_and(|vm| vm.gui);
+        self.open_session(state, actor, requested_model, gui_enabled, true)
             .await
     }
 
@@ -193,7 +194,7 @@ impl VmSessionManager {
                 state
                     .vm
                     .agent_vm()
-                    .start_gui_session(&vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                    .start_gui_session(&vm_name, session_id.as_str(), Some(proxy.clone()))
                     .await;
             }
             return Ok(proxy);
@@ -330,7 +331,7 @@ impl VmSessionManager {
             .insert(session_id.clone(), Arc::clone(&proxy));
         if gui_enabled {
             agent_vm
-                .start_gui_session(&vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                .start_gui_session(&vm_name, session_id.as_str(), Some(proxy.clone()))
                 .await;
         }
         let lease_holder = agent_vm.display().lease(session_id.as_str());
@@ -406,7 +407,7 @@ impl VmSessionManager {
             .insert(session_id.clone(), Arc::clone(&proxy));
         if proxy.gui_enabled() {
             agent_vm
-                .start_gui_session(&meta.vm_name, session_id.as_str(), Some(Arc::clone(&proxy)))
+                .start_gui_session(&meta.vm_name, session_id.as_str(), Some(proxy.clone()))
                 .await;
         }
         let lease_holder = agent_vm.display().lease(session_id.as_str());

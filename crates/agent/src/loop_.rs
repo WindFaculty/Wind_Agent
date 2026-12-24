@@ -22,7 +22,7 @@ use windagent_types::TurnId;
 
 use crate::error::SessionError;
 use crate::session::Session;
-use crate::turn::TurnOutcome;
+use crate::turn::{STOP_REASON_PAUSED, TurnOutcome};
 
 use model::call_model;
 use response::handle_response;
@@ -102,6 +102,10 @@ impl Session {
             }
             DriveWait::Done(Ok(LoopEnd::HookStopped)) => {
                 self.finish_turn(turn_id, TurnState::Completed, "hook_stop", None)
+                    .await
+            }
+            DriveWait::Done(Ok(LoopEnd::Paused)) => {
+                self.finish_turn(turn_id, TurnState::Completed, STOP_REASON_PAUSED, None)
                     .await
             }
             DriveWait::Done(Ok(LoopEnd::Cancelled)) => self.close_cancelled(turn_id).await,

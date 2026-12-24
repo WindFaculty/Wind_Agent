@@ -471,7 +471,8 @@ pub(crate) fn write_trigger_secret(
     let target = trigger_secret_target(state.profile, trigger_id)?;
     register_secret(secret);
     state
-        .mcp_credentials
+        .extension
+        .credentials()
         .write(&target, secret)
         .map_err(|error| format!("internal: cannot store webhook secret: {error}"))
 }
@@ -482,7 +483,8 @@ pub(crate) fn read_trigger_secret(
 ) -> Result<Option<String>, String> {
     let target = trigger_secret_target(state.profile, trigger_id)?;
     let secret = state
-        .mcp_credentials
+        .extension
+        .credentials()
         .read(&target)
         .map_err(|error| format!("internal: cannot read webhook secret: {error}"))?;
     if let Some(secret) = &secret {
@@ -503,7 +505,7 @@ pub(crate) fn has_trigger_secret(
 
 pub(crate) fn delete_trigger_secret(state: &crate::sessions::Sessions, trigger_id: &TriggerId) {
     if let Ok(target) = trigger_secret_target(state.profile, trigger_id) {
-        let _ = state.mcp_credentials.delete(&target);
+        let _ = state.extension.credentials().delete(&target);
     }
 }
 

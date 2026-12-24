@@ -637,7 +637,7 @@ impl Conversation {
                 let Some(data) = inline.get("data").and_then(Value::as_str) else {
                     continue;
                 };
-                if let Ok(bytes) = crate::rpc::handlers::decode_base64(data) {
+                if let Ok(bytes) = windagent_text::decode_base64(data) {
                     self.had_output = true;
                     bridge.voice.push_output_to_call(&self.call_id, bytes);
                 }

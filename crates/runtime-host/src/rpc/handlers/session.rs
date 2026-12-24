@@ -178,8 +178,7 @@ async fn create_session_for_request(
                         .err()
                 } else {
                     state
-                        .vm
-                        .attach_session(state, &actor, params.vm.as_ref(), &model_ref)
+                        .attach_own_machine(&actor, params.vm.as_ref(), &model_ref)
                         .await
                         .err()
                         .map(|code| {

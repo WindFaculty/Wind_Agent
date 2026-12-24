@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
-use windagent_extension::skills::render_skill_markdown;
+use windagent_skill::render_skill_markdown;
 use windagent_testkit::git::run as run_git;
 
 /// Creates a local bare Git repository containing `files` and returns its `file://` URL.

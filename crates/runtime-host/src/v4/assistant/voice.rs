@@ -20,7 +20,7 @@ use windagent_voice_call::{Action, Call, CallMachine, Outcome, State, Target};
 
 use super::super::convert;
 use super::super::{Bridge, Result, error};
-use crate::rpc::handlers::decode_base64;
+use windagent_text::decode_base64;
 
 use super::voice_audio::{AudioEvent, AudioServer, reconnect_grace, ticket_ttl};
 use super::voice_live::{self, LiveCommand, SessionLive};

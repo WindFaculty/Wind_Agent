@@ -41,6 +41,7 @@ use windagent_platform::screen_capture::{
     RawRgbImage, capture_screen, capture_window, list_screens, list_windows, resize_rgb,
 };
 use windagent_session_api::ContentBlock;
+use windagent_text::encode_base64;
 use windagent_types::{ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::{GrepOptions, ReadResult, list_tree, paths::resolve, read_text_range};
 
@@ -2198,39 +2199,6 @@ fn crc32_ieee(chunk_type: &[u8; 4], data: &[u8]) -> u32 {
     !crc
 }
 
-/// Standard RFC 4648 base64 encoder.
-pub(crate) fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = if chunk.len() > 1 {
-            u32::from(chunk[1])
-        } else {
-            0
-        };
-        let b2 = if chunk.len() > 2 {
-            u32::from(chunk[2])
-        } else {
-            0
-        };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2239,15 +2207,6 @@ mod tests {
     fn rustls_crypto_provider_installs_without_panicking() {
         ensure_rustls_crypto_provider();
         let _builder = rustls::ClientConfig::builder();
-    }
-
-    #[test]
-    fn base64_encodes_rfc_vectors() {
-        assert_eq!(encode_base64(b""), "");
-        assert_eq!(encode_base64(b"f"), "Zg==");
-        assert_eq!(encode_base64(b"fo"), "Zm8=");
-        assert_eq!(encode_base64(b"foo"), "Zm9v");
-        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
     }
 
     #[test]

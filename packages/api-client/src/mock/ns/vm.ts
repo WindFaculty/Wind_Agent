@@ -91,7 +91,7 @@ type Sample =
 const WORKERS = {
   a: { session: "ses_worker_a", name: "Khảo sát màn hình", vm: HOST_ID },
   b: { session: "ses_worker_b", name: "Khung trang và thanh bên", vm: "Máy ảo 1" },
-  c: { session: "ses_worker_c", name: "Khung chat và giọng nói", vm: "Máy ảo 1" },
+  c: { session: "ses_worker_c", name: "Khung chat và giọng nói", vm: SHARED_NAME },
   d: { session: "ses_worker_d", name: "Cây thư mục và khung xem", vm: HOST_ID },
 } as const;
 type Worker = keyof typeof WORKERS;
@@ -174,12 +174,22 @@ export class Machines {
     if (session_id === undefined) {
       invalid("session_id", "Mỗi phiên trong máy ảo dùng chung có một màn hình riêng; hãy chọn phiên.");
     }
+    if (this.hasWorker(session_id)) return this.display(machine, session_id);
     const session = this.store.sessions.get(session_id)?.session;
     if (!session) fail("not_found", "Không tìm thấy phiên.");
     if (session.execution !== "vm") {
       invalid("session_id", "Phiên này không chạy trong máy ảo dùng chung.");
     }
     return this.display(machine, session_id);
+  }
+
+  /** Whether the session belongs to a worker placed in the shared machine. */
+  private hasWorker(sessionId: string): boolean {
+    return [...this.store.plans.values()].some(({ tasks }) =>
+      tasks.some(({ workers }) =>
+        workers.some(({ session_id, place }) => session_id === sessionId && place.type === "vm"),
+      ),
+    );
   }
 
   private display(machine: Machine, sessionId?: string): VmDisplayStatus {
@@ -363,7 +373,7 @@ export function seedMachines(store: Store): void {
   const world = machinesOf(store);
   world.add({ vmId: "Máy ảo 1", title: "Máy ảo 1", workspaceId: MOCK_WORKSPACE_ID, running: true, cpus: 4, memoryMib: 8192, diskGib: 32, diskUsedGib: 11.4 });
   world.add({ vmId: "Máy ảo 2", title: "Máy ảo 2", running: false, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3.1 });
-  world.add({ vmId: SHARED_NAME, title: "Máy ảo dùng chung", running: false, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3 });
+  world.add({ vmId: SHARED_NAME, title: "Máy ảo dùng chung", running: true, cpus: 2, memoryMib: 4096, diskGib: 32, diskUsedGib: 3 });
   const last = seconds((SAMPLES.at(-1) as Sample).at);
   for (const sample of SAMPLES) {
     const worker = WORKERS[sample.who];

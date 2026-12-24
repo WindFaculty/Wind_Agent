@@ -16,8 +16,8 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::v4::Client;
@@ -25,8 +25,8 @@ use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
-use windagent_agent_api::guest::decode_base64;
 use windagent_testkit::wait_until_or_panic;
+use windagent_text::decode_base64;
 use windagent_vm::{VmManager, VmRoot};
 
 const VM: &str = "default";
@@ -464,7 +464,8 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
         MockStep::Text("Đã lập kế hoạch.".to_owned()),
     ]);
     let old_reply = Arc::new(AtomicBool::new(false));
-    let go_on = Arc::new(AtomicBool::new(false));
+    let screen_ready = Arc::new(Mutex::new(None));
+    let go_on = Arc::new(Mutex::new(None));
     let worker_model = MockProvider::start(vec![MockStep::WaitFor(
         Arc::clone(&old_reply),
         "worker cũ".to_owned(),
@@ -522,11 +523,8 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
             "run_command",
             json!({ "command": "uname -s > may.txt" }),
         )]),
-        MockStep::WaitFor(Arc::clone(&go_on), "Đang làm dở.".to_owned()),
-        MockStep::ToolCalls(vec![tool(
-            "run_command",
-            json!({ "command": "cat may.txt > ban-sao.txt" }),
-        )]),
+        MockStep::ToolCallsWhen(Arc::clone(&screen_ready)),
+        MockStep::ToolCallsWhen(Arc::clone(&go_on)),
         MockStep::ToolCalls(vec![tool(
             "orch_done",
             json!({ "outcome": "succeeded", "summary": "Đã ghi may.txt.", "files_modified": ["may.txt", "ban-sao.txt"] }),
@@ -561,26 +559,42 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
     assert_eq!(items[0]["ok"], true, "{items:?}");
 
     let worker = json!({ "worker_id": next["worker_id"] });
-    client.call("orchestration.worker.pause", worker.clone());
-    go_on.store(true, Ordering::SeqCst);
+    // Worker có màn hình riêng; bước sau lúc màn hình sẵn sàng có công cụ GUI.
+    until_ok(
+        &mut client,
+        "vm.display.open",
+        &json!({ "vm_id": VM, "session_id": worker_session }),
+        INSTALL,
+    );
+    let before = worker_model.requests().len();
+    *screen_ready.lock().expect("bước đầu") =
+        Some(vec![tool("orch_note", json!({ "note": "Đã có màn hình" }))]);
+    worker_when(&mut client, &run_id, Duration::from_secs(60), |_| {
+        worker_model.requests().len() > before
+    });
+    let asked = worker_model.requests();
+    let offered = asked.last().expect("lời gọi model").to_string();
+    assert!(
+        offered.contains("gui_observe"),
+        "worker có màn hình: {offered}"
+    );
+    let paused = client.call("orchestration.worker.pause", worker.clone());
+    assert_eq!(paused["state"], "pausing", "{paused}");
+    *go_on.lock().expect("bước kế tiếp") = Some(vec![tool(
+        "run_command",
+        json!({ "command": "cat may.txt > ban-sao.txt" }),
+    )]);
     worker_when(&mut client, &run_id, Duration::from_secs(60), |worker| {
         worker["state"] == "paused"
     });
-    // Worker làm nốt lượt đang chạy rồi mới dừng hẳn; chạy tiếp trước lúc đó
-    // chỉ là rút lại lệnh tạm dừng.
-    turn_done(&mut client, &worker_session);
-    std::thread::sleep(Duration::from_secs(3));
-    // Tạm dừng xong thì tiến trình trong máy ảo đã tắt: chạy tiếp là nối lại phiên.
-    until_ok(
-        &mut client,
-        "orchestration.worker.resume",
-        &worker,
-        Duration::from_secs(60),
-    );
+    // Worker làm xong bước dở rồi dừng, không gọi model thêm lần nào; tiến trình
+    // trong máy ảo đã tắt nên chạy tiếp là nối lại phiên.
+    assert_eq!(worker_model.requests().len(), asked.len());
+    client.call("orchestration.worker.resume", worker);
     let done = worker_when(&mut client, &run_id, Duration::from_secs(300), |worker| {
         !matches!(
             worker["state"].as_str(),
-            Some("running" | "paused" | "queued" | "starting")
+            Some("running" | "pausing" | "paused" | "queued" | "starting")
         )
     });
     assert_eq!(done["state"], "succeeded", "{done}");

@@ -10,9 +10,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
-use super::{PROFILE_SCOPE, publish, record_hook, workspace_root};
-use crate::hooks::{build_hook_view, load_merged_hooks};
-use crate::sessions::hooks_ops;
+use super::{PROFILE_SCOPE, publish, record_hook};
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<HookList, _, _>(|b, p| async move { list(&b, p).await });
@@ -47,25 +45,6 @@ fn hook_view(view: v3::HookView) -> Hook {
             .collect(),
         warnings: view.warnings,
     }
-}
-
-/// One hook as the workspace (or the profile, without a workspace) sees it.
-fn hook_after(
-    state: &crate::sessions::Sessions,
-    workspace_id: Option<&v3::WorkspaceId>,
-    hook_id: &str,
-) -> Option<Hook> {
-    let settings = state.settings_snapshot();
-    let root = workspace_id.and_then(|id| workspace_root(state, id));
-    let loaded = load_merged_hooks(&settings, root.as_deref());
-    let hook = loaded.hooks.iter().find(|hook| hook.hook_id() == hook_id)?;
-    Some(hook_view(build_hook_view(
-        hook,
-        workspace_id,
-        root.as_deref(),
-        &state.hook_approvals,
-        settings.hooks.as_ref(),
-    )))
 }
 
 /// Event scope of a hook change: profile-only changes carry no workspace.
@@ -113,10 +92,10 @@ fn sync_scope(bridge: &Bridge, key: &str, workspace_id: Option<WorkspaceId>, cur
 
 async fn list(bridge: &Bridge, params: HookListParams) -> Result<HookListResult> {
     let _sending = bridge.extensions.sending.lock().await;
-    let listed = hooks_ops::list(
-        &bridge.state,
-        &v3::WorkspaceId::from(params.workspace_id.0.clone()),
-    );
+    let listed = bridge
+        .state
+        .extension
+        .list_hooks(&v3::WorkspaceId::from(params.workspace_id.0.clone()));
     let hooks: Vec<Hook> = listed.hooks.into_iter().map(hook_view).collect();
     let workspace = WorkspaceId::from(params.workspace_id.0);
     let (profile, workspace_hooks): (Vec<Hook>, Vec<Hook>) = hooks
@@ -139,16 +118,22 @@ async fn approve(bridge: &Bridge, params: HookApproveParams) -> Result<Hook> {
         .workspace_id
         .as_ref()
         .map(|id| v3::WorkspaceId::from(id.0.clone()));
-    hooks_ops::approve(
-        &bridge.state,
-        workspace_id.as_ref(),
-        &params.hook_id,
-        &params.approved_hash,
-    )
-    .map_err(error::from_failure)?;
+    bridge
+        .state
+        .extension
+        .approve_hook(
+            workspace_id.as_ref(),
+            &params.hook_id,
+            &params.approved_hash,
+        )
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
-    let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)
+    let hook = bridge
+        .state
+        .extension
+        .hook(workspace_id.as_ref(), &params.hook_id)
+        .map(hook_view)
         .ok_or_else(|| error::internal("hook missing after approval"))?;
     let scope = event_workspace(&hook, params.workspace_id.as_ref());
     record_hook(bridge, workspace_id.as_ref(), &hook);
@@ -167,17 +152,19 @@ async fn set_enabled(bridge: &Bridge, params: HookEnabledSetParams) -> Result<Ho
         .workspace_id
         .as_ref()
         .map(|id| v3::WorkspaceId::from(id.0.clone()));
-    hooks_ops::set_enabled(
-        &bridge.state,
-        workspace_id.as_ref(),
-        &params.hook_id,
-        params.enabled,
-    )
-    .await
-    .map_err(error::from_code)?;
+    bridge
+        .state
+        .extension
+        .set_hook_enabled(workspace_id.as_ref(), &params.hook_id, params.enabled)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
-    let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)
+    let hook = bridge
+        .state
+        .extension
+        .hook(workspace_id.as_ref(), &params.hook_id)
+        .map(hook_view)
         .ok_or_else(|| error::internal("hook missing after switch"))?;
     let scope = event_workspace(&hook, params.workspace_id.as_ref());
     record_hook(bridge, workspace_id.as_ref(), &hook);

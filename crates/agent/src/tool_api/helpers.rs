@@ -306,18 +306,7 @@ pub fn patch_targets(patch: &str) -> Vec<(String, FileActionKind)> {
     targets
 }
 
-/// Truncates a tool result to `limit` bytes on a UTF-8 boundary.
-#[must_use]
-pub fn truncate_bytes(text: &str, limit: usize) -> (String, bool) {
-    if text.len() <= limit {
-        return (text.to_string(), false);
-    }
-    let mut end = limit;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_string(), true)
-}
+pub use windagent_text::truncate_bytes;
 
 /// Escapes every case-insensitive `</untrusted>` close tag in untrusted text.
 #[must_use]
