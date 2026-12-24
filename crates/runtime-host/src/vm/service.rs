@@ -50,14 +50,14 @@ use windagent_vm_api::{
 };
 
 use crate::vm::Machines;
-use crate::vm::autoscale::{
+use crate::vm::host::{LiveSessions, SessionDirectory, SessionVmView, TurnHost};
+use windagent_vm_service::autoscale::{
     AUTOSCALE_SAMPLE_INTERVAL, AgentVmAutoscaleOps, AgentVmAutoscaleSnapshot, AutoscaleState,
     MemoryAutoscaleState, agent_vm_autoscale_loop, autoscale_step, memory_autoscale_step,
 };
-use crate::vm::display::DisplayHub;
-use crate::vm::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
-use crate::vm::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
-use crate::vm::host::{LiveSessions, SessionDirectory, SessionVmView, TurnHost};
+use windagent_vm_service::display::DisplayHub;
+use windagent_vm_service::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
+use windagent_vm_service::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
 mod conflict;
 mod diff;

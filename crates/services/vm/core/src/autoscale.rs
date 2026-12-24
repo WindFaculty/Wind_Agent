@@ -12,17 +12,17 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 /// Nhịp lấy mẫu CPU/RAM của chính sách tự co giãn.
-pub(crate) const AUTOSCALE_SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
+pub const AUTOSCALE_SAMPLE_INTERVAL: Duration = Duration::from_secs(10);
 /// Thời gian chờ tối thiểu sau mỗi lần đổi vCPU/RAM tự động.
-pub(crate) const AUTOSCALE_COOLDOWN: Duration = Duration::from_secs(60);
-pub(crate) const AUTOSCALE_HIGH_PERCENT: f64 = 75.0;
-pub(crate) const AUTOSCALE_LOW_PERCENT: f64 = 25.0;
-pub(crate) const AUTOSCALE_HIGH_SAMPLES: u32 = 3;
-pub(crate) const AUTOSCALE_LOW_SAMPLES: u32 = 30;
+pub const AUTOSCALE_COOLDOWN: Duration = Duration::from_secs(60);
+pub const AUTOSCALE_HIGH_PERCENT: f64 = 75.0;
+pub const AUTOSCALE_LOW_PERCENT: f64 = 25.0;
+pub const AUTOSCALE_HIGH_SAMPLES: u32 = 3;
+pub const AUTOSCALE_LOW_SAMPLES: u32 = 30;
 /// Ngưỡng MemAvailable/MemTotal (%) và số mẫu liên tiếp để tự tăng RAM.
-pub(crate) const MEMORY_AUTOSCALE_LOW_PERCENT: f64 = 15.0;
-pub(crate) const MEMORY_AUTOSCALE_LOW_SAMPLES: u32 = 3;
-pub(crate) const MEMORY_AUTOSCALE_STEP_MIB: u64 = 512;
+pub const MEMORY_AUTOSCALE_LOW_PERCENT: f64 = 15.0;
+pub const MEMORY_AUTOSCALE_LOW_SAMPLES: u32 = 3;
+pub const MEMORY_AUTOSCALE_STEP_MIB: u64 = 512;
 
 const SAMPLE_MS_ENV: &str = "WINDAGENT_AGENT_VM_AUTOSCALE_SAMPLE_MS";
 const COOLDOWN_MS_ENV: &str = "WINDAGENT_AGENT_VM_AUTOSCALE_COOLDOWN_MS";
@@ -33,7 +33,7 @@ const MEM_LOW_SAMPLES_ENV: &str = "WINDAGENT_AGENT_VM_AUTOSCALE_MEM_LOW_SAMPLES"
 /// Ngưỡng/chu kỳ của chính sách; mặc định đúng hằng số G6, đọc env chỉ để
 /// E2E chạy nhanh vòng tự co giãn thật mà không đổi hành vi sản phẩm.
 #[derive(Debug, Clone)]
-pub(crate) struct AutoscalePolicy {
+pub struct AutoscalePolicy {
     pub high_percent: f64,
     pub low_percent: f64,
     pub high_samples: u32,
@@ -67,7 +67,7 @@ fn env_u64(name: &str, default: u64) -> u64 {
 }
 
 impl AutoscalePolicy {
-    pub(crate) fn from_env() -> Self {
+    pub fn from_env() -> Self {
         let base = Self::default();
         Self {
             high_samples: u32::try_from(env_u64(HIGH_SAMPLES_ENV, u64::from(base.high_samples)))
@@ -91,7 +91,7 @@ impl AutoscalePolicy {
     }
 }
 
-pub(crate) fn agent_vm_autoscale_sample_interval() -> Duration {
+pub fn agent_vm_autoscale_sample_interval() -> Duration {
     Duration::from_millis(
         env_u64(SAMPLE_MS_ENV, AUTOSCALE_SAMPLE_INTERVAL.as_millis() as u64).max(1),
     )
@@ -99,15 +99,15 @@ pub(crate) fn agent_vm_autoscale_sample_interval() -> Duration {
 
 /// Trạng thái thuần của chính sách tự co giãn vCPU (không I/O, dễ kiểm thử).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct AutoscaleState {
-    pub(crate) high_streak: u32,
-    pub(crate) low_streak: u32,
-    pub(crate) cooldown_until: Option<Instant>,
+pub struct AutoscaleState {
+    pub high_streak: u32,
+    pub low_streak: u32,
+    pub cooldown_until: Option<Instant>,
 }
 
 /// Một bước chính sách tự co giãn theo chính sách cho trước (gọi mỗi mẫu).
 /// `utilization_percent` là CPU% của tiến trình OpenVMM chia cho số vCPU online.
-pub(crate) fn autoscale_step_with(
+pub fn autoscale_step_with(
     state: &AutoscaleState,
     utilization_percent: f64,
     online: u32,
@@ -181,7 +181,7 @@ pub(crate) fn autoscale_step_with(
 }
 
 /// Một bước chính sách tự co giãn vCPU với chính sách mặc định G6.
-pub(crate) fn autoscale_step(
+pub fn autoscale_step(
     state: &AutoscaleState,
     utilization_percent: f64,
     online: u32,
@@ -200,15 +200,15 @@ pub(crate) fn autoscale_step(
 
 /// Trạng thái thuần của chính sách tự co giãn RAM (không I/O, dễ kiểm thử).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct MemoryAutoscaleState {
-    pub(crate) low_streak: u32,
-    pub(crate) cooldown_until: Option<Instant>,
+pub struct MemoryAutoscaleState {
+    pub low_streak: u32,
+    pub cooldown_until: Option<Instant>,
 }
 
 /// Một bước chính sách tự co giãn RAM theo chính sách cho trước: MemAvailable/
 /// MemTotal < ngưỡng trong N mẫu liên tiếp → tăng `memory_step_mib` (không vượt
 /// capacity); KHÔNG tự giảm vì kernel hiện chưa có MEMORY_HOTREMOVE.
-pub(crate) fn memory_autoscale_step_with(
+pub fn memory_autoscale_step_with(
     state: &MemoryAutoscaleState,
     available_percent: f64,
     current_mib: u64,
@@ -258,7 +258,7 @@ pub(crate) fn memory_autoscale_step_with(
 }
 
 /// Một bước chính sách tự co giãn RAM với chính sách mặc định G6.
-pub(crate) fn memory_autoscale_step(
+pub fn memory_autoscale_step(
     state: &MemoryAutoscaleState,
     available_percent: f64,
     current_mib: u64,
@@ -277,7 +277,7 @@ pub(crate) fn memory_autoscale_step(
 
 /// Ảnh chụp tải/tài nguyên của một AgentVm cho một mẫu tự co giãn.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct AgentVmAutoscaleSnapshot {
+pub struct AgentVmAutoscaleSnapshot {
     pub running: bool,
     pub autoscale_cpu: bool,
     pub autoscale_memory: bool,
@@ -292,7 +292,7 @@ pub(crate) struct AgentVmAutoscaleSnapshot {
 }
 
 /// Các bước I/O của vòng tự co giãn AgentVm, tách để test bằng bản giả.
-pub(crate) trait AgentVmAutoscaleOps: Send + Sync {
+pub trait AgentVmAutoscaleOps: Send + Sync {
     fn snapshot(&self) -> BoxFuture<'_, Result<AgentVmAutoscaleSnapshot, String>>;
     fn set_online_cpus(&self, online: u32) -> BoxFuture<'_, Result<(), String>>;
     fn set_memory_mib(&self, total_mib: u64) -> BoxFuture<'_, Result<(), String>>;
@@ -301,7 +301,7 @@ pub(crate) trait AgentVmAutoscaleOps: Send + Sync {
 /// Một mẫu tự co giãn của AgentVm: cập nhật trạng thái thuần và áp dụng quyết
 /// định (nếu có) qua `ops`. Trả `Ok(false)` khi máy ảo không còn chạy để vòng
 /// gọi dừng lại.
-pub(crate) async fn agent_vm_autoscale_tick(
+pub async fn agent_vm_autoscale_tick(
     ops: &dyn AgentVmAutoscaleOps,
     cpu_state: &mut AutoscaleState,
     memory_state: &mut MemoryAutoscaleState,
@@ -357,10 +357,7 @@ pub(crate) async fn agent_vm_autoscale_tick(
 
 /// Vòng tự co giãn của AgentVm theo tổng tải (mặc định 10 s/mẫu). Dừng khi
 /// `token` bị hủy hoặc máy ảo không còn chạy.
-pub(crate) async fn agent_vm_autoscale_loop(
-    ops: Arc<dyn AgentVmAutoscaleOps>,
-    token: CancellationToken,
-) {
+pub async fn agent_vm_autoscale_loop(ops: Arc<dyn AgentVmAutoscaleOps>, token: CancellationToken) {
     let policy = AutoscalePolicy::from_env();
     let interval = agent_vm_autoscale_sample_interval();
     let mut cpu_state = AutoscaleState::default();

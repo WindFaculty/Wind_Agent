@@ -4,9 +4,9 @@ use super::gui::store_download;
 use super::resources::{MemoryOps, set_memory_serialized};
 use super::sync::SYNC_LOG_CAP;
 use super::*;
-use crate::vm::autoscale::AUTOSCALE_COOLDOWN;
-use crate::vm::guestd::tests::{WAIT, handshake_ok};
 use windagent_guestd_proto::{Event, ExitInfo, Frame, Op, Reply};
+use windagent_vm_service::autoscale::AUTOSCALE_COOLDOWN;
+use windagent_vm_service::guestd::test_support::{WAIT, handshake_ok};
 
 mod exec;
 mod guestd_a;

@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::rpc::handlers::encode_base64;
 use crate::state::HostState;
-use crate::vm::display::{random_token, token_matches};
+use windagent_vm_service::display::{random_token, token_matches};
 
 /// Hạn của vé kết nối; khớp mẫu màn hình.
 pub(crate) const TICKET_TTL: Duration = Duration::from_secs(30);

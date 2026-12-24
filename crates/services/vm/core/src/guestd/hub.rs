@@ -192,8 +192,7 @@ impl GuestdHub {
         self.session_opt(session_id)?.tail(exec_id, max_bytes)
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_handle(&self, session_id: &str, exec_id: &str) -> bool {
+    pub fn has_handle(&self, session_id: &str, exec_id: &str) -> bool {
         self.session_opt(session_id)
             .is_some_and(|session| session.has_handle(exec_id))
     }

@@ -100,7 +100,7 @@ impl AgentVmTransport {
     pub(super) fn wrap_handle(
         agent_vm: Arc<AgentVmService>,
         vm_name: String,
-        mut handle: crate::vm::guestd::ExecHandle,
+        mut handle: windagent_vm_service::guestd::ExecHandle,
         existing: bool,
     ) -> GuestConnection {
         let exec_id = handle.exec_id.clone();

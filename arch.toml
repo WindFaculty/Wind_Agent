@@ -99,6 +99,7 @@ windagent-runtime-host = [
   "windagent-scm",
   "windagent-store",
   "windagent-vm",
+  "windagent-vm-service",
   "windagent-vm-activity",
   "windagent-vm-metrics",
   "windagent-voice-call",

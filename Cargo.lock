@@ -6611,6 +6611,7 @@ dependencies = [
  "windagent-vm-activity",
  "windagent-vm-api",
  "windagent-vm-metrics",
+ "windagent-vm-service",
  "windagent-voice-call",
  "windagent-workspace",
  "windagent-workspace-api",
@@ -6780,6 +6781,22 @@ name = "windagent-vm-metrics"
 version = "0.1.0"
 dependencies = [
  "tokio",
+]
+
+[[package]]
+name = "windagent-vm-service"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "getrandom 0.4.3",
+ "serde",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "windagent-guestd-proto",
+ "windagent-vm",
+ "windagent-vm-api",
 ]
 
 [[package]]

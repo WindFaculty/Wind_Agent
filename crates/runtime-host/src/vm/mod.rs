@@ -8,11 +8,6 @@ use crate::sessions::Sessions;
 
 pub mod activity;
 pub mod agent;
-pub mod autoscale;
-pub mod display;
-pub mod features;
-pub mod guestd;
-pub mod gui;
 pub mod host;
 pub mod service;
 pub mod session;

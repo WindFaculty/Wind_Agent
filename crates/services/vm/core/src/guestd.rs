@@ -30,11 +30,13 @@ use windagent_guestd_proto::{
     Stream, SyncCopyRequest, SyncCopyResult, encode_frame,
 };
 
-use crate::vm::display::{random_token, token_matches};
+use crate::display::{random_token, token_matches};
 
 mod connection;
 mod hub;
 mod session;
+
+pub mod test_support;
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -44,10 +44,10 @@ mod tests;
 
 pub use self::hub::DisplayHub;
 use self::hub::{DisplayInner, ViewerSlot};
-pub(crate) use self::inlet::display_needs_reopen;
+pub use self::inlet::display_needs_reopen;
 pub use self::inlet::{DisplayInlet, display_guest_script, display_guest_script_shared};
 use self::relay::ws_route;
-pub(crate) use self::relay::{random_token, token_matches};
+pub use self::relay::{random_token, token_matches};
 use self::session::{ConnGuard, ConnKind, DisplaySession, GuestConn, accept_loop};
 
 /// Tên dịch vụ nền guest dùng cho `VmManager::start_service`.
