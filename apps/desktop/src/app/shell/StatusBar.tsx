@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { callPartner, callWords, useCalls, useMicrophone } from "@/entities/call";
 import { providersInUse, trouble, useCatalog } from "@/entities/catalog";
 import { useOverview } from "@/entities/overview";
+import { serviceWords, useTroubledServices } from "@/entities/service";
 import { useClient, type Overview } from "@/shared/api";
 import { formatCount, formatGib, formatPercent, formatUsd } from "@/shared/lib/format";
 import { useNavigation } from "@/shared/navigation";
@@ -75,6 +76,14 @@ function Providers() {
   );
 }
 
+/** Background services that are down; what depends on them fails until they are back. */
+const Services = () =>
+  useTroubledServices().map((service) => (
+    <span key={service.name} role="status" title={service.reason}>
+      <State tone={service.state === "failed" ? "stop" : "need"}>{serviceWords(service)}</State>
+    </span>
+  ));
+
 /** The whole picture on one line; each part opens the page behind it. */
 export function StatusBar() {
   const connection = useClientStatus();
@@ -98,6 +107,7 @@ export function StatusBar() {
           <State tone="stop">{connection === "closed" ? "Đã ngắt kết nối" : "Mất kết nối, đang nối lại"}</State>
         </span>
       )}
+      <Services />
       {machine && (
         <button type="button" onClick={() => go("machines")}>
           <MonitorPlay size={15} />

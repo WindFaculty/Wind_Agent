@@ -285,4 +285,21 @@ describe("Trang Agent", () => {
       },
       "/?kich-ban=images",
     ));
+
+  test("16. Dịch vụ nền dừng đột ngột: thanh trạng thái báo rồi tự hết", () =>
+    runCase(
+      "agent-service-down",
+      async (page) => {
+        const down: Query = { role: "status", textContains: "Phân tích mã đang" };
+        await page.step("Gửi việc làm dịch vụ phân tích mã dừng", async () => {
+          await sendText(page, "Hàm refresh được gọi ở đâu?");
+          await page.waitElement(down, 15_000);
+        });
+        await page.step("Dịch vụ chạy lại, lượt vẫn xong", async () => {
+          await page.waitText("Dịch vụ phân tích mã đã hồi phục.", CHAT, 15_000);
+          await page.waitGone(down);
+        });
+      },
+      "/?kich-ban=service_down",
+    ));
 });
