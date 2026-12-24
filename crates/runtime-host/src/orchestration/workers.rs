@@ -83,9 +83,9 @@ mod run_session;
 mod run_state;
 mod run_turn;
 mod run_wait;
-use crate::scheduler::SlotGuard;
-use crate::scheduler::executor::discard_worktree_by_id;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
+use crate::runs::slots::SlotGuard;
+use crate::runs::worktrees::discard_worktree_by_id;
 use crate::subagents::{Worktree, merge_worktree_changes};
 use crate::work::WorkStore;
 
@@ -649,7 +649,7 @@ struct PoolInner {
 }
 
 /// In-memory registry of running/waiting internal workers. One instance lives
-/// on `HostState` (`orchestration_workers`).
+/// on `Orchestrator` (`orchestration_workers`).
 #[derive(Default)]
 pub struct WorkerPool {
     inner: StdMutex<PoolInner>,
@@ -887,7 +887,7 @@ pub(crate) struct WorkerSettlement {
 
 /// Notifies the wake pump for every message committed with a completion
 /// (`worker_done`, `escalation`, `stuck`).
-pub(crate) fn notify_completion_messages(state: &Arc<HostState>, completion: &WorkerCompletion) {
+pub(crate) fn notify_completion_messages(state: &Arc<Orchestrator>, completion: &WorkerCompletion) {
     if let Some(message) = &completion.worker_done {
         state.orchestration_wake.notify_message(message);
     }
@@ -900,7 +900,7 @@ pub(crate) fn notify_completion_messages(state: &Arc<HostState>, completion: &Wo
 }
 
 /// Notifies the wake pump for a stop/launch-failure settlement.
-pub(crate) fn notify_settlement_messages(state: &Arc<HostState>, settlement: &WorkerSettlement) {
+pub(crate) fn notify_settlement_messages(state: &Arc<Orchestrator>, settlement: &WorkerSettlement) {
     if let Some(message) = &settlement.worker_done {
         state.orchestration_wake.notify_message(message);
     }
@@ -1706,7 +1706,7 @@ fn find_worker_dispatch_by_session(
 }
 
 fn resolve_binding(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     session_id: &SessionId,
 ) -> Result<WorkerBinding, String> {
     let pool = &state.orchestration_workers;
@@ -1734,7 +1734,7 @@ fn resolve_binding(
 /// Builds the worker binding for a dispatch resolved outside a session (the
 /// MCP bridge resolves the dispatch from its token hash).
 pub(crate) fn binding_for_dispatch(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch: OrchDispatch,
 ) -> Result<WorkerBinding, String> {
     let executor = state.orchestration_workers.lookup_dispatch(&dispatch.id);
@@ -1742,7 +1742,7 @@ pub(crate) fn binding_for_dispatch(
 }
 
 fn binding_for_dispatch_with_executor(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch: OrchDispatch,
     executor: Option<Arc<WorkerExecutor>>,
 ) -> Result<WorkerBinding, String> {
@@ -1869,7 +1869,7 @@ pub(crate) fn validate_done_params(params: &OrchDoneParams) -> Result<(), String
 /// rendered into the body as an `Options:` list. Wrapped in an `orch_ask`
 /// receipt keyed by `request_id`.
 pub(crate) async fn ask_binding(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     binding: &WorkerBinding,
     request_id: &str,
     params: OrchAskParams,
@@ -1978,7 +1978,7 @@ fn note_activity(note: &str) -> String {
 /// passive task note (≤500 chars, empty clears), no mail and no wake-up.
 /// Wrapped in an `orch_note` receipt keyed by `request_id`.
 pub(crate) async fn note_binding(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     binding: &WorkerBinding,
     request_id: &str,
     params: OrchNoteParams,
@@ -2034,7 +2034,7 @@ pub(crate) async fn note_binding(
 /// completes the dispatch and inserts the `worker_done` mail in one receipted
 /// transaction (`orch_done`, `request_id`).
 pub(crate) async fn done_binding(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     binding: &WorkerBinding,
     request_id: &str,
     meta: DoneMeta,
@@ -2133,15 +2133,14 @@ pub(crate) async fn done_binding(
         notify_completion_messages(state, &completion);
         flush_orch_updates(state).await;
         if company_meta.is_some() {
-            crate::scheduler::company_orch::after_dispatch(
-                state,
-                &binding.dispatch,
-                &binding.task,
-                effective_outcome,
-                binding.executor.as_ref(),
-                None,
-            )
-            .await;
+            state
+                .company_dispatch_ended(
+                    &binding.dispatch,
+                    effective_outcome,
+                    binding.executor.as_ref(),
+                    None,
+                )
+                .await;
         }
     }
     let result = done_outcome_from_completion(completion, effective_outcome);
@@ -2174,7 +2173,7 @@ pub(crate) fn done_outcome_from_completion(
 /// `orch_ask` internal tool entry: resolves the worker session binding and
 /// calls [`ask_binding`] with the tool call's idempotency key.
 pub(crate) async fn worker_ask(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     caller: &OrchWorkerCaller,
     params: OrchAskParams,
 ) -> Result<OrchAskOutcome, String> {
@@ -2188,7 +2187,7 @@ pub(crate) async fn worker_ask(
 
 /// `orch_note` internal tool entry.
 pub(crate) async fn worker_note(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     caller: &OrchWorkerCaller,
     params: OrchNoteParams,
 ) -> Result<OrchTask, String> {
@@ -2201,7 +2200,7 @@ pub(crate) async fn worker_note(
 
 /// `orch_done` internal tool entry.
 pub(crate) async fn worker_done(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     caller: &OrchWorkerCaller,
     params: OrchDoneParams,
 ) -> Result<OrchWorkerDoneOutcome, String> {
@@ -2237,7 +2236,7 @@ struct WorkerMerge {
 /// then discards the worktree. On merge conflict/error the worktree registry
 /// row becomes `Leftover` and the directory is kept for inspection.
 async fn merge_worktree_slot(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     run: &OrchRun,
     dispatch_id: &OrchDispatchId,
     executor: &Arc<WorkerExecutor>,
@@ -2250,10 +2249,10 @@ async fn merge_worktree_slot(
     };
     let worktree_id = slot.worktree_id;
     let _ = state
-        .scheduler
+        .work
         .update_worktree_state(&worktree_id, WorktreeState::Merging, None, None);
     let Some(coordinator) = state.session(&run.coordinator_session_id) else {
-        let _ = state.scheduler.update_worktree_state(
+        let _ = state.work.update_worktree_state(
             &worktree_id,
             WorktreeState::Leftover,
             None,
@@ -2277,7 +2276,7 @@ async fn merge_worktree_slot(
                 .map(|changeset| changeset.id.clone());
             if let Some(changeset) = &merged.changeset {
                 let _ = coordinator.session.record_changeset(changeset).await;
-                let _ = state.scheduler.update_worktree_state(
+                let _ = state.work.update_worktree_state(
                     &worktree_id,
                     WorktreeState::Merging,
                     Some(&changeset.id),
@@ -2304,7 +2303,7 @@ async fn merge_worktree_slot(
             }
         }
         Err(error) => {
-            let _ = state.scheduler.update_worktree_state(
+            let _ = state.work.update_worktree_state(
                 &worktree_id,
                 WorktreeState::Leftover,
                 None,
@@ -2335,10 +2334,10 @@ async fn merge_worktree_slot(
 // ---------------------------------------------------------------------------
 
 /// Enqueues a `pending` dispatch for the parallel pump (PH10): records the
-/// parent link and wakes `HostState::pump_parallel`, which grants a slot in
+/// parent link and wakes `Orchestrator::pump_parallel`, which grants a slot in
 /// global FIFO order after workspace/disk checks. Never launches inline.
 pub(crate) fn enqueue(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: OrchDispatchId,
     parent_dispatch_id: Option<OrchDispatchId>,
 ) {
@@ -2391,7 +2390,7 @@ async fn acquire_shared_write_lock(
 /// shared write lock or between turns.
 #[allow(clippy::too_many_arguments)]
 async fn stop_worker_between_turns(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     session_id: &SessionId,
@@ -2413,7 +2412,7 @@ async fn stop_worker_between_turns(
 /// Re-checks the durable state; when the dispatch can no longer start the
 /// reservation and slot are released and the pump wakes again.
 pub(crate) async fn launch_reserved(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: OrchDispatchId,
     parent_dispatch_id: Option<OrchDispatchId>,
     guard: SlotGuard,
@@ -2468,7 +2467,7 @@ pub(crate) async fn launch_reserved(
 /// stays unacknowledged until the runner's `prompt` succeeds; a missing or
 /// busy executor returns an error and the pump leaves the batch open.
 pub(crate) fn deliver_batch(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
     batch_id: &str,
     content: &str,
@@ -2500,7 +2499,7 @@ pub(crate) fn deliver_batch(
 /// trees rebuild correctly; the parallel pump applies slot/disk/workspace
 /// gating (PH10).
 pub(crate) async fn resume_pending(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     pending: &[(OrchDispatchId, Option<OrchDispatchId>)],
 ) {
     for (dispatch_id, parent) in pending {
@@ -2553,7 +2552,7 @@ fn transition_child_stopping(
 /// `stopping` and cancelled before the dispatch itself. The worker runner
 /// settles each stop (`settle_worker_stopped` or `mark_worker_stop_unknown`).
 pub(crate) async fn stop_tree_and_wait(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
     now: SafeU64,
     threshold: u32,
@@ -2598,7 +2597,7 @@ pub(crate) async fn stop_tree_and_wait(
 /// (if any) to confirm the stop and returns the current dispatch row. With no
 /// live executor the `stopping` dispatch is returned as-is (PH07 behaviour).
 pub(crate) async fn finish_stop(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     initial: OrchDispatch,
     now: SafeU64,
     threshold: u32,
@@ -2670,7 +2669,7 @@ pub(crate) async fn finish_stop(
 /// session ownership check, wrapped in an `orch/worker.stop` receipt keyed by
 /// `request_id`.
 pub(crate) async fn stop_dispatch_rpc(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
     request_id: &str,
 ) -> Result<OrchDispatch, LifecycleError> {
@@ -2736,14 +2735,14 @@ struct WorkerCleanup {
     new_worktree_id: Option<String>,
     finalized: bool,
     /// Trả quyền điều khiển máy (FW6) khi worker kết thúc theo bất kỳ ngả nào.
-    desktop: Option<crate::assistant::worker_desktop::WorkerDesktopGuard>,
+    desktop: Option<crate::desktop::worker::WorkerDesktopGuard>,
     /// Workspace actor opened for a resumed worktree worker; kept alive for the
     /// runner lifetime.
     _workspace_actor: Option<Arc<crate::sessions::WorkspaceActor>>,
 }
 
 async fn abort_launch(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
 ) {
@@ -2775,7 +2774,7 @@ async fn abort_launch(
 }
 
 async fn finish_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     actor: Option<Arc<SessionActor>>,
     session_id: Option<&SessionId>,
@@ -2801,7 +2800,7 @@ async fn finish_worker(
     executor.finish();
 }
 
-pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecutor>) {
+pub(crate) async fn run_worker(state: Arc<Orchestrator>, executor: Arc<WorkerExecutor>) {
     let mut cleanup = WorkerCleanup::default();
     let resumed = executor.resume_session().is_some();
     let result = run_worker_inner(&state, &executor, &mut cleanup).await;
@@ -2831,10 +2830,7 @@ pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecut
                 ) {
                     notify_settlement_messages(&state, &settlement);
                 }
-                crate::scheduler::company_orch::sync_meta_after_settlement(
-                    &state,
-                    &executor.dispatch_id,
-                );
+                state.company_dispatch_settled(&executor.dispatch_id);
                 approvals::cancel_pending_for_dispatch(
                     &state,
                     &executor.dispatch_id,
@@ -2847,10 +2843,7 @@ pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecut
         }
         Ok(()) if !cleanup.finalized => {
             abort_launch(&state, &executor, &mut cleanup).await;
-            crate::scheduler::company_orch::sync_meta_after_settlement(
-                &state,
-                &executor.dispatch_id,
-            );
+            state.company_dispatch_settled(&executor.dispatch_id);
             // A cancelled launch may have committed orchestration rows (e.g.
             // the worktree id) before the runner flushed them.
             flush_orch_updates(&state).await;
@@ -2862,7 +2855,11 @@ pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecut
 /// Fails a resumed dispatch whose runner could not start (e.g. its worktree or
 /// session is gone): completes the dispatch as failed, which reports the
 /// failure to the coordinator like any other worker failure.
-async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecutor>, error: &str) {
+async fn fail_resumed_launch(
+    state: &Arc<Orchestrator>,
+    executor: &Arc<WorkerExecutor>,
+    error: &str,
+) {
     let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id) else {
         return;
@@ -2905,7 +2902,7 @@ async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecut
         record_worker_error(store, &dispatch.id, error);
         notify_completion_messages(state, &completion.result);
     }
-    crate::scheduler::company_orch::sync_meta_after_settlement(state, &dispatch.id);
+    state.company_dispatch_settled(&dispatch.id);
     flush_orch_updates(state).await;
 }
 
@@ -2979,13 +2976,13 @@ fn saved_worktree_snapshot(
 }
 
 async fn existing_worktree_to_reuse(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     worktree_id: Option<&str>,
     before_task_id: Option<&str>,
     accept_leftover: bool,
 ) -> Option<(String, Worktree)> {
     let worktree_id = worktree_id?;
-    let row = state.scheduler.get_worktree(worktree_id).ok()??;
+    let row = state.work.get_worktree(worktree_id).ok()??;
     // Startup worktree reconciliation marks worker worktrees `leftover` (their
     // row has no scheduler run); a resumed or replacement worker (retry_of /
     // resume) still owns its worktree and takes it back.
@@ -2999,10 +2996,9 @@ async fn existing_worktree_to_reuse(
     }
     let workspace = state.registry.open(&path).ok()?;
     if from_leftover {
-        let _ =
-            state
-                .scheduler
-                .update_worktree_state(worktree_id, WorktreeState::Ready, None, None);
+        let _ = state
+            .work
+            .update_worktree_state(worktree_id, WorktreeState::Ready, None, None);
     }
     // Company revision/review reuse: keep the original clean-HEAD snapshot
     // saved beside the review diff so the final merge diffs against HEAD.
@@ -3095,7 +3091,7 @@ fn exit_reason(
 
 #[allow(clippy::too_many_arguments)]
 async fn finalize_stopped(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     actor: Arc<SessionActor>,
     session_id: &SessionId,
@@ -3185,17 +3181,11 @@ async fn finalize_stopped(
     }
     flush_orch_updates(state).await;
     if company_meta.is_some()
-        && let Some(task) = company_task.as_ref()
+        && let Some(_task) = company_task.as_ref()
     {
-        crate::scheduler::company_orch::after_dispatch(
-            state,
-            dispatch,
-            task,
-            OrchOutcome::Failed,
-            Some(executor),
-            None,
-        )
-        .await;
+        state
+            .company_dispatch_ended(dispatch, OrchOutcome::Failed, Some(executor), None)
+            .await;
     }
     finish_worker(state, executor, Some(actor), Some(session_id)).await;
 }
@@ -3205,7 +3195,7 @@ async fn finalize_stopped(
 /// actor (its log stays on disk and indexed) and frees the parallel slot. The
 /// durable `paused_ms` flag was already set by `pause_worker`.
 async fn finalize_paused(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     actor: Arc<SessionActor>,
     session_id: &SessionId,
@@ -3231,7 +3221,7 @@ async fn finalize_paused(
 /// keeps the runner going when `resume_worker` already withdrew the pause.
 #[allow(clippy::too_many_arguments)]
 async fn try_pause_worker_now(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     session_id: &SessionId,
@@ -3338,7 +3328,7 @@ fn worker_resume_prompt(
 /// Mục lục của một lần chạy worker: mỗi bước là một hàm trả `WorkerStep` nói
 /// bước kế tiếp; dữ liệu đi qua `WorkerRun`.
 async fn run_worker_inner(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
 ) -> Result<(), String> {

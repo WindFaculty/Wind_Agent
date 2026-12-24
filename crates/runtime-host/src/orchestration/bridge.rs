@@ -40,7 +40,7 @@ use super::lifecycle;
 use super::tokens::{self, WorkerToken};
 use super::workers::{self, DoneMeta};
 use crate::base::Base;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 
 /// Maximum HTTP request body accepted by the bridge (64 KiB).
 pub const MAX_BRIDGE_BODY_BYTES: usize = 64 * 1024;
@@ -74,7 +74,7 @@ impl OrchBridge {
 }
 
 /// Starts (once per host) the loopback bridge listener and returns it.
-pub async fn ensure_orch_bridge(state: &Arc<HostState>) -> Result<Arc<OrchBridge>, String> {
+pub async fn ensure_orch_bridge(state: &Arc<Orchestrator>) -> Result<Arc<OrchBridge>, String> {
     state
         .orch_bridge
         .get_or_try_init(|| async {
@@ -215,7 +215,7 @@ struct BridgeRequest {
 }
 
 async fn worker_call(
-    State(state): State<Arc<HostState>>,
+    State(state): State<Arc<Orchestrator>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> impl IntoResponse {
@@ -512,11 +512,11 @@ fn handle_revoked_request(
 }
 
 /// Launches one worker with `ensure_worker_token`: returns the raw token (also
-/// cached in `HostState.orchestration_tokens`) and the bridge endpoint. If the
+/// cached in `Orchestrator.orchestration_tokens`) and the bridge endpoint. If the
 /// in-memory raw token is gone or no longer matches the stored hash, a new
 /// token is issued (rotated) and the previous one stops working immediately.
 pub async fn ensure_worker_token(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(WorkerToken, String), String> {
     let store = &state.work;
@@ -621,7 +621,7 @@ pub fn mcp_launch_config(command: PathBuf, endpoint: &str, token: &WorkerToken) 
 /// Debug RPC seam: returns `(endpoint, token)` for an active dispatch. Only
 /// compiled in debug builds (`debug/orch_worker_token`).
 pub async fn debug_worker_token(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(String, String), String> {
     let (token, endpoint) = ensure_worker_token(state, dispatch_id).await?;

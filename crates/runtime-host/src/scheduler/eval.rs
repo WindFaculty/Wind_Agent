@@ -34,8 +34,8 @@ use super::executor::{
 use super::{Scheduler, SchedulerError};
 use crate::base::Base;
 use crate::models::Models;
+use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
 
@@ -212,7 +212,7 @@ struct CaseOutcome {
 /// background-style session with the employee's company context (so
 /// `spend_scope` flows through the normal gateway path) and the background
 /// per-run caps. No network or VM is required beyond the session's model.
-pub(crate) async fn execute_eval(state: Arc<HostState>, run_id: String) {
+pub(crate) async fn execute_eval(state: Arc<Schedules>, run_id: String) {
     let store = &state.work;
     let Ok(Some(mut run)) = store.get_eval_run(&run_id) else {
         return;
@@ -347,7 +347,7 @@ impl Drop for CaseCleanup {
 
 #[allow(clippy::too_many_arguments)]
 async fn run_case(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &EvalRun,
     suite: &EvalSuite,
     employee: &EmployeeProfile,
@@ -523,7 +523,7 @@ async fn snapshot_workspace(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_case_inner(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &EvalRun,
     suite: &EvalSuite,
     employee: &EmployeeProfile,
@@ -983,7 +983,7 @@ async fn audit_eval_auto_allow(
 // ---------------------------------------------------------------------------
 
 struct EvalGuard {
-    state: Weak<HostState>,
+    state: Weak<Schedules>,
     eval_run_id: String,
     case_id: String,
     ctx: GuardContext,
@@ -1330,7 +1330,7 @@ mod tests {
             dir.path().join("logs"),
         )
         .unwrap();
-        let state = HostState::new(paths).unwrap();
+        let state = crate::state::HostState::new(paths).unwrap();
         let case_dir = state
             .profile_root
             .root()

@@ -49,7 +49,7 @@ use super::lifecycle::{
 };
 use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx};
 use super::tokens::WorkerToken;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 use crate::work::orchestration::{bare, new_orch_run_id, to_i64};
 use crate::work::{StoreError, WorkStore};
 
@@ -423,7 +423,7 @@ fn tool_spec_bytes(registry: &ToolRegistry) -> u64 {
 
 /// Applies [`check_brief`] for the model and workspace the worker will get.
 fn check_brief_for_dispatch(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     session_id: &SessionId,
     params: &OrchStartParams,
 ) -> Result<(), String> {
@@ -489,7 +489,7 @@ pub(crate) fn start_in_store(
 }
 
 /// Like [`start_in_store`] but also returns the raw worker token issued for
-/// the new dispatch (PH12; kept in `HostState.orchestration_tokens`).
+/// the new dispatch (PH12; kept in `Orchestrator.orchestration_tokens`).
 pub(crate) fn start_in_store_issued(
     store: &WorkStore,
     session_id: &SessionId,
@@ -897,18 +897,18 @@ pub(crate) fn retry_in_store_issued(
 
 /// Host service bound to sessions (`Session::set_orchestration_service`).
 pub struct HostOrchestrationService {
-    state: Weak<HostState>,
+    state: Weak<Orchestrator>,
 }
 
 impl HostOrchestrationService {
     #[must_use]
-    pub fn new(state: &Arc<HostState>) -> Arc<Self> {
+    pub fn new(state: &Arc<Orchestrator>) -> Arc<Self> {
         Arc::new(Self {
             state: Arc::downgrade(state),
         })
     }
 
-    fn state(&self) -> Result<Arc<HostState>, String> {
+    fn state(&self) -> Result<Arc<Orchestrator>, String> {
         self.state
             .upgrade()
             .ok_or_else(|| "internal: runtime host đã đóng".to_string())
@@ -916,7 +916,7 @@ impl HostOrchestrationService {
 
     /// Upgrades the host and re-checks `orchestration.enabled` before every
     /// command (the session handler and service attach already gate on it).
-    fn enabled_state(&self) -> Result<Arc<HostState>, String> {
+    fn enabled_state(&self) -> Result<Arc<Orchestrator>, String> {
         let state = self.state()?;
         if !state.settings_snapshot().effective_orchestration_enabled() {
             return Err(

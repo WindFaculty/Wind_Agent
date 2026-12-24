@@ -410,7 +410,7 @@ async fn company_eval_run(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         .eval_start_run(&suite, &params.employee_id, params.skill_version)
         .map_err(scheduler_error)?;
     let run_id = run.id.clone();
-    let runner_state = Arc::clone(state);
+    let runner_state = Arc::clone(&state.layer);
     tokio::spawn(async move {
         crate::scheduler::eval::execute_eval(runner_state, run_id).await;
     });

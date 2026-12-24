@@ -17,7 +17,6 @@ use std::{
 };
 
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
@@ -39,9 +38,14 @@ use windagent_store::{AuditKind, AuditRecord, now_ms};
 use windagent_workspace::Workspace;
 
 use crate::{
+    asks::{normalize_detail, pending_for_action, redact_detail, sha256_hex},
+    runs::{
+        approvals::emit_approvals_changed,
+        worktrees::{discard_worktree_by_id, is_reparse_point},
+    },
+    scheduler::Schedules,
     scheduler::{ClaimedRun, RunExecutor, RunRow, SettleFields, WorktreeRow, company},
     sessions::SessionActor,
-    state::HostState,
     subagents::{Worktree, create_worktree_from_head, merge_worktree_changes},
 };
 
@@ -74,32 +78,6 @@ pub(crate) enum InternalVerdict {
     NeedsApproval(PendingApproval),
 }
 
-fn action_key(category: PermissionCategory, details: &[String]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(format!("{category:?}").as_bytes());
-    for detail in details {
-        hasher.update((detail.len() as u64).to_le_bytes());
-        hasher.update(detail.as_bytes());
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
-}
-
-fn sha256_hex(input: &str) -> String {
-    let digest = Sha256::digest(input.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
-}
-
 /// Stable action key for a budget-park approval: the SHA-256 of
 /// [`windagent_gateway::budget::budget_identity`] (budget id, scope,
 /// provider, and concrete period bucket).
@@ -120,49 +98,6 @@ pub(crate) fn budget_pending(budget: &Budget, reason: &str) -> PendingApproval {
             budget.limit_usd
         ),
         action_key: budget_action_key(budget),
-    }
-}
-
-fn normalize_detail(detail: &str, root: &CanonicalPath) -> String {
-    let canon = CanonicalPath::new(detail);
-    if canon.is_within(root)
-        && let Some(relative) = canon
-            .as_str()
-            .strip_prefix(root.as_str())
-            .map(|rest| rest.trim_start_matches('\\'))
-        && !relative.is_empty()
-    {
-        return relative.replace('\\', "/");
-    }
-    detail.to_string()
-}
-
-fn redact_detail(detail: &str) -> String {
-    if let Ok(mut url) = url::Url::parse(detail)
-        && matches!(url.scheme(), "http" | "https")
-    {
-        let _ = url.set_username("");
-        let _ = url.set_password(None);
-        return redact_secrets(url.as_str()).0;
-    }
-    redact_secrets(detail).0
-}
-
-fn make_pending(
-    category: PermissionCategory,
-    reason: &str,
-    details: &[String],
-    key_details: &[String],
-) -> PendingApproval {
-    PendingApproval {
-        category,
-        reason: redact_secrets(reason).0,
-        details: details
-            .iter()
-            .map(|detail| redact_detail(detail))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        action_key: action_key(category, key_details),
     }
 }
 
@@ -231,18 +166,6 @@ fn delete_words(shell: Shell, line: &str) -> Option<Vec<(&str, bool)>> {
         rest = tail.trim_start();
     }
     Some(words)
-}
-
-fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt as _;
-        metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
-    }
 }
 
 fn controlled_path(base: &Path, value: &str) -> Option<PathBuf> {
@@ -330,57 +253,6 @@ fn simple_delete_targets(
         ));
     }
     (!targets.is_empty()).then_some(targets)
-}
-
-/// Builds the normalized [`PendingApproval`] for one action (category,
-/// reason, details, action key). Shared by the background-run evaluator and
-/// the orchestration worker approval guard (PH11) so both compute the same
-/// `action_key` for the same tool call.
-pub(crate) fn pending_for_action(
-    category: PermissionCategory,
-    reason: &str,
-    details: &[String],
-    action: &Action,
-    root: &CanonicalPath,
-    args: &serde_json::Value,
-    tool: &str,
-) -> PendingApproval {
-    let mut normalized: Vec<String> = details
-        .iter()
-        .map(|detail| normalize_detail(detail, root))
-        .collect();
-    // A background review has no separate command field. Show the complete
-    // Bash invocation and bind it to this interpreter, even for implicit shell.
-    if let Action::RunCommand {
-        shell: Shell::Bash,
-        command_line,
-        ..
-    } = action
-    {
-        let cwd = args
-            .get("cwd")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(".");
-        normalized.push(format!("Git Bash (job_only) · cwd = {cwd}\n{command_line}"));
-    }
-    let mut identity = normalized.clone();
-    identity.push(tool.to_string());
-    // Some policy details contain only the command segment or target ID.
-    // Bind approval to the actual action arguments where those details omit them.
-    if matches!(
-        action,
-        Action::RunCommand { .. }
-            | Action::ExternalToolCall { .. }
-            | Action::SpawnAgent { .. }
-            | Action::BrowserAction { .. }
-            | Action::Other
-    ) {
-        identity.push(args.to_string());
-    }
-    if let Action::ExternalToolCall { schema_hash, .. } = action {
-        identity.push(schema_hash.clone());
-    }
-    make_pending(category, reason, &normalized, &identity)
 }
 
 pub(crate) fn evaluate_background(
@@ -541,7 +413,7 @@ struct CompanyGuardPolicy {
 
 /// Host guard installed on background sessions.
 pub struct HostBackgroundGuard {
-    state: Weak<HostState>,
+    state: Weak<Schedules>,
     run_id: RunId,
     schedule_id: ScheduleId,
     ctx: GuardContext,
@@ -750,7 +622,7 @@ impl windagent_agent::BackgroundGuard for HostBackgroundGuard {
 // ---------------------------------------------------------------------------
 
 struct ExecutorInner {
-    state: RwLock<Option<Weak<HostState>>>,
+    state: RwLock<Option<Weak<Schedules>>>,
     active: Mutex<HashMap<String, CancellationToken>>,
 }
 
@@ -776,15 +648,15 @@ impl BackgroundExecutor {
         }
     }
 
-    /// Binds the executor to the host state once the `Arc<HostState>`
+    /// Binds the executor to the host state once the `Arc<Schedules>`
     /// exists (the executor itself is stored inside the state).
-    pub fn attach(&self, state: &Arc<HostState>) {
+    pub fn attach(&self, state: &Arc<Schedules>) {
         if let Ok(mut slot) = self.inner.state.write() {
             *slot = Some(Arc::downgrade(state));
         }
     }
 
-    fn state(&self) -> Option<Arc<HostState>> {
+    fn state(&self) -> Option<Arc<Schedules>> {
         self.inner
             .state
             .read()
@@ -817,7 +689,7 @@ struct CompanyAttempt {
 /// Host callback bound to one company review run: validates and records the
 /// `submit_review` verdict against the captured run identity.
 struct HostCompanyReviewService {
-    state: Weak<HostState>,
+    state: Weak<Schedules>,
     binding: company::ReviewBinding,
 }
 
@@ -851,7 +723,7 @@ impl windagent_agent::CompanyReviewService for HostCompanyReviewService {
     }
 }
 
-fn owns_claim(state: &HostState, run: &RunRow, token: &str) -> bool {
+fn owns_claim(state: &Schedules, run: &RunRow, token: &str) -> bool {
     state.scheduler.run_row(&run.id).is_ok_and(|current| {
         current.state == RunState::Running && current.claim_token.as_deref() == Some(token)
     })
@@ -863,7 +735,7 @@ fn owns_claim(state: &HostState, run: &RunRow, token: &str) -> bool {
 /// exactly like `owns_claim == false`. No timers: renewal rides the
 /// checkpoints a run already passes.
 fn owns_claim_and_renew_task_lease(
-    state: &HostState,
+    state: &Schedules,
     run: &RunRow,
     token: &str,
     attempt: Option<&CompanyAttempt>,
@@ -880,7 +752,7 @@ fn owns_claim_and_renew_task_lease(
         .unwrap_or(false)
 }
 
-async fn abort_attempt(state: &Arc<HostState>, actor: &SessionActor, worktree_id: Option<&str>) {
+async fn abort_attempt(state: &Arc<Schedules>, actor: &SessionActor, worktree_id: Option<&str>) {
     actor.cancel_running().await;
     actor.close_aborted().await;
     state.unregister_session(actor.session.id());
@@ -2182,7 +2054,7 @@ impl BackgroundExecutor {
 /// MCP/ACP allowlists). Returns None when the goal row is gone (pack
 /// would be meaningless).
 fn company_context_pack(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     attempt: &CompanyAttempt,
     settings: &windagent_protocol::v3::HostSettings,
 ) -> Option<CompanyContext> {
@@ -2270,7 +2142,7 @@ fn company_context_pack(
 /// The clean-HEAD snapshot is rebuilt from the fingerprints the worker
 /// saved beside its review diff; `before` hashes drive the merge diff.
 fn open_existing_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     worktree_id: &str,
     before_task_id: &CompanyTaskId,
 ) -> Option<Worktree> {
@@ -2463,7 +2335,7 @@ pub(crate) fn read_review_output(
 /// created ChangeSet id. The caller holds the run mutation lock and settles
 /// the work task Done / deletes the approval entry.
 pub(crate) async fn merge_escalated_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     work_task: &CompanyTask,
 ) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
     let worktree_id = work_task
@@ -2476,7 +2348,7 @@ pub(crate) async fn merge_escalated_worktree(
 /// Merges a company worktree whose review diff/before snapshot was written
 /// under `before_task_id` (PH22 review gate and escalation approval).
 pub(crate) async fn merge_company_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     worktree_id: &str,
     before_task_id: &CompanyTaskId,
 ) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
@@ -2541,131 +2413,6 @@ fn truncate(text: &str, max_chars: usize) -> String {
     let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
-}
-
-/// Emits `approvals/changed` with the current pending count.
-pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
-    let Some(notifier) = state.notifier() else {
-        return;
-    };
-    let count = state
-        .scheduler
-        .list_runs(None, None, Some(RunState::NeedsApproval), 10_000)
-        .map(|runs| runs.len() as u64)
-        .unwrap_or(0);
-    let company_count = if state.company_migration_applied() {
-        0
-    } else {
-        state
-            .work
-            .list_company_approvals(None)
-            .map(|entries| entries.len() as u64)
-            .unwrap_or(0)
-    };
-    let orch_count = state
-        .work
-        .with_conn(crate::work::orchestration::count_pending_orch_approvals)
-        .unwrap_or(0);
-    notifier
-        .notify_approvals_changed(
-            count
-                .saturating_add(company_count)
-                .saturating_add(orch_count),
-        )
-        .await;
-}
-
-/// Discards one registry worktree: git removal, directory deletion, and the
-/// registry row moves to `discarded` (DES-G5-307 deliberate path).
-pub(crate) async fn discard_worktree_by_id(
-    state: &Arc<HostState>,
-    worktree_id: &str,
-) -> Result<(), String> {
-    let Some(row) = state
-        .scheduler
-        .get_worktree(worktree_id)
-        .map_err(|error| error.to_string())?
-    else {
-        return Ok(());
-    };
-    let path = PathBuf::from(&row.path);
-    let root = state.profile_root.root().join("worktrees");
-    if path.parent() != Some(root.as_path())
-        || path.file_name().and_then(|name| name.to_str()) != Some(worktree_id)
-    {
-        return Err("Đường dẫn worktree không khớp registry.".to_string());
-    }
-
-    if std::fs::symlink_metadata(&path).is_ok_and(|metadata| is_reparse_point(&metadata)) {
-        let error = "Từ chối xóa worktree qua reparse point.".to_string();
-        state
-            .scheduler
-            .update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now_ms()))
-            .map_err(|error| error.to_string())?;
-        state.log.log(
-            "background_worktree_discard_failed",
-            json!({"worktree_id": worktree_id, "error": error}),
-        );
-        return Err(error);
-    }
-    let worktree_ws_id = state
-        .registry
-        .open(&path)
-        .map(|workspace| workspace.id().clone())
-        .unwrap_or_else(|_| WorkspaceId::new(worktree_id.to_string()));
-    let removed = crate::subagents::remove_worktree(state, &path, &worktree_ws_id).await;
-    let remaining = match std::fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Ok(_) => Some(
-            removed
-                .err()
-                .unwrap_or_else(|| "Thư mục worktree vẫn tồn tại.".to_string()),
-        ),
-        Err(error) => Some(error.to_string()),
-    };
-    if let Some(error) = remaining {
-        state
-            .scheduler
-            .update_worktree_state(worktree_id, WorktreeState::Leftover, None, Some(now_ms()))
-            .map_err(|error| error.to_string())?;
-        state.log.log(
-            "background_worktree_discard_failed",
-            json!({
-                "worktree_id": worktree_id,
-                "run_id": row.run_id,
-                "error": error,
-            }),
-        );
-        return Err(error);
-    }
-    if let Some(ws_id) = &row.workspace_id
-        && let Some(record) = state.record(ws_id)
-    {
-        let _worktree_lock =
-            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
-        let _ = crate::git::repo::run_git(
-            Path::new(&record.root),
-            &["worktree", "prune"],
-            CancellationToken::new(),
-        )
-        .await;
-    }
-    state
-        .scheduler
-        .update_worktree_state(worktree_id, WorktreeState::Discarded, None, Some(now_ms()))
-        .map_err(|error| error.to_string())?;
-    Ok(())
-}
-
-/// Discards the worktree owned by a run row, if any (retry/decide paths).
-pub(crate) async fn discard_run_worktree(
-    state: &Arc<HostState>,
-    run: &RunRow,
-) -> Result<(), String> {
-    match &run.worktree_id {
-        Some(worktree_id) => discard_worktree_by_id(state, worktree_id).await,
-        None => Ok(()),
-    }
 }
 
 /// Restores the shared workspace to the attempt's start checkpoint before a
@@ -2749,7 +2496,7 @@ async fn git_worktree_inventory(
 /// filesystem and run states (DES-G5-307, NFR-M3B-003): rows whose run is
 /// no longer live become `leftover`. Dangling `creating` rows without a directory are dropped,
 /// and unregistered directories are listed as leftovers.
-pub(crate) async fn reconcile_worktrees(state: &Arc<HostState>) {
+pub(crate) async fn reconcile_worktrees(state: &Arc<Schedules>) {
     let rows = state.scheduler.list_worktrees().unwrap_or_default();
     let inventory = git_worktree_inventory(state, &rows).await;
     let mut known_paths = HashSet::new();
@@ -2833,6 +2580,7 @@ pub(crate) async fn reconcile_worktrees(state: &Arc<HostState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::asks::action_key;
     use windagent_policy::PathFacts;
 
     fn ctx() -> GuardContext {

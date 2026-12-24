@@ -106,19 +106,19 @@ pub(crate) fn register_runs(router: &mut Router) {
 
 async fn worktree_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: WorktreeListParams = parse(params)?;
-    let result = crate::worktree_cleanup::list_worktrees(ctx.state(), params).await?;
+    let result = crate::runs::cleanup::list_worktrees(ctx.state(), params).await?;
     to_value(result)
 }
 
 async fn worktree_cleanup_preview(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: WorktreeCleanupPreviewParams = parse(params)?;
-    let result = crate::worktree_cleanup::preview_cleanup(ctx.state(), params).await?;
+    let result = crate::runs::cleanup::preview_cleanup(ctx.state(), params).await?;
     to_value(result)
 }
 
 async fn worktree_cleanup_apply(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: WorktreeCleanupApplyParams = parse(params)?;
-    let result = crate::worktree_cleanup::apply_cleanup(ctx.state(), params).await?;
+    let result = crate::runs::cleanup::apply_cleanup(ctx.state(), params).await?;
     to_value(result)
 }
 
@@ -287,8 +287,8 @@ async fn run_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .cancel_run(&params.run_id)
         .map_err(scheduler_error)?;
     if row.state == RunState::NeedsApproval {
-        let _ = crate::scheduler::executor::discard_run_worktree(host, &row).await;
-        crate::scheduler::executor::emit_approvals_changed(host).await;
+        let _ = crate::runs::worktrees::discard_run_worktree(host, &row).await;
+        crate::runs::approvals::emit_approvals_changed(host).await;
     }
     to_value(RunCancelResult {
         run_id: params.run_id,
@@ -308,7 +308,8 @@ async fn rollback_attempt(
     host: &Arc<crate::state::HostState>,
     row: &crate::work::runs::RunRow,
 ) -> Result<(), ErrorCode> {
-    use crate::scheduler::executor::{discard_run_worktree, restore_shared_checkpoint};
+    use crate::runs::worktrees::discard_run_worktree;
+    use crate::scheduler::executor::restore_shared_checkpoint;
     let result = match row.isolation {
         RunIsolation::Worktree => discard_run_worktree(host, row).await,
         RunIsolation::Shared => {
@@ -526,13 +527,13 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                 .cancel_run(&params.run_id)
                 .map_err(|error| RpcError::from_code(scheduler_error(error)))?;
             if row.isolation == RunIsolation::Worktree {
-                let _ = crate::scheduler::executor::discard_run_worktree(host, &row).await;
+                let _ = crate::runs::worktrees::discard_run_worktree(host, &row).await;
             }
             if let (Some(comment), Some(session_id)) = (&comment, &row.session_id) {
                 append_run_comment(host, session_id, comment).await;
                 record_decision(host, "deny");
             }
-            crate::scheduler::executor::emit_approvals_changed(host).await;
+            crate::runs::approvals::emit_approvals_changed(host).await;
             to_value(ApprovalsDecideResult {
                 run_id: params.run_id,
                 state,
@@ -556,7 +557,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                         append_run_comment(host, session_id, comment).await;
                         record_decision(host, "allow");
                     }
-                    crate::scheduler::executor::emit_approvals_changed(host).await;
+                    crate::runs::approvals::emit_approvals_changed(host).await;
                     host.drive_scheduler_tick();
                     to_value(ApprovalsDecideResult {
                         run_id: params.run_id,
@@ -692,7 +693,7 @@ async fn decide_company_approval_legacy(
                             None,
                         );
                         let _ = store.delete_company_approval(&params.action_key);
-                        crate::scheduler::executor::emit_approvals_changed(host).await;
+                        crate::runs::approvals::emit_approvals_changed(host).await;
                         host.log.log(
                             "company_approval_merge_failed",
                             serde_json::json!({
@@ -720,7 +721,7 @@ async fn decide_company_approval_legacy(
                 });
             }
             if let Some(worktree_id) = &work.worktree_id {
-                let _ = crate::scheduler::executor::discard_worktree_by_id(host, worktree_id).await;
+                let _ = crate::runs::worktrees::discard_worktree_by_id(host, worktree_id).await;
             }
             store
                 .delete_company_approval(&params.action_key)
@@ -729,7 +730,7 @@ async fn decide_company_approval_legacy(
                         error.to_string(),
                     ))
                 })?;
-            crate::scheduler::executor::emit_approvals_changed(host).await;
+            crate::runs::approvals::emit_approvals_changed(host).await;
             host.log.log(
                 "company_approval_decided",
                 serde_json::json!({
@@ -755,7 +756,7 @@ async fn decide_company_approval_legacy(
                 });
             }
             if let Some(worktree_id) = &work.worktree_id {
-                let _ = crate::scheduler::executor::discard_worktree_by_id(host, worktree_id).await;
+                let _ = crate::runs::worktrees::discard_worktree_by_id(host, worktree_id).await;
             }
             store
                 .delete_company_approval(&params.action_key)
@@ -764,7 +765,7 @@ async fn decide_company_approval_legacy(
                         error.to_string(),
                     ))
                 })?;
-            crate::scheduler::executor::emit_approvals_changed(host).await;
+            crate::runs::approvals::emit_approvals_changed(host).await;
             host.log.log(
                 "company_approval_decided",
                 serde_json::json!({

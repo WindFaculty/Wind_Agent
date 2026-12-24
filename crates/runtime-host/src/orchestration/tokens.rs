@@ -3,7 +3,7 @@
 //!
 //! Each dispatch gets one random bearer token (`wao_` + 64 hex chars). Only
 //! `sha256(token)` is stored in `orch_worker_tokens`; the raw token lives in
-//! memory (`HostState.orchestration_tokens`, zeroized on drop) while the
+//! memory (`Orchestrator.orchestration_tokens`, zeroized on drop) while the
 //! worker is active. Tokens are revoked in the same transaction as every
 //! transition that stops or ends a worker: `revoked_ms` is stamped while the
 //! hash is kept, so the bridge can still recognize the revoked token and
@@ -180,7 +180,7 @@ pub(crate) fn revoke_in_store(
     })
 }
 
-/// In-memory raw tokens keyed by dispatch id (`HostState.orchestration_tokens`).
+/// In-memory raw tokens keyed by dispatch id (`Orchestrator.orchestration_tokens`).
 /// Entries are zeroized when removed/replaced/dropped.
 #[derive(Default)]
 pub struct OrchTokens {

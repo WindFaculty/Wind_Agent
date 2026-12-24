@@ -82,7 +82,7 @@ Working method:
 2. Emit the smallest batch of commands (usually 1-4 lines) toward the goal, then stop and let the next screenshot show the result.
 3. When the goal is visibly achieved, reply with `done "summary"`.
 {mode_block}"#,
-        max_lines = super::commands::MAX_COMMANDS_PER_TURN,
+        max_lines = crate::desktop::commands::MAX_COMMANDS_PER_TURN,
     )
 }
 

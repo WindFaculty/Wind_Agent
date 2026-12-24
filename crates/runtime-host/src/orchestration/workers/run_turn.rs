@@ -7,9 +7,9 @@ use serde_json::json;
 use windagent_agent::TurnOutcome;
 use windagent_protocol::v3::{OrchDispatch, OrchIsolation, OrchRun, SessionId, TurnId, TurnState};
 
+use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 use super::run_state::{WaitingKind, WorkerRun, WorkerStep, missing, require};
 use super::{
@@ -36,7 +36,7 @@ struct TurnRun {
 /// Bước `RunTurn`: pause trước vòng, shared lock, chạy lượt với hủy/deadline,
 /// xử lý stop/done/pause/lỗi giới hạn rồi chọn vào chờ hoặc thoát.
 pub(super) async fn run_turn(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -160,7 +160,7 @@ pub(super) async fn run_turn(
 
 #[allow(clippy::too_many_arguments)]
 async fn lock_shared_workspace(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -221,7 +221,7 @@ async fn lock_shared_workspace(
 }
 
 async fn execute_turn(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     actor: &Arc<SessionActor>,
     session_id: &SessionId,
@@ -276,7 +276,7 @@ async fn execute_turn(
 }
 
 async fn handle_stop_unconfirmed(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     dispatch: &OrchDispatch,

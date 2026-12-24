@@ -22,21 +22,23 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::now_ms;
 
 use super::profile::{
-    CompanyWorkerProfile, agent_for_employee, company_context_for_task, profile_from_employee,
-    prompt_for_task, worker_profile_for,
+    agent_for_employee, company_context_for_task, profile_from_employee, prompt_for_task,
+    worker_profile_for,
 };
 use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
 use crate::orchestration::commands::{self, WorkerSpec};
+use crate::orchestration::company::CompanyWorkerProfile;
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
+use crate::runs::approvals::emit_approvals_changed;
+use crate::runs::worktrees::discard_worktree_by_id;
+use crate::scheduler::Schedules;
 use crate::scheduler::company::{self, ReviewDecision};
 use crate::scheduler::executor::{
-    discard_worktree_by_id, emit_approvals_changed, merge_company_worktree, read_ceo_plan,
-    read_review_output, write_review_diff,
+    merge_company_worktree, read_ceo_plan, read_review_output, write_review_diff,
 };
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
 use crate::work::orchestration::{
     claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
@@ -80,7 +82,7 @@ pub(crate) enum CompanyApprovalError {
 
 /// Ensures every company Run has an open host-owned coordinator session (used
 /// as the workers' parent/rules owner; no LLM turn is ever run on it).
-pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Result<(), String> {
+pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Result<(), String> {
     let _guard = state.company_lock.lock().await;
     let rows = state
         .work
@@ -146,7 +148,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn company_start_core(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
     params: &CompanyStartParams,
     budgets: &[Budget],
@@ -416,7 +418,7 @@ enum TxDispatch {
 /// orchestration core is active: picks one ready company task for `employee`
 /// and starts an orchestration dispatch instead of running a model turn.
 pub(crate) async fn dispatch_from_heartbeat(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &RunRow,
     employee: &windagent_protocol::v3::EmployeeProfile,
     task_kinds: Option<&[TaskKind]>,
@@ -624,7 +626,7 @@ pub(crate) async fn dispatch_from_heartbeat(
 // ---------------------------------------------------------------------------
 
 pub(crate) struct CoreCompanyReviewService {
-    pub state: Weak<HostState>,
+    pub state: Weak<Schedules>,
     pub company_task_id: CompanyTaskId,
     pub reviewer: EmployeeId,
     pub claim_token: String,
@@ -758,9 +760,8 @@ fn company_task_id_of(meta: &CompanyTaskMeta) -> CompanyTaskId {
 /// Runs the company post-processing for a finished dispatch (called after the
 /// orchestration dispatch/task transition has been committed).
 pub(crate) async fn after_dispatch(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     dispatch: &OrchDispatch,
-    _task: &OrchTask,
     outcome: OrchOutcome,
     executor: Option<&Arc<workers::WorkerExecutor>>,
     final_text: Option<&str>,
@@ -819,7 +820,7 @@ pub(crate) async fn after_dispatch(
 }
 
 async fn handle_synthesis_done(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     mut meta: CompanyTaskMeta,
     _dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1064,7 +1065,7 @@ async fn handle_synthesis_done(
 }
 
 async fn handle_work_done(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     mut meta: CompanyTaskMeta,
     dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1373,7 +1374,7 @@ async fn create_revision_work(
 }
 
 async fn handle_review_done(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     mut meta: CompanyTaskMeta,
     dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1711,7 +1712,7 @@ pub(crate) fn tasks_by_state_core(store: &WorkStore) -> Result<BTreeMap<String, 
 }
 
 /// Pauses company schedules/runs and stops active company dispatches.
-pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String> {
+pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String> {
     let cancelled_runs = state
         .scheduler
         .company_pause()
@@ -1788,7 +1789,7 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
 /// its decided history (`allowed`/`denied`). A merge failure marks both the
 /// work task failed and the approval denied with the merge error as reason.
 pub(crate) async fn decide_company_approval_core(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     entry: &ApprovalEntry,
     allow: bool,
     comment: Option<&str>,

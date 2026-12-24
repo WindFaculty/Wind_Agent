@@ -7,15 +7,12 @@
 
 use std::{
     ops::Deref,
-    sync::{
-        Arc, RwLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, RwLock, atomic::AtomicBool},
 };
 use windagent_protocol::v3::TurnId;
 
-use crate::vm::Machines;
-use crate::{base::notify::Notifier, memory_service::MemoryExtractor, sessions::SessionActor};
+use crate::scheduler::Schedules;
+use crate::{memory_service::MemoryExtractor, sessions::SessionActor};
 
 /// Current recovery progress reported by `host/status`.
 #[derive(Debug, Clone)]
@@ -37,37 +34,7 @@ impl Default for RecoveryView {
 
 /// The host side of one v3 connection.
 pub struct HostState {
-    pub(crate) layer: Arc<Machines>,
-    /// Serializes attempt finalization with manager rollback and cancellation.
-    pub(crate) run_mutation_lock: tokio::sync::Mutex<()>,
-    pub scheduler: Arc<crate::scheduler::Scheduler>,
-    /// Change-log cursor and flush lock for `orch/update` notifications (PH14).
-    pub orchestration_events: Arc<crate::orchestration::events::OrchestrationEvents>,
-    /// One-shot preview tokens for `worktree/cleanup_apply` (PH17).
-    pub worktree_cleanup: crate::worktree_cleanup::WorktreeCleanupState,
-    pub background_executor: Arc<crate::scheduler::executor::BackgroundExecutor>,
-    /// In-memory executors of orchestration workers (PH08); empty right after
-    /// host startup (PH09 reconciles durable state against `live_executors`).
-    pub orchestration_workers: Arc<crate::orchestration::workers::WorkerPool>,
-    /// Event-driven wake pump for orchestration mailboxes (PH09).
-    pub orchestration_wake: Arc<crate::orchestration::wake::OrchestrationWake>,
-    /// GitHub poll loop and local loopback webhook listener (PH20).
-    pub triggers: Arc<crate::scheduler::trigger::TriggerService>,
-    /// Serializes the global parallel-slot arbiter (PH10).
-    pub(crate) schedule_lock: tokio::sync::Mutex<()>,
-    /// True while a parallel pump task is scheduled/running (coalesces events).
-    pub(crate) parallel_pump_queued: AtomicBool,
-    /// In-memory raw worker tokens for the MCP bridge (PH12); DB stores only
-    /// sha256 hashes.
-    pub orchestration_tokens: Arc<crate::orchestration::tokens::OrchTokens>,
-    /// PH22: true when the company core migration marker is applied and
-    /// `company.orchestration_core` is enabled.
-    pub(crate) company_core_active: AtomicBool,
-    /// Serializes company coordinator creation / migration-related work.
-    pub company_lock: tokio::sync::Mutex<()>,
-    /// Lazily started loopback HTTP bridge for `--mcp-orch` children (PH12).
-    pub orch_bridge: tokio::sync::OnceCell<Arc<crate::orchestration::bridge::OrchBridge>>,
-    pub acp: Arc<crate::acp::AcpService>,
+    pub(crate) layer: Arc<Schedules>,
     pub memory_extractor: Arc<MemoryExtractor>,
     /// PH21: Look around + memory upkeep scheduler/locks and employee docs.
     pub maintenance: Arc<crate::maintenance::MaintenanceService>,
@@ -76,49 +43,19 @@ pub struct HostState {
     pub(crate) recovery_started: AtomicBool,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<crate::assistant::AssistantService>,
-    /// Quyền đọc/thao tác ứng dụng Windows cho worker orchestration (FW6).
-    pub worker_desktop: Arc<crate::assistant::worker_desktop::WorkerDesktop>,
 }
 
-// The target is the `Arc`, so a function that keeps the layer (`&Arc<Machines>`)
+// The target is the `Arc`, so a function that keeps the layer (`&Arc<Schedules>`)
 // also takes a `&Arc<HostState>` as is.
 impl Deref for HostState {
-    type Target = Arc<Machines>;
+    type Target = Arc<Schedules>;
 
-    fn deref(&self) -> &Arc<Machines> {
+    fn deref(&self) -> &Arc<Schedules> {
         &self.layer
     }
 }
 
 impl HostState {
-    pub fn attach_notifier(&self, notifier: Notifier) {
-        self.scheduler.attach_notifier(notifier.clone());
-        self.set_notifier(notifier);
-    }
-
-    /// PH22: `company.enabled && company.orchestration_core` and the
-    /// one-way migration marker is applied.
-    #[must_use]
-    pub fn company_core_enabled(&self) -> bool {
-        let enabled = self
-            .settings_snapshot()
-            .company
-            .as_ref()
-            .is_some_and(|company| company.enabled && company.orchestration_core);
-        enabled && self.company_core_active.load(Ordering::SeqCst)
-    }
-
-    pub fn set_company_core_active(&self, active: bool) {
-        self.company_core_active.store(active, Ordering::SeqCst);
-    }
-
-    /// Orchestration workers/pump/wake are active when either the
-    /// orchestration core is enabled or company runs on the core.
-    #[must_use]
-    pub fn orchestration_runtime_enabled(&self) -> bool {
-        self.settings_snapshot().effective_orchestration_enabled() || self.company_core_enabled()
-    }
-
     pub fn recovery_view(&self) -> RecoveryView {
         self.recovery
             .read()

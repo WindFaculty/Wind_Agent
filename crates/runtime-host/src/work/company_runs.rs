@@ -421,6 +421,16 @@ pub(crate) fn count_active_company_dispatches(
 
 // -- Migration marker -------------------------------------------------------
 
+impl super::WorkStore {
+    /// True when the one-way migration marker exists with status `applied`;
+    /// the legacy company path stays refused until the backup is restored.
+    pub fn company_migration_applied(&self) -> StoreResult<bool> {
+        self.with_conn(|conn| {
+            Ok(get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
+        })
+    }
+}
+
 pub(crate) fn get_migration(conn: &Connection, id: &str) -> StoreResult<Option<MigrationRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, status, applied_ms, backup_path, counts_json, error \

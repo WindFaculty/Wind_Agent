@@ -25,7 +25,7 @@ use windagent_protocol::v3::{OrchTrigger, TriggerId, WebhookConfig, WorkspaceId}
 use super::hmac;
 use super::run;
 use super::template::{self, RawEvent};
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 use crate::work::triggers;
 
 pub(crate) const WEBHOOK_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -109,13 +109,13 @@ impl WebhookServer {
 
 #[derive(Clone)]
 struct WebhookState {
-    host: Arc<HostState>,
+    host: Arc<Schedules>,
     limiter: Arc<WebhookRateLimiter>,
 }
 
 /// Starts the loopback webhook listener on `bind:port`.
 pub(crate) async fn start_webhook_server(
-    host: Arc<HostState>,
+    host: Arc<Schedules>,
     bind: IpAddr,
     port: u16,
     limiter: Arc<WebhookRateLimiter>,

@@ -881,9 +881,9 @@ mod tests {
     use windagent_protocol::v3::{AutonomyLevel, PermissionCategory};
 
     use super::*;
-    use crate::assistant::gate::asks_to_confirm;
+    use crate::asks::{ApprovalScope, approval_scope};
     use crate::company_policy::{AutonomyRoute, autonomy_route, company_pending_ask};
-    use crate::orchestration::approvals::{ApprovalScope, approval_scope};
+    use crate::desktop::gate::asks_to_confirm;
 
     const TITLE: &str = "BÍ-MẬT kế hoạch.txt - Notes";
     const BODY: &str = "BÍ-MẬT nội dung";

@@ -18,7 +18,7 @@ use windagent_protocol::v3::{
     OrchUpdateNotification,
 };
 
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 use crate::work::orchestration::{
     clear_orch_changes, delete_orch_changes_through, fetch_orch_changes_after, fetch_orch_dispatch,
     fetch_orch_gate, fetch_orch_message, fetch_orch_run, fetch_orch_task,
@@ -134,7 +134,7 @@ pub(crate) fn drain_orch_changes(
 /// (the change log is kept for the next flush; log lines are read by sequence,
 /// so nothing is lost either). Best effort: store errors are logged, never
 /// propagated.
-pub async fn flush_orch_updates(state: &Arc<HostState>) {
+pub async fn flush_orch_updates(state: &Arc<Orchestrator>) {
     let Some(notifier) = state.notifier() else {
         return;
     };
