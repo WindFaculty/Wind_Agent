@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { VmActivity } from "@/shared/api";
 import { Live, type LiveState } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { applyActivityEvent, isRunning } from "./model";
+import { applyActivityEvent, isRunning, screenOwners } from "./model";
 import { activityLive, machinesLive, metricsLive } from "./queries";
 
 const VM = "Máy ảo 1";
@@ -61,4 +61,20 @@ test("measurements keep coming and stay bounded", async () => {
   await run(5000);
   expect(data(live).at(-1)!.at_ms).toBeGreaterThan(first);
   expect(data(live).length).toBeLessThanOrEqual(90);
+});
+
+test("the shared machine names who worked in it, the most recent first", () => {
+  const entry = (at_ms: number, session_id: string, worker?: string): VmActivity => ({
+    activity_id: `${at_ms}`,
+    at_ms,
+    kind: "command",
+    summary: "",
+    session_id,
+    ...(worker !== undefined && { worker }),
+  });
+  const list = [entry(1, "a", "Sửa lỗi"), entry(2, "b"), entry(3, "a", "Sửa lỗi giao diện")];
+  expect(screenOwners(list)).toEqual([
+    { sessionId: "a", name: "Sửa lỗi giao diện" },
+    { sessionId: "b", name: "Phiên chưa đặt tên" },
+  ]);
 });

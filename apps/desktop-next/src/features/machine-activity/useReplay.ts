@@ -3,9 +3,15 @@ import type { VmActivity } from "@/shared/api";
 
 const STEP_MS = 900;
 
-/** The action at or before `entry` that has a picture of the screen. */
-export function frameAt(list: readonly VmActivity[], index: number): VmActivity | undefined {
-  return list.slice(0, index + 1).findLast((entry) => entry.frame !== undefined);
+/**
+ * The action at or before `index` that has a picture of the screen. Where each
+ * session has a screen of its own, only pictures of the same session count.
+ */
+export function frameAt(list: readonly VmActivity[], index: number, ownScreens: boolean): VmActivity | undefined {
+  const session = list[index]?.session_id;
+  return list
+    .slice(0, index + 1)
+    .findLast((entry) => entry.frame !== undefined && (!ownScreens || entry.session_id === session));
 }
 
 /** A position in the activity. While none is picked it stays on the newest entry. */

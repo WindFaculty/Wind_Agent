@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { HOST_ID, useActivity, useMachineList } from "@/entities/machine";
+import { HOST_ID, screenOwners, SHARED_ID, useActivity, useMachineList } from "@/entities/machine";
 import { useSupports, type OrchestrationWorker, type VmActivity } from "@/shared/api";
 import { Button } from "@/shared/ui/Button";
 import { Empty, Pane, PaneHead } from "@/shared/ui/Pane";
+import { SelectField } from "@/shared/ui/Field";
 import { Segmented } from "@/shared/ui/Segmented";
 import { ActivityLog } from "./ActivityLog";
 import css from "./MachineActivity.module.css";
@@ -21,6 +22,22 @@ function initialScreenMode(running: boolean | undefined): ScreenMode | undefined
 
 const isBy = (worker: OrchestrationWorker) => (entry: VmActivity) =>
   worker.session_id === undefined ? entry.worker === worker.title : entry.session_id === worker.session_id;
+
+/**
+ * Whose screen to show in the shared machine: the worker on view, else whoever
+ * acted last when the machine was opened. It stays there until the user picks
+ * another, so two agents at work do not make the picture jump back and forth.
+ */
+function useScreenOwner(list: VmActivity[] | undefined, shared: boolean, workerSession: string | undefined) {
+  const [picked, pickOwner] = useState<string>();
+  const owners = useMemo(() => (shared && list ? screenOwners(list) : []), [shared, list]);
+  const latest = owners[0]?.sessionId;
+  if (picked === undefined && latest !== undefined) pickOwner(latest);
+  if (!shared) return { sessionId: undefined, others: [], pickOwner };
+  if (workerSession !== undefined) return { sessionId: workerSession, others: [], pickOwner };
+  const others = owners.map(({ sessionId, name }): [string, string] => [sessionId, name]);
+  return { sessionId: picked ?? latest, others, pickOwner };
+}
 
 /**
  * What was done in a machine, by one worker or by everyone. Key it by machine
@@ -46,7 +63,9 @@ export function MachineActivity({
   const supportsDisplay = useSupports("vm.display.open");
   const machines = useMachineList();
   const machineRunning = machines.some((machine) => machine.vm_id === machineId && machine.state === "running");
-  const canLive = machineId !== HOST_ID && supportsDisplay && machineRunning;
+  const { sessionId, others, pickOwner } = useScreenOwner(all, machineId === SHARED_ID, worker?.session_id);
+  const hasScreen = machineId === SHARED_ID ? sessionId !== undefined : machineId !== HOST_ID;
+  const canLive = hasScreen && supportsDisplay && machineRunning;
 
   const [picked, setPicked] = useState<ScreenMode>();
   const [defaultMode, setDefaultMode] = useState<ScreenMode | undefined>(() => initialScreenMode(runningWorker));
@@ -67,10 +86,16 @@ export function MachineActivity({
       </PaneHead>
       {all ? (
         <>
+          {mode === "live" && others.length > 1 && sessionId !== undefined && (
+            <div className={css.owner}>
+              <SelectField label="Màn hình của" value={sessionId} options={others} onChange={pickOwner} />
+            </div>
+          )}
           {/* Workers on the user's computer run commands only: there is no screen of their own. */}
           {machineId !== HOST_ID && (
             <Screen
               machineId={machineId}
+              sessionId={sessionId}
               list={list}
               replay={replay}
               mode={mode}

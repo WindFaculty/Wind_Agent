@@ -68,22 +68,22 @@ function securityFailureReason(event: unknown): string {
   return "Xác thực kết nối màn hình thất bại.";
 }
 
-/** Tracks the active viewer per VM so a late close from an old mount never closes a newer one. */
+/** Tracks the active viewer per screen so a late close from an old mount never closes a newer one. */
 export class DisplayClaims {
   private readonly owners = new Map<string, symbol>();
 
-  claim(vmId: string): symbol {
-    const token = Symbol(vmId);
-    this.owners.set(vmId, token);
+  claim(key: string): symbol {
+    const token = Symbol(key);
+    this.owners.set(key, token);
     return token;
   }
 
-  release(vmId: string, token: symbol): void {
-    if (this.owners.get(vmId) === token) this.owners.delete(vmId);
+  release(key: string, token: symbol): void {
+    if (this.owners.get(key) === token) this.owners.delete(key);
   }
 
-  superseded(vmId: string, token: symbol): boolean {
-    const current = this.owners.get(vmId);
+  superseded(key: string, token: symbol): boolean {
+    const current = this.owners.get(key);
     return current !== undefined && current !== token;
   }
 }

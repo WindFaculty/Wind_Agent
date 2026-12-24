@@ -2,6 +2,8 @@ import type { HostMachine, VmActivity, VmEvent, VmMetricSample, VmsEvent, VmStat
 
 /** Id of the user's own computer where the API asks for a machine. */
 export const HOST_ID = "host";
+/** The machine that sessions share. Each session in it has a screen of its own. */
+export const SHARED_ID = "default";
 
 export interface Machines {
   machines: VmStatus[];
@@ -41,6 +43,20 @@ export function placeName(id: string, machines: readonly VmStatus[]): string {
   if (id === HOST_ID) return "Máy của bạn";
   const machine = machines.find((entry) => entry.vm_id === id);
   return machine ? machineName(machine) : id;
+}
+
+export interface ScreenOwner {
+  sessionId: string;
+  name: string;
+}
+
+/** Who has worked in the shared machine, the most recent first. */
+export function screenOwners(list: readonly VmActivity[]): ScreenOwner[] {
+  const names = new Map<string, string>();
+  for (const { session_id, worker } of list.toReversed()) {
+    if (!names.has(session_id)) names.set(session_id, worker ?? "Phiên chưa đặt tên");
+  }
+  return [...names].map(([sessionId, name]) => ({ sessionId, name }));
 }
 
 export const isCommand = (entry: VmActivity): boolean => entry.kind === "command";

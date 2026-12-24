@@ -20,6 +20,13 @@ describe("Trang Máy ảo", () => {
 
         await page.click({ role: "button", nameContains: "Máy ảo 1", within: PLACES });
         await page.waitElement({ role: "heading", name: "Máy ảo 1", within: ACTIVITY });
+      });
+
+      await page.step("Máy có worker mở hình trực tiếp trước; host giả không có hình nên báo lý do", async () => {
+        const mode: Query = { role: "group", name: "Chế độ màn hình", within: ACTIVITY };
+        await page.waitElement({ role: "alert", within: ACTIVITY });
+        expect((await page.queryOne({ role: "button", name: "Trực tiếp", within: mode }))?.pressed).toBe("true");
+        await page.click({ role: "button", name: "Xem lại", within: mode });
         await page.waitElement({ role: "figure", within: ACTIVITY });
         await page.waitElement(SLIDER);
       });
@@ -73,8 +80,8 @@ describe("Trang Máy ảo", () => {
         const beforeValue = Number((await page.waitElement(SLIDER)).value);
         expect(beforeValue).toBeGreaterThan(0);
 
-        await page.click({ role: "button", name: "Xem lại", within: ACTIVITY });
-        await page.waitElement({ role: "button", name: "Dừng xem lại", within: ACTIVITY });
+        await page.click({ role: "button", name: "Phát lại", within: ACTIVITY });
+        await page.waitElement({ role: "button", name: "Dừng phát lại", within: ACTIVITY });
         expect((await page.queryOne(latestBtn))?.pressed).toBe("false");
         const startedValue = Number((await page.waitElement(SLIDER)).value);
         expect(startedValue).toBeLessThan(beforeValue);

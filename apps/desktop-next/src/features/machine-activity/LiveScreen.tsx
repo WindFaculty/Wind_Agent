@@ -23,8 +23,8 @@ function claimsOf(client: Client): DisplayClaims {
   return claims;
 }
 
-/** View-only live stream of a running VM screen via noVNC. */
-export function LiveScreen({ vmId }: { vmId: string }) {
+/** View-only live stream of a running VM screen via noVNC. The shared machine has one screen per session. */
+export function LiveScreen({ vmId, sessionId }: { vmId: string; sessionId: string | undefined }) {
   const client = useClient();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
@@ -35,17 +35,19 @@ export function LiveScreen({ vmId }: { vmId: string }) {
     if (!target) return;
     let alive = true;
     const claims = claimsOf(client);
-    const token = claims.claim(vmId);
+    const screen = { vm_id: vmId, ...(sessionId !== undefined && { session_id: sessionId }) };
+    const key = `${vmId}/${sessionId ?? ""}`;
+    const token = claims.claim(key);
 
     const connection = new LiveDisplay({
       target,
       api: {
-        open: () => client.vm.display.open({ vm_id: vmId }),
-        ticket: () => client.vm.display.ticket({ vm_id: vmId }),
+        open: () => client.vm.display.open(screen),
+        ticket: () => client.vm.display.ticket(screen),
         close: () => {
-          // Do not close a relay that a newer mount for the same VM just opened.
-          if (claims.superseded(vmId, token)) return Promise.resolve();
-          return client.vm.display.close({ vm_id: vmId });
+          // Do not close a relay that a newer mount for the same screen just opened.
+          if (claims.superseded(key, token)) return Promise.resolve();
+          return client.vm.display.close(screen);
         },
       },
       onState: (next) => {
@@ -61,10 +63,10 @@ export function LiveScreen({ vmId }: { vmId: string }) {
 
     return () => {
       alive = false;
-      claims.release(vmId, token);
+      claims.release(key, token);
       connection.stop();
     };
-  }, [client, vmId, attempt]);
+  }, [client, vmId, sessionId, attempt]);
 
   const [captionTone, captionText] = captionOf(state);
 

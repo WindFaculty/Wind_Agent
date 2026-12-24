@@ -31,6 +31,17 @@
   white-space: nowrap;
 }
 
+.owner {
+  padding: 10px 14px 0;
+}
+
+/* On one line, to leave the height to the picture. */
+.owner label {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
 .picture {
   position: relative;
   max-width: 100cqw;

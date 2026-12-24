@@ -1,4 +1,5 @@
 import { MousePointer2, Pause, Play } from "lucide-react";
+import { SHARED_ID } from "@/entities/machine";
 import { useImage, type VmActivity, type VmActivityKind } from "@/shared/api";
 import { formatTimeSeconds } from "@/shared/lib/format";
 import { Button, IconButton } from "@/shared/ui/Button";
@@ -35,25 +36,28 @@ function Pointer({ entry }: { entry: VmActivity }) {
 /** The live view or the screen after each action, played back like a recording. */
 export function Screen({
   machineId,
+  sessionId,
   list,
   replay,
   mode,
   onReplay,
 }: {
   machineId: string;
+  /** Whose screen to show live, in the shared machine. */
+  sessionId: string | undefined;
   list: VmActivity[];
   replay: ReturnType<typeof useReplay>;
   mode: ScreenMode;
   onReplay(): void;
 }) {
-  const frame = frameAt(list, replay.index);
+  const frame = frameAt(list, replay.index, machineId === SHARED_ID);
   const image = useImage(mode === "replay" ? frame?.frame : undefined);
   const now = list[replay.index];
   return (
     <>
       <div className={css.stage}>
         {mode === "live" ? (
-          <LiveScreen vmId={machineId} />
+          <LiveScreen key={`${machineId}/${sessionId ?? ""}`} vmId={machineId} sessionId={sessionId} />
         ) : frame ? (
           <figure>
             {/* The picture keeps the shape of the screen, so the pointer lands where it acted. */}
@@ -71,7 +75,7 @@ export function Screen({
       </div>
       <div className={css.player}>
         <IconButton
-          label={replay.playing ? "Dừng xem lại" : "Xem lại"}
+          label={replay.playing ? "Dừng phát lại" : "Phát lại"}
           disabled={list.length < 2}
           onClick={() => {
             onReplay();

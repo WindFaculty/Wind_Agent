@@ -399,7 +399,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm A và B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-005" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Đã chạy với máy ảo thật, còn lỗi ở host</span></div>
+<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Đã chạy với máy ảo thật, chờ worker chạy được trong máy ảo</span></div>
 <p>Xem worker đang làm gì trên máy.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -414,11 +414,12 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Mỗi dòng nhật ký giao diện mở đúng ảnh chụp của thao tác đó.</li>
   <li>Worker chạy trên máy của người dùng chỉ hiện lệnh, không có hình màn hình.</li>
 </ul>
-<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: danh sách worker và thông số ở «Máy của bạn». Trên host tại <code>4fca1237</code>: lệnh của agent chính và của worker trên máy của bạn vào nhật ký, kèm báo lỗi. Trên host tại <code>01da90e7</code> với máy ảo Linux thật (WHP, gói NVX <code>pkg-g8</code>), mỗi phiên một máy: tạo máy, tắt rồi bật lại, agent chạy lệnh và thao tác giao diện trong máy, màn hình trực tiếp, CPU, RAM và đĩa.</p>
-<p><strong>Còn thiếu ở host</strong> tại <code>01da90e7</code>:</p>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: danh sách worker và thông số ở «Máy của bạn». Trên host tại <code>4fca1237</code>: lệnh của agent chính và của worker trên máy của bạn vào nhật ký, kèm báo lỗi. Trên host tại <code>01da90e7</code> với máy ảo Linux thật (WHP, gói NVX <code>pkg-g8</code>), mỗi phiên một máy: tạo máy, tắt rồi bật lại, agent chạy lệnh và thao tác giao diện trong máy, màn hình trực tiếp, CPU, RAM và đĩa. Trên host tại <code>295bb320</code>, cả hai kiểu máy: mỗi thao tác giao diện là một dòng tiếng Việt kèm ảnh và vị trí bấm nếu biết. Trong máy dùng chung, hai phiên cùng thao tác trên hai màn hình riêng; đổi từ màn hình này sang màn hình kia mất khoảng 0,1 giây.</p>
+<p><strong>Máy ảo dùng chung</strong> là một máy trong danh sách. Mỗi phiên trong đó có màn hình riêng: chọn worker thì xem màn hình của worker đó, còn xem cả máy thì chọn ở ô «Màn hình của», ban đầu là phiên vừa làm việc gần nhất. Lần đầu mở màn hình, host cài gói màn hình trong máy (đo được khoảng 5 phút); trang nói rõ lý do và có nút «Thử lại».</p>
+<p><strong>Còn thiếu ở host</strong> tại <code>295bb320</code>:</p>
 <ul>
-  <li>Thao tác giao diện của agent (bấm, gõ) không vào nhật ký và không có ảnh, nên «Xem lại» luôn trống. Nhật ký lại hiện lệnh nội bộ của trình điều khiển.</li>
-  <li>Ở chế độ máy ảo dùng chung, là mặc định của host: phiên chạy được, nhưng nhật ký và số đo trống, màn hình không mở được, và mỗi phiên hiện thành một máy riêng.</li>
+  <li>Worker của một kế hoạch chỉ chạy được trên máy của bạn. Giao lại việc sang máy ảo bị từ chối, nên chưa thử được worker làm trong máy ảo.</li>
+  <li>Nếu máy dùng chung bị ngắt đột ngột ngay sau khi cài gói màn hình, <code>cua-driver</code> có thể thành tệp rỗng mà host vẫn coi là đã cài. Tắt bằng nút trên trang thì dữ liệu còn đủ.</li>
 </ul>
 <p><strong>Màn hình trực tiếp</strong> dùng noVNC 1.7.0, chỉ xem. Máy chủ màn hình giả nói đúng giao thức RFB và đếm từng loại gói: bấm chuột, cuộn và gõ phím lên hình không gửi gì vào máy. Đứt kết nối thì tự nối lại bằng vé mới; chuyển sang «Xem lại» hoặc rời trang thì đóng kết nối ở host. Mặc định là «Trực tiếp» khi máy có worker đang chạy, còn lại là «Xem lại».</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
