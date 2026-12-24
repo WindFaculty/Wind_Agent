@@ -37,13 +37,12 @@ use crate::{
         index::IndexAccess,
         settings::{load_settings, load_workspace_records},
     },
-    hooks::HookApprovalStore,
     memory::HostPaths,
     models::{Models, test_credentials_enabled},
     settings_check::validate_settings,
     supervisor::ProcessSupervisor,
 };
-use windagent_extension::skills::SkillManager;
+use windagent_extension::{Extension, ExtensionHost, ExtensionParts, SkillManager};
 
 struct BrowserQueue(mpsc::UnboundedSender<BrowserUpdate>);
 
@@ -95,31 +94,19 @@ impl HostState {
             Arc::new(usage::UsageQueue { tx: usage_tx }),
         )?;
 
-        let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
+        let mcp_credentials: Arc<dyn windagent_extension::mcp::credentials::McpCredentialStore> =
             if test_credentials.is_some() {
-                Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
+                Arc::new(windagent_extension::mcp::credentials::MemoryMcpCredentialStore::new())
             } else {
-                Arc::new(crate::mcp::credentials::PlatformMcpCredentialStore)
+                Arc::new(windagent_extension::mcp::credentials::PlatformMcpCredentialStore)
             };
         let supervisor = Arc::new(
             ProcessSupervisor::with_audit(Arc::clone(&audit)).with_credential_resolver(Arc::new(
-                crate::mcp::credentials::SupervisorCredentialAdapter::new(Arc::clone(
-                    &mcp_credentials,
-                )),
+                windagent_extension::mcp::credentials::SupervisorCredentialAdapter::new(
+                    Arc::clone(&mcp_credentials),
+                ),
             )),
         );
-        let mcp_approvals = Arc::new(crate::mcp::approvals::McpApprovalStore::open(
-            &profile_root.config_dir(),
-        ));
-        let mcp = crate::mcp::McpManager::new(
-            base.profile,
-            Arc::clone(&supervisor),
-            Arc::clone(&mcp_credentials),
-            mcp_approvals,
-            Some(Arc::clone(&audit)),
-            settings.mcp_servers.clone().unwrap_or_default(),
-        );
-        let hook_approvals = Arc::new(HookApprovalStore::open(profile_root.hook_approvals_path()));
         let registry = Arc::new(WorkspaceRegistry::with_audit(
             profile_root.clone(),
             Arc::clone(&audit),
@@ -184,11 +171,15 @@ impl HostState {
 
         let git = windagent_scm::Scm::open(Arc::clone(&models));
         let extension_port = Arc::new(ExtensionPort::default());
-        let extension = windagent_extension::Extension::open_with_skills(
-            profile_root.clone(),
-            Arc::clone(&extension_port) as Arc<dyn windagent_extension::ExtensionHost>,
-            skill_manager(&profile_root),
-        )
+        let extension = Extension::open(ExtensionParts {
+            profile: models.profile,
+            profile_root: profile_root.clone(),
+            host: Arc::clone(&extension_port) as Arc<dyn ExtensionHost>,
+            skills: skill_manager(&profile_root),
+            supervisor: Arc::clone(&supervisor),
+            credentials: mcp_credentials,
+            mcp_servers: settings.mcp_servers.clone().unwrap_or_default(),
+        })
         .map_err(io::Error::other)?;
         let sessions = Arc::new(Sessions {
             models,
@@ -205,9 +196,6 @@ impl HostState {
             git,
             extension,
             supervisor,
-            hook_approvals,
-            mcp_credentials,
-            mcp,
             hooks: std::sync::OnceLock::new(),
         });
         extension_port.attach(&sessions);
@@ -265,7 +253,7 @@ impl HostState {
         let _ = state
             .hooks
             .set(Arc::new(crate::wiring::HostWiring(Arc::downgrade(&state))));
-        state.mcp.set_connector_account_source(Arc::new(
+        state.extension.mcp().set_connector_account_source(Arc::new(
             crate::scheduler::company::HostConnectorAccountSource::new(Arc::clone(
                 &state.scheduler,
             )),
@@ -287,7 +275,7 @@ impl HostState {
         tokio::spawn(usage::route(Arc::clone(sessions), usage_events));
         tokio::spawn(loops::forward(events.clone(), browser_updates));
         tokio::spawn(loops::forward(events, lsp_updates));
-        let mcp_updates = state.mcp.subscribe_status();
+        let mcp_updates = state.extension.mcp().subscribe_status();
         tokio::spawn(loops::follow_mcp(Arc::clone(&state), mcp_updates));
         tokio::spawn(loops::report_orphan_machines(Arc::clone(&state)));
         if company_core_active {

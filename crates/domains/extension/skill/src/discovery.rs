@@ -152,7 +152,7 @@ pub fn discover_skills(
     // Bundled skills last (lowest precedence): a workspace/profile skill with
     // the same name shadows the bundled one via `seen_valid_names`.
     // `root` stays empty: bundled bodies are served from consts, never disk.
-    for (folder_name, raw) in crate::bundled_skills::BUNDLED_SKILLS {
+    for (folder_name, raw) in crate::bundled::BUNDLED_SKILLS {
         let display_path = format!("bundled/{folder_name}/{SKILL_FILE_NAME}");
         match parse_skill_markdown(raw, Some(folder_name)) {
             Ok(parsed) => {

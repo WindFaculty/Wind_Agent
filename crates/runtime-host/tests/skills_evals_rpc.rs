@@ -15,8 +15,8 @@ use common::{
 };
 use serde_json::{Value, json};
 use windagent_company_api::EvalRun;
-use windagent_extension::skills::render_skill_markdown;
 use windagent_runtime_host::work::WorkStore;
+use windagent_skill::render_skill_markdown;
 use windagent_store::ProfileRoot;
 use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64};
 

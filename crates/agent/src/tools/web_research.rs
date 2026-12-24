@@ -18,7 +18,8 @@ use tokio::time::Instant;
 use windagent_browser::{
     BrowserManager, RequestGuard, ResearchTab, page_content_script, search_results_script,
 };
-use windagent_policy::{Action, IpClass, classify_ip};
+use windagent_net::{IpClass, classify_ip};
+use windagent_policy::Action;
 use windagent_redaction::redact_secrets;
 use windagent_session_api::{SearchBackend, SearchCitation, ToolKind};
 use windagent_store::{AuditKind, AuditRecord};

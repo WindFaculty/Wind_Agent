@@ -1,0 +1,15 @@
+[package]
+name = "windagent-skill"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Agent Skills as files: format, discovery, the bundled ones and the catalog a model sees."
+
+[dependencies]
+serde_json.workspace = true
+windagent-disk.workspace = true
+windagent-extension-api = { path = "../api" }
+windagent-platform.workspace = true
+windagent-text.workspace = true
+windagent-types.workspace = true

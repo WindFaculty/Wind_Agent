@@ -122,7 +122,7 @@ pub(crate) async fn start_webhook_server(
     limiter: Arc<WebhookRateLimiter>,
     parent: &CancellationToken,
 ) -> Result<WebhookServer, String> {
-    if !windagent_policy::net::is_loopback_address(bind) {
+    if !windagent_net::is_loopback_address(bind) {
         return Err("webhook bind must be loopback".to_string());
     }
     let listener = TcpListener::bind(SocketAddr::new(bind, port))

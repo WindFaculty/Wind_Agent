@@ -11,9 +11,9 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_extension::bundled_skills::{DOCUMENT_EDITING_SCRIPT, VIDEO_EDITING_SCRIPT};
 use windagent_policy::{Action, CanonicalPath, PathFacts, Shell};
 use windagent_session_api::ToolKind;
+use windagent_skill::{DOCUMENT_EDITING_SCRIPT, VIDEO_EDITING_SCRIPT};
 
 use crate::exec::{RunSpec, SandboxSpec};
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

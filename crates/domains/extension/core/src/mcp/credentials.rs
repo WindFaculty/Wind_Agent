@@ -12,7 +12,7 @@ use std::{
 use windagent_company_api::ConnectorAccount;
 use windagent_redaction::register_secret;
 
-use crate::supervisor::{EnvCredentialResolver, SupervisorError};
+use windagent_platform::supervisor::{EnvCredentialResolver, SupervisorError};
 
 /// Secret storage trait for MCP credentials (OAuth tokens, PATs, env/header refs).
 pub trait McpCredentialStore: Send + Sync {

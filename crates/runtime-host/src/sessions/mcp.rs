@@ -1,40 +1,47 @@
-//! Dynamic `Tool` adapter exposing an MCP server tool as `mcp__<server>__<tool>`
-//! inside `windagent_agent::ToolRegistry` (DES-G5-107, SEC-G5-004, NFR-M3A-006).
+//! MCP tools as the agent calls them.
 
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
-use windagent_agent::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome};
+use windagent_agent::{DefaultPolicy, Session, Tool, ToolContext, ToolManifest, ToolOutcome};
+use windagent_extension::mcp::McpManager;
+use windagent_extension::mcp::tool::{McpCallError, McpToolSet, SessionTool};
 use windagent_policy::Action;
 use windagent_policy_api::PermissionCategory;
 use windagent_redaction::redact_secrets;
 use windagent_session_api::ToolKind;
 
-use super::McpManager;
+/// Starts the enabled servers and gives the session their tools and rules.
+pub async fn wire_session(manager: &Arc<McpManager>, session: &Session) {
+    let tools = manager.open_tools(employee_of(session).as_deref()).await;
+    give(manager, session, tools);
+    let manager = Arc::clone(manager);
+    let _ = session.set_mcp_approval_sink(Arc::new(move |key| manager.remember_approval(key)));
+}
 
-/// Metadata snapshot of one discovered MCP tool, computed once when the live
-/// catalog is fetched from the server (DES-G5-107, NFR-M3A-006).
-#[derive(Debug, Clone)]
-pub struct DiscoveredMcpTool {
-    /// Sanitised registry name `mcp__<server>__<tool>` (<= 64 chars).
-    pub registered_name: String,
-    /// Server ID owning this tool.
-    pub server_id: String,
-    /// Original tool name on the MCP server.
-    pub remote_name: String,
-    /// Tool description from the server.
-    pub description: String,
-    /// JSON Schema from the server (verbatim).
-    pub input_schema: Value,
-    /// Precomputed canonical SHA-256 hex digest of `input_schema`.
-    pub schema_hash: String,
-    /// True ONLY when the live catalog explicitly sets `readOnlyHint: true`.
-    pub read_only_hint: bool,
+/// Brings a session in line with the servers that run now.
+pub async fn refresh_session(manager: &Arc<McpManager>, session: &Session) {
+    let tools = manager.current_tools(employee_of(session).as_deref()).await;
+    give(manager, session, tools);
+}
+
+fn employee_of(session: &Session) -> Option<String> {
+    session.company_context()?.employee_id.clone()
+}
+
+fn give(manager: &Arc<McpManager>, session: &Session, set: McpToolSet) {
+    let tools = set
+        .tools
+        .into_iter()
+        .map(|tool| Arc::new(McpToolAdapter::new(tool, Arc::clone(manager))) as Arc<dyn Tool>)
+        .collect();
+    let _ = session.replace_mcp_tools(tools);
+    let _ = session.update_mcp_rules(set.disabled_servers, set.approved);
 }
 
 /// Dynamic [`Tool`] registered per session for one MCP server tool.
-pub struct McpToolAdapter {
+struct McpToolAdapter {
     manifest: ToolManifest,
     server_id: String,
     scope_key: Option<String>,
@@ -45,11 +52,12 @@ pub struct McpToolAdapter {
 }
 
 impl McpToolAdapter {
-    #[must_use]
-    pub fn new(
-        discovered: &DiscoveredMcpTool,
+    fn new(
+        SessionTool {
+            tool: discovered,
+            scope_key,
+        }: SessionTool,
         manager: Arc<McpManager>,
-        scope_key: Option<String>,
     ) -> Self {
         let description = if discovered.description.trim().is_empty() {
             format!(
@@ -128,11 +136,4 @@ impl Tool for McpToolAdapter {
             }
         })
     }
-}
-
-/// Errors returned by [`McpManager::call_tool`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum McpCallError {
-    Cancelled,
-    Failed(String),
 }

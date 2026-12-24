@@ -9,7 +9,7 @@
 
 use std::net::{IpAddr, ToSocketAddrs};
 
-use windagent_policy::{IpClass, classify_ip};
+use windagent_net::{IpClass, classify_ip};
 
 /// Returns `true` when `host` is an explicit loopback name or literal.
 #[must_use]

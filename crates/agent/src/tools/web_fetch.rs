@@ -18,7 +18,8 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_policy::{Action, IpClass, classify_ip};
+use windagent_net::{IpClass, classify_ip};
+use windagent_policy::Action;
 use windagent_session_api::ToolKind;
 
 use crate::tool_api::ApproveOutcome;

@@ -11,11 +11,11 @@ use windagent_disk::ProfileRoot;
 use windagent_extension_api::{SkillInstallPreview, SkillPreviewFile};
 use windagent_types::{ErrorCode, SafeU64};
 
-use super::format::{
+use super::manager::{SkillManager, StagedSkill};
+use windagent_skill::{
     MAX_PREVIEW_TEXT_BYTES, ParsedSkillMarkdown, SKILL_FILE_NAME, is_binary_bytes, is_script_file,
     parse_skill_markdown,
 };
-use super::manager::{SkillManager, StagedSkill};
 
 /// Upper bound for a single `git clone` during `skills/install`.
 const GIT_CLONE_TIMEOUT: Duration = Duration::from_secs(60);

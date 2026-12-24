@@ -69,7 +69,7 @@ use crate::tool_api::session::ApproveOutcome;
 use permission::PermissionBroker;
 
 /// Persists a remembered MCP approval on the host (SEC-G5-004).
-pub type McpApprovalSink = Arc<dyn Fn(windagent_policy::McpApprovalKey) + Send + Sync>;
+pub type McpApprovalSink = Arc<dyn Fn(windagent_extension_api::McpApprovalKey) + Send + Sync>;
 use crate::prompt::SYSTEM_PROMPT;
 use crate::sink::{UpdateSink, WorkspaceSink};
 use crate::tool_api::{Tool, ToolProfile, ToolRegistry};
@@ -2323,7 +2323,7 @@ impl Session {
     pub fn update_mcp_rules(
         &self,
         disabled_servers: HashSet<String>,
-        approved_tools: HashSet<windagent_policy::McpApprovalKey>,
+        approved_tools: HashSet<windagent_extension_api::McpApprovalKey>,
     ) -> Result<(), SessionError> {
         let mut rules = self.lock(&self.rules)?;
         rules.disabled_mcp_servers = disabled_servers;
@@ -2335,7 +2335,7 @@ impl Session {
     /// and hands it to the host's persistent store, when one is wired.
     pub fn remember_mcp_approval(
         &self,
-        key: windagent_policy::McpApprovalKey,
+        key: windagent_extension_api::McpApprovalKey,
     ) -> Result<(), SessionError> {
         self.lock(&self.rules)?
             .approved_mcp_tools

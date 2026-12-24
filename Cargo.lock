@@ -5999,12 +5999,12 @@ dependencies = [
  "windagent-company-api",
  "windagent-desktop-api",
  "windagent-disk",
- "windagent-extension",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
  "windagent-memory",
  "windagent-memory-api",
+ "windagent-net",
  "windagent-orchestration-api",
  "windagent-platform",
  "windagent-policy",
@@ -6013,6 +6013,7 @@ dependencies = [
  "windagent-run-api",
  "windagent-session-api",
  "windagent-setting-api",
+ "windagent-skill",
  "windagent-store",
  "windagent-text",
  "windagent-types",
@@ -6224,18 +6225,28 @@ dependencies = [
 name = "windagent-extension"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "futures-util",
+ "regex",
+ "reqwest 0.12.28",
+ "reqwest 0.13.5",
+ "rmcp",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-util",
  "uuid",
  "windagent-clock",
+ "windagent-company-api",
  "windagent-db",
  "windagent-disk",
  "windagent-extension-api",
+ "windagent-net",
  "windagent-platform",
+ "windagent-redaction",
+ "windagent-skill",
  "windagent-testkit",
  "windagent-text",
  "windagent-types",
@@ -6384,6 +6395,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-net"
+version = "0.1.0"
+
+[[package]]
 name = "windagent-note"
 version = "0.1.0"
 dependencies = [
@@ -6438,7 +6453,9 @@ dependencies = [
  "sha2 0.10.9",
  "url",
  "windagent-disk",
+ "windagent-extension-api",
  "windagent-memory-api",
+ "windagent-net",
  "windagent-policy-api",
 ]
 
@@ -6585,6 +6602,7 @@ dependencies = [
  "windagent-guestd-proto",
  "windagent-memory",
  "windagent-memory-api",
+ "windagent-net",
  "windagent-note",
  "windagent-notification",
  "windagent-orchestration-api",
@@ -6603,6 +6621,7 @@ dependencies = [
  "windagent-scm-api",
  "windagent-session-api",
  "windagent-setting-api",
+ "windagent-skill",
  "windagent-store",
  "windagent-testkit",
  "windagent-text",
@@ -6696,6 +6715,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-skill"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windagent-disk",
+ "windagent-extension-api",
+ "windagent-platform",
+ "windagent-text",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-store"
 version = "0.1.0"
 dependencies = [
@@ -6734,6 +6765,7 @@ name = "windagent-text"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! IP address classes for the `web_fetch` SSRF ask rule (SEC-G3-009).
+//! Which addresses are public (SEC-G3-009).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -11,16 +11,6 @@ pub fn is_loopback_address(ip: IpAddr) -> bool {
         IpAddr::V4(v4) => v4 == Ipv4Addr::LOCALHOST,
         IpAddr::V6(v6) => v6 == Ipv6Addr::LOCALHOST,
     }
-}
-
-/// GitHub hosts the trigger poller is allowed to talk to (via the host-owned
-/// `gh` CLI only).
-#[must_use]
-pub fn is_github_host(host: &str) -> bool {
-    matches!(
-        host.trim().to_ascii_lowercase().as_str(),
-        "github.com" | "api.github.com"
-    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn trigger_network_predicates_allow_only_loopback_literals_and_github_hosts() {
+    fn loopback_means_the_two_literals_only() {
         assert!(is_loopback_address("127.0.0.1".parse().unwrap()));
         assert!(is_loopback_address("::1".parse().unwrap()));
         for bad in [
@@ -149,16 +139,6 @@ mod tests {
                 !is_loopback_address(bad.parse().unwrap()),
                 "{bad} must not be a valid webhook bind"
             );
-        }
-        assert!(is_github_host("github.com"));
-        assert!(is_github_host("API.GitHub.com"));
-        for bad in [
-            "example.com",
-            "github.com.evil",
-            "raw.githubusercontent.com",
-            "",
-        ] {
-            assert!(!is_github_host(bad), "{bad}");
         }
     }
 

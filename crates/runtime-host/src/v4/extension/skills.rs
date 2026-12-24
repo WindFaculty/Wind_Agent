@@ -11,9 +11,10 @@ use windagent_api_v4::ns::extension::{
     SkillVersionListResult, SkillVersionRestore, SkillVersionRestoreParams,
 };
 use windagent_api_v4::value::{Empty, JobAccepted, WorkspaceId};
-use windagent_extension::skills::{SkillManager, discover_skills};
+use windagent_extension::SkillManager;
 use windagent_protocol::v3;
 use windagent_rpc::Router;
+use windagent_skill::discover_skills;
 
 use super::super::{Bridge, Result, convert, error};
 use super::{known_workspaces, publish, workspace_root};

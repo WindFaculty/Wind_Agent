@@ -28,31 +28,33 @@ use windagent_agent::{
     CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
 };
 use windagent_company_api::ConnectorAccount;
+use windagent_extension::mcp::{
+    McpAudit, McpManager,
+    approvals::McpApprovalStore,
+    credentials::{
+        ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore,
+        MemoryMcpCredentialStore, SupervisorCredentialAdapter, connector_account_scope_prefix,
+        scoped_connector_target,
+    },
+    naming::{
+        derive_oauth_credential_target, derive_pat_credential_target, derive_var_credential_target,
+    },
+    oauth::McpOAuthConfig,
+    schema::canonical_schema_hash,
+};
 use windagent_extension_api::{
-    McpServerConfig, McpServerState, McpStatusNotification, McpTimeouts, McpTransport, McpVarRef,
+    McpApprovalKey, McpServerConfig, McpServerState, McpStatusNotification, McpTimeouts,
+    McpTransport, McpVarRef,
 };
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
-use windagent_policy::{Action, McpApprovalKey, canonical_schema_hash};
+use windagent_policy::Action;
 use windagent_policy_api::{PermissionCategory, PermissionDecision};
 use windagent_runtime_host::{
-    mcp::{
-        McpManager,
-        approvals::McpApprovalStore,
-        credentials::{
-            ConnectorAccountSource, ConnectorCredentialScope, McpCredentialStore,
-            MemoryMcpCredentialStore, SupervisorCredentialAdapter, connector_account_scope_prefix,
-            scoped_connector_target,
-        },
-        naming::{
-            derive_oauth_credential_target, derive_pat_credential_target,
-            derive_var_credential_target,
-        },
-        oauth::McpOAuthConfig,
-    },
+    sessions::mcp as mcp_port,
     supervisor::{ProcessKey, ProcessSupervisor, RestartPolicy},
 };
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
-use windagent_store::{AuditLog, ProfileRoot, eventlog::SessionKind};
+use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, eventlog::SessionKind};
 use windagent_types::Profile;
 use windagent_types::{EmployeeId, ModelId, ModelRef, ProviderId, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
@@ -381,12 +383,16 @@ fn make_mcp_manager(
         )),
     );
     let approvals = Arc::new(McpApprovalStore::open(&profile_root.config_dir()));
+    let log = Arc::clone(&audit);
+    let sink: McpAudit = Arc::new(move |data| {
+        let _ = log.append(AuditRecord::new(AuditKind::Process, data));
+    });
     let manager = McpManager::new(
         Profile::Dev,
         Arc::clone(&supervisor),
         creds_dyn,
         approvals,
-        Some(Arc::clone(&audit)),
+        Some(sink),
         configs,
     );
     (manager, supervisor, creds, audit)
@@ -453,7 +459,7 @@ async fn stdio_echo_list_call_large_output_env_whitelist_and_legacy_fallback() {
     assert_eq!(supervisor.active_count(), 0);
 
     let (session, sink) = make_test_session(&profile_root, &ws_dir, None).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
 
     // Both stdio servers were spawned strictly through the F2 ProcessSupervisor.
     assert!(supervisor.contains(&ProcessKey::Mcp {
@@ -936,7 +942,7 @@ async fn streamable_http_list_call_large_output_pat_and_redirect_block() {
 
     // Wire session -> connects http-srv via PAT + custom header.
     let (session, _sink) = make_test_session(&profile_root, &ws_dir, None).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
 
     let views = manager.list_views().await;
     let http_view = views
@@ -1026,7 +1032,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
 
     let (manager, supervisor, _creds, _audit) = make_mcp_manager(&profile_root, vec![cfg_v1]);
     let (session, sink) = make_test_session(&profile_root, &ws_dir, None).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
 
     // Verify McpToolAdapter::actions uses Action::ExternalToolCall, never Action::Other.
     let reg = session.tool_registry().expect("reg");
@@ -1182,7 +1188,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
         timeouts: None,
     };
     manager.sync_configs(&[cfg_v2]).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
 
     let reg_v2 = session.tool_registry().expect("reg v2");
     let write_v2 = reg_v2.get("mcp__pol-srv__write_note").expect("write_v2");
@@ -1259,7 +1265,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
     // (d) Plan mode blocks mcp__* even when read_only_hint == true!
     let (plan_session, plan_sink) =
         make_test_session(&profile_root, &ws_dir, Some(SessionMode::Plan)).await;
-    manager.wire_session(&plan_session).await;
+    mcp_port::wire_session(&manager, &plan_session).await;
     let gateway_plan = ScriptedGateway::new(vec![
         tool_call_events(
             "plan-1",
@@ -1756,7 +1762,7 @@ async fn oauth_mock_flow_injected_opener_logout_and_no_secret_in_logs() {
 
     // Verify server is now Ready and can run an echo tool inside a Session!
     let (session, _sink) = make_test_session(&profile_root, &ws_dir, None).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
     let gateway = ScriptedGateway::new(vec![
         tool_call_events(
             "oa-1",
@@ -1848,7 +1854,7 @@ async fn nfr_m3a_006_echo_call_overhead_under_5ms() {
 
     let (manager, supervisor, _creds, _audit) = make_mcp_manager(&profile_root, vec![cfg]);
     let (session, _sink) = make_test_session(&profile_root, &ws_dir, None).await;
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(&manager, &session).await;
 
     let registry = session.tool_registry().expect("registry");
     let echo_tool = registry
@@ -2101,7 +2107,7 @@ async fn wire_employee_session(
         mcp_servers: Vec::new(),
         acp_agents: Vec::new(),
     });
-    manager.wire_session(&session).await;
+    mcp_port::wire_session(manager, &session).await;
     session
 }
 

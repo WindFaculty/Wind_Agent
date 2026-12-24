@@ -1,5 +1,19 @@
 //! Small work on text that goes to a model or comes back from one.
 
+use sha2::{Digest, Sha256};
+
+/// Lowercase hex SHA-256 of a content.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
 /// Rough size of a text in tokens, `ceil(utf8_bytes / 3.5)`.
 #[must_use]
 pub fn estimate_tokens(bytes: u64) -> u64 {

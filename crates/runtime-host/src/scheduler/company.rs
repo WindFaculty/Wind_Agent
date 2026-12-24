@@ -2126,22 +2126,24 @@ impl HostConnectorAccountSource {
     }
 }
 
-impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSource {
+impl windagent_extension::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSource {
     fn scope_for_employee(
         &self,
         employee_id: &str,
-    ) -> Option<crate::mcp::credentials::ConnectorCredentialScope> {
+    ) -> Option<windagent_extension::mcp::credentials::ConnectorCredentialScope> {
         let employee = self
             .scheduler
             .company_get_employee(&EmployeeId::new(employee_id))
             .ok()
             .flatten()?;
         let accounts = self.scheduler.company_connector_list().ok()?;
-        Some(crate::mcp::credentials::ConnectorCredentialScope {
-            employee_id: employee_id.to_string(),
-            connector_ids: employee.connector_accounts,
-            accounts,
-        })
+        Some(
+            windagent_extension::mcp::credentials::ConnectorCredentialScope {
+                employee_id: employee_id.to_string(),
+                connector_ids: employee.connector_accounts,
+                accounts,
+            },
+        )
     }
 
     fn scoped_credential_targets_for_server(&self, server_id: &str) -> Vec<String> {
@@ -2157,16 +2159,20 @@ impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSou
                 continue;
             }
             let employee_id = scope.employee_id.trim();
-            targets.push(crate::mcp::credentials::scoped_connector_target(
-                employee_id,
-                server_id,
-                "oauth",
-            ));
-            targets.push(crate::mcp::credentials::scoped_connector_target(
-                employee_id,
-                server_id,
-                "pat",
-            ));
+            targets.push(
+                windagent_extension::mcp::credentials::scoped_connector_target(
+                    employee_id,
+                    server_id,
+                    "oauth",
+                ),
+            );
+            targets.push(
+                windagent_extension::mcp::credentials::scoped_connector_target(
+                    employee_id,
+                    server_id,
+                    "pat",
+                ),
+            );
         }
         targets
     }
@@ -3098,7 +3104,7 @@ mod tests {
 
     #[test]
     fn host_connector_source_derives_scoped_oauth_pat_targets_for_server() {
-        use crate::mcp::credentials::{
+        use windagent_extension::mcp::credentials::{
             ConnectorAccountSource as _, connector_account_scope_prefix, scoped_connector_target,
         };
         let dir = tempfile::tempdir().unwrap();

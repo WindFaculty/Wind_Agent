@@ -27,7 +27,7 @@ pub(crate) fn parse_webhook_bind(bind: &str) -> Result<IpAddr, String> {
         .trim()
         .parse()
         .map_err(|_| "webhook_bind phải là IP loopback 127.0.0.1 hoặc ::1".to_string())?;
-    if !windagent_policy::net::is_loopback_address(ip) {
+    if !windagent_net::is_loopback_address(ip) {
         return Err("webhook_bind chỉ được là 127.0.0.1 hoặc ::1".to_string());
     }
     Ok(ip)
@@ -94,7 +94,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
                     }
                 }
                 (None, Some(target)) => {
-                    crate::mcp::naming::validate_credential_target(target)?;
+                    windagent_extension::mcp::naming::validate_credential_target(target)?;
                 }
                 _ => {
                     return Err(format!(
@@ -167,7 +167,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
     if let Some(mcp_servers) = &settings.mcp_servers {
         let mut ids = HashSet::new();
         for server in mcp_servers {
-            let valid_id = crate::mcp::naming::validate_server_id(&server.id)?;
+            let valid_id = windagent_extension::mcp::naming::validate_server_id(&server.id)?;
             if !ids.insert(valid_id) {
                 return Err(format!("MCP server trùng id: {}", server.id));
             }
@@ -180,16 +180,20 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
                         if var.name.trim().is_empty() {
                             return Err(format!("MCP server '{}' có biến env rỗng", server.id));
                         }
-                        crate::mcp::naming::validate_credential_target(&var.credential)?;
+                        windagent_extension::mcp::naming::validate_credential_target(
+                            &var.credential,
+                        )?;
                     }
                 }
                 windagent_extension_api::McpTransport::Http { url, headers } => {
-                    crate::mcp::net::validate_mcp_url_syntax(url)?;
+                    windagent_extension::mcp::net::validate_mcp_url_syntax(url)?;
                     for header in headers {
                         if header.name.trim().is_empty() {
                             return Err(format!("MCP server '{}' có tên header rỗng", server.id));
                         }
-                        crate::mcp::naming::validate_credential_target(&header.credential)?;
+                        windagent_extension::mcp::naming::validate_credential_target(
+                            &header.credential,
+                        )?;
                     }
                 }
             }

@@ -8,12 +8,13 @@ pub mod import;
 pub mod naming;
 pub mod net;
 pub mod oauth;
+mod ops;
+pub mod schema;
 pub mod tool;
 pub mod transport;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    io,
     path::PathBuf,
     sync::{Arc, RwLock},
     time::Duration,
@@ -27,17 +28,15 @@ use rmcp::{
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock, broadcast};
 use tokio_util::sync::CancellationToken;
-use windagent_agent::Tool;
 use windagent_extension_api::{
-    McpServerConfig, McpServerState, McpServerView, McpStatusNotification, McpTransport,
+    McpApprovalKey, McpServerConfig, McpServerState, McpServerView, McpStatusNotification,
+    McpTransport,
 };
-use windagent_policy::{McpApprovalKey, canonical_schema_hash};
 use windagent_redaction::redact_secrets;
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use windagent_types::ErrorCode;
 use windagent_types::Profile;
 
-use crate::supervisor::{
+use windagent_platform::supervisor::{
     LongLivedSpec, ManagedEnv, ManagedProcess, ProcessKey, ProcessState, ProcessStateEvent,
     ProcessSupervisor, RestartPolicy,
 };
@@ -54,7 +53,8 @@ use self::{
         McpOAuthConfig, PreparedOAuthLogin, UrlOpener, clear_server_auth_credentials,
         default_url_opener, resolve_stored_auth_token_scoped,
     },
-    tool::{DiscoveredMcpTool, McpCallError, McpToolAdapter},
+    schema::canonical_schema_hash,
+    tool::{DiscoveredMcpTool, McpCallError, McpToolSet, SessionTool},
     transport::{
         HttpConnectError, WindAgentMcpHandler, connect_stdio_pipes, connect_streamable_http,
         render_call_tool_result, resolve_http_headers_scoped, resolve_timeouts,
@@ -183,13 +183,16 @@ impl ServerRuntime {
     }
 }
 
+/// Receives what the manager writes to the audit log.
+pub type McpAudit = Arc<dyn Fn(Value) + Send + Sync>;
+
 /// Host-owned MCP manager shared across all sessions (DES-G5-106).
 pub struct McpManager {
     profile: Profile,
     supervisor: Arc<ProcessSupervisor>,
     credentials: Arc<dyn McpCredentialStore>,
     approvals: Arc<McpApprovalStore>,
-    audit: Option<Arc<AuditLog>>,
+    audit: Option<McpAudit>,
     oauth_config: RwLock<McpOAuthConfig>,
     url_opener: RwLock<UrlOpener>,
     restart_policy: RwLock<RestartPolicy>,
@@ -208,7 +211,7 @@ impl McpManager {
         supervisor: Arc<ProcessSupervisor>,
         credentials: Arc<dyn McpCredentialStore>,
         approvals: Arc<McpApprovalStore>,
-        audit: Option<Arc<AuditLog>>,
+        audit: Option<McpAudit>,
         initial_configs: Vec<McpServerConfig>,
     ) -> Arc<Self> {
         let (status_tx, _) = broadcast::channel(STATUS_CHANNEL_CAPACITY);
@@ -313,8 +316,13 @@ impl McpManager {
     }
 
     /// Remembers "always allow" for `(server, tool, schema_hash)` persistently.
-    pub fn remember_approval(&self, key: McpApprovalKey) -> io::Result<()> {
-        self.approvals.remember(key)
+    pub fn remember_approval(&self, key: McpApprovalKey) {
+        if let Err(error) = self.approvals.remember(key) {
+            self.audit(
+                "remember_approval_failed",
+                json!({ "error": redact_secrets(&error.to_string()).0 }),
+            );
+        }
     }
 
     fn emit_status(&self, notification: McpStatusNotification) {
@@ -331,7 +339,7 @@ impl McpManager {
                 target.insert(k.clone(), v.clone());
             }
         }
-        let _ = audit.append(AuditRecord::new(AuditKind::Process, payload));
+        audit(payload);
     }
 
     /// Reconciles configured servers with `HostSettings.mcp_servers`.
@@ -484,16 +492,6 @@ impl McpManager {
             .and_then(|employee_id| self.connector_scope_for(employee_id))
     }
 
-    fn scope_for_session(
-        &self,
-        session: &windagent_agent::Session,
-    ) -> Option<ConnectorCredentialScope> {
-        session
-            .company_context()
-            .and_then(|ctx| ctx.employee_id.clone())
-            .and_then(|employee_id| self.connector_scope_for(&employee_id))
-    }
-
     fn emit_runtime_status(&self, key: &RuntimeKey, notification: McpStatusNotification) {
         if key.scope_key.is_none() {
             self.emit_status(notification);
@@ -523,16 +521,21 @@ impl McpManager {
             .collect()
     }
 
-    /// Lazily starts all enabled MCP servers that are not yet ready and builds
-    /// dynamic [`McpToolAdapter`] instances for a session (DES-G5-106, DES-G5-107).
-    pub async fn tools_for_session(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
-        self.tools_for_session_scoped(None).await
+    /// Starts the enabled servers that are not running yet and returns what a
+    /// session of this employee may call (DES-G5-106, DES-G5-107).
+    pub async fn open_tools(&self, employee_id: Option<&str>) -> McpToolSet {
+        let scope = employee_id.and_then(|id| self.connector_scope_for(id));
+        self.connect_for(scope.as_ref()).await;
+        self.tool_set(scope.as_ref()).await
     }
 
-    async fn tools_for_session_scoped(
-        self: &Arc<Self>,
-        scope: Option<&ConnectorCredentialScope>,
-    ) -> Vec<Arc<dyn Tool>> {
+    /// The same as [`Self::open_tools`] for the servers that already run.
+    pub async fn current_tools(&self, employee_id: Option<&str>) -> McpToolSet {
+        let scope = employee_id.and_then(|id| self.connector_scope_for(id));
+        self.tool_set(scope.as_ref()).await
+    }
+
+    async fn connect_for(&self, scope: Option<&ConnectorCredentialScope>) {
         let enabled_ids: Vec<String> = {
             let servers = self.servers.read().await;
             let mut ids: Vec<String> = servers
@@ -568,25 +571,22 @@ impl McpManager {
                 let _ = self.connect_runtime(&key, target_scope).await;
             }
         }
-
-        self.active_tool_adapters_scoped(scope).await
     }
 
-    /// Returns dynamic [`McpToolAdapter`] tools for all currently `Ready` enabled servers
-    /// without triggering new connections.
-    pub async fn active_tool_adapters(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
-        self.active_tool_adapters_scoped(None).await
+    async fn tool_set(&self, scope: Option<&ConnectorCredentialScope>) -> McpToolSet {
+        McpToolSet {
+            tools: self.ready_tools(scope).await,
+            disabled_servers: self.disabled_server_ids().await,
+            approved: self.approvals.snapshot(),
+        }
     }
 
-    async fn active_tool_adapters_scoped(
-        self: &Arc<Self>,
-        scope: Option<&ConnectorCredentialScope>,
-    ) -> Vec<Arc<dyn Tool>> {
+    async fn ready_tools(&self, scope: Option<&ConnectorCredentialScope>) -> Vec<SessionTool> {
         let servers = self.servers.read().await;
         let mut server_ids: Vec<String> = servers.keys().map(|key| key.server_id.clone()).collect();
         server_ids.sort();
         server_ids.dedup();
-        let mut adapters: Vec<Arc<dyn Tool>> = Vec::new();
+        let mut tools = Vec::new();
         for server_id in server_ids {
             let key = runtime_key(&server_id, scope);
             let Some(rt) = servers.get(&key) else {
@@ -596,45 +596,13 @@ impl McpManager {
                 continue;
             }
             for tool in &rt.tools {
-                adapters.push(Arc::new(McpToolAdapter::new(
-                    tool,
-                    Arc::clone(self),
-                    key.scope_key.clone(),
-                )));
+                tools.push(SessionTool {
+                    tool: tool.clone(),
+                    scope_key: key.scope_key.clone(),
+                });
             }
         }
-        adapters
-    }
-
-    /// Wires live MCP tools and current policy rules (disabled servers +
-    /// remembered approvals) onto a `Session`.
-    pub async fn wire_session(self: &Arc<Self>, session: &windagent_agent::Session) {
-        let scope = self.scope_for_session(session);
-        let tools = self.tools_for_session_scoped(scope.as_ref()).await;
-        let disabled = self.disabled_server_ids().await;
-        let approved = self.approvals.snapshot();
-        let _ = session.replace_mcp_tools(tools);
-        let _ = session.update_mcp_rules(disabled, approved);
-        let manager = Arc::clone(self);
-        let _ = session.set_mcp_approval_sink(Arc::new(move |key| {
-            if let Err(error) = manager.remember_approval(key) {
-                manager.audit(
-                    "remember_approval_failed",
-                    json!({ "error": redact_secrets(&error.to_string()).0 }),
-                );
-            }
-        }));
-    }
-
-    /// Refreshes active MCP tools & policy rules on an already-created session
-    /// without starting disconnected servers.
-    pub async fn refresh_session(self: &Arc<Self>, session: &windagent_agent::Session) {
-        let scope = self.scope_for_session(session);
-        let tools = self.active_tool_adapters_scoped(scope.as_ref()).await;
-        let disabled = self.disabled_server_ids().await;
-        let approved = self.approvals.snapshot();
-        let _ = session.replace_mcp_tools(tools);
-        let _ = session.update_mcp_rules(disabled, approved);
+        tools
     }
 
     /// Connects (or ensures connected) one enabled MCP server, fetching its live

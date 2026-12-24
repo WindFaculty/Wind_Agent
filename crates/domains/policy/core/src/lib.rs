@@ -26,21 +26,19 @@ pub use auto_deny::{AutoDeny, auto_mode_block, is_browser_submit, payment_keywor
 pub mod command;
 pub mod decision;
 pub mod git_guard;
-pub mod net;
 pub mod secret;
 pub mod token;
 
 pub use action::{
     Action, AgentKind, BrowserActionKind, BrowserTargetFacts, CanonicalPath, PathFacts, Shell,
-    action_hash, canonical_schema_hash, is_protected_path,
+    action_hash, is_protected_path,
 };
 pub use command::{
     Classification, CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, SandboxBackend, classify,
     expand_statements, is_read_only_command, plain_read_statements, prints_changes,
     sandbox_backend,
 };
-pub use decision::{Decision, McpApprovalKey, Rules, evaluate, matches_submit_keyword};
+pub use decision::{Decision, Rules, evaluate, matches_submit_keyword};
 pub use git_guard::GitGuard;
-pub use net::{IpClass, classify_ip};
 pub use secret::{is_secret_file_name, is_secret_path};
 pub use token::{ApprovalToken, ApprovalTokens, TokenError};

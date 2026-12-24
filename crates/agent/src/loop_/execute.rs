@@ -614,7 +614,7 @@ impl Session {
                             ..
                         } = action
                         {
-                            self.remember_mcp_approval(windagent_policy::McpApprovalKey {
+                            self.remember_mcp_approval(windagent_extension_api::McpApprovalKey {
                                 server: server.clone(),
                                 tool: tool.clone(),
                                 schema_hash: schema_hash.clone(),
