@@ -218,13 +218,19 @@ describe("voice", () => {
     expect(next.audio.url).not.toBe(started.audio.url);
   });
 
-  test("session calls are refused without creating a call", async () => {
+  test("a session call exists only for a real session and adds spoken messages", async () => {
     const host = await connect();
     const session = host.newSession();
-    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: session } }))).toBe("unsupported");
-    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("unsupported");
-    const now = host.send("voice.call.get", {});
-    expect(now.active).toBeUndefined();
-    expect(now.paused).toBeUndefined();
+    expect(code(() => host.send("voice.call.start", { target: { kind: "session", session_id: "x" } }))).toBe("not_found");
+    expect(host.send("voice.call.get", {}).active).toBeUndefined();
+    const started = host.send("voice.call.start", { target: { kind: "session", session_id: session } });
+    expect(started.call.target).toEqual({ kind: "session", session_id: session });
+    expect(host.send("voice.call.get", {}).active?.call_id).toBe(started.call.call_id);
+    host.advance(60_000);
+    const items = host.send("session.get", { session_id: session, limit: 50 }).items;
+    expect(items.some((item) => item.body.type === "user_message" && item.body.spoken)).toBe(true);
+    expect(items.some((item) => item.body.type === "assistant_message" && item.body.spoken)).toBe(true);
+    host.send("voice.call.stop", { call_id: started.call.call_id });
+    expect(host.send("voice.call.get", {}).active).toBeUndefined();
   });
 });

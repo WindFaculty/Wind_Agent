@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
 use tokio::sync::Mutex as AsyncMutex;
+use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::assistant as q;
+use windagent_api_v4::ns::session as sq;
 use windagent_api_v4::ns::vm::StreamTicket;
 use windagent_api_v4::value::{Empty, SafeU64};
 use windagent_rpc::Router;
@@ -19,9 +21,11 @@ use crate::base::notify::HostEvent;
 use crate::rpc::handlers::decode_base64;
 
 use super::voice_audio::{AudioServer, TICKET_TTL};
+use super::voice_live::{self, LiveCommand, SessionLive};
 
 struct CallAudio {
     server: Arc<AudioServer>,
+    live: Option<SessionLive>,
 }
 
 struct Inner {
@@ -72,11 +76,53 @@ impl Voice {
         }
     }
 
-    /// Người dùng ngắt lời: bỏ mọi khung đang chờ phát.
+    /// Đẩy PCM 24 kHz ra kênh của đúng cuộc gọi (dùng cho cuộc gọi với phiên).
+    pub(super) fn push_output_to_call(&self, call_id: &str, pcm24k: Vec<u8>) {
+        let inner = self.lock();
+        if let Some(audio) = inner.audio.get(call_id) {
+            audio.server.push_output(pcm24k);
+        }
+    }
+
+    /// Bỏ các khung đang chờ phát của một cuộc gọi.
+    pub(super) fn clear_call_output(&self, call_id: &str) {
+        let inner = self.lock();
+        if let Some(audio) = inner.audio.get(call_id) {
+            audio.server.clear_output();
+        }
+    }
+
+    /// Người dùng ngắt lời trợ lý: bỏ các khung đang chờ phát.
     pub(super) fn clear_output(&self) {
         let inner = self.lock();
-        for audio in inner.audio.values() {
+        let Some(active) = inner.machine.active() else {
+            return;
+        };
+        if !matches!(active.target, Target::Assistant) {
+            return;
+        }
+        if let Some(audio) = inner.audio.get(&active.call_id) {
             audio.server.clear_output();
+        }
+    }
+
+    /// Chuyển cập nhật của phiên tới phiên Live đang gọi phiên đó.
+    pub(super) fn route_session_update(
+        &self,
+        update: &windagent_protocol::v3::SessionUpdateNotification,
+    ) {
+        let senders: Vec<_> = {
+            let inner = self.lock();
+            inner
+                .audio
+                .values()
+                .filter_map(|audio| audio.live.as_ref())
+                .filter(|live| live.session_id() == update.session_id.as_str())
+                .map(SessionLive::sender)
+                .collect()
+        };
+        for tx in senders {
+            let _ = tx.send(LiveCommand::Session(update.update.clone()));
         }
     }
 }
@@ -94,10 +140,18 @@ pub fn register(router: &mut Router<Bridge>) {
 fn target_of(value: q::VoiceTarget) -> Result<Target> {
     match value {
         q::VoiceTarget::Assistant => Ok(Target::Assistant),
-        q::VoiceTarget::Session { .. } => Err(error::unsupported(
-            "target",
-            "Host chưa hỗ trợ gọi thoại với phiên; hãy gọi trợ lý ảo.",
-        )),
+        q::VoiceTarget::Session { session_id } => {
+            let id = session_id.0.trim();
+            if id.is_empty() {
+                return Err(error::invalid(
+                    "target.session_id",
+                    "Thiếu phiên để gọi thoại.",
+                ));
+            }
+            Ok(Target::Session {
+                session_id: id.to_owned(),
+            })
+        }
     }
 }
 
@@ -148,7 +202,7 @@ fn targets_in(outcome: &Outcome, call: &Call) -> HashMap<String, Target> {
 /// Áp các `Action` của máy trạng thái: kênh âm thanh (mở/đóng/tạm dừng/vé mới)
 /// và dịch vụ trợ lý (bật/tắt Gemini Live).
 async fn apply(
-    bridge: &Bridge,
+    bridge: &Arc<Bridge>,
     outcome: &Outcome,
     targets: &HashMap<String, Target>,
     reconnect_resume: bool,
@@ -156,6 +210,31 @@ async fn apply(
     for action in &outcome.actions {
         match action {
             Action::Start { call_id } => {
+                if let Some(Target::Session { session_id }) = targets.get(call_id).cloned() {
+                    let live = voice_live::connect(Arc::clone(bridge), call_id.clone(), session_id)
+                        .await?;
+                    let sink = live.sink();
+                    let server =
+                        match AudioServer::bind_with_sink(sink, bridge.stop.clone(), TICKET_TTL)
+                            .await
+                        {
+                            Ok(server) => server,
+                            Err(cause) => {
+                                live.cancel();
+                                return Err(error::internal(format!(
+                                    "không mở được cổng âm thanh: {cause}"
+                                )));
+                            }
+                        };
+                    bridge.voice.lock().audio.insert(
+                        call_id.clone(),
+                        CallAudio {
+                            server: Arc::new(server),
+                            live: Some(live),
+                        },
+                    );
+                    continue;
+                }
                 let server = AudioServer::bind(Arc::clone(&bridge.state), bridge.stop.clone())
                     .await
                     .map_err(|cause| {
@@ -165,6 +244,7 @@ async fn apply(
                     call_id.clone(),
                     CallAudio {
                         server: Arc::new(server),
+                        live: None,
                     },
                 );
                 if matches!(targets.get(call_id), Some(Target::Assistant)) {
@@ -193,6 +273,7 @@ async fn apply(
                             call_id.clone(),
                             CallAudio {
                                 server: Arc::clone(&server),
+                                live: None,
                             },
                         );
                         server
@@ -202,8 +283,12 @@ async fn apply(
                     server.reissue(TICKET_TTL).map_err(error::internal)?;
                 }
                 server.pause(false);
-                if matches!(targets.get(call_id), Some(Target::Assistant)) {
-                    start_assistant(bridge).await?;
+                match targets.get(call_id) {
+                    Some(Target::Assistant) => start_assistant(bridge).await?,
+                    Some(Target::Session { .. }) => {
+                        set_call_phase(bridge, call_id, State::Listening);
+                    }
+                    None => {}
                 }
             }
             Action::Pause { call_id } => {
@@ -215,7 +300,10 @@ async fn apply(
                 }
             }
             Action::End { call_id } => {
-                bridge.voice.lock().audio.remove(call_id);
+                let removed = bridge.voice.lock().audio.remove(call_id);
+                if let Some(live) = removed.and_then(|audio| audio.live) {
+                    live.cancel();
+                }
                 if matches!(targets.get(call_id), Some(Target::Assistant)) {
                     stop_assistant(bridge).await;
                 }
@@ -225,24 +313,33 @@ async fn apply(
     Ok(())
 }
 
-async fn start_assistant(bridge: &Bridge) -> Result<()> {
+async fn start_assistant(bridge: &Arc<Bridge>) -> Result<()> {
     bridge
         .v3::<_, serde_json::Value>("assistant/start", &json!({}))
         .await
         .map(|_| ())
 }
 
-async fn stop_assistant(bridge: &Bridge) {
+async fn stop_assistant(bridge: &Arc<Bridge>) {
     let _ = bridge
         .v3::<_, serde_json::Value>("assistant/stop", &json!({}))
         .await;
 }
 
 async fn start(
-    bridge: &Bridge,
+    bridge: &Arc<Bridge>,
     params: q::VoiceCallStartParams,
 ) -> Result<q::VoiceCallStartResult> {
     let target = target_of(params.target)?;
+    if let Target::Session { session_id } = &target {
+        let sid: windagent_protocol::v3::SessionId = session_id.as_str().into();
+        if bridge.state.session(&sid).is_none() {
+            return Err(ApiError::new(
+                ErrorCode::NotFound,
+                "Không tìm thấy phiên trò chuyện.",
+            ));
+        }
+    }
     let _ops = bridge.voice.ops.lock().await;
     let now_ms = u64::try_from(convert::now_ms()).unwrap_or(0);
     let (started, reconnect_resume) = {
@@ -291,7 +388,7 @@ async fn start(
     })
 }
 
-async fn stop(bridge: &Bridge, params: q::VoiceCallStopParams) -> Result<Empty> {
+async fn stop(bridge: &Arc<Bridge>, params: q::VoiceCallStopParams) -> Result<Empty> {
     let _ops = bridge.voice.ops.lock().await;
     let outcome = {
         let mut inner = bridge.voice.lock();
@@ -342,6 +439,103 @@ fn set_phase(bridge: &Arc<Bridge>, phase: State) {
             publish(&bridge, &call);
         }
     });
+}
+
+/// Đổi pha của đúng cuộc gọi (dùng cho cuộc gọi với phiên).
+pub(super) fn set_call_phase(bridge: &Arc<Bridge>, call_id: &str, phase: State) {
+    let bridge = Arc::clone(bridge);
+    let call_id = call_id.to_owned();
+    tokio::spawn(async move {
+        let _ops = bridge.voice.ops.lock().await;
+        let mut inner = bridge.voice.lock();
+        if inner
+            .machine
+            .active()
+            .is_none_or(|active| active.call_id != call_id)
+        {
+            return;
+        }
+        if let Some(call) = inner.machine.set_phase(&call_id, phase) {
+            publish(&bridge, &call);
+        }
+    });
+}
+
+/// Người dùng nói chen trong cuộc gọi với phiên: báo dừng phát âm thanh.
+pub(super) fn publish_audio_interrupted(bridge: &Arc<Bridge>, session_id: &str) {
+    bridge.hub.publish::<sq::SessionTopic>(
+        Some(session_id),
+        &sq::SessionEvent::AudioInterrupted(Empty {}),
+    );
+}
+
+/// Phiên Live mất kết nối: kết thúc cuộc gọi với phiên đó kèm lý do.
+pub(super) async fn finish_session_live(bridge: Arc<Bridge>, call_id: String, reason: String) {
+    let _ops = bridge.voice.ops.lock().await;
+    let outcome = {
+        let mut inner = bridge.voice.lock();
+        let is_session = inner
+            .machine
+            .active()
+            .into_iter()
+            .chain(inner.machine.paused())
+            .any(|call| call.call_id == call_id && matches!(call.target, Target::Session { .. }));
+        if !is_session {
+            return;
+        }
+        let mut outcome = inner.machine.stop(&call_id);
+        for call in &mut outcome.calls {
+            if call.state == State::Ended && call.reason.is_none() {
+                call.reason = Some(reason.clone());
+            }
+        }
+        outcome
+    };
+    if outcome.calls.is_empty() {
+        return;
+    }
+    for action in &outcome.actions {
+        match action {
+            Action::End { call_id } => {
+                let removed = bridge.voice.lock().audio.remove(call_id);
+                if let Some(live) = removed.and_then(|audio| audio.live) {
+                    live.cancel();
+                }
+            }
+            Action::Resume { call_id } => {
+                let server = {
+                    let inner = bridge.voice.lock();
+                    inner
+                        .audio
+                        .get(call_id)
+                        .map(|audio| Arc::clone(&audio.server))
+                };
+                if let Some(server) = server {
+                    server.pause(false);
+                }
+                let target = outcome
+                    .calls
+                    .iter()
+                    .find(|call| call.call_id == *call_id)
+                    .map(|call| call.target.clone());
+                match target {
+                    Some(Target::Assistant) => {
+                        let _ = start_assistant(&bridge).await;
+                    }
+                    Some(Target::Session { .. }) => {
+                        set_call_phase(&bridge, call_id, State::Listening);
+                    }
+                    None => {}
+                }
+            }
+            Action::Start { .. } | Action::Pause { .. } => {}
+        }
+    }
+    let inner = bridge.voice.lock();
+    for call in &outcome.calls {
+        publish(&bridge, call);
+    }
+    drop(inner);
 }
 
 fn stop_active_assistant(machine: &mut CallMachine, reason: &str) -> Outcome {
@@ -402,6 +596,10 @@ async fn auto_end(bridge: Arc<Bridge>, reason: String) {
 /// Theo dõi trạng thái trợ lý: đổi pha cuộc gọi, kết thúc khi trợ lý tắt,
 /// và đẩy khung âm thanh 24 kHz ra kênh của cuộc gọi đang nói.
 pub fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
+    if let HostEvent::Session(update) = event {
+        bridge.voice.route_session_update(update);
+        return;
+    }
     let HostEvent::Assistant(update) = event else {
         return;
     };
@@ -466,13 +664,25 @@ mod tests {
     }
 
     #[test]
-    fn session_target_is_refused_before_creating_a_call() {
-        let error = target_of(q::VoiceTarget::Session {
+    fn a_session_target_becomes_a_session_call() {
+        let target = target_of(q::VoiceTarget::Session {
             session_id: "ses_1".into(),
         })
-        .expect_err("session calls are unsupported");
-        assert_eq!(error.code, windagent_api_v4::error::ErrorCode::Unsupported);
-        assert!(error.message.contains("phiên"));
+        .expect("session target");
+        assert_eq!(
+            target,
+            Target::Session {
+                session_id: "ses_1".to_owned(),
+            }
+        );
+        let empty = target_of(q::VoiceTarget::Session {
+            session_id: "  ".into(),
+        })
+        .expect_err("empty session id");
+        assert_eq!(
+            empty.code,
+            windagent_api_v4::error::ErrorCode::InvalidParams
+        );
     }
 
     #[test]
@@ -510,6 +720,7 @@ mod tests {
                 started.call.call_id.clone(),
                 CallAudio {
                     server: Arc::new(server),
+                    live: None,
                 },
             );
             started.call.call_id
