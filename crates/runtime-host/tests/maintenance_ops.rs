@@ -9,7 +9,7 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
 };
 use serde_json::{Value, json};
-use windagent_protocol::v3::MemoryScope;
+use windagent_memory_api::MemoryScope;
 
 fn initialize(host: &mut HostProcess) {
     let response = host.request(
@@ -221,8 +221,8 @@ fn u21_look_around_forces_read_only_profile_and_blocks_tools() {
 }
 
 fn seed_memory(dir: &Path) {
-    use windagent_agent::add_entry;
-    use windagent_protocol::v3::MemorySource;
+    use windagent_memory::add_entry;
+    use windagent_memory_api::MemorySource;
     let add = |text: &str, source: MemorySource| {
         add_entry(dir, MemoryScope::User, text, None, source, false).expect("seed memory");
     };
@@ -254,8 +254,8 @@ fn upkeep_settings() -> Value {
     })
 }
 
-fn ref_for(entries: &[windagent_protocol::v3::MemoryEntry], needle: &str) -> String {
-    let refs = windagent_agent::memory::upkeep_entry_refs(entries);
+fn ref_for(entries: &[windagent_memory_api::MemoryEntry], needle: &str) -> String {
+    let refs = windagent_memory::upkeep_entry_refs(entries);
     for (entry, entry_ref) in entries.iter().zip(refs) {
         if entry.text.contains(needle) {
             return entry_ref;
@@ -272,7 +272,7 @@ fn f21_upkeep_tool_free_applies_merge_retire_and_undo_restores_bytes() {
     seed_memory(&memory_dir);
     let entries_before = std::fs::read(memory_dir.join("entries.json")).expect("entries bytes");
     let md_before = std::fs::read(memory_dir.join("MEMORY.md")).expect("memory md bytes");
-    let entries = windagent_agent::list_scope_entries(&memory_dir).expect("entries");
+    let entries = windagent_memory::list_scope_entries(&memory_dir).expect("entries");
     assert_eq!(entries.len(), 9);
     let owner_ref = ref_for(&entries, "Luôn chạy bun test");
     let dup_a = ref_for(&entries, "Dùng pnpm để cài gói.");
@@ -335,7 +335,7 @@ fn f21_upkeep_tool_free_applies_merge_retire_and_undo_restores_bytes() {
     assert!(prompt_text.contains("[owner: giữ nguyên]"), "{prompt_text}");
     assert!(prompt_text.contains(&owner_ref), "{prompt_text}");
 
-    let after = windagent_agent::list_scope_entries(&memory_dir).expect("entries after");
+    let after = windagent_memory::list_scope_entries(&memory_dir).expect("entries after");
     assert_eq!(after.len(), 7);
     assert!(
         after

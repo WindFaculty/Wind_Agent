@@ -3,13 +3,15 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorkerState, WorkspaceId, WorktreeState,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorkerState,
 };
+use windagent_scm_api::WorktreeState;
+use windagent_types::WorkspaceId;
 use windagent_workspace::registry::Workspace;
 
-use crate::scheduler::executor::discard_worktree_by_id;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
+use crate::runs::worktrees::discard_worktree_by_id;
 use crate::subagents::{Worktree, create_worktree_from_head};
 use crate::work::WorkStore;
 use crate::work::worktrees::WorktreeRow;
@@ -21,7 +23,7 @@ use super::{ignore_scratch, save_worker_worktree_baseline, set_worker_worktree_i
 /// Bước `Load`: kiểm tra dispatch/resume, nạp task/company/run/coordinator,
 /// cửa sổ cấu hình background và deadline.
 pub(super) async fn load(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     run: &mut WorkerRun,
 ) -> Result<WorkerStep, String> {
@@ -69,30 +71,19 @@ pub(super) async fn load(
         ));
     }
     let company_profile = match &company_meta {
-        Some(meta) => {
-            let runtime_settings = state.settings_snapshot();
-            let employee_id =
-                windagent_protocol::v3::EmployeeId::new(meta.assignee.clone().unwrap_or_default());
-            Some(crate::scheduler::company_orch::profile::worker_profile_for(
-                store,
-                &runtime_settings,
-                &employee_id,
-                meta.kind,
-                dispatch.worker.model_ref.as_ref(),
-            )?)
-        }
+        Some(meta) => Some(
+            state
+                .company_tasks()?
+                .worker_profile(meta, dispatch.worker.model_ref.as_ref())?,
+        ),
         None => None,
     };
-    let company_context = company_meta.as_ref().and_then(|meta| {
-        let runtime_settings = state.settings_snapshot();
-        crate::scheduler::company_orch::profile::company_context_for_task(
-            state,
-            meta,
-            &runtime_settings,
-        )
-    });
+    let company_context = match &company_meta {
+        Some(meta) => state.company_tasks()?.context(meta),
+        None => None,
+    };
     let company_before_task_id: Option<String> = company_meta.as_ref().map(|meta| {
-        if meta.kind == windagent_protocol::v3::TaskKind::Review {
+        if meta.kind == windagent_company_api::TaskKind::Review {
             meta.review_of_company_task_id
                 .clone()
                 .unwrap_or_else(|| meta.company_task_id.clone())
@@ -156,7 +147,7 @@ pub(super) async fn load(
 /// Bước `Worktree`: reuse worktree còn sẵn sàng (retry/resume) hoặc tạo mới
 /// từ HEAD, đăng ký registry trước khi worker chạy.
 pub(super) async fn prepare_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -229,7 +220,7 @@ pub(super) async fn prepare_worktree(
 }
 
 async fn create_new_worktree(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     dispatch: &OrchDispatch,
@@ -244,7 +235,7 @@ async fn create_new_worktree(
         .join("worktrees")
         .join(&worktree_id);
     state
-        .scheduler
+        .work
         .insert_worktree(&WorktreeRow {
             worktree_id: worktree_id.clone(),
             run_id: None,
@@ -261,14 +252,12 @@ async fn create_new_worktree(
         Ok(created) => {
             cleanup.new_worktree_id = Some(worktree_id.clone());
             let _ = state
-                .scheduler
+                .work
                 .set_worktree_base_sha(&worktree_id, &created.base_head_sha);
-            let _ = state.scheduler.update_worktree_state(
-                &worktree_id,
-                WorktreeState::Ready,
-                None,
-                None,
-            );
+            let _ =
+                state
+                    .work
+                    .update_worktree_state(&worktree_id, WorktreeState::Ready, None, None);
             state.log.log(
                 "worktree_ready",
                 json!({
@@ -286,7 +275,7 @@ async fn create_new_worktree(
         }
         Err(error) => {
             if matches!(worktree_path.try_exists(), Ok(false)) {
-                let _ = state.scheduler.delete_worktree(&worktree_id);
+                let _ = state.work.delete_worktree(&worktree_id);
             } else {
                 let _ = discard_worktree_by_id(state, &worktree_id).await;
             }

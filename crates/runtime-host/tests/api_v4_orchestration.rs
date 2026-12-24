@@ -11,9 +11,11 @@ use std::time::{Duration, Instant};
 use common::v4::Client;
 use common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{OrchestrationSettings, SafeU64, SessionExecution};
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_setting_api::OrchestrationSettings;
 use windagent_testkit::wait_until_or_panic;
+use windagent_types::SafeU64;
+use windagent_vm_api::SessionExecution;
 
 const COORD: &str = "mock-coord";
 const WORKER: &str = "mock-worker";

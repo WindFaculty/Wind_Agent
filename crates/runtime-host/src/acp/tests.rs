@@ -421,7 +421,7 @@ fn merged_infos_user_config_wins_over_registry() {
 fn settings_validation_rejects_plain_secret_acp_env_values() {
     let mut settings = settings();
     let mut config = acp_cfg("fake", "fake".to_string(), &[]);
-    config.env = vec![windagent_protocol::v3::AcpEnvVar {
+    config.env = vec![windagent_extension_api::AcpEnvVar {
         name: "MY_API_TOKEN".to_string(),
         value: Some("plain-secret".to_string()),
         credential: None,
@@ -432,14 +432,14 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
         "plain secret-shaped env must be rejected"
     );
 
-    settings.acp_agents[0].env = vec![windagent_protocol::v3::AcpEnvVar {
+    settings.acp_agents[0].env = vec![windagent_extension_api::AcpEnvVar {
         name: "MY_API_TOKEN".to_string(),
         value: None,
         credential: Some("WindAgentV2.Dev/mcp.fake.my_api_token".to_string()),
     }];
     assert!(crate::settings_check::validate_settings(&settings).is_ok());
 
-    settings.acp_agents[0].env = vec![windagent_protocol::v3::AcpEnvVar {
+    settings.acp_agents[0].env = vec![windagent_extension_api::AcpEnvVar {
         name: "PLAIN_VAR".to_string(),
         value: Some("both".to_string()),
         credential: Some("WindAgentV2.Dev/mcp.fake.plain_var".to_string()),
@@ -449,7 +449,7 @@ fn settings_validation_rejects_plain_secret_acp_env_values() {
         "exactly one of value/credential is required"
     );
 
-    settings.acp_agents[0].env = vec![windagent_protocol::v3::AcpEnvVar {
+    settings.acp_agents[0].env = vec![windagent_extension_api::AcpEnvVar {
         name: "PLAIN_VAR".to_string(),
         value: Some("fine".to_string()),
         credential: None,

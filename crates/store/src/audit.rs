@@ -21,8 +21,8 @@ use tokio::time::Instant;
 use windagent_redaction::redact_secrets;
 
 use crate::eventlog::now_ms;
-use crate::paths::ProfileRoot;
 use crate::{Result, StoreError};
+use windagent_disk::ProfileRoot;
 
 pub const AUDIT_SCHEMA_VERSION: u8 = 1;
 pub const AUDIT_BATCH_EVENTS: usize = 64;
@@ -90,6 +90,12 @@ pub struct AuditLog {
     failure: Arc<Mutex<Option<String>>>,
     sinks: Mutex<Vec<AuditSink>>,
     join: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl windagent_platform::supervisor::SupervisorAudit for AuditLog {
+    fn append_process(&self, data: serde_json::Value) {
+        let _ = self.append(AuditRecord::new(AuditKind::Process, data));
+    }
 }
 
 impl AuditLog {

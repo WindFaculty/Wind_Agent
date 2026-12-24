@@ -4,22 +4,29 @@
 use std::{
     collections::HashMap,
     fs, io,
-    sync::{Arc, RwLock, atomic::AtomicBool},
+    sync::{Arc, OnceLock, RwLock, atomic::AtomicBool},
     time::Duration,
 };
 
 use serde_json::json;
 use tokio::sync::mpsc;
 use windagent_agent::wire::WireCode as _;
+use windagent_desktop_api::BrowserUpdate;
 use windagent_gateway::{
     MemoryCredentials, PlatformCredentials, UsageSource,
     credentials::CredentialSource,
     scheduler::{UsageRecord, UsageSink},
 };
-use windagent_protocol::v3::{ApiCallLogEntry, ApiCallSource, BrowserUpdate, SafeU64};
+use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource};
 use windagent_store::index::{IndexWriter, needs_rebuild};
+use windagent_types::SafeU64;
 use windagent_workspace::WorkspaceRegistry;
 
+use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};
+use crate::orchestration::Orchestrator;
+use crate::ports::memory::MemoryPort;
+use crate::runs::Runs;
+use crate::scheduler::Schedules;
 use crate::sessions::Sessions;
 use crate::state::{HostState, RecoveryView};
 use crate::vm::Machines;
@@ -31,7 +38,6 @@ use crate::{
     },
     hooks::HookApprovalStore,
     memory::HostPaths,
-    memory_service::MemoryExtractor,
     models::{Models, test_credentials_enabled},
     settings_check::validate_settings,
     supervisor::ProcessSupervisor,
@@ -356,32 +362,51 @@ impl HostState {
             vm: vm_service,
             vm_sessions: Arc::new(crate::vm::session::VmSessionManager::new()),
         });
-        let state = Arc::new(Self {
+        let runs = Arc::new(Runs {
             layer: machines,
-            run_mutation_lock: tokio::sync::Mutex::new(()),
-            scheduler: Arc::clone(&scheduler),
+            slots: scheduler.slots(),
+            pump: OnceLock::new(),
+            worktree_cleanup: Default::default(),
+            company_core_active: AtomicBool::new(company_core_active),
+        });
+        let orchestrator = Arc::new(Orchestrator {
+            layer: runs,
             orchestration_events,
-            worktree_cleanup: crate::worktree_cleanup::WorktreeCleanupState::default(),
-            background_executor: Arc::clone(&background_executor),
             orchestration_workers: Arc::new(crate::orchestration::workers::WorkerPool::new()),
             orchestration_wake: Arc::new(crate::orchestration::wake::OrchestrationWake::new()),
+            orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
+            orch_bridge: tokio::sync::OnceCell::new(),
+            worker_desktop: WorkerDesktop::new(Arc::new(WindowsDesktop)),
+            acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
+            company: OnceLock::new(),
+        });
+        let schedules = Arc::new(Schedules {
+            layer: orchestrator,
+            scheduler: Arc::clone(&scheduler),
+            background_executor: Arc::clone(&background_executor),
             triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
+            run_mutation_lock: tokio::sync::Mutex::new(()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
-            orchestration_tokens: Arc::new(crate::orchestration::tokens::OrchTokens::new()),
-            company_core_active: AtomicBool::new(company_core_active),
             company_lock: tokio::sync::Mutex::new(()),
-            orch_bridge: tokio::sync::OnceCell::new(),
-            acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
-            memory_extractor: Arc::new(MemoryExtractor::new()),
+        });
+        schedules.plug_in();
+        let machines = Arc::clone(&schedules.layer.layer.layer);
+        let shutdown = machines.shutdown.clone();
+        let memory = windagent_memory::Memory::open(
+            profile_root.clone(),
+            Arc::new(MemoryPort(machines)),
+            shutdown,
+        )
+        .map_err(io::Error::other)?;
+        let state = Arc::new(Self {
+            layer: Arc::clone(&schedules),
+            memory,
             maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
             assistant: Arc::new(crate::assistant::AssistantService::new()),
-            worker_desktop: crate::assistant::worker_desktop::WorkerDesktop::new(Arc::new(
-                crate::assistant::worker_desktop::WindowsDesktop,
-            )),
         });
         let _ = state
             .hooks
@@ -404,12 +429,14 @@ impl HostState {
         }
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
-        background_executor.attach(&state);
+        background_executor.attach(&schedules);
         // PH09: attach the event-driven orchestration wake pump and start the
         // restart reconciliation task (waits for journal recovery first).
-        state.orchestration_wake.attach(Arc::downgrade(&state));
+        state
+            .orchestration_wake
+            .attach(Arc::downgrade(&schedules.layer));
         // PH20: GitHub poll loop + local loopback webhook listener.
-        state.triggers.start(Arc::clone(&state));
+        state.triggers.start(Arc::clone(&schedules));
         // PH22: host-owned coordinator sessions for migrated company Runs.
         if company_core_active {
             let company_state = Arc::clone(&state);
@@ -424,17 +451,12 @@ impl HostState {
                 }
             });
         }
-        // PH10: a freed parallel slot (bound SlotGuard dropped) wakes the
-        // global pump to refill the shared cap.
-        let slot_state = Arc::downgrade(&state);
-        state.scheduler.slots().set_on_release(Arc::new(move || {
-            if let Some(state) = slot_state.upgrade() {
-                state.on_parallel_slot_freed();
-            }
-        }));
         let restart_state = Arc::clone(&state);
         tokio::spawn(async move {
-            crate::orchestration::wake::reconcile_startup(restart_state).await;
+            restart_state.wait_journals().await;
+            let orchestrator = Arc::clone(&restart_state.layer.layer);
+            drop(restart_state);
+            crate::orchestration::wake::reconcile_startup(orchestrator).await;
         });
         scheduler.set_executor(Some(
             Arc::clone(&background_executor) as Arc<dyn crate::scheduler::RunExecutor>
@@ -595,7 +617,7 @@ impl HostState {
                         tick_state.pump_parallel().await;
                         if !tick_state.shutdown.is_cancelled() {
                             crate::look_around::tick(&tick_state, &tick_state.maintenance).await;
-                            crate::memory_upkeep::tick(&tick_state, &tick_state.maintenance).await;
+                            tick_state.memory.tick();
                         }
                     }
                 }

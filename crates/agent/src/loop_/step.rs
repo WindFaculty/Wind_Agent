@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{Message, ModelGateway, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{CallId, TurnId};
+use windagent_types::{CallId, TurnId};
 
 use crate::context;
 use crate::error::SessionError;

@@ -6,13 +6,14 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
+use windagent_agent_api::WebSearchSettings;
+use windagent_desktop_api::BrowserSettings;
 use windagent_gateway::search::BrowserSearchBackend;
 use windagent_gateway::{CredentialSource, DecisionClient, Gateway};
 use windagent_policy::{Action, Rules};
-use windagent_protocol::v3::{
-    BrowserSettings, ChangeSource, ModelRef, SessionId, SessionMode, SessionUpdate, ToolCallId,
-    TurnId, VersionToken, WebSearchSettings,
-};
+use windagent_session_api::{SessionMode, SessionUpdate};
+use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId, VersionToken};
+use windagent_workspace_api::ChangeSource;
 
 use crate::error::SessionError;
 use crate::item::Item;

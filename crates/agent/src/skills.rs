@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use windagent_protocol::v3::{SkillSource, SkillSummary, SkillsSettings, WorkspaceId};
+use windagent_extension_api::{SkillSource, SkillSummary, SkillsSettings};
 use windagent_store::ProfileRoot;
+use windagent_types::WorkspaceId;
 
 use crate::context::estimate_tokens;
 use crate::skill_types::{InvalidSkill, SkillDiscovery, SkillEntry};

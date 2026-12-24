@@ -4,11 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
-use windagent_protocol::v3::{ErrorCode, OrchDispatch, SessionId, WorkspaceId, WorktreeState};
+use windagent_orchestration_api::OrchDispatch;
+use windagent_scm_api::WorktreeState;
+use windagent_types::{ErrorCode, SessionId, WorkspaceId};
 
 use super::super::lifecycle::LifecycleError;
 use crate::base::Base;
-use crate::state::HostState;
 
 /// Workspace the run's coordinator session is recorded in: the workspace id
 /// worker sessions of the run log as their owner (durable index row).
@@ -36,7 +37,7 @@ pub(super) async fn coordinator_workspace_id(
 /// Checks that the worker's own worktree checkout still exists and belongs to
 /// its run's workspace before a paused worktree worker continues.
 pub(super) fn validate_worktree_resume(
-    state: &HostState,
+    state: &crate::vm::Machines,
     dispatch: &OrchDispatch,
     workspace_id: &WorkspaceId,
 ) -> Result<(), LifecycleError> {
@@ -47,7 +48,7 @@ pub(super) fn validate_worktree_resume(
         )));
     };
     let Some(row) = state
-        .scheduler
+        .work
         .get_worktree(&worktree_id)
         .map_err(|error| LifecycleError {
             code: Box::new(ErrorCode::Internal),

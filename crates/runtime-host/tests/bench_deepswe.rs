@@ -2782,7 +2782,9 @@ fn snapshot_config_and_hash_helpers() {
 
 #[test]
 fn session_new_params_request_autonomous_mode() {
-    use windagent_protocol::v3::{SessionExecution, SessionMode, SessionNewParams};
+    use windagent_protocol::v3::SessionNewParams;
+    use windagent_session_api::SessionMode;
+    use windagent_vm_api::SessionExecution;
 
     let payload = session_new_params(
         "ws-1",

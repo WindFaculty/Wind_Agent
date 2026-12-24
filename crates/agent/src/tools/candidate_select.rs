@@ -33,7 +33,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 use windagent_store::Sha256Hex;
 
 use crate::item::Item;
@@ -41,11 +41,11 @@ use crate::selection::{
     PatchSize, ProbeOutcomeKind, ProbeRow, Ranking, RegressionResult, eval_from_shared_matrix,
     rank_candidates,
 };
-use crate::tools::exec_tool::RunCommand;
-use crate::tools::probe_tool::validate_probe_command;
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
 };
+use crate::tools::exec_tool::RunCommand;
+use crate::tools::probe_tool::validate_probe_command;
 use crate::verification::is_masked_command;
 use crate::workflow::{parse_failed_tests, verified_rows};
 
@@ -225,7 +225,7 @@ async fn run_via_run_command(ctx: &ToolContext, command: &str, timeout_s: u64) -
 
 /// Đọc text đầy đủ đã spill trong CAS (đã bỏ ANSI); `None` khi không có
 /// ref/hỏng/đọc lỗi — caller rơi về text đã định hình của delegate.
-fn cas_text(ctx: &ToolContext, reference: &windagent_protocol::v3::ContentRef) -> Option<String> {
+fn cas_text(ctx: &ToolContext, reference: &windagent_types::ContentRef) -> Option<String> {
     let hash = Sha256Hex::parse(reference.as_str()).ok()?;
     let bytes = ctx.workspace.objects().get(&hash).ok()?;
     Some(crate::tools::output::strip_ansi(&String::from_utf8_lossy(&bytes)).into_owned())
@@ -1275,14 +1275,14 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
     use crate::item::PersistedToolCall;
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolRegistry;
+    use crate::tool_api::ToolRegistry;
 
     const HEAD_SHA: &str = "1111111111111111111111111111111111111111";
 
@@ -1801,7 +1801,7 @@ mod tests {
 
     #[test]
     fn registered_for_autonomous_only_not_review() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(

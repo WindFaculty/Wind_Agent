@@ -17,7 +17,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::ModelGateway;
 use windagent_platform::trace;
-use windagent_protocol::v3::{TurnId, TurnState};
+use windagent_session_api::TurnState;
+use windagent_types::TurnId;
 
 use crate::error::SessionError;
 use crate::session::Session;

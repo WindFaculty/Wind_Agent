@@ -118,12 +118,9 @@ async fn call_list(bridge: &Bridge, params: UsageCallListParams) -> Result<Usage
 }
 
 async fn budgets(bridge: &Bridge) -> Result<UsageBudgetGetResult> {
-    let listed: v3::BudgetsStatusResult = bridge
-        .v3("budgets/status", &v3::BudgetsStatusParams {})
-        .await?;
+    let listed = bridge.state.gateway.budget_status();
     Ok(UsageBudgetGetResult {
         items: listed
-            .budgets
             .into_iter()
             .map(|budget| UsageBudget {
                 budget_id: BudgetId::from(budget.id),

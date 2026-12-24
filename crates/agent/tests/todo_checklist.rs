@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use windagent_agent::Item;
 use windagent_agent::context;
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
-use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
 
 fn prompt(task: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -398,7 +398,7 @@ async fn spec_write_refuses_a_resend_that_changes_nothing() {
 fn spec_write_schema_requires_the_verification_fields_inline() {
     let registry = windagent_agent::ToolRegistry::m1();
     let spec = registry
-        .specs_for(windagent_agent::tools::ToolProfile::Autonomous)
+        .specs_for(windagent_agent::tool_api::ToolProfile::Autonomous)
         .into_iter()
         .find(|spec| spec.name == "spec_write")
         .expect("spec_write advertised");

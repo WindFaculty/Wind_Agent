@@ -1,22 +1,25 @@
 //! `memory`: persistent cross-session memory tool (`view`, `add`, `update`, `remove`)
 //! (DES-G5-014, DES-G5-205, SEC-G5-006).
 
+use std::path::PathBuf;
+
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_policy::Action;
-use windagent_protocol::v3::{
-    ContentBlock, ErrorCode, MemoryAction, MemoryScope, MemorySource, SessionUpdate, ToolKind,
+use windagent_memory::{
+    add_entry, delete_entry, find_entry_scope, list_memories, list_scope_entries, update_entry,
 };
+use windagent_memory_api::{MemoryAction, MemoryScope, MemorySource};
+use windagent_policy::Action;
+use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind};
+use windagent_store::ProfileRoot;
+use windagent_types::ErrorCode;
+use windagent_workspace::Workspace;
 
 use crate::item::Item;
-use crate::memory::{
-    add_entry, delete_entry, find_entry_scope, list_memories, list_scope_entries, scope_memory_dir,
-    update_entry,
-};
 use crate::tool_api::ToolSession;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +47,15 @@ pub struct MemoryToolParams {
 }
 
 pub struct MemoryTool;
+
+/// The folder that holds what is remembered in this scope.
+#[must_use]
+pub fn scope_memory_dir(workspace: &Workspace, scope: MemoryScope) -> PathBuf {
+    match scope {
+        MemoryScope::User => workspace.profile().memory_dir(),
+        MemoryScope::Workspace => ProfileRoot::workspace_local(workspace.root()).memory_dir(),
+    }
+}
 
 impl Tool for MemoryTool {
     fn manifest(&self) -> &ToolManifest {

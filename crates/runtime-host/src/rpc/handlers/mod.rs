@@ -17,7 +17,6 @@ mod m3b;
 mod maintenance;
 mod misc;
 pub(crate) use misc::encode_base64;
-pub(crate) use misc::{KEY_ONLY_CREDENTIALS, apply_settings, check_settings};
 mod orch;
 mod review;
 pub(crate) mod session;
@@ -34,7 +33,7 @@ use std::sync::Arc;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use windagent_agent::wire::WireCode as _;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     CAPABILITIES, DEFAULT_MAX_FRAME_BYTES, ErrorCode, HEALTH, HOST_STATUS, HealthParams,
     HealthResult, HostInfo, HostStatusParams, HostStatusResult, IMPLICIT_CAPABILITY, INITIALIZE,
@@ -383,13 +382,4 @@ pub(crate) async fn require_session(
 ) -> Result<Arc<crate::sessions::SessionActor>, ErrorCode> {
     state.wait_journals().await;
     state.ensure_session(id).await
-}
-
-/// Maps a gateway catalog error to the protocol code.
-pub(crate) fn catalog_error(error: windagent_gateway::CatalogError) -> ErrorCode {
-    match error {
-        windagent_gateway::CatalogError::Provider(error) => error.error_code(),
-        windagent_gateway::CatalogError::Invalid(_) => ErrorCode::InvalidParams,
-        windagent_gateway::CatalogError::Io(_) => ErrorCode::Internal,
-    }
 }

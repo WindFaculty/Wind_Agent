@@ -6,11 +6,11 @@ use std::time::Duration;
 use windagent_agent::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundOptions, ModelCallOptions};
-use windagent_protocol::v3::{ContentBlock, SessionMode};
+use windagent_session_api::{ContentBlock, SessionMode};
 
+use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{
@@ -24,7 +24,7 @@ use crate::orchestration::limits;
 /// Bước `Session`: chọn parent/model/title/mode, tạo hoặc load actor, đăng ký
 /// binding, dịch vụ review công ty và nhánh worker ngoài (ACP).
 pub(super) async fn create_session(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -72,8 +72,8 @@ pub(super) async fn create_session(
         Some(meta)
             if matches!(
                 meta.kind,
-                windagent_protocol::v3::TaskKind::Synthesis
-                    | windagent_protocol::v3::TaskKind::Review
+                windagent_company_api::TaskKind::Synthesis
+                    | windagent_company_api::TaskKind::Review
             ) =>
         {
             SessionMode::Plan
@@ -120,25 +120,12 @@ pub(super) async fn create_session(
     executor.set_session(session_id.clone());
     // PH22: bind the typed submit_review callback on company Review tasks.
     if let Some(meta) = &run.company_meta
-        && meta.kind == windagent_protocol::v3::TaskKind::Review
+        && meta.kind == windagent_company_api::TaskKind::Review
     {
-        let service = Arc::new(
-            crate::scheduler::company_orch::flow::CoreCompanyReviewService {
-                state: Arc::downgrade(state),
-                company_task_id: windagent_protocol::v3::CompanyTaskId::new(
-                    meta.company_task_id.clone(),
-                ),
-                reviewer: windagent_protocol::v3::EmployeeId::new(
-                    meta.assignee.clone().unwrap_or_default(),
-                ),
-                claim_token: meta
-                    .checkout
-                    .as_ref()
-                    .map(|checkout| checkout.claim_token.clone())
-                    .unwrap_or_default(),
-                reviewer_model: (!model.is_auto()).then(|| model.clone()),
-                session_id: Some(session_id.clone()),
-            },
+        let service = state.company_tasks()?.review_service(
+            meta,
+            (!model.is_auto()).then(|| model.clone()),
+            session_id.clone(),
         );
         let _ = actor.session.set_company_review_service(service);
     }
@@ -171,7 +158,7 @@ pub(super) async fn create_session(
 /// Bước `Configure`: bind context/dịch vụ/công cụ/effort/rules rồi target
 /// dir, biến môi trường, safety/approval guard và background options.
 pub(super) async fn configure(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -320,7 +307,7 @@ pub(super) async fn configure(
 /// draft watch, gọi `prompt_with_parent`, ghi activity/mark_started rồi lấy
 /// kênh wake.
 pub(super) async fn prompt(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     run: &mut WorkerRun,
 ) -> Result<WorkerStep, String> {
@@ -334,15 +321,7 @@ pub(super) async fn prompt(
         super::worker_resume_prompt(&task.id, &dispatch.id, &task.spec)
     } else {
         match (&run.company_meta, &run.company_profile) {
-            (Some(meta), Some(profile)) => {
-                let departments = store.list_departments().unwrap_or_default();
-                crate::scheduler::company_orch::profile::prompt_for_task(
-                    meta,
-                    &profile.employee,
-                    &departments,
-                    "",
-                )
-            }
+            (Some(meta), Some(profile)) => state.company_tasks()?.prompt(meta, &profile.employee),
             _ => worker_preamble(&WorkerPreambleInput {
                 task_id: &task.id,
                 dispatch_id: &dispatch.id,

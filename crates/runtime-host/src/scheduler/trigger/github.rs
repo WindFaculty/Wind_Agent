@@ -9,16 +9,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_protocol::v3::{
-    GithubPollConfig, GithubPollEvent, OrchTrigger, OrchTriggerPollResult, TriggerId,
+use windagent_schedule_api::{
+    GithubPollConfig, GithubPollEvent, OrchTrigger, OrchTriggerPollResult,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::TriggerId;
 
 use super::run;
 use super::template::{self, RawEvent};
 use crate::base::Base;
 use crate::git::exec;
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 use crate::work::triggers::{self, TriggerStateRow};
 
 const GH_ACCEPT: &str = "application/vnd.github+json";
@@ -174,7 +175,7 @@ fn gh_api_args(endpoint: &str, etag: Option<&str>, fields: &[(String, String)]) 
 
 fn workspace_root(
     state: &crate::sessions::Sessions,
-    trigger_workspace: &windagent_protocol::v3::WorkspaceId,
+    trigger_workspace: &windagent_types::WorkspaceId,
 ) -> std::path::PathBuf {
     state
         .record(trigger_workspace)
@@ -282,7 +283,7 @@ fn parse_pulls(
 fn parse_actions_runs(
     body: &str,
     repo: &str,
-    workspace_id: &windagent_protocol::v3::WorkspaceId,
+    workspace_id: &windagent_types::WorkspaceId,
     branch: Option<&str>,
 ) -> Result<(Vec<RawEvent>, Option<String>), String> {
     let value: Value =
@@ -548,7 +549,7 @@ struct EndpointOutcome {
 /// Polls one `github_poll` trigger now (manual) or when due (loop). Returns
 /// the RPC-shaped result and persists the poll state.
 pub(crate) async fn poll_trigger(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     trigger_id: &TriggerId,
     manual: bool,
 ) -> OrchTriggerPollResult {
@@ -982,7 +983,7 @@ mod tests {
 
     #[test]
     fn event_parsers_map_failures_pulls_and_mentions() {
-        let workspace = windagent_protocol::v3::WorkspaceId::from("ws_1");
+        let workspace = windagent_types::WorkspaceId::from("ws_1");
         let body = r#"{"workflow_runs":[
             {"id":12345,"name":"CI","head_branch":"main","conclusion":"failure","html_url":"https://example/12345","actor":{"login":"Alice"},"updated_at":"2026-01-01T00:00:00Z"},
             {"id":12346,"name":"CI","head_branch":"main","conclusion":"success","actor":{"login":"alice"}}

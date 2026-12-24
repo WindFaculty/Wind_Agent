@@ -5,12 +5,10 @@ mod common;
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    OrchGate, OrchGateId, OrchGateState, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
-    SafeU64, SessionId,
-};
+use windagent_orchestration_api::{OrchGate, OrchGateState, OrchRun, OrchTask, OrchTaskState};
 use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
+use windagent_types::{OrchGateId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
 fn enable_orchestration(host: &mut HostProcess) {
     let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();

@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
+use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessageKind, OrchRun, OrchTask,
-    OrchTaskState, OrchWorker, OrchWorkerState, SafeU64,
+    OrchTaskState, OrchWorker, OrchWorkerState,
 };
 use windagent_runtime_host::orchestration::mailbox::{
     SendMessage, SendOptions, ack_batch, receive_batch, run_mailbox, send_message,
@@ -24,6 +24,7 @@ use windagent_runtime_host::work::orchestration::{new_orch_run_id, new_orch_task
 use windagent_store::ProfileRoot;
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
+use windagent_types::SafeU64;
 
 fn f09_iterations() -> usize {
     std::env::var("WINDAGENT_F09_ITERATIONS")
@@ -744,9 +745,9 @@ fn seed_pending_dispatch(
         state: OrchDispatchState::Pending,
         worker: OrchWorker {
             agent: "internal".to_string(),
-            model_ref: Some(windagent_protocol::v3::ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock-worker"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-worker"),
+            model_ref: Some(windagent_types::ModelRef {
+                provider_id: windagent_types::ProviderId::from("mock-worker"),
+                model_id: windagent_types::ModelId::from("mock-worker"),
             }),
             effort: None,
             kind: None,

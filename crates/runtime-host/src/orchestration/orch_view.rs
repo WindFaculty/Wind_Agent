@@ -10,18 +10,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchRunId, OrchTaskId,
-    OrchTaskKind, OrchTaskState, OrchWorkerState, ProviderId, SafeU64, SessionId, SessionUpdate,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchTaskKind, OrchTaskState, OrchWorkerState,
+};
+use windagent_session_api::SessionUpdate;
+use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_types::{
+    ModelId, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, ProviderId, SafeU64, SessionId,
     WorkspaceId,
 };
-use windagent_store::eventlog::{StoredEvent, read_log};
 
 use super::lifecycle::LifecycleError;
 use super::workers::ExecutorPhase;
 use crate::base::Base;
 use crate::models::Models;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 use crate::work::WorkStore;
 use crate::work::orchestration::{fetch_orch_tasks, fetch_orch_worker_meta};
 
@@ -321,7 +324,7 @@ impl SessionFacts {
         }
     }
 
-    fn set_todo(&mut self, items: &[windagent_protocol::v3::TodoItem]) {
+    fn set_todo(&mut self, items: &[windagent_session_api::TodoItem]) {
         if !items.is_empty() {
             let done = items.iter().filter(|item| item.done).count();
             self.progress = Some(done as f64 / items.len() as f64);
@@ -353,7 +356,7 @@ impl SessionFacts {
 }
 
 /// Waiting or stopping phase of a live executor, when there is one.
-fn live_phase(state: &HostState, worker_id: &OrchDispatchId) -> Option<OrchWorkerViewState> {
+fn live_phase(state: &Orchestrator, worker_id: &OrchDispatchId) -> Option<OrchWorkerViewState> {
     let executor = state.orchestration_workers.lookup_dispatch(worker_id)?;
     match executor.phase() {
         ExecutorPhase::Starting => Some(OrchWorkerViewState::Starting),
@@ -367,7 +370,7 @@ fn live_phase(state: &HostState, worker_id: &OrchDispatchId) -> Option<OrchWorke
 }
 
 fn worker_view_state(
-    state: &HostState,
+    state: &Orchestrator,
     worker_id: &OrchDispatchId,
     dispatch_state: OrchDispatchState,
     worker_state: OrchWorkerState,
@@ -474,9 +477,9 @@ fn pending_approval(store: &WorkStore, worker_id: &OrchDispatchId) -> Option<Str
 }
 
 async fn read_worker_with(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch: &OrchDispatch,
-    task: Option<&windagent_protocol::v3::OrchTask>,
+    task: Option<&windagent_orchestration_api::OrchTask>,
     facts_map: &HashMap<SessionId, SessionFacts>,
 ) -> OrchWorkerView {
     let store = &state.work;
@@ -525,7 +528,7 @@ async fn read_worker_with(
 /// Reads one worker the way `OrchestrationWorker` in API v4 wants it.
 /// `Ok(None)` when the worker row does not exist.
 pub async fn read_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     worker_id: &OrchDispatchId,
 ) -> Result<Option<OrchWorkerView>, LifecycleError> {
     read_worker_with_facts(state, worker_id, &HashMap::new()).await
@@ -534,7 +537,7 @@ pub async fn read_worker(
 /// Like [`read_worker`], using the caller's cached session facts (a session
 /// missing from the map is read from its log once).
 pub async fn read_worker_with_facts(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     worker_id: &OrchDispatchId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchWorkerView>, LifecycleError> {
@@ -565,7 +568,7 @@ fn task_view_state(state: OrchTaskState) -> OrchTaskViewState {
 }
 
 async fn build_tasks(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Vec<OrchTaskView>, LifecycleError> {
@@ -703,7 +706,7 @@ fn in_plan_tree_order(views: Vec<OrchTaskView>) -> Vec<OrchTaskView> {
 
 /// All tasks of a run, oldest first, using the caller's cached session facts.
 pub async fn read_tasks_with_facts(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Vec<OrchTaskView>, LifecycleError> {
@@ -712,7 +715,7 @@ pub async fn read_tasks_with_facts(
 
 /// Reads one task with its workers, clocks and progress.
 pub async fn read_task(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     task_id: &OrchTaskId,
 ) -> Result<Option<OrchTaskView>, LifecycleError> {
     read_task_with_facts(state, task_id, &HashMap::new()).await
@@ -720,7 +723,7 @@ pub async fn read_task(
 
 /// Like [`read_task`], using the caller's cached session facts.
 pub async fn read_task_with_facts(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     task_id: &OrchTaskId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchTaskView>, LifecycleError> {
@@ -735,7 +738,7 @@ pub async fn read_task_with_facts(
 /// Reads one run with its state, clocks and progress derived from its tasks
 /// and workers.
 pub async fn read_run(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
 ) -> Result<Option<OrchRunView>, LifecycleError> {
     read_run_with_facts(state, run_id, &HashMap::new()).await
@@ -743,7 +746,7 @@ pub async fn read_run(
 
 /// Like [`read_run`], using the caller's cached session facts.
 pub async fn read_run_with_facts(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchRunView>, LifecycleError> {

@@ -8,7 +8,8 @@
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{SessionId, ToolCallId, ToolKind, TurnId, TurnState};
+use windagent_session_api::{ToolKind, TurnState};
+use windagent_types::{SessionId, ToolCallId, TurnId};
 
 use crate::tool_api::ToolOutcome;
 

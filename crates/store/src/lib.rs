@@ -70,7 +70,6 @@ pub mod budget;
 pub mod cas;
 pub mod eventlog;
 pub mod index;
-pub mod paths;
 pub mod retention;
 
 pub use audit::{AuditKind, AuditLog, AuditRecord, AuditSink};
@@ -88,8 +87,9 @@ pub use index::{
     SCHEMA_VERSION, SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo,
     needs_rebuild, rebuild,
 };
-pub use paths::{ProfileRoot, Sha256Hex, ensure_workspace_gitignore};
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};
+pub use windagent_disk as paths;
+pub use windagent_disk::{InvalidHash, ProfileRoot, Sha256Hex, ensure_workspace_gitignore};
 
 use std::fmt;
 
@@ -142,6 +142,12 @@ impl std::error::Error for StoreError {
             Self::Sqlite(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+impl From<InvalidHash> for StoreError {
+    fn from(InvalidHash(value): InvalidHash) -> Self {
+        Self::InvalidHash(value)
     }
 }
 

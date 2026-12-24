@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
+use windagent_agent_api::ContextProfile;
 use windagent_gateway::{ImageSource, Message, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{
-    CallId, ContentBlock, ContextProfile, ModelId, ModelRef, ProviderId, SessionMode, TurnId,
-};
+use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::eventlog::{
     ContextBreakdown, EventRecord, ModelCallFinished, StoredEvent, read_log,
 };
 use windagent_store::{ContextMeasure, ProfileRoot};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, TurnId};
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 use crate::context::{
@@ -1197,7 +1197,8 @@ mod tests {
     use std::sync::Arc;
 
     use tempfile::TempDir;
-    use windagent_protocol::v3::{Protocol, RewindScope};
+    use windagent_gateway_api::Protocol;
+    use windagent_session_api::RewindScope;
     use windagent_store::ProfileRoot;
     use windagent_store::eventlog::{
         ItemCompleted, ModelCallStarted, Rewound as StoredRewound,

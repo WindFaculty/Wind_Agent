@@ -1,7 +1,8 @@
 //! Registry of the worktrees made for background work (DES-G5-307).
 
 use rusqlite::{Connection, OptionalExtension, params};
-use windagent_protocol::v3::{RunId, WorkspaceId, WorktreeRegistryEntry, WorktreeState};
+use windagent_scm_api::{WorktreeRegistryEntry, WorktreeState};
+use windagent_types::{RunId, WorkspaceId};
 
 use super::*;
 
@@ -34,7 +35,7 @@ pub struct WorktreeRow {
     pub path: String,
     pub base_head_sha: String,
     pub state: WorktreeState,
-    pub changeset_id: Option<windagent_protocol::v3::ChangeSetId>,
+    pub changeset_id: Option<windagent_types::ChangeSetId>,
     pub created_at_ms: i64,
     pub finished_at_ms: Option<i64>,
 }
@@ -68,7 +69,7 @@ pub(super) fn worktree_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Wor
         base_head_sha: row.get("base_head_sha")?,
         state: serde_json::from_str(&format!("\"{state_text}\""))
             .unwrap_or(WorktreeState::Leftover),
-        changeset_id: changeset_text.map(windagent_protocol::v3::ChangeSetId::new),
+        changeset_id: changeset_text.map(windagent_types::ChangeSetId::new),
         created_at_ms: row.get("created_at_ms")?,
         finished_at_ms: row.get("finished_at_ms")?,
     })
@@ -90,7 +91,7 @@ impl WorkStore {
                 enum_text(&row.state)?,
                 row.changeset_id
                     .as_ref()
-                    .map(windagent_protocol::v3::ChangeSetId::as_str),
+                    .map(windagent_types::ChangeSetId::as_str),
                 row.created_at_ms,
                 row.finished_at_ms,
             ],
@@ -102,7 +103,7 @@ impl WorkStore {
         &self,
         worktree_id: &str,
         state: WorktreeState,
-        changeset_id: Option<&windagent_protocol::v3::ChangeSetId>,
+        changeset_id: Option<&windagent_types::ChangeSetId>,
         finished_at_ms: Option<i64>,
     ) -> StoreResult<bool> {
         let conn = self.lock()?;
@@ -113,7 +114,7 @@ impl WorkStore {
             params![
                 worktree_id,
                 enum_text(&state)?,
-                changeset_id.map(windagent_protocol::v3::ChangeSetId::as_str),
+                changeset_id.map(windagent_types::ChangeSetId::as_str),
                 finished_at_ms,
             ],
         )? == 1)

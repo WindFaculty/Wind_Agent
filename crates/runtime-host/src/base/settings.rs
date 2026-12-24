@@ -8,10 +8,11 @@ use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    Budget, BudgetScope, HostSettings, SafeU64, StorageMode, WorkspaceId,
-};
+use windagent_gateway_api::{Budget, BudgetScope};
+use windagent_setting_api::HostSettings;
 use windagent_store::ProfileRoot;
+use windagent_types::{SafeU64, WorkspaceId};
+use windagent_workspace_api::StorageMode;
 
 const SETTINGS_FILE: &str = "settings.json";
 
@@ -236,7 +237,7 @@ pub fn save_workspace_records(root: &ProfileRoot, records: &[WorkspaceRecord]) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::BudgetPeriod;
+    use windagent_gateway_api::BudgetPeriod;
 
     #[test]
     fn load_settings_ignores_legacy_scoped_budgets_without_scope_id() {

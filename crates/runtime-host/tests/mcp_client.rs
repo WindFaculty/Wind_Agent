@@ -27,17 +27,15 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::{
     CompanyContext, MemorySink, NoopWorkspaceSink, Session, SessionParams, ToolContext,
 };
+use windagent_company_api::ConnectorAccount;
+use windagent_extension_api::{
+    McpServerConfig, McpServerState, McpTimeouts, McpTransport, McpVarRef,
+};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_policy::{Action, McpApprovalKey, canonical_schema_hash};
-use windagent_protocol::{
-    Profile,
-    v3::{
-        ConnectorAccount, ContentBlock, EmployeeId, McpServerConfig, McpServerState,
-        McpStatusNotification, McpTimeouts, McpTransport, McpVarRef, ModelId, ModelRef,
-        PermissionCategory, PermissionDecision, ProviderId, SafeU64, SessionMode, SessionUpdate,
-        TurnState,
-    },
-};
+use windagent_policy_api::{PermissionCategory, PermissionDecision};
+use windagent_protocol::Profile;
+use windagent_protocol::v3::McpStatusNotification;
 use windagent_runtime_host::{
     mcp::{
         McpManager,
@@ -55,7 +53,9 @@ use windagent_runtime_host::{
     },
     supervisor::{ProcessKey, ProcessSupervisor, RestartPolicy},
 };
+use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_store::{AuditLog, ProfileRoot, eventlog::SessionKind};
+use windagent_types::{EmployeeId, ModelId, ModelRef, ProviderId, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
 
 // ---------------------------------------------------------------------------
@@ -1035,8 +1035,8 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
     let dummy_ctx = ToolContext {
         session: session.clone(),
         workspace: Arc::clone(session.workspace()),
-        turn_id: windagent_protocol::v3::TurnId::from("t-check"),
-        tool_call_id: windagent_protocol::v3::ToolCallId::from("c-check"),
+        turn_id: windagent_types::TurnId::from("t-check"),
+        tool_call_id: windagent_types::ToolCallId::from("c-check"),
         cancel: CancellationToken::new(),
         outside_approved: None,
         secret_approved: false,
@@ -1859,8 +1859,8 @@ async fn nfr_m3a_006_echo_call_overhead_under_5ms() {
     let ctx = ToolContext {
         session: session.clone(),
         workspace: Arc::clone(session.workspace()),
-        turn_id: windagent_protocol::v3::TurnId::from("bench-turn"),
-        tool_call_id: windagent_protocol::v3::ToolCallId::from("bench-call"),
+        turn_id: windagent_types::TurnId::from("bench-turn"),
+        tool_call_id: windagent_types::ToolCallId::from("bench-call"),
         cancel: CancellationToken::new(),
         outside_approved: None,
         secret_approved: false,
@@ -2115,8 +2115,8 @@ async fn call_session_tool(
     let ctx = ToolContext {
         session: session.clone(),
         workspace: Arc::clone(session.workspace()),
-        turn_id: windagent_protocol::v3::TurnId::from("scoped-turn"),
-        tool_call_id: windagent_protocol::v3::ToolCallId::from("scoped-call"),
+        turn_id: windagent_types::TurnId::from("scoped-turn"),
+        tool_call_id: windagent_types::ToolCallId::from("scoped-call"),
         cancel: CancellationToken::new(),
         outside_approved: None,
         secret_approved: false,

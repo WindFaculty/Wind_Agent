@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_gateway::GatewayError;
-use windagent_protocol::v3::ItemId;
+use windagent_types::ItemId;
 
 use crate::error::SessionError;
 use crate::item::PersistedToolCall;
@@ -36,7 +36,7 @@ pub(super) struct ModelFailure {
 
 pub(super) struct StreamModelOutcome {
     pub(super) end: StreamEnd,
-    pub(super) model: windagent_protocol::v3::ModelRef,
+    pub(super) model: windagent_types::ModelRef,
 }
 
 pub(super) enum DriveWait {

@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use serde_json::json;
-use windagent_protocol::v3::{ContentBlock, PermissionResolvedBy, SessionUpdate, TurnState};
+use windagent_policy_api::PermissionResolvedBy;
+use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -56,7 +57,7 @@ async fn cancel_during_run_command_kills_the_job_and_ends_the_turn() {
     assert!(sink.updates().iter().any(|update| matches!(
         &update.update,
         SessionUpdate::ToolCallUpdate {
-            status: windagent_protocol::v3::ToolStatus::Cancelled,
+            status: windagent_session_api::ToolStatus::Cancelled,
             ..
         }
     )));

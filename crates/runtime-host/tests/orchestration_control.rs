@@ -15,7 +15,9 @@ use std::time::Duration;
 use common::{MockStep, tool};
 use control_support::*;
 use serde_json::json;
-use windagent_protocol::v3::{OrchDispatchState, OrchIsolation, OrchTaskState, OrchWorkerState};
+use windagent_orchestration_api::{
+    OrchDispatchState, OrchIsolation, OrchTaskState, OrchWorkerState,
+};
 use windagent_runtime_host::orchestration::control::{
     ReassignWorkerInput, pause_worker, reassign_worker, resume_worker,
 };

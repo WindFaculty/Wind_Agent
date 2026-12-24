@@ -13,13 +13,13 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::orchestration::{
     OrchCaller, OrchGateAction, OrchGateParams, OrchPlanParams, OrchReplyParams, OrchRetryParams,
     OrchStartParams, OrchStatusParams, OrchStopParams, OrchestrationService,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const MAX_AGENT_NAME_CHARS: usize = 200;
 
@@ -410,13 +410,15 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{
-        ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchGateId,
-        OrchGateState, OrchIsolation, OrchMessage, OrchMessageId, OrchMessageKind, OrchOutcome,
-        OrchRunId, OrchTaskId, OrchTaskState, OrchWorker, OrchWorkerState, ProviderId, ToolCallId,
-        TurnId,
+    use windagent_orchestration_api::{
+        OrchDispatch, OrchDispatchState, OrchGate, OrchGateState, OrchIsolation, OrchMessage,
+        OrchMessageKind, OrchOutcome, OrchTaskState, OrchWorker, OrchWorkerState,
     };
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{
+        ModelId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
+        ProviderId, ToolCallId, TurnId,
+    };
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
@@ -458,13 +460,13 @@ mod tests {
                 state: OrchWorkerState::Starting,
                 last_error: None,
             },
-            depth: windagent_protocol::v3::SafeU64::new(0),
+            depth: windagent_types::SafeU64::new(0),
             outcome: None::<OrchOutcome>,
             summary: None,
             files_modified: Vec::new(),
             changeset_id: None,
-            created_ms: windagent_protocol::v3::SafeU64::new(1),
-            updated_ms: windagent_protocol::v3::SafeU64::new(1),
+            created_ms: windagent_types::SafeU64::new(1),
+            updated_ms: windagent_types::SafeU64::new(1),
         }
     }
 
@@ -530,7 +532,7 @@ mod tests {
                     subject: "Re: question".to_string(),
                     body: "ok".to_string(),
                     thread_id: Some("msg_1".to_string()),
-                    created_ms: windagent_protocol::v3::SafeU64::new(2),
+                    created_ms: windagent_types::SafeU64::new(2),
                     delivered_ms: None,
                     acknowledged_ms: None,
                 })
@@ -552,7 +554,7 @@ mod tests {
                     options: Vec::new(),
                     state: OrchGateState::Pending,
                     resolution: None,
-                    created_ms: windagent_protocol::v3::SafeU64::new(1),
+                    created_ms: windagent_types::SafeU64::new(1),
                     resolved_ms: None,
                 })
             })

@@ -2,7 +2,8 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
-use windagent_protocol::v3::{EmployeeId, EvalResult, EvalRun, EvalSuite, RunState, WorkspaceId};
+use windagent_company_api::{EvalResult, EvalRun, EvalSuite};
+use windagent_types::{EmployeeId, RunState, WorkspaceId};
 
 use super::*;
 

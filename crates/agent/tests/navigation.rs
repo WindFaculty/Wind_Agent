@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::lsp::{LspRequest, LspService};
 use windagent_agent::{Session, ToolContext, ToolOutcome, ToolRegistry};
-use windagent_protocol::v3::{ToolCallId, TurnId};
+use windagent_types::{ToolCallId, TurnId};
 use windagent_workspace::registry::Workspace;
 
 async fn run_tool(

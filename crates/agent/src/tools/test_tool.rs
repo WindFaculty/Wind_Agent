@@ -25,14 +25,15 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_protocol::v3::{ContentRef, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_store::Sha256Hex;
+use windagent_types::ContentRef;
 
-use crate::tools::exec_tool::RunCommand;
-use crate::tools::test_report::{Failure, Runner, TestReport, subtract_baseline};
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
 };
+use crate::tools::exec_tool::RunCommand;
+use crate::tools::test_report::{Failure, Runner, TestReport, subtract_baseline};
 use crate::verification::session_edited_paths;
 
 /// Env tắt tool (M4 CT-10); mặc định bật, tắt khi đặt `0`/`false`/`off`/`no`.
@@ -882,13 +883,13 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolRegistry;
+    use crate::tool_api::ToolRegistry;
     use crate::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 
     /// Fake VM: trả output đóng hộp theo loại lệnh (probe pristine,
@@ -988,7 +989,7 @@ mod tests {
             context_window: Some(128_000),
             max_steps: None,
             summary_model: None,
-            mode: Some(windagent_protocol::v3::SessionMode::Autonomous),
+            mode: Some(windagent_session_api::SessionMode::Autonomous),
             context: None,
         })
         .await
@@ -1177,7 +1178,7 @@ mod tests {
 
     #[test]
     fn run_tests_registered_for_autonomous_and_interactive_not_review() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(

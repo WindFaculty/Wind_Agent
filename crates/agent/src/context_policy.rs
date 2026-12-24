@@ -1,6 +1,6 @@
 //! Resolved context policy values shared across context, session and tool API.
 
-use windagent_protocol::v3::ContextProfile;
+use windagent_agent_api::ContextProfile;
 
 /// Chính sách ngữ cảnh đã resolve cho một phiên (M4 CT-2, type-only ở P0.1;
 /// resolution thuộc P1.1).

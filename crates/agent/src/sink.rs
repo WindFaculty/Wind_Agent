@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
-use windagent_protocol::v3::{SessionUpdateNotification, WorkspaceUpdate};
+use windagent_session_api::SessionUpdateNotification;
+use windagent_workspace_api::WorkspaceUpdate;
 
 /// Where session updates go besides the event log (DES-G3-020).
 ///

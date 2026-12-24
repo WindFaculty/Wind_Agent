@@ -3,37 +3,29 @@
 
 use std::sync::Arc;
 
-use serde_json::{Value, json};
-use windagent_agent::wire::WireCode as _;
-use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
+use serde_json::Value;
 use windagent_protocol::v3::{
-    AGENTS_LIST, AgentInfo, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource,
-    AuthKind, BLOB_READ, BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP,
-    BROWSER_TAKEOVER, BUDGETS_STATUS, BlobEncoding, BlobReadParams, BlobReadResult,
-    BrowserOpenProfileParams, BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult,
-    BrowserStatusParams, BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE,
-    CREDENTIALS_PROMPT, CREDENTIALS_STATUS, CallId, CredentialStatus, CredentialsDeleteParams,
-    CredentialsDeleteResult, CredentialsPromptParams, CredentialsPromptResult,
-    CredentialsStatusParams, CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH,
-    ModelId, ModelsListParams, ModelsListResult, ModelsRefreshParams, ModelsRefreshResult,
-    OLLAMA_PULL, OLLAMA_STATUS, OllamaPullParams, OllamaPullResult, OllamaStatusParams,
-    PROVIDERS_LIST, PROVIDERS_REMOVE, PROVIDERS_TEST, PROVIDERS_UPSERT, Protocol, ProviderId,
-    ProviderInfo, ProvidersListParams, ProvidersListResult, ProvidersRemoveParams,
-    ProvidersRemoveResult, ProvidersTestParams, ProvidersUpsertParams, ProvidersUpsertResult,
-    RpcError, SETTINGS_GET, SETTINGS_UPDATE, SessionId, SettingsGetParams, SettingsGetResult,
-    SettingsUpdateParams, SettingsUpdateResult, TurnId, USAGE_CALLS, USAGE_SUMMARY,
-    UsageCallsParams, UsageCallsResult, UsageGroup, UsageSummaryParams, UsageSummaryResult,
+    AGENTS_LIST, AgentsListParams, AgentsListResult, ApiCallLogEntry, ApiCallSource, BLOB_READ,
+    BROWSER_OPEN_PROFILE, BROWSER_RESUME, BROWSER_STATUS, BROWSER_STOP, BROWSER_TAKEOVER,
+    BUDGETS_STATUS, BlobEncoding, BlobReadParams, BlobReadResult, BrowserOpenProfileParams,
+    BrowserOpenProfileResult, BrowserRunParams, BrowserRunResult, BrowserStatusParams,
+    BudgetsStatusParams, BudgetsStatusResult, CREDENTIALS_DELETE, CREDENTIALS_PROMPT,
+    CREDENTIALS_STATUS, CallId, CredentialsDeleteParams, CredentialsDeleteResult,
+    CredentialsPromptParams, CredentialsPromptResult, CredentialsStatusParams,
+    CredentialsStatusResult, ErrorCode, MODELS_LIST, MODELS_REFRESH, ModelId, ModelsListParams,
+    ModelsListResult, ModelsRefreshParams, ModelsRefreshResult, OLLAMA_PULL, OLLAMA_STATUS,
+    OllamaPullParams, OllamaPullResult, OllamaStatusParams, PROVIDERS_LIST, PROVIDERS_REMOVE,
+    PROVIDERS_TEST, PROVIDERS_UPSERT, Protocol, ProviderId, ProvidersListParams,
+    ProvidersListResult, ProvidersRemoveParams, ProvidersRemoveResult, ProvidersTestParams,
+    ProvidersUpsertParams, ProvidersUpsertResult, RpcError, SETTINGS_GET, SETTINGS_UPDATE,
+    SessionId, SettingsGetParams, SettingsGetResult, SettingsUpdateParams, SettingsUpdateResult,
+    TurnId, USAGE_CALLS, USAGE_SUMMARY, UsageCallsParams, UsageCallsResult, UsageGroup,
+    UsageSummaryParams, UsageSummaryResult,
 };
-use windagent_store::{AuditKind, AuditRecord, Sha256Hex};
+use windagent_store::Sha256Hex;
 
-use super::{HandlerResult, HostContext, catalog_error, parse, safe, to_value};
-use crate::base::Base;
-use crate::models::Models;
+use super::{HandlerResult, HostContext, parse, safe, to_value};
 use crate::rpc::Router;
-
-/// Keys that belong to search-only backends, not model providers.
-/// (`gemini` is a built-in AI provider whose key also powers Gemini search.)
-pub(crate) const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
 
 pub(crate) fn register_models(router: &mut Router) {
     router.register(MODELS_LIST, "models", |ctx, params| {
@@ -127,325 +119,52 @@ pub(crate) fn register_blob(router: &mut Router) {
 
 async fn models_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: ModelsListParams = parse(params)?;
-    let state = ctx.state();
-    let models = state
-        .gateway
-        .list_async()
-        .await
-        .into_iter()
-        .map(|entry| windagent_protocol::v3::ModelCatalogEntry {
-            provider_id: entry.provider_id,
-            model_id: entry.model_id,
-            display_name: entry.display_name,
-            protocol: entry.protocol,
-            context_window: entry.context_window.map(safe),
-            max_output_tokens: entry.max_output_tokens.map(safe),
-            supports_tools: entry.supports_tools,
-            supports_reasoning: entry.supports_reasoning,
-            has_key: entry.has_key,
-            free: entry.free,
-            local: entry.local,
-            price: entry.price,
-            health: entry.health,
-            vram_mib: entry.vram_mib.map(safe),
-            rate_limit: entry.rate_limit,
-        })
-        .collect();
+    let models = crate::models::ops::list(ctx.state().models()).await;
     to_value(ModelsListResult { models })
 }
 
 async fn models_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ModelsRefreshParams = parse(params)?;
-    let state = ctx.state();
-    let refreshed_count = match params.provider_id {
-        Some(provider_id) => {
-            let protocol = provider_primary_protocol(state, &provider_id);
-            let started_ms = windagent_store::now_ms().max(0) as u64;
-            let outcome = state.gateway.refresh(&provider_id).await;
-            let ended_ms = windagent_store::now_ms().max(0) as u64;
-            record_catalog_call(
-                state,
-                &provider_id,
-                protocol,
-                started_ms,
-                ended_ms,
-                &outcome,
-            )
-            .await;
-            outcome.map_err(catalog_error)? as u64
-        }
-        None => {
-            let mut total = 0u64;
-            for provider in state.gateway.providers() {
-                // A general catalog refresh must not initialize a new Codex
-                // profile or report an auth failure for an unused subscription.
-                if provider.id.as_str() == CODEX_PROVIDER_ID
-                    && !state.gateway.codex_signed_in().await
-                {
-                    continue;
-                }
-                let started_ms = windagent_store::now_ms().max(0) as u64;
-                let outcome = state.gateway.refresh(&provider.id).await;
-                let ended_ms = windagent_store::now_ms().max(0) as u64;
-                record_catalog_call(
-                    state,
-                    &provider.id,
-                    Some(provider.protocol),
-                    started_ms,
-                    ended_ms,
-                    &outcome,
-                )
-                .await;
-                match outcome {
-                    Ok(count) => total = total.saturating_add(count as u64),
-                    Err(error) => {
-                        state.log.log(
-                            "models_refresh_failed",
-                            json!({ "provider": provider.id.as_str(), "error": error.to_string() }),
-                        );
-                    }
-                }
-            }
-            total
-        }
-    };
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    let count =
+        crate::models::ops::refresh(ctx.state().models(), params.provider_id.as_ref()).await?;
     to_value(ModelsRefreshResult {
-        models: safe(refreshed_count),
+        models: safe(count),
     })
-}
-
-fn provider_primary_protocol(state: &Models, provider_id: &ProviderId) -> Option<Protocol> {
-    state
-        .gateway
-        .providers()
-        .into_iter()
-        .find(|entry| &entry.id == provider_id)
-        .map(|entry| entry.protocol)
-}
-
-async fn record_catalog_call(
-    state: &Models,
-    provider_id: &ProviderId,
-    protocol: Option<Protocol>,
-    started_ms: u64,
-    ended_ms: u64,
-    outcome: &Result<usize, windagent_gateway::CatalogError>,
-) {
-    let call_id = CallId::from(format!("catalog-{}", uuid::Uuid::new_v4()));
-    let (ok, error_code, error) = match outcome {
-        Ok(_) => (true, None, None),
-        Err(windagent_gateway::CatalogError::Provider(err)) => (
-            false,
-            Some(err.error_code().as_str().to_string()),
-            Some(err.detailed_message_vi()),
-        ),
-        Err(windagent_gateway::CatalogError::Invalid(msg)) => {
-            (false, Some("invalid_params".to_string()), Some(msg.clone()))
-        }
-        Err(windagent_gateway::CatalogError::Io(msg)) => {
-            (false, Some("internal".to_string()), Some(msg.clone()))
-        }
-    };
-    let entry = ApiCallLogEntry {
-        call_id: call_id.clone(),
-        provider_id: provider_id.clone(),
-        model_id: ModelId::from(""),
-        protocol,
-        source: ApiCallSource::Catalog,
-        session_id: None,
-        turn_id: None,
-        started_ms: safe(started_ms),
-        ended_ms: Some(safe(ended_ms)),
-        duration_ms: Some(safe(ended_ms.saturating_sub(started_ms))),
-        first_byte_ms: None,
-        input_tokens: None,
-        output_tokens: None,
-        reasoning_tokens: None,
-        cache_tokens: None,
-        cost_usd: None,
-        ok,
-        error_code,
-        error,
-    };
-    state.record_api_call(entry.clone());
-    state.persist_host_call(&entry).await;
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
-            .await;
-    }
 }
 
 async fn providers_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: ProvidersListParams = parse(params)?;
-    let state = ctx.state();
-    let builtins: std::collections::HashSet<String> = Provider::builtins()
-        .into_iter()
-        .map(|provider| provider.id.as_str().to_string())
-        .collect();
-    let providers = state
-        .gateway
-        .providers()
-        .into_iter()
-        .map(|provider| {
-            let protocols = provider.supported_protocols();
-            ProviderInfo {
-                builtin: builtins.contains(provider.id.as_str()),
-                id: provider.id,
-                name: provider.name,
-                protocol: provider.protocol,
-                protocols,
-                base_url: provider.base_url,
-                auth: provider.auth,
-            }
-        })
-        .collect();
+    let providers = crate::models::ops::providers_list(ctx.state().models());
     to_value(ProvidersListResult { providers })
 }
 
 async fn providers_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ProvidersUpsertParams = parse(params)?;
-    let state = ctx.state();
-    if params.name.trim().is_empty() || params.base_url.trim().is_empty() {
-        return Err(ErrorCode::InvalidParams);
-    }
-    if !crate::models::secure_base_url(&params.base_url) {
-        return Err(ErrorCode::InvalidParams);
-    }
-    let protocols = Provider::normalize_protocols(params.protocol, &params.protocols);
-    state
-        .gateway
-        .upsert_provider(Provider {
+    crate::models::ops::upsert_provider(
+        ctx.state().models(),
+        crate::models::ops::UpsertProvider {
             id: params.id,
             name: params.name,
             protocol: params.protocol,
-            protocols,
+            protocols: params.protocols,
             base_url: params.base_url,
             auth: params.auth,
-            include_usage: true,
-            reasoning_replay: None,
-        })
-        .map_err(catalog_error)?;
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+        },
+    )
+    .await?;
     to_value(ProvidersUpsertResult {})
 }
 
 async fn providers_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ProvidersRemoveParams = parse(params)?;
-    let state = ctx.state();
-    let had_key = state.credentials.exists(&params.id);
-    state
-        .gateway
-        .remove_provider(&params.id)
-        .map_err(catalog_error)?;
-    state.provider_probes.remove(&params.id);
-    // Clean up any credential stored for the removed custom provider so stale
-    // secrets are not left behind in Windows Credential Manager.
-    let key_cleaned = if let Some(memory) = &state.test_credentials {
-        memory.remove(&params.id);
-        had_key
-    } else if had_key {
-        let target = windagent_platform::cred::target(state.profile, params.id.as_str());
-        match tokio::task::spawn_blocking(move || windagent_platform::cred::delete(&target)).await {
-            Ok(Ok(())) => true,
-            Ok(Err(error)) => {
-                state.log.log(
-                    "provider_remove_credential_cleanup_failed",
-                    json!({ "provider": params.id.as_str(), "error": error.to_string() }),
-                );
-                false
-            }
-            Err(error) => {
-                state.log.log(
-                    "provider_remove_credential_cleanup_failed",
-                    json!({ "provider": params.id.as_str(), "error": error.to_string() }),
-                );
-                false
-            }
-        }
-    } else {
-        false
-    };
-    if key_cleaned {
-        let _ = state.audit.append(AuditRecord::new(
-            AuditKind::Credential,
-            json!({
-                "provider_id": params.id.as_str(),
-                "action": "delete",
-                "result": "deleted_with_provider",
-            }),
-        ));
-    }
-    if let Some(notifier) = state.notifier() {
-        if key_cleaned {
-            notifier
-                .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                    provider_id: params.id.clone(),
-                    has_key: false,
-                })
-                .await;
-        }
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    crate::models::ops::remove_provider(ctx.state().models(), &params.id).await?;
     to_value(ProvidersRemoveResult {})
 }
 
 async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: ProvidersTestParams = parse(params)?;
-    if !credential_known(&ctx, &params.provider_id) {
-        return Err(ErrorCode::NotFound);
-    }
-    let state = ctx.state();
-    let started_ms = windagent_store::now_ms().max(0) as u64;
-    let protocol = provider_primary_protocol(state, &params.provider_id);
-    let (result, error_detail) = state
-        .gateway
-        .test_provider_detailed(&params.provider_id)
-        .await;
-    state.record_provider_probe(&params.provider_id, &result, error_detail.as_deref());
-    let ended_ms = windagent_store::now_ms().max(0) as u64;
-    let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
-    let entry = ApiCallLogEntry {
-        call_id: call_id.clone(),
-        provider_id: params.provider_id.clone(),
-        model_id: ModelId::from(""),
-        protocol,
-        source: ApiCallSource::Probe,
-        session_id: None,
-        turn_id: None,
-        started_ms: safe(started_ms),
-        ended_ms: Some(safe(ended_ms)),
-        duration_ms: result
-            .latency_ms
-            .or_else(|| Some(safe(ended_ms.saturating_sub(started_ms)))),
-        first_byte_ms: None,
-        input_tokens: None,
-        output_tokens: None,
-        reasoning_tokens: None,
-        cache_tokens: None,
-        cost_usd: None,
-        ok: result.ok,
-        error_code: result.error_code.clone(),
-        error: error_detail,
-    };
-    state.record_api_call(entry.clone());
-    state.persist_host_call(&entry).await;
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::UsageRecorded { call_id })
-            .await;
-    }
+    let result =
+        crate::models::ops::test_provider(ctx.state().models(), &params.provider_id).await?;
     to_value(result)
 }
 
@@ -456,58 +175,8 @@ async fn ollama_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OllamaPullParams = parse(params)?;
-    let model = params.model.trim();
-    if model.is_empty() {
-        return Err(ErrorCode::InvalidParams);
-    }
-    let state = ctx.state();
-    let notifier = state.notifier();
-    state
-        .gateway
-        .ollama_pull(model, state.shutdown.child_token(), |progress| {
-            let notifier = notifier.clone();
-            async move {
-                if let Some(notifier) = notifier {
-                    notifier
-                        .notify_host(windagent_protocol::v3::HostUpdate::OllamaPull {
-                            model: progress.model,
-                            completed: safe(progress.completed),
-                            total: safe(progress.total),
-                            status: progress.status,
-                        })
-                        .await;
-                }
-            }
-        })
-        .await
-        .map_err(|error| error.error_code())?;
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-            .await;
-    }
+    crate::models::ops::pull_ollama(ctx.state().models(), &params.model).await?;
     to_value(OllamaPullResult {})
-}
-
-fn map_browser_error(error: windagent_browser::BrowserError) -> ErrorCode {
-    use windagent_browser::BrowserError;
-    match error {
-        BrowserError::EdgeNotInstalled
-        | BrowserError::RunNotFound(_)
-        | BrowserError::RunStopped(_) => ErrorCode::NotFound,
-        BrowserError::ProfileBusy(path) => ErrorCode::FileLocked { path },
-        BrowserError::InvalidUrl(_)
-        | BrowserError::InvalidTab(_)
-        | BrowserError::StaleRef { .. }
-        | BrowserError::UnknownRef { .. }
-        | BrowserError::NoSnapshot => ErrorCode::InvalidParams,
-        BrowserError::Timeout(_) => ErrorCode::Timeout,
-        BrowserError::Cancelled => ErrorCode::Cancelled,
-        BrowserError::DownloadDenied { .. } => ErrorCode::PolicyDenied,
-        BrowserError::Cdp(_) | BrowserError::Platform(_) | BrowserError::Io(_) => {
-            ErrorCode::Internal
-        }
-    }
 }
 
 async fn browser_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -518,297 +187,51 @@ async fn browser_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn browser_open_profile(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: BrowserOpenProfileParams = parse(params)?;
-    ctx.state()
-        .browser
-        .open_profile()
-        .await
-        .map_err(map_browser_error)?;
+    crate::browser::ops::open_profile(ctx.state().browser.as_ref()).await?;
     to_value(BrowserOpenProfileResult {})
 }
 
 async fn browser_takeover(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: BrowserRunParams = parse(params)?;
-    ctx.state()
-        .browser
-        .takeover(&params.run_id)
-        .await
-        .map_err(map_browser_error)?;
+    crate::browser::ops::takeover(ctx.state().browser.as_ref(), &params.run_id).await?;
     to_value(BrowserRunResult {})
 }
 
 async fn browser_resume(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: BrowserRunParams = parse(params)?;
-    ctx.state()
-        .browser
-        .resume(&params.run_id)
-        .await
-        .map_err(map_browser_error)?;
+    crate::browser::ops::resume(ctx.state().browser.as_ref(), &params.run_id).await?;
     to_value(BrowserRunResult {})
 }
 
 async fn browser_stop(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: BrowserRunParams = parse(params)?;
-    ctx.state()
-        .browser
-        .stop(&params.run_id)
-        .await
-        .map_err(map_browser_error)?;
+    crate::browser::ops::stop(ctx.state().browser.as_ref(), &params.run_id).await?;
     to_value(BrowserRunResult {})
-}
-
-fn provider_display(state: &HostContext, provider: &ProviderId) -> String {
-    state
-        .state()
-        .gateway
-        .providers()
-        .into_iter()
-        .find(|entry| &entry.id == provider)
-        .map(|entry| entry.name)
-        .unwrap_or_else(|| provider.as_str().to_string())
-}
-
-fn provider_known(state: &HostContext, provider: &ProviderId) -> bool {
-    state
-        .state()
-        .gateway
-        .providers()
-        .into_iter()
-        .any(|entry| &entry.id == provider)
-}
-
-fn credential_known(state: &HostContext, provider: &ProviderId) -> bool {
-    provider_known(state, provider)
-        || KEY_ONLY_CREDENTIALS
-            .iter()
-            .any(|name| provider.as_str() == *name)
-}
-
-fn provider_needs_no_key(state: &HostContext, provider: &ProviderId) -> bool {
-    state
-        .state()
-        .gateway
-        .providers()
-        .into_iter()
-        .any(|entry| &entry.id == provider && entry.auth == AuthKind::None)
 }
 
 async fn credentials_prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CredentialsPromptParams = parse(params)?;
-    let state = ctx.state();
-    if !credential_known(&ctx, &params.provider_id) {
-        return Err(ErrorCode::NotFound);
-    }
-    if provider_needs_no_key(&ctx, &params.provider_id) {
-        return Err(ErrorCode::InvalidParams);
-    }
-    if params.provider_id.as_str() == CODEX_PROVIDER_ID {
-        // Keep the headless test host free of GUI side effects. Only the
-        // app-server's matched completion and account/read can attest sign-in.
-        let open: crate::mcp::oauth::UrlOpener = if state.test_credentials.is_some() {
-            Arc::new(|_| Ok(()))
-        } else {
-            crate::mcp::oauth::default_url_opener()
-        };
-        let result = tokio::select! {
-            () = state.shutdown.cancelled() => return Err(ErrorCode::Cancelled),
-            result = state.gateway.codex_login(open.as_ref()) => result,
-        };
-        let stored = result.is_ok() || result == Err("codex_catalog");
-        audit_credential_prompt(
-            state.as_ref(),
-            &params.provider_id,
-            if stored { "stored" } else { "rejected" },
-            result.err(),
-        )?;
-        if stored {
-            notify_credential(state.as_ref(), &params.provider_id, true).await;
-            if let Some(notifier) = state.notifier() {
-                notifier
-                    .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-                    .await;
-            }
-        }
-        return to_value(CredentialsPromptResult {
-            stored,
-            error_code: result.err().map(str::to_owned),
-        });
-    }
-    let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
-    let stored = if let Some(memory) = &state.test_credentials {
-        // The Windows dialog cannot run headless; tests seed the raw value with
-        // `debug/set_test_credential` and this path normalises it.
-        memory
-            .read(&params.provider_id)
-            .map_err(|_| ErrorCode::Internal)?
-    } else {
-        let display = provider_display(&ctx, &params.provider_id);
-        let prompt_target = target.clone();
-        let hwnd = params.parent_hwnd.get();
-        let outcome = tokio::task::spawn_blocking(move || {
-            windagent_platform::cred::prompt(&prompt_target, &display, hwnd as isize)
-        })
-        .await
-        .map_err(|_| ErrorCode::Internal)?
-        .map_err(|_| ErrorCode::Internal)?;
-        if outcome != windagent_platform::cred::PromptOutcome::Stored {
-            audit_credential_prompt(state.as_ref(), &params.provider_id, "cancelled", None)?;
-            notify_credential(state.as_ref(), &params.provider_id, false).await;
-            return to_value(CredentialsPromptResult {
-                stored: false,
-                error_code: None,
-            });
-        }
-        windagent_platform::cred::read(&target).map_err(|_| ErrorCode::Internal)?
-    };
-    let Some(raw) = stored else {
-        audit_credential_prompt(state.as_ref(), &params.provider_id, "cancelled", None)?;
-        notify_credential(state.as_ref(), &params.provider_id, false).await;
-        return to_value(CredentialsPromptResult {
-            stored: false,
-            error_code: None,
-        });
-    };
-
-    let result = match windagent_gateway::normalise_key(params.provider_id.as_str(), raw.as_str()) {
-        Ok(trimmed) => {
-            if trimmed != raw.as_str() {
-                if let Some(memory) = &state.test_credentials {
-                    memory.insert(&params.provider_id, &trimmed);
-                } else {
-                    windagent_platform::cred::write(&target, &trimmed)
-                        .map_err(|_| ErrorCode::Internal)?;
-                }
-            }
-            state.gateway.clear_provider_quarantine(&params.provider_id);
-            crate::models::register_key(&trimmed);
-            CredentialsPromptResult {
-                stored: true,
-                error_code: None,
-            }
-        }
-        Err(error) => {
-            if let Some(memory) = &state.test_credentials {
-                memory.remove(&params.provider_id);
-            } else {
-                windagent_platform::cred::delete(&target).map_err(|_| ErrorCode::Internal)?;
-            }
-            state.gateway.clear_provider_quarantine(&params.provider_id);
-            audit_credential_prompt(
-                state.as_ref(),
-                &params.provider_id,
-                "rejected",
-                Some(error.code()),
-            )?;
-            notify_credential(state.as_ref(), &params.provider_id, false).await;
-            return to_value(CredentialsPromptResult {
-                stored: false,
-                error_code: Some(error.code().to_string()),
-            });
-        }
-    };
-    audit_credential_prompt(state.as_ref(), &params.provider_id, "stored", None)?;
-    notify_credential(state.as_ref(), &params.provider_id, true).await;
-    to_value(result)
-}
-
-fn audit_credential_prompt(
-    state: &Base,
-    provider_id: &ProviderId,
-    result: &str,
-    error_code: Option<&str>,
-) -> Result<(), ErrorCode> {
-    state
-        .audit
-        .append(AuditRecord::new(
-            AuditKind::Credential,
-            json!({
-                "provider_id": provider_id.as_str(),
-                "action": "prompt",
-                "result": result,
-                "error_code": error_code,
-            }),
-        ))
-        .map_err(|_| ErrorCode::Internal)
-}
-
-async fn notify_credential(state: &Base, provider_id: &ProviderId, has_key: bool) {
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: provider_id.clone(),
-                has_key,
-            })
-            .await;
-    }
+    let outcome = crate::models::ops::prompt_credential(
+        ctx.state().models(),
+        &params.provider_id,
+        params.parent_hwnd.get(),
+    )
+    .await?;
+    to_value(CredentialsPromptResult {
+        stored: outcome.stored,
+        error_code: outcome.error_code,
+    })
 }
 
 async fn credentials_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CredentialsDeleteParams = parse(params)?;
-    let state = ctx.state();
-    if params.provider_id.as_str() == CODEX_PROVIDER_ID {
-        state.gateway.codex_logout().await.map_err(catalog_error)?;
-        if let Some(notifier) = state.notifier() {
-            notifier
-                .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-                .await;
-        }
-    } else if let Some(memory) = &state.test_credentials {
-        memory.remove(&params.provider_id);
-    } else {
-        let target = windagent_platform::cred::target(state.profile, params.provider_id.as_str());
-        tokio::task::spawn_blocking(move || windagent_platform::cred::delete(&target))
-            .await
-            .map_err(|_| ErrorCode::Internal)?
-            .map_err(|_| ErrorCode::Internal)?;
-    }
-    state.gateway.clear_provider_quarantine(&params.provider_id);
-    state
-        .audit
-        .append(AuditRecord::new(
-            AuditKind::Credential,
-            json!({
-                "provider_id": params.provider_id.as_str(),
-                "action": "delete",
-                "result": "deleted",
-            }),
-        ))
-        .map_err(|_| ErrorCode::Internal)?;
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: params.provider_id,
-                has_key: false,
-            })
-            .await;
-    }
+    crate::models::ops::delete_credential(ctx.state().models(), &params.provider_id).await?;
     to_value(CredentialsDeleteResult {})
 }
 
 async fn credentials_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: CredentialsStatusParams = parse(params)?;
-    let state = ctx.state();
-    let codex_signed_in = state.gateway.codex_signed_in().await;
-    let mut statuses: Vec<CredentialStatus> = state
-        .gateway
-        .providers()
-        .into_iter()
-        .map(|provider| CredentialStatus {
-            has_key: if provider.id.as_str() == CODEX_PROVIDER_ID {
-                codex_signed_in
-            } else {
-                provider.auth == AuthKind::None || state.credentials.exists(&provider.id)
-            },
-            provider_id: provider.id,
-        })
-        .collect();
-    for name in KEY_ONLY_CREDENTIALS {
-        let provider_id = ProviderId::from(name);
-        let has_key = state.credentials.exists(&provider_id);
-        statuses.push(CredentialStatus {
-            provider_id,
-            has_key,
-        });
-    }
+    let statuses = crate::models::ops::credentials_status(ctx.state().models()).await;
     to_value(CredentialsStatusResult(statuses))
 }
 
@@ -1072,253 +495,17 @@ async fn settings_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn settings_update(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let params: SettingsUpdateParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let _guard = state.settings_lock.lock().await;
-    check_settings(state, &params.settings).await?;
-    crate::base::settings::save_settings(&state.profile_root, &params.settings)
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-    apply_settings(state, params.settings.clone()).await?;
-    to_value(SettingsUpdateResult {
-        settings: params.settings,
-    })
-    .map_err(RpcError::from_code)
-}
-
-/// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
-pub(crate) async fn check_settings(
-    state: &Models,
-    settings: &windagent_protocol::v3::HostSettings,
-) -> Result<(), RpcError> {
-    crate::settings_check::validate_settings(settings).map_err(|message| {
-        let mut error = RpcError::from_code(ErrorCode::InvalidParams);
-        error.message = message;
-        error
-    })?;
-    for model in [
-        settings.default_model.as_ref(),
-        settings.summary_model.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    .chain(
-        settings
-            .external_agents
-            .iter()
-            .filter_map(|entry| entry.model.as_ref()),
-    )
-    .chain(settings.memory.as_ref().into_iter().flat_map(|memory| {
-        [memory.model.as_ref(), memory.fallback_model.as_ref()]
-            .into_iter()
-            .flatten()
-    }))
-    .chain(
-        settings
-            .git_ai
-            .as_ref()
-            .and_then(|git_ai| git_ai.model_ref.as_ref()),
-    )
-    .chain(
-        settings
-            .look_around
-            .as_ref()
-            .and_then(|value| value.model.as_ref()),
-    )
-    .chain(
-        settings
-            .memory
-            .as_ref()
-            .and_then(|value| value.upkeep.model.as_ref()),
-    ) {
-        crate::models::validate_model(state, model)
-            .await
-            .map_err(RpcError::from_code)?;
-    }
-    Ok(())
-}
-
-/// Applies validated, saved settings to the gateway, loopback, triggers, LSP,
-/// MCP and open sessions; shared by v3 `settings/update` and v4 `setting.update`.
-pub(crate) async fn apply_settings(
-    state: &Arc<crate::state::HostState>,
-    settings: windagent_protocol::v3::HostSettings,
-) -> Result<(), RpcError> {
-    crate::models::apply_model_selection(&state.gateway, &settings);
-    state
-        .gateway
-        .configure(settings.routing.clone(), settings.budgets.clone());
-    state
-        .gateway
-        .configure_policy(crate::models::gateway_policy(&settings));
-    state.gateway.configure_rate_limits(&settings.rate_limits);
-    state
-        .gateway
-        .configure_auto_model(settings.auto_model.clone());
-    state
-        .loopback
-        .configure_web_search(settings.web_search.clone());
-    if let Some(driver) = settings
-        .browser
-        .as_ref()
-        .and_then(|browser| browser.driver_decision.as_ref())
-        && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
-    {
-        state.gateway.track_decision_model(&driver.model);
-    }
-    // PH22: enabling company.orchestration_core runs the one-way migration
-    // before the settings are stored; a refusal leaves the legacy path active.
-    let wants_company_core = settings
-        .company
-        .as_ref()
-        .is_some_and(|company| company.orchestration_core);
-    if wants_company_core {
-        let migration_state = Arc::clone(state);
-        let fallback = state
-            .records()
-            .into_iter()
-            .next()
-            .map(|record| record.workspace_id);
-        let outcome = tokio::task::spawn_blocking(move || {
-            crate::scheduler::company_orch::ensure_migrated(
-                &migration_state.work,
-                &migration_state.profile_root,
-                fallback.as_ref(),
-            )
-        })
+    let settings = crate::setting::ops::update(ctx.state(), params.settings)
         .await
-        .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
-        match outcome {
-            Ok(_) => state.set_company_core_active(true),
-            Err(message) => {
-                let code = if message.starts_with("lifecycle_conflict:") {
-                    ErrorCode::LifecycleConflict
-                } else if message.starts_with("invalid_params:") {
-                    ErrorCode::InvalidParams
-                } else {
-                    ErrorCode::Internal
-                };
-                let mut error = RpcError::from_code(code);
-                error.message = message;
-                return Err(error);
-            }
-        }
-    } else {
-        state.set_company_core_active(false);
-    }
-    let previous_skills = state.settings_snapshot().skills;
-    if let Ok(mut slot) = state.settings.write() {
-        *slot = settings.clone();
-    }
-    state
-        .lsp
-        .configure(settings.lsp.clone().unwrap_or_default())
-        .await;
-    state
-        .mcp
-        .sync_configs(settings.mcp_servers.as_deref().unwrap_or(&[]))
-        .await;
-    state.refresh_sessions_mcp().await;
-    let sessions: Vec<Arc<crate::sessions::SessionActor>> = state
-        .sessions
-        .read()
-        .map(|sessions| sessions.values().cloned().collect())
-        .unwrap_or_default();
-    for session in sessions {
-        let _ = session
-            .session
-            .set_summary_model(settings.summary_model.clone());
-        session
-            .session
-            .set_command_timeout_s(settings.command_timeout_s.get());
-        session
-            .session
-            .set_max_steps(settings.max_steps.get() as usize);
-        session
-            .session
-            .set_web_search_settings(settings.web_search.clone());
-        session.session.set_skills_settings(settings.skills.clone());
-        session
-            .session
-            .set_browser_settings(settings.browser.clone());
-        let browser_enabled = settings
-            .browser
-            .as_ref()
-            .map(|browser| browser.enabled)
-            .unwrap_or(true);
-        let _ = session.session.set_browser_enabled(browser_enabled);
-        let memory_enabled = settings
-            .memory
-            .as_ref()
-            .map(|memory| memory.enabled)
-            .unwrap_or(true);
-        session.session.set_memory_enabled(memory_enabled);
-        crate::sessions::apply_user_rules(&session.session, &settings);
-    }
-    let skills_changed = settings.skills != previous_skills;
-    if skills_changed {
-        super::skills::notify_all_workspaces_skills_changed(state).await;
-    }
-    // PH10: apply a new parallel cap / disk threshold right away.
-    state.on_parallel_slot_freed();
-    // PH20: apply the trigger kill switch / webhook bind+port immediately.
-    state.triggers.reconfigure(state).await;
-    if wants_company_core
-        && let Err(error) = crate::scheduler::company_orch::ensure_company_coordinators(state).await
-    {
-        state
-            .log
-            .log("company_coordinator_failed", json!({ "error": error }));
-    }
-    Ok(())
+        .map_err(crate::setting::ops::SettingError::into_rpc)?;
+    to_value(SettingsUpdateResult { settings }).map_err(RpcError::from_code)
 }
 
 async fn agents_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: AgentsListParams = parse(params)?;
     let state = ctx.state();
-    let settings = state.settings_snapshot();
-    let enabled = |name: &str| {
-        settings
-            .external_agents
-            .iter()
-            .find(|entry| entry.agent == name)
-            .map(|entry| entry.enabled)
-            .unwrap_or(true)
-    };
-    let codex = tokio::task::spawn_blocking(|| detect_agent("codex"));
-    let claude = tokio::task::spawn_blocking(|| detect_agent("claude"));
-    let codex = codex.await.ok().flatten();
-    let claude = claude.await.ok().flatten();
-    let mut agents = Vec::new();
-    if let Some((command, version)) = codex {
-        agents.push(AgentInfo {
-            name: "codex".to_string(),
-            command,
-            version,
-            enabled: enabled("codex"),
-        });
-    }
-    if let Some((command, version)) = claude {
-        agents.push(AgentInfo {
-            name: "claude_code".to_string(),
-            command,
-            version,
-            enabled: enabled("claude_code"),
-        });
-    }
-    for config in &settings.acp_agents {
-        agents.push(AgentInfo {
-            name: config.name.clone(),
-            command: config.command.clone(),
-            version: None,
-            enabled: enabled(&config.name),
-        });
-    }
+    let agents = crate::acp::ops::cli_agents(state.models().base().as_ref()).await;
     to_value(AgentsListResult(agents))
-}
-
-/// Shared external-agent detection (same code path as the adapters).
-fn detect_agent(command: &str) -> Option<(String, Option<String>)> {
-    windagent_agent::external::detect(command)
-        .map(|(_, version)| (command.to_string(), Some(version.raw)))
 }
 
 /// RFC 4648 standard base64 encoder with `=` padding.

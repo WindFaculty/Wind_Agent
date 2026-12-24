@@ -2,7 +2,7 @@
 //! the verdict. The host validates identity, claim state, maker != checker
 //! and model independence, then records the review on the review task.
 
-use windagent_protocol::v3::{ReviewVerdict, ReviewedCriterion};
+use windagent_company_api::{ReviewVerdict, ReviewedCriterion};
 
 /// Review submitted through the `submit_review` tool.
 #[derive(Debug, Clone, PartialEq, Eq)]

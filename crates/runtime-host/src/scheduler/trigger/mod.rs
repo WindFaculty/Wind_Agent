@@ -15,15 +15,15 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
-use windagent_protocol::v3::{
+use windagent_schedule_api::{
     OrchTrigger, OrchTriggerListResult, OrchTriggerPollResult, OrchTriggerRemoveResult,
-    OrchTriggerState, OrchTriggerUpsertParams, OrchTriggerUpsertResult, SafeU64, TriggerId,
-    TriggerKind,
+    OrchTriggerState, OrchTriggerUpsertParams, OrchTriggerUpsertResult, TriggerKind,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::{SafeU64, TriggerId};
 
 use self::webhook::{WebhookRateLimiter, WebhookServer};
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -65,8 +65,8 @@ impl TriggerService {
     }
 
     /// Starts the poll loop (and initial webhook listener) on the current
-    /// Tokio runtime. Called once from `HostState::new`.
-    pub fn start(self: &Arc<Self>, state: Arc<HostState>) {
+    /// Tokio runtime. Called once from `Schedules::new`.
+    pub fn start(self: &Arc<Self>, state: Arc<Schedules>) {
         let service = Arc::clone(self);
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
@@ -79,7 +79,7 @@ impl TriggerService {
 
     /// Applies `HostSettings.orchestration.triggers`: stops/starts the
     /// webhook listener according to the kill switch, bind and port.
-    pub async fn reconfigure(&self, state: &Arc<HostState>) {
+    pub async fn reconfigure(&self, state: &Arc<Schedules>) {
         let settings = state.settings_snapshot();
         let trigger_settings = settings.effective_trigger_settings();
         let want = settings.effective_triggers_enabled() && trigger_settings.webhook_port.get() > 0;
@@ -162,7 +162,7 @@ impl TriggerService {
     }
 }
 
-async fn trigger_loop(state: Arc<HostState>, service: Arc<TriggerService>) {
+async fn trigger_loop(state: Arc<Schedules>, service: Arc<TriggerService>) {
     loop {
         if state.shutdown.is_cancelled() {
             break;
@@ -287,7 +287,7 @@ fn generate_trigger_id(store: &crate::work::WorkStore) -> Result<TriggerId, Stri
 /// `orch/trigger.upsert`: validates, persists, stores/rotates the webhook
 /// secret (write-only) and resets poll state when the poll config changes.
 pub async fn upsert(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     params: OrchTriggerUpsertParams,
 ) -> Result<OrchTriggerUpsertResult, String> {
     let mut input = params.trigger;
@@ -432,7 +432,7 @@ pub async fn upsert(
 /// `orch/trigger.remove`: removes the trigger, its poll state and trigger-run
 /// markers (event dedup rows are kept) and deletes its webhook secret.
 pub fn remove(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     trigger_id: &TriggerId,
 ) -> Result<OrchTriggerRemoveResult, String> {
     let store_ref = &state.work;
@@ -460,7 +460,7 @@ pub fn remove(
 
 /// `orch/trigger.poll`: runs one poll pass immediately (manual/admin/tests).
 pub async fn poll(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     trigger_id: &TriggerId,
 ) -> Result<OrchTriggerPollResult, String> {
     let exists = state

@@ -11,32 +11,42 @@ use serde_json::json;
 use windagent_agent::company_review::{
     CompanyReviewService, ReviewOutcome as SubmissionOutcome, SubmittedReview,
 };
-use windagent_protocol::v3::{
-    ApprovalEntry, Budget, CompanySettings, CompanyStartParams, CompanyTask, CompanyTaskId,
-    DepartmentId, EmployeeId, Goal, GoalId, ModelRef, OrchDispatch, OrchDispatchId, OrchOutcome,
-    OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskKind, OrchTaskState, Project, ProjectId,
-    ProjectState, ReviewVerdict, RunIsolation, RunState, SafeU64, Schedule, ScheduleId,
-    ScheduleTrigger, SessionId, SessionMode, SessionReuse, TaskCheckout, TaskKind, TaskReview,
-    TaskState, WorkspaceId, WorktreeState,
+use windagent_company_api::{
+    CompanySettings, CompanyStartParams, CompanyTask, Goal, Project, ProjectState, ReviewVerdict,
+    TaskCheckout, TaskKind, TaskReview, TaskState,
 };
+use windagent_gateway_api::Budget;
+use windagent_orchestration_api::{
+    OrchDispatch, OrchOutcome, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
+};
+use windagent_run_api::{ApprovalEntry, RunIsolation};
+use windagent_schedule_api::{Schedule, ScheduleTrigger, SessionReuse};
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::SessionMode;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{
+    CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelRef, OrchDispatchId, OrchRunId,
+    OrchTaskId, ProjectId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
+};
 
 use super::profile::{
-    CompanyWorkerProfile, agent_for_employee, company_context_for_task, profile_from_employee,
-    prompt_for_task, worker_profile_for,
+    agent_for_employee, company_context_for_task, profile_from_employee, prompt_for_task,
+    worker_profile_for,
 };
 use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
 use crate::orchestration::commands::{self, WorkerSpec};
+use crate::orchestration::company::CompanyWorkerProfile;
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
+use crate::runs::approvals::emit_approvals_changed;
+use crate::runs::worktrees::discard_worktree_by_id;
+use crate::scheduler::Schedules;
 use crate::scheduler::company::{self, ReviewDecision};
 use crate::scheduler::executor::{
-    discard_worktree_by_id, emit_approvals_changed, merge_company_worktree, read_ceo_plan,
-    read_review_output, write_review_diff,
+    merge_company_worktree, read_ceo_plan, read_review_output, write_review_diff,
 };
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
 use crate::work::orchestration::{
     claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
@@ -80,7 +90,7 @@ pub(crate) enum CompanyApprovalError {
 
 /// Ensures every company Run has an open host-owned coordinator session (used
 /// as the workers' parent/rules owner; no LLM turn is ever run on it).
-pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Result<(), String> {
+pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Result<(), String> {
     let _guard = state.company_lock.lock().await;
     let rows = state
         .work
@@ -146,7 +156,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn company_start_core(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
     params: &CompanyStartParams,
     budgets: &[Budget],
@@ -161,7 +171,7 @@ pub(crate) async fn company_start_core(
     let stored_departments = store.list_departments().map_err(store_msg)?;
     let stored_employees = store.list_employees().map_err(store_msg)?;
     let employees = if stored_departments.is_empty() && stored_employees.is_empty() {
-        let mut departments: Vec<windagent_protocol::v3::Department> = Vec::new();
+        let mut departments: Vec<windagent_company_api::Department> = Vec::new();
         for department in company::demo_departments() {
             let validated = company::validated_department(&department, &departments)
                 .map_err(|message| format!("invalid_params: {message}"))?;
@@ -190,7 +200,7 @@ pub(crate) async fn company_start_core(
             statement: params.goal_statement.clone(),
             done_criteria: vec![params.goal_statement.clone()],
             owner: "owner".to_string(),
-            state: windagent_protocol::v3::GoalState::Active,
+            state: windagent_company_api::GoalState::Active,
             created_ms: stamp,
             updated_ms: stamp,
         })
@@ -356,7 +366,7 @@ pub(crate) async fn company_start_core(
     Ok(goal_id)
 }
 
-fn schedule_task_kinds(employee: &windagent_protocol::v3::EmployeeProfile) -> Vec<TaskKind> {
+fn schedule_task_kinds(employee: &windagent_company_api::EmployeeProfile) -> Vec<TaskKind> {
     if employee.id.as_str() == "ceo" || employee.role_template == "ceo" {
         vec![TaskKind::Synthesis]
     } else if employee.role_template == "reviewer" {
@@ -416,9 +426,9 @@ enum TxDispatch {
 /// orchestration core is active: picks one ready company task for `employee`
 /// and starts an orchestration dispatch instead of running a model turn.
 pub(crate) async fn dispatch_from_heartbeat(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &RunRow,
-    employee: &windagent_protocol::v3::EmployeeProfile,
+    employee: &windagent_company_api::EmployeeProfile,
     task_kinds: Option<&[TaskKind]>,
     claim_token: &str,
 ) -> Result<HeartbeatOutcome, String> {
@@ -624,7 +634,7 @@ pub(crate) async fn dispatch_from_heartbeat(
 // ---------------------------------------------------------------------------
 
 pub(crate) struct CoreCompanyReviewService {
-    pub state: Weak<HostState>,
+    pub state: Weak<Schedules>,
     pub company_task_id: CompanyTaskId,
     pub reviewer: EmployeeId,
     pub claim_token: String,
@@ -758,9 +768,8 @@ fn company_task_id_of(meta: &CompanyTaskMeta) -> CompanyTaskId {
 /// Runs the company post-processing for a finished dispatch (called after the
 /// orchestration dispatch/task transition has been committed).
 pub(crate) async fn after_dispatch(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     dispatch: &OrchDispatch,
-    _task: &OrchTask,
     outcome: OrchOutcome,
     executor: Option<&Arc<workers::WorkerExecutor>>,
     final_text: Option<&str>,
@@ -819,7 +828,7 @@ pub(crate) async fn after_dispatch(
 }
 
 async fn handle_synthesis_done(
-    state: &Arc<HostState>,
+    state: &crate::orchestration::Orchestrator,
     mut meta: CompanyTaskMeta,
     _dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1064,7 +1073,7 @@ async fn handle_synthesis_done(
 }
 
 async fn handle_work_done(
-    state: &Arc<HostState>,
+    state: &crate::orchestration::Orchestrator,
     mut meta: CompanyTaskMeta,
     dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1159,7 +1168,7 @@ async fn handle_work_done(
     // Choose an independent reviewer (same rule as prepare_review).
     let employees = store.list_employees().unwrap_or_default();
     let maker = meta.assignee.clone();
-    let reviewers: Vec<&windagent_protocol::v3::EmployeeProfile> = employees
+    let reviewers: Vec<&windagent_company_api::EmployeeProfile> = employees
         .iter()
         .filter(|employee| employee.enabled && employee.role_template == "reviewer")
         .collect();
@@ -1373,7 +1382,7 @@ async fn create_revision_work(
 }
 
 async fn handle_review_done(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     mut meta: CompanyTaskMeta,
     dispatch: &OrchDispatch,
     outcome: OrchOutcome,
@@ -1711,7 +1720,7 @@ pub(crate) fn tasks_by_state_core(store: &WorkStore) -> Result<BTreeMap<String, 
 }
 
 /// Pauses company schedules/runs and stops active company dispatches.
-pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String> {
+pub(crate) async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String> {
     let cancelled_runs = state
         .scheduler
         .company_pause()
@@ -1788,7 +1797,7 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
 /// its decided history (`allowed`/`denied`). A merge failure marks both the
 /// work task failed and the approval denied with the merge error as reason.
 pub(crate) async fn decide_company_approval_core(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     entry: &ApprovalEntry,
     allow: bool,
     comment: Option<&str>,
@@ -1963,7 +1972,7 @@ pub(crate) async fn decide_company_approval_core(
 #[allow(dead_code)]
 pub(crate) fn worker_profile(
     store: &WorkStore,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
     employee_id: &EmployeeId,
     kind: TaskKind,
 ) -> Result<CompanyWorkerProfile, String> {
@@ -1971,7 +1980,7 @@ pub(crate) fn worker_profile(
 }
 
 #[allow(dead_code)]
-pub(crate) fn agent_name(employee: &windagent_protocol::v3::EmployeeProfile) -> String {
+pub(crate) fn agent_name(employee: &windagent_company_api::EmployeeProfile) -> String {
     agent_for_employee(employee)
 }
 
@@ -1979,7 +1988,7 @@ pub(crate) fn agent_name(employee: &windagent_protocol::v3::EmployeeProfile) -> 
 pub(crate) fn context_for_task(
     state: &crate::sessions::Sessions,
     meta: &CompanyTaskMeta,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
 ) -> Option<windagent_agent::CompanyContext> {
     company_context_for_task(state, meta, settings)
 }
@@ -1987,8 +1996,8 @@ pub(crate) fn context_for_task(
 #[allow(dead_code)]
 pub(crate) fn prompt_for_worker(
     meta: &CompanyTaskMeta,
-    employee: &windagent_protocol::v3::EmployeeProfile,
-    departments: &[windagent_protocol::v3::Department],
+    employee: &windagent_company_api::EmployeeProfile,
+    departments: &[windagent_company_api::Department],
 ) -> String {
     prompt_for_task(meta, employee, departments, "")
 }

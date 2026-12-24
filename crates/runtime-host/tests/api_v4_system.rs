@@ -7,8 +7,8 @@ use std::fs;
 use common::ProfileFixture;
 use common::v4::Client;
 use serde_json::{Value, json};
-use windagent_protocol::v3::VmSettings;
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_vm_api::VmSettings;
 
 fn vm_service(status: &Value) -> &Value {
     status["services"]

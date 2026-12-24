@@ -19,7 +19,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::item::Item;
 use crate::review::packet::{DiffData, collect_review_input};
@@ -29,7 +29,7 @@ use crate::review_marker::{MAX_MARKER_BYTES, ReviewMarker, ReviewVerdict};
 use crate::tool_api::subagent::{
     AgentTarget, Isolation, ReviewSpawn, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Độ dài tối đa của `focus` sau khi lọc một dòng (ký tự).
 pub const MAX_FOCUS_CHARS: usize = 500;
@@ -290,8 +290,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::ProfileRoot;
+    use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;

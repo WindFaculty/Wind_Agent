@@ -14,16 +14,18 @@ use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, CompanyContext, Item, RunSpec,
     RunStatus, Session,
 };
+use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite, TaskKind};
+use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, Decision, PathFacts, Rules, Shell, classify, evaluate,
     is_protected_path, sandbox_backend,
 };
-use windagent_protocol::v3::{
-    BackgroundSettings, Budget, ContentBlock, EmployeeId, EmployeeProfile, EvalCase, EvalResult,
-    EvalRun, EvalSuite, HostSettings, ModelRef, PendingApproval, RunState, SafeU64, SandboxMode,
-    SessionMode, TaskKind, TurnState, WorkspaceId,
-};
+use windagent_policy_api::SandboxMode;
+use windagent_run_api::PendingApproval;
+use windagent_session_api::{ContentBlock, SessionMode, TurnState};
+use windagent_setting_api::{BackgroundSettings, HostSettings};
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
+use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,
 };
@@ -34,8 +36,8 @@ use super::executor::{
 use super::{Scheduler, SchedulerError};
 use crate::base::Base;
 use crate::models::Models;
+use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
 
@@ -212,7 +214,7 @@ struct CaseOutcome {
 /// background-style session with the employee's company context (so
 /// `spend_scope` flows through the normal gateway path) and the background
 /// per-run caps. No network or VM is required beyond the session's model.
-pub(crate) async fn execute_eval(state: Arc<HostState>, run_id: String) {
+pub(crate) async fn execute_eval(state: Arc<Schedules>, run_id: String) {
     let store = &state.work;
     let Ok(Some(mut run)) = store.get_eval_run(&run_id) else {
         return;
@@ -347,7 +349,7 @@ impl Drop for CaseCleanup {
 
 #[allow(clippy::too_many_arguments)]
 async fn run_case(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &EvalRun,
     suite: &EvalSuite,
     employee: &EmployeeProfile,
@@ -523,7 +525,7 @@ async fn snapshot_workspace(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_case_inner(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     run: &EvalRun,
     suite: &EvalSuite,
     employee: &EmployeeProfile,
@@ -637,8 +639,10 @@ async fn run_case_inner(
             Err(_) => {
                 execution_ok = false;
                 execution_notes.push(format!("turn timed out after {cap_timeout_secs}s"));
-                let _ = actor.session.cancel(Some(&turn)).await;
-                let _ = tokio::time::timeout(EVAL_TIMEOUT_CLEANUP, &mut drive).await;
+                let session = &actor.session;
+                let _ = session
+                    .cancel_driven(&turn, drive, EVAL_TIMEOUT_CLEANUP)
+                    .await;
             }
         }
     }
@@ -983,7 +987,7 @@ async fn audit_eval_auto_allow(
 // ---------------------------------------------------------------------------
 
 struct EvalGuard {
-    state: Weak<HostState>,
+    state: Weak<Schedules>,
     eval_run_id: String,
     case_id: String,
     ctx: GuardContext,
@@ -1054,10 +1058,10 @@ impl BackgroundGuard for EvalGuard {
 #[cfg(test)]
 mod tests {
     use futures_util::FutureExt as _;
-    use windagent_protocol::v3::{
-        BudgetPeriod, BudgetScope, EvalCase, EvalExpectation, EvalSuite, PermissionCategory,
-        WorkspaceId,
-    };
+    use windagent_company_api::{EvalCase, EvalExpectation, EvalSuite};
+    use windagent_gateway_api::{BudgetPeriod, BudgetScope};
+    use windagent_policy_api::PermissionCategory;
+    use windagent_types::WorkspaceId;
 
     use super::*;
     use crate::work::WorkStore;
@@ -1330,7 +1334,7 @@ mod tests {
             dir.path().join("logs"),
         )
         .unwrap();
-        let state = HostState::new(paths).unwrap();
+        let state = crate::state::HostState::new(paths).unwrap();
         let case_dir = state
             .profile_root
             .root()

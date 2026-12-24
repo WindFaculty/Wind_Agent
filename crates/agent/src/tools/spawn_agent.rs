@@ -10,10 +10,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{Action, AgentKind};
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::tool_api::subagent::{AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest};
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -280,7 +281,7 @@ mod tests {
 
     #[test]
     fn plan_defaults_and_clamps_caps() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         // Thiếu params: không giới hạn tường minh; plan điền mặc định 25/600.
         let params: SpawnAgentParams = serde_json::from_value(serde_json::json!({

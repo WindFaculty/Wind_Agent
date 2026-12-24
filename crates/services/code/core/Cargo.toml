@@ -1,0 +1,32 @@
+[package]
+name = "windagent-code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Code intelligence service: workspace code graph and language servers, with narrow host traits."
+
+[dependencies]
+windagent-code-api.workspace = true
+windagent-codegraph.workspace = true
+windagent-platform.workspace = true
+windagent-types.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+lsp-types.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tempfile.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

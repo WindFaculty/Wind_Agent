@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    BackgroundSettings, Budget, BudgetPeriod, BudgetScope, CompanySettings, HostSettings,
-    OrchestrationSettings, SafeU64,
-};
+use windagent_company_api::CompanySettings;
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_setting_api::{BackgroundSettings, HostSettings, OrchestrationSettings};
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_for_value as wait_until;
+use windagent_types::SafeU64;
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();

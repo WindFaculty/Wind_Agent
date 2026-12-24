@@ -13,12 +13,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
-use windagent_protocol::v3::{
-    OrchChange, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
-    OrchUpdateNotification,
-};
+use windagent_orchestration_api::OrchChange;
+use windagent_protocol::v3::OrchUpdateNotification;
+use windagent_types::{OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId};
 
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 use crate::work::orchestration::{
     clear_orch_changes, delete_orch_changes_through, fetch_orch_changes_after, fetch_orch_dispatch,
     fetch_orch_gate, fetch_orch_message, fetch_orch_run, fetch_orch_task,
@@ -134,7 +133,7 @@ pub(crate) fn drain_orch_changes(
 /// (the change log is kept for the next flush; log lines are read by sequence,
 /// so nothing is lost either). Best effort: store errors are logged, never
 /// propagated.
-pub async fn flush_orch_updates(state: &Arc<HostState>) {
+pub async fn flush_orch_updates(state: &Arc<Orchestrator>) {
     let Some(notifier) = state.notifier() else {
         return;
     };
@@ -207,11 +206,11 @@ pub async fn flush_orch_updates(state: &Arc<HostState>) {
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{
+    use windagent_orchestration_api::{
         OrchDispatch, OrchDispatchState, OrchGate, OrchGateState, OrchMessage, OrchMessageKind,
-        OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker, OrchWorkerState, SafeU64,
-        SessionId,
+        OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker, OrchWorkerState,
     };
+    use windagent_types::{SafeU64, SessionId};
 
     use super::*;
     use crate::orchestration::lifecycle::{LifecycleError, with_receipt};
@@ -269,7 +268,7 @@ mod tests {
                 model_ref: None,
                 effort: None,
                 kind: None,
-                isolation: windagent_protocol::v3::OrchIsolation::Shared,
+                isolation: windagent_orchestration_api::OrchIsolation::Shared,
                 worktree_id: None,
                 session_id: None,
                 state: worker_state,

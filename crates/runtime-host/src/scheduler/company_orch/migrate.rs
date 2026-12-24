@@ -13,12 +13,11 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
-use windagent_protocol::v3::{
-    CompanyTask, CompanyTaskId, Goal, GoalId, OrchRun, OrchRunId, OrchTask, OrchTaskId,
-    OrchTaskState, Project, SafeU64, TaskKind, TaskState, WorkspaceId,
-};
+use windagent_company_api::{CompanyTask, Goal, Project, TaskKind, TaskState};
+use windagent_orchestration_api::{OrchRun, OrchTask, OrchTaskState};
 use windagent_store::ProfileRoot;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{CompanyTaskId, GoalId, OrchRunId, OrchTaskId, SafeU64, WorkspaceId};
 
 use super::projection::{company_task_from, task_kind_to_orch};
 use crate::work::company::{
@@ -62,19 +61,6 @@ pub enum ApprovalsMigrationOutcome {
 
 fn now_i64() -> i64 {
     now_ms().max(0)
-}
-
-/// True when the one-way migration marker exists with status `applied`.
-pub(crate) fn migration_applied_conn(conn: &Connection) -> StoreResult<bool> {
-    Ok(company_runs::get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
-}
-
-/// Refuses the legacy company path after a one-way migration until the
-/// backup is restored.
-pub(crate) fn old_path_blocked(store: &WorkStore) -> Result<bool, String> {
-    store
-        .with_conn(migration_applied_conn)
-        .map_err(|error| error.to_string())
 }
 
 fn active_company_work(conn: &Connection) -> StoreResult<(u64, u64)> {
@@ -575,7 +561,7 @@ fn run_migration(
             let run = OrchRun {
                 id: run_id.clone(),
                 objective: format!("{}\n{}", goal.title, goal.statement),
-                coordinator_session_id: windagent_protocol::v3::SessionId::new(format!(
+                coordinator_session_id: windagent_types::SessionId::new(format!(
                     "company-pending-{}",
                     goal.id.as_str()
                 )),
@@ -1293,7 +1279,7 @@ mod tests {
                     statement: "Statement".to_string(),
                     done_criteria: Vec::new(),
                     owner: "owner".to_string(),
-                    state: windagent_protocol::v3::GoalState::Active,
+                    state: windagent_company_api::GoalState::Active,
                     created_ms: SafeU64::new(1),
                     updated_ms: SafeU64::new(1),
                 })

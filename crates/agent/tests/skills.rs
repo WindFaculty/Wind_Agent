@@ -21,9 +21,8 @@ use windagent_agent::skills::{
     discover_skills, parse_skill_markdown, render_skill_markdown,
 };
 use windagent_agent::{Session, SessionParams};
-use windagent_protocol::v3::{
-    ContentBlock, SessionUpdate, SkillSource, SkillStateEntry, SkillsSettings, TurnState,
-};
+use windagent_extension_api::{SkillSource, SkillStateEntry, SkillsSettings};
+use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
 use windagent_store::Sha256Hex;
 
 #[cfg(windows)]

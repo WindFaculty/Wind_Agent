@@ -4,18 +4,23 @@
 
 use std::fs;
 
-use windagent_protocol::v3::{
-    ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, Department, DepartmentId, EmployeeId,
-    Goal, GoalId, GoalState, ModelId, ModelRef, OrchTaskKind, OrchTaskState, PermissionCategory,
-    Project, ProjectId, ProjectState, ProviderId, ReviewVerdict, ReviewedCriterion, RunId, SafeU64,
-    TaskCheckout, TaskKind, TaskReview, TaskState, WorkspaceId,
+use windagent_company_api::{
+    CompanyTask, Department, Goal, GoalState, Project, ProjectState, ReviewVerdict,
+    ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
+use windagent_orchestration_api::{OrchTaskKind, OrchTaskState};
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::ApprovalEntry;
 use windagent_runtime_host::scheduler::company_orch::{
     ApprovalsMigrationOutcome, MigrationOutcome, ensure_approvals_migrated, ensure_migrated,
     list_company_tasks,
 };
 use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
+use windagent_types::{
+    ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelId, ModelRef, ProjectId,
+    ProviderId, RunId, SafeU64, WorkspaceId,
+};
 
 fn stamp(value: u64) -> SafeU64 {
     SafeU64::new(value)
@@ -112,18 +117,18 @@ fn seed_org(store: &WorkStore) {
         .unwrap();
     store
         .insert_schedule(&windagent_runtime_host::work::schedules::ScheduleRow {
-            id: windagent_protocol::v3::ScheduleId::from("sched-company"),
+            id: windagent_types::ScheduleId::from("sched-company"),
             name: "Company: eng-1".to_string(),
             enabled: true,
             paused: false,
-            trigger: windagent_protocol::v3::ScheduleTrigger::Every {
+            trigger: windagent_schedule_api::ScheduleTrigger::Every {
                 every_seconds: SafeU64::new(60),
             },
-            workspace_id: windagent_protocol::v3::WorkspaceId::from("ws-1"),
+            workspace_id: windagent_types::WorkspaceId::from("ws-1"),
             prompt: "heartbeat".to_string(),
             model_ref: None,
-            mode: windagent_protocol::v3::SessionMode::Normal,
-            isolation: windagent_protocol::v3::RunIsolation::Worktree,
+            mode: windagent_session_api::SessionMode::Normal,
+            isolation: windagent_run_api::RunIsolation::Worktree,
             delegate_agents: Vec::new(),
             mcp_servers: Vec::new(),
             per_run_max_turns: None,
@@ -139,7 +144,7 @@ fn seed_org(store: &WorkStore) {
             employee_id: Some(EmployeeId::from("eng-1")),
             task_kinds: vec![TaskKind::Work],
             policy: Default::default(),
-            session_reuse: windagent_protocol::v3::SessionReuse::Fresh,
+            session_reuse: windagent_schedule_api::SessionReuse::Fresh,
             runs_today: 0,
             runs_day_key: None,
         })
@@ -340,7 +345,7 @@ fn migration_refuses_active_company_claims_and_runs() {
     seed_org(&store);
     let mut claimed = task("task-claimed", TaskKind::Work, TaskState::Claimed);
     claimed.checkout = Some(TaskCheckout {
-        run_id: windagent_protocol::v3::RunId::from("run-active"),
+        run_id: windagent_types::RunId::from("run-active"),
         employee_id: EmployeeId::from("eng-1"),
         claim_token: "tok".to_string(),
         lease_expires_at_ms: stamp(9_999),

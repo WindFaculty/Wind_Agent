@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use serde_json::json;
 use windagent_gateway::Part;
-use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, TurnState};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, TurnState};
 
 fn last_text(request: &windagent_gateway::ModelRequest) -> String {
     match &request.messages.last().expect("messages").parts[0] {

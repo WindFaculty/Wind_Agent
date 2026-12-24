@@ -15,13 +15,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+use windagent_extension_api::{
+    AcpAgentConfig, AcpAgentSource, AcpDeclarationPin, AcpInstallMethod,
+};
 use windagent_platform::job::{
     CommandSpec, Job, JobLimits, spawn_in_job_piped, spawn_in_job_piped_stdin,
 };
-use windagent_protocol::v3::{
-    AcpAgentConfig, AcpAgentSource, AcpDeclarationPin, AcpInstallMethod, ToolCallId, ToolKind,
-    ToolStatus, TurnId,
-};
+use windagent_session_api::{ToolKind, ToolStatus};
+use windagent_types::{ToolCallId, TurnId};
 
 use crate::exec::scrubbed_environment_vars;
 use crate::session::Session;
@@ -1397,7 +1398,7 @@ impl ItemSink {
         } else {
             self.session
                 .emit_internal(
-                    windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
+                    windagent_session_api::SessionUpdate::ToolCallUpdate {
                         tool_call_id: call_id,
                         status,
                         output_preview: output.map(str::to_string),
@@ -2292,7 +2293,7 @@ mod tests {
     fn acp_config(
         command: &str,
         args: &[&str],
-        method: Option<windagent_protocol::v3::AcpInstallMethod>,
+        method: Option<windagent_extension_api::AcpInstallMethod>,
     ) -> AcpAgentConfig {
         AcpAgentConfig {
             name: "test-agent".to_string(),
@@ -2302,14 +2303,14 @@ mod tests {
             env: Vec::new(),
             install_method: method,
             resolved_command: None,
-            source: windagent_protocol::v3::AcpAgentSource::Registry,
+            source: windagent_extension_api::AcpAgentSource::Registry,
             declaration_pin: None,
         }
     }
 
     #[test]
     fn resolve_binary_to_absolute_cmd_path() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("opencode.cmd"), "@echo off\r\n").expect("fake shim");
         let config = acp_config("opencode", &["acp"], Some(AcpInstallMethod::Binary));
@@ -2323,7 +2324,7 @@ mod tests {
 
     #[test]
     fn resolve_npx_to_absolute_runner_with_pinned_spec() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("npx.cmd"), "@echo off\r\n").expect("fake npx");
         let config = acp_config(
@@ -2348,7 +2349,7 @@ mod tests {
 
     #[test]
     fn resolve_uvx_pin_uses_pinned_argv_verbatim_once() {
-        use windagent_protocol::v3::{AcpDeclarationPin, AcpInstallMethod};
+        use windagent_extension_api::{AcpDeclarationPin, AcpInstallMethod};
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("uvx.exe"), "").expect("fake uvx");
         let mut config = acp_config("fake-agent", &["--acp"], Some(AcpInstallMethod::Uvx));
@@ -2370,7 +2371,7 @@ mod tests {
 
     #[test]
     fn resolve_never_executes_registry_shell_strings() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         let config = acp_config(
             "evil; touch pwned #",
@@ -2413,7 +2414,7 @@ mod tests {
 
     #[test]
     fn declaration_pin_detects_command_and_version_changes() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         let program = dir.path().join("fake.cmd");
         std::fs::write(&program, "@echo off\r\n").expect("fake shim");
@@ -2458,7 +2459,7 @@ mod tests {
 
     #[test]
     fn declaration_pin_round_trip_npx_stores_runner_prefix_once() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("npx.cmd"), "@echo off\r\n").expect("fake npx");
         let dirs = [dir.path().to_path_buf()];
@@ -2491,7 +2492,7 @@ mod tests {
 
     #[test]
     fn declaration_pin_round_trip_uvx_stores_runner_prefix_once() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("uvx.exe"), "").expect("fake uvx");
         let dirs = [dir.path().to_path_buf()];
@@ -2515,7 +2516,7 @@ mod tests {
 
     #[test]
     fn npx_pin_missing_runner_fails_closed_without_path_fallback() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         let other = tempfile::tempdir().expect("other dir");
         std::fs::write(dir.path().join("npx.cmd"), "@echo off\r\n").expect("fake npx");
@@ -2541,7 +2542,7 @@ mod tests {
 
     #[test]
     fn binary_pin_missing_fails_closed_without_path_fallback() {
-        use windagent_protocol::v3::{AcpDeclarationPin, AcpInstallMethod};
+        use windagent_extension_api::{AcpDeclarationPin, AcpInstallMethod};
         let dir = tempfile::tempdir().expect("temp dir");
         // A different program with the config's name sits on the search path.
         std::fs::write(dir.path().join("other.cmd"), "@echo off\r\n").expect("stand-in");
@@ -2565,7 +2566,7 @@ mod tests {
 
     #[test]
     fn relative_command_resolves_against_explicit_cwd_not_process_cwd() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         let dir = tempfile::tempdir().expect("temp dir");
         let a = dir.path().join("cwda");
         let b = dir.path().join("cwdb");
@@ -2607,7 +2608,7 @@ mod tests {
 
     #[test]
     fn unpinned_npx_uvx_spec_is_flagged_binary_is_not() {
-        use windagent_protocol::v3::AcpInstallMethod;
+        use windagent_extension_api::AcpInstallMethod;
         for command in ["pkg", "pkg@latest", "pkg@1.2", "@scope/pkg@next"] {
             let config = acp_config(command, &[], Some(AcpInstallMethod::Npx));
             let error = unpinned_package_spec_error(&config).expect("npx floating spec flagged");

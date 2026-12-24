@@ -4,7 +4,7 @@
 //! persist cộng `DiffData` do host lấy bằng git; render xác định, không phụ
 //! thuộc phiên/object.
 
-use windagent_protocol::v3::ContentBlock;
+use windagent_session_api::ContentBlock;
 
 use crate::item::Item;
 use crate::verification::{VerificationEntry, session_edited_paths, session_verification_entries};
@@ -408,7 +408,7 @@ pub fn render_packet(input: &ReviewInput, diff_cap_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+    use windagent_types::{ItemId, ToolCallId, TurnId};
 
     use super::*;
     use crate::item::PersistedToolCall;

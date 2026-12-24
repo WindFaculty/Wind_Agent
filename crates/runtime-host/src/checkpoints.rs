@@ -15,14 +15,16 @@ use serde_json::json;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{CapturedCheckpoint, CheckpointService};
-use windagent_protocol::v3::{
-    CheckpointDiffFile, CheckpointFileStatus, CheckpointKind, CheckpointSettings,
-    CheckpointSummary, ErrorCode, SafeU64, SessionId, TurnId, WorkspaceId,
+use windagent_session_api::{
+    CheckpointDiffFile, CheckpointFileStatus, CheckpointKind, CheckpointSettings, CheckpointSummary,
 };
 use windagent_store::{AuditKind, AuditLog, AuditRecord, ProfileRoot, now_ms};
+use windagent_types::{ErrorCode, SafeU64, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use crate::base::log::HostLog;
+
+pub(crate) mod ops;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

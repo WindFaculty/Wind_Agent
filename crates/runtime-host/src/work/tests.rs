@@ -5,14 +5,20 @@ use super::skills::*;
 use super::*;
 use rusqlite::params;
 use std::sync::Arc;
-use windagent_protocol::v3::{
-    ApprovalEntry, AutonomyLevel, ChangeSetId, CompanyTask, CompanyTaskId, Department,
-    DepartmentId, EmployeeHarness, EmployeeId, EmployeeProfile, EvalResult, EvalRun, EvalSuite,
-    Goal, GoalId, GoalState, ModelId, ModelPolicy, ModelRef, PermissionCategory, Project,
-    ProjectId, ProjectState, ProviderId, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation,
-    RunState, SafeU64, ScheduleId, SchedulePolicy, ScheduleTrigger, SessionExecution, SessionReuse,
-    SkillBinding, TaskCheckout, TaskKind, TaskReview, TaskState, VmSettings, WorkspaceId,
+use windagent_company_api::{
+    AutonomyLevel, CompanyTask, Department, EmployeeHarness, EmployeeProfile, EvalResult, EvalRun,
+    EvalSuite, Goal, GoalState, ModelPolicy, Project, ProjectState, ReviewVerdict,
+    ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
+use windagent_extension_api::SkillBinding;
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::{ApprovalEntry, RunIsolation};
+use windagent_schedule_api::{SchedulePolicy, ScheduleTrigger, SessionReuse};
+use windagent_types::{
+    ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelId, ModelRef, ProjectId,
+    ProviderId, RunId, RunState, SafeU64, ScheduleId, WorkspaceId,
+};
+use windagent_vm_api::{SessionExecution, VmSettings};
 
 fn open_store() -> (WorkStore, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -187,7 +193,7 @@ fn company_round_trips() {
     assert_eq!(store.get_goal(&goal.id).unwrap(), Some(done_goal));
 
     let mut full = sample_task("task-1");
-    full.project_id = Some(windagent_protocol::v3::ProjectId::from("proj-1"));
+    full.project_id = Some(windagent_types::ProjectId::from("proj-1"));
     full.parent_id = Some(CompanyTaskId::from("task-0"));
     full.kind = TaskKind::Review;
     full.assignee = Some(EmployeeId::from("emp-1"));

@@ -9,11 +9,10 @@
 //! they never merge or revert changes.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use windagent_protocol::v3::{
-    ChangeSetId, ErrorCode, OrchAttentionItem, OrchAttentionKind, OrchDispatch, OrchDispatchState,
-    OrchOutcome, OrchRunId, SafeU64, TriggerId, TriggerKind, WorkspaceId,
-};
+use windagent_orchestration_api::{OrchDispatch, OrchDispatchState, OrchOutcome};
+use windagent_schedule_api::{OrchAttentionItem, OrchAttentionKind, TriggerKind};
 use windagent_store::eventlog::now_ms;
+use windagent_types::{ChangeSetId, ErrorCode, OrchRunId, SafeU64, TriggerId, WorkspaceId};
 
 use crate::work::orchestration::to_i64;
 use crate::work::{StoreError, StoreResult, WorkStore};

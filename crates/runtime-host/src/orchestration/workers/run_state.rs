@@ -6,13 +6,13 @@ use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use windagent_agent::CompanyContext;
 use windagent_agent::worker_kind::WorkerKind;
-use windagent_protocol::v3::{
-    OrchDispatch, OrchRun, OrchTask, PermissionCategory, SessionId, SessionMode, TurnId,
-    WorkspaceId,
-};
+use windagent_orchestration_api::{OrchDispatch, OrchRun, OrchTask};
+use windagent_policy_api::PermissionCategory;
+use windagent_session_api::SessionMode;
+use windagent_types::{SessionId, TurnId, WorkspaceId};
 use windagent_workspace::registry::Workspace;
 
-use crate::scheduler::company_orch::profile::CompanyWorkerProfile;
+use super::super::company::CompanyWorkerProfile;
 use crate::sessions::SessionActor;
 use crate::work::company_runs::CompanyTaskMeta;
 

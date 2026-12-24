@@ -8,18 +8,22 @@ use windagent_policy::{
     Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
     Shell, is_protected_path, plain_read_statements,
 };
-use windagent_protocol::v3::{ContentRef, HostSettings, SandboxMode, ToolKind, ToolStatus};
+use windagent_policy_api::SandboxMode;
+use windagent_session_api::{ToolKind, ToolStatus};
+use windagent_setting_api::HostSettings;
 use windagent_store::ObjectStore;
+use windagent_types::ContentRef;
 use windagent_workspace::PathError;
 use windagent_workspace::error::WorkspaceError;
 
 use crate::exec::{
     self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
 };
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, ToolSummary,
-    host_description, params_schema, plain_read,
+    host_description, params_schema,
 };
+use crate::tools::plain_read;
 use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -393,7 +397,7 @@ pub(super) async fn run_and_report(
     let tool_call_id = ctx.tool_call_id.clone();
     let emitter = tokio::spawn(async move {
         while let Some(preview) = progress_rx.recv().await {
-            let update = windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
+            let update = windagent_session_api::SessionUpdate::ToolCallUpdate {
                 tool_call_id: tool_call_id.clone(),
                 status: ToolStatus::Running,
                 output_preview: Some(preview.tail),
@@ -680,7 +684,7 @@ async fn execute_in_vm(
     let tool_call_id = ctx.tool_call_id.clone();
     let emitter = tokio::spawn(async move {
         while let Some(preview) = progress_rx.recv().await {
-            let update = windagent_protocol::v3::SessionUpdate::ToolCallUpdate {
+            let update = windagent_session_api::SessionUpdate::ToolCallUpdate {
                 tool_call_id: tool_call_id.clone(),
                 status: ToolStatus::Running,
                 output_preview: Some(preview.tail),
@@ -1006,7 +1010,7 @@ mod pipeline_note_tests {
 mod tests {
     use super::{RunCommand, dedupe_run_errors_for};
     use crate::context_policy::ContextPolicy;
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
 
     #[test]
     fn dedupe_run_errors_flag_is_read_from_policy_with_safe_default() {

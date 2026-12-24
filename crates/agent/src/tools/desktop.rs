@@ -13,10 +13,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionId, ToolKind};
+use windagent_session_api::ToolKind;
+use windagent_types::SessionId;
 
 use crate::tool_api::ApproveOutcome;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Cap of one observation, about 3,000 tokens.
 pub const OBSERVE_BYTES: usize = 9_000;

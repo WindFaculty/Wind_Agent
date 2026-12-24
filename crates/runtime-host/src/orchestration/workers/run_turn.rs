@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use serde_json::json;
 use windagent_agent::TurnOutcome;
-use windagent_protocol::v3::{OrchDispatch, OrchIsolation, OrchRun, SessionId, TurnId, TurnState};
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun};
+use windagent_session_api::TurnState;
+use windagent_types::{SessionId, TurnId};
 
+use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 use super::run_state::{WaitingKind, WorkerRun, WorkerStep, missing, require};
 use super::{
@@ -36,7 +38,7 @@ struct TurnRun {
 /// Bước `RunTurn`: pause trước vòng, shared lock, chạy lượt với hủy/deadline,
 /// xử lý stop/done/pause/lỗi giới hạn rồi chọn vào chờ hoặc thoát.
 pub(super) async fn run_turn(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -158,9 +160,12 @@ pub(super) async fn run_turn(
     Ok(WorkerStep::WaitReady)
 }
 
+/// How long a cancelled turn may take to end.
+const CANCEL_GRACE: Duration = Duration::from_secs(5);
+
 #[allow(clippy::too_many_arguments)]
 async fn lock_shared_workspace(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -221,7 +226,7 @@ async fn lock_shared_workspace(
 }
 
 async fn execute_turn(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     executor: &Arc<WorkerExecutor>,
     actor: &Arc<SessionActor>,
     session_id: &SessionId,
@@ -243,10 +248,9 @@ async fn execute_turn(
             biased;
             () = executor.cancel.cancelled() => {
                 cancelled_by_stop = true;
-                let _ = actor.session.cancel(Some(turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
-                    Ok(result) => result.map_err(|error| error.to_string()),
-                    Err(_) => {
+                match actor.session.cancel_driven(turn, drive, CANCEL_GRACE).await {
+                    Some(result) => result.map_err(|error| error.to_string()),
+                    None => {
                         state.supervisor.stop_session(session_id.as_str());
                         stop_unconfirmed = true;
                         Ok(TurnOutcome::cancelled(turn.clone()))
@@ -255,10 +259,9 @@ async fn execute_turn(
             }
             () = &mut deadline_sleep => {
                 timed_out = true;
-                let _ = actor.session.cancel(Some(turn)).await;
-                match tokio::time::timeout(Duration::from_secs(5), &mut drive).await {
-                    Ok(result) => result.map_err(|error| error.to_string()),
-                    Err(_) => {
+                match actor.session.cancel_driven(turn, drive, CANCEL_GRACE).await {
+                    Some(result) => result.map_err(|error| error.to_string()),
+                    None => {
                         state.supervisor.stop_session(session_id.as_str());
                         Ok(TurnOutcome::cancelled(turn.clone()))
                     }
@@ -276,7 +279,7 @@ async fn execute_turn(
 }
 
 async fn handle_stop_unconfirmed(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     dispatch: &OrchDispatch,

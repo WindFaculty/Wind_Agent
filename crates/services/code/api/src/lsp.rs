@@ -52,3 +52,13 @@ pub struct LspCatalogEntry {
     pub artifacts: Vec<LspCatalogArtifact>,
     pub requires_node: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LspInstallResult {
+    pub language: LspLanguage,
+    pub path: String,
+    pub version: String,
+    pub downloaded: bool,
+    pub artifacts: Vec<LspArtifact>,
+}

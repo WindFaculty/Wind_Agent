@@ -5,11 +5,12 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use windagent_agent::SessionError;
-use windagent_protocol::v3::{ContentBlock, OrchDispatch};
+use windagent_orchestration_api::OrchDispatch;
+use windagent_session_api::ContentBlock;
 
+use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 use super::run_state::{WaitingKind, WorkerRun, WorkerStep, missing, require};
 use super::{
@@ -28,7 +29,7 @@ enum WaitEvent {
 /// Bước `WaitReady`: ghi phase/activity/log của trạng thái chờ, nhả write lock
 /// và đánh thức mailbox để câu trả lời/mail đã đến được giao.
 pub(super) async fn wait_ready(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     run: &mut WorkerRun,
 ) -> Result<WorkerStep, String> {
@@ -94,7 +95,7 @@ pub(super) async fn wait_ready(
 /// kiện hủy, pause, deadline, debug timeout hoặc mail đến; xử lý mail thức
 /// worker theo Ok/Busy/lỗi.
 pub(super) async fn await_wake(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -179,7 +180,7 @@ async fn wait_event(
 }
 
 async fn handle_wake_item(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     actor: &Arc<SessionActor>,
     dispatch: &OrchDispatch,
     item: WorkerWakeItem,

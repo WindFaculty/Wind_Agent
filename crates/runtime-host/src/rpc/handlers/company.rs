@@ -31,7 +31,6 @@ use windagent_protocol::v3::{
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
 use crate::scheduler::SchedulerError;
-use crate::state::HostState;
 
 fn scheduler_error(error: SchedulerError) -> ErrorCode {
     match error {
@@ -45,7 +44,7 @@ fn scheduler_error(error: SchedulerError) -> ErrorCode {
 /// PH22: refuses legacy company mutations/reads once the one-way migration
 /// marker exists (the owner must restore the backup before using the old
 /// path again).
-fn ensure_legacy_company_allowed(state: &HostState) -> Result<(), ErrorCode> {
+fn ensure_legacy_company_allowed(state: &crate::runs::Runs) -> Result<(), ErrorCode> {
     if state.company_core_enabled() {
         return Ok(());
     }
@@ -143,7 +142,9 @@ pub(crate) fn register(router: &mut Router) {
 /// skill names (first registered workspace + profile store, mirroring
 /// `company/start`'s workspace), configured MCP server ids, and ACP
 /// agent ids (settings configs by id/name plus the cached registry).
-fn known_catalogs(state: &HostState) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn known_catalogs(
+    state: &crate::orchestration::Orchestrator,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let settings = state.settings_snapshot();
     let first_workspace = state.records().into_iter().next();
     let (root, workspace_id) = match &first_workspace {
@@ -410,7 +411,7 @@ async fn company_eval_run(ctx: Arc<HostContext>, params: Value) -> HandlerResult
         .eval_start_run(&suite, &params.employee_id, params.skill_version)
         .map_err(scheduler_error)?;
     let run_id = run.id.clone();
-    let runner_state = Arc::clone(state);
+    let runner_state = Arc::clone(&state.layer);
     tokio::spawn(async move {
         crate::scheduler::eval::execute_eval(runner_state, run_id).await;
     });

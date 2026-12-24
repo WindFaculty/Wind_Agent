@@ -30,6 +30,7 @@ use windagent_api_v4::ns::orchestration::{
 };
 use windagent_api_v4::ns::overview::OrchestrationOverview;
 use windagent_api_v4::value::Cursor;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{self, OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
 use windagent_rpc::Router;
 

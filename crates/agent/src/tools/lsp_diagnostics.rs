@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use lsp_types::{Diagnostic, DiagnosticSeverity};
+use windagent_code_api::LspLanguage;
 use windagent_policy::{Decision, evaluate};
-use windagent_protocol::v3::LspLanguage;
 use windagent_workspace::changeset::{ChangeSet, OpKind};
 use windagent_workspace::paths::{ResolvedPath, path_string, resolve};
 use windagent_workspace::read::{self, ReadResult};
 use windagent_workspace::registry::Workspace;
 
-use super::{FileActionKind, ToolContext, file_action, lsp::diagnostic_line};
+use super::lsp::diagnostic_line;
 use crate::lsp::{LspService, language_id};
+use crate::tool_api::{FileActionKind, ToolContext, file_action};
 
 pub(super) struct Pending {
     service: Arc<dyn LspService>,

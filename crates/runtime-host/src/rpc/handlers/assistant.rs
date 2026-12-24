@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ASSISTANT_CONFIRM_REPLY, ASSISTANT_LIST_SOURCES, ASSISTANT_RUN_TASK, ASSISTANT_SEND_AUDIO,
     ASSISTANT_SEND_TEXT, ASSISTANT_SET_CAPTURE, ASSISTANT_SET_CONFIG, ASSISTANT_SET_CONTEXT,

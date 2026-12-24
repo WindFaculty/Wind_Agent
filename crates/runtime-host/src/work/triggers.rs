@@ -4,10 +4,10 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    GithubPollConfig, OrchTrigger, OrchTriggerState, SafeU64, TriggerId, TriggerKind,
-    TriggerTemplate, WebhookConfig, WorkspaceId,
+use windagent_schedule_api::{
+    GithubPollConfig, OrchTrigger, OrchTriggerState, TriggerKind, TriggerTemplate, WebhookConfig,
 };
+use windagent_types::{SafeU64, TriggerId, WorkspaceId};
 
 use crate::work::orchestration::to_i64;
 use crate::work::{StoreResult, WorkStore};

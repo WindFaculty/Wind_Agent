@@ -1,7 +1,7 @@
 //! Trích văn bản lượt, dựng tóm tắt auto và định dạng tham số tool.
 
 use serde_json::Value;
-use windagent_protocol::v3::{SafeU64, TurnId};
+use windagent_types::{SafeU64, TurnId};
 
 use crate::error::SessionError;
 use crate::item::Item;
@@ -39,7 +39,7 @@ pub(super) fn turn_user_prompt(items: &[(u64, Item)], turn_id: &TurnId) -> Optio
             let text = content
                 .iter()
                 .filter_map(|block| match block {
-                    windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                    windagent_session_api::ContentBlock::Text { text } => Some(text.as_str()),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
@@ -80,7 +80,7 @@ pub(super) fn latest_user_prompt(items: &[(u64, Item)]) -> String {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
-                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        windagent_session_api::ContentBlock::Text { text } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -118,7 +118,7 @@ pub(super) fn build_auto_context_summary(
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
-                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        windagent_session_api::ContentBlock::Text { text } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()
@@ -208,9 +208,9 @@ pub(super) fn path_attribute(arguments: &str) -> Option<String> {
 pub(super) fn fit_inline(
     session: &Session,
     text: &str,
-    hint: Option<windagent_protocol::v3::ContentRef>,
+    hint: Option<windagent_types::ContentRef>,
     limit: usize,
-) -> Result<(String, Option<windagent_protocol::v3::ContentRef>), SessionError> {
+) -> Result<(String, Option<windagent_types::ContentRef>), SessionError> {
     if text.len() <= limit {
         return Ok((text.to_string(), hint));
     }
@@ -218,7 +218,7 @@ pub(super) fn fit_inline(
         Some(content_ref) => Some(content_ref),
         None => {
             let hash = session.workspace().objects().put_bytes(text.as_bytes())?;
-            Some(windagent_protocol::v3::ContentRef::new(hash.as_str()))
+            Some(windagent_types::ContentRef::new(hash.as_str()))
         }
     };
     let note = "\n[đã cắt; xem content_ref để đọc đầy đủ]";

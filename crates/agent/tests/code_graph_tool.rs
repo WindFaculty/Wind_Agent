@@ -15,11 +15,19 @@ use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
     CodeGraphToolMode, EntryPoint, NamedCalls,
 };
-use windagent_agent::tools::{ToolContext, ToolOutcome, ToolProfile};
+use windagent_agent::tool_api::{ToolContext, ToolOutcome, ToolProfile};
+use windagent_code_api::{
+    CodegraphFlowResult, CodegraphImpactResult, CodegraphInspectResult, CodegraphNeighborsResult,
+    CodegraphSearchResult, GraphBoundary, GraphEdge, GraphEdgeBasis, GraphEdgeKind,
+    GraphEdgeStatus, GraphFile, GraphFlowStep, GraphFlowStop, GraphImpactItem, GraphImpactLevel,
+    GraphLanguage, GraphNodeRef, GraphSearchHit, GraphSymbol, GraphSymbolKind,
+};
 use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionRequest, DecisionResult,
 };
-use windagent_protocol::v3::*;
+use windagent_gateway_api::DecisionBackend;
+use windagent_session_api::ContentBlock;
+use windagent_types::{SafeU64, ToolCallId, TurnId};
 use windagent_workspace::registry::Workspace;
 
 fn n(value: u64) -> SafeU64 {

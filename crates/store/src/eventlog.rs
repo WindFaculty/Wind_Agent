@@ -10,13 +10,14 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+pub use windagent_clock::now_ms;
 use windagent_extension_api::{HookOutcome, SkillSource};
 use windagent_gateway_api::{ModelTier, Protocol, RoutingCause, RoutingSource};
 use windagent_memory_api::{MemoryAction, MemoryScope};
@@ -71,15 +72,6 @@ fn redact_registered_value(value: &mut serde_json::Value) {
         }
         _ => {}
     }
-}
-
-/// Current unix time in milliseconds.
-pub fn now_ms() -> i64 {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    i64::try_from(millis).unwrap_or(i64::MAX)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

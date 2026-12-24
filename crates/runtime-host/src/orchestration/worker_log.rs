@@ -9,7 +9,7 @@
 //! already includes the lines of the change it reports.
 
 use rusqlite::{Connection, params};
-use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::lifecycle::LifecycleError;
 use crate::work::orchestration::OrchLogEntry;
@@ -144,13 +144,13 @@ pub(crate) fn finish_worker_tx(
 /// Activity and log line of a worker that reached a terminal completion:
 /// success, or a failure whose summary is shown after `Lỗi:`.
 pub(crate) fn completion_lines(
-    outcome: Option<&windagent_protocol::v3::OrchOutcome>,
+    outcome: Option<&windagent_orchestration_api::OrchOutcome>,
     summary: Option<&str>,
 ) -> (String, String) {
     let detail = summary.map(str::trim).filter(|text| !text.is_empty());
     if matches!(
         outcome,
-        Some(windagent_protocol::v3::OrchOutcome::Succeeded)
+        Some(windagent_orchestration_api::OrchOutcome::Succeeded)
     ) {
         let text = match detail {
             Some(detail) => format!("Hoàn thành: {detail}"),
@@ -258,11 +258,11 @@ mod tests {
     }
 
     fn seed_worker(store: &WorkStore, worker_id: &OrchDispatchId) {
-        use windagent_protocol::v3::{
+        use windagent_orchestration_api::{
             OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorker, OrchWorkerState,
         };
         let run_id = new_orch_run_id();
-        let task_id = windagent_protocol::v3::OrchTaskId::from("task_1");
+        let task_id = windagent_types::OrchTaskId::from("task_1");
         store
             .with_conn(|conn| {
                 conn.execute(

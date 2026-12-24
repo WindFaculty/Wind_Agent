@@ -7,9 +7,9 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_platform::trace;
 use windagent_policy::{Action, Decision, action_hash, evaluate};
-use windagent_protocol::v3::{
-    PermissionCategory, PermissionDecision, PermissionResolvedBy, SessionMode, ToolKind, TurnId,
-};
+use windagent_policy_api::{PermissionCategory, PermissionDecision, PermissionResolvedBy};
+use windagent_session_api::{SessionMode, ToolKind};
+use windagent_types::TurnId;
 use windagent_workspace::paths::PathError;
 
 use crate::error::SessionError;

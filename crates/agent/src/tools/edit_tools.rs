@@ -7,13 +7,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionMode, ToolKind, VersionToken};
+use windagent_session_api::{SessionMode, ToolKind};
+use windagent_types::VersionToken;
 use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
 use windagent_workspace::paths::path_string;
 use windagent_workspace::read::ReadResult;
 use windagent_workspace::{ChangeSet, WorkspaceError, read};
 
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     is_guest_absolute_path, no_vm_absolute_path_error, params_schema, patch_targets,
     run_vm_scratch_command, vm_invalid_absolute_path_error, vm_scratch_edit_error, vm_scratch_path,
@@ -81,7 +82,7 @@ impl Tool for ApplyPatch {
                 source: ctx
                     .session
                     .change_source()
-                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
+                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -173,7 +174,7 @@ impl Tool for EditTool {
                 source: ctx
                     .session
                     .change_source()
-                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
+                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -212,12 +213,12 @@ pub struct WriteFileParams {
 pub struct WriteFile;
 
 impl Tool for WriteFile {
-    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+    fn description_in(&self, profile: crate::tool_api::ToolProfile, vm: bool) -> String {
         let full = &self.manifest_for(profile).description;
         if vm {
             return full.clone();
         }
-        crate::tools::host_description(
+        crate::tool_api::host_description(
             full,
             &[(
                 " In a VM session, absolute paths under /tmp (outside /tmp/work) or /var/tmp are scratch files inside the VM, never part of the change; use them for probes and reproduction scripts.",
@@ -295,7 +296,7 @@ impl Tool for WriteFile {
                 source: ctx
                     .session
                     .change_source()
-                    .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
+                    .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
                 session_id: Some(ctx.session.id().clone()),
                 turn_id: Some(ctx.turn_id.clone()),
                 tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -774,7 +775,7 @@ fn commit_error(error: WorkspaceError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
 
     #[test]
     fn omission_placeholders_are_detected_without_flagging_spread() {

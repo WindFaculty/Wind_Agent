@@ -15,11 +15,11 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::item::Item;
 use crate::probe_match::command_matches_probe;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::verification::{session_edited_paths, session_verification_entries};
 use crate::workflow::{ChecklistRow, row_evidence, workflow_state};
 
@@ -351,11 +351,11 @@ pub fn validate_submit(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+    use windagent_types::{ItemId, ToolCallId, TurnId};
 
     use super::*;
     use crate::item::PersistedToolCall;
-    use crate::tools::ToolRegistry;
+    use crate::tool_api::ToolRegistry;
 
     fn turn() -> TurnId {
         TurnId::new("turn-1".to_string())
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn submit_is_registered_for_autonomous_profile_only() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(

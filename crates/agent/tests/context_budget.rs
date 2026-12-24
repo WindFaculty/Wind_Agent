@@ -11,10 +11,10 @@ use windagent_agent::context::{
 };
 use windagent_agent::context_policy::ContextPolicy;
 use windagent_agent::{Item, ModelCallOptions, Session};
+use windagent_agent_api::{ContextProfile, ContextSettings};
 use windagent_gateway::{ModelRequest, ReasoningEffort};
-use windagent_protocol::v3::{
-    ContentBlock, ContextProfile, ContextSettings, ItemId, SafeU64, SessionMode, TurnId, TurnState,
-};
+use windagent_session_api::{ContentBlock, SessionMode, TurnState};
+use windagent_types::{ItemId, SafeU64, TurnId};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -252,7 +252,7 @@ async fn both_reference_configurations_use_output_budget_and_dense_estimate() {
             let fixture = fixture(&[("note.txt", "hello\n")]);
             let (session, _sink) = new_session(&fixture, "mock-1").await;
             session
-                .set_mode(mode, windagent_protocol::v3::ModeSource::User)
+                .set_mode(mode, windagent_session_api::ModeSource::User)
                 .await
                 .expect("mode");
             session.set_context_window(window);

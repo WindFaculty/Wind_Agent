@@ -11,10 +11,10 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{SessionMode, SessionUpdate, TodoItem, ToolKind};
+use windagent_session_api::{SessionMode, SessionUpdate, TodoItem, ToolKind};
 
 use crate::item::Item;
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, params_schema,
 };
 use crate::verification::{session_edited_paths, session_evidence_entries};

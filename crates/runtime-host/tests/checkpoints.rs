@@ -11,13 +11,11 @@ use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixtu
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{
-    CheckpointFileStatus, CheckpointKind, CheckpointSettings, ErrorCode, SafeU64, SessionId,
-    TurnId, WorkspaceId,
-};
 use windagent_runtime_host::base::log::HostLog;
 use windagent_runtime_host::checkpoints::{CheckpointError, CheckpointManager};
+use windagent_session_api::{CheckpointFileStatus, CheckpointKind, CheckpointSettings};
 use windagent_store::{AuditLog, ProfileRoot};
+use windagent_types::{ErrorCode, SafeU64, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::WorkspaceRegistry;
 
 #[cfg(windows)]
@@ -319,7 +317,7 @@ async fn restore_whole_per_file_deleted_rescue_crlf_long_paths_and_cross_workspa
         .expect_err("invalid file path");
     assert!(matches!(
         err,
-        CheckpointError::Code(windagent_protocol::v3::ErrorCode::InvalidParams)
+        CheckpointError::Code(windagent_types::ErrorCode::InvalidParams)
     ));
 
     // Per-file restore: bring back `will_delete.txt` and remove `sub/nested/new.txt`, leaving `other.txt` edited.
@@ -442,7 +440,7 @@ async fn restore_whole_per_file_deleted_rescue_crlf_long_paths_and_cross_workspa
         .expect_err("cross-workspace restore must fail");
     assert!(matches!(
         cross_restore,
-        CheckpointError::Code(windagent_protocol::v3::ErrorCode::NotFound)
+        CheckpointError::Code(windagent_types::ErrorCode::NotFound)
     ));
     let cross_diff = manager
         .diff(
@@ -455,7 +453,7 @@ async fn restore_whole_per_file_deleted_rescue_crlf_long_paths_and_cross_workspa
         .expect_err("cross-workspace diff must fail");
     assert!(matches!(
         cross_diff,
-        CheckpointError::Code(windagent_protocol::v3::ErrorCode::NotFound)
+        CheckpointError::Code(windagent_types::ErrorCode::NotFound)
     ));
     let _ = audit.flush().await;
 }
@@ -1042,7 +1040,7 @@ async fn locked_file_returns_file_locked_and_missing_git_disables_gracefully() {
         assert!(
             matches!(
                 err,
-                CheckpointError::Code(windagent_protocol::v3::ErrorCode::FileLocked { ref path })
+                CheckpointError::Code(windagent_types::ErrorCode::FileLocked { ref path })
                     if path == "locked.txt"
             ),
             "expected FileLocked for locked.txt, got {err:?}"

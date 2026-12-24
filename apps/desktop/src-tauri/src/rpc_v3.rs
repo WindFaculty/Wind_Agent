@@ -19,6 +19,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::{
     JSON_RPC,
     v3::{

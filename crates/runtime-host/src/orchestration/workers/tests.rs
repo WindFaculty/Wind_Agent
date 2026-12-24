@@ -1,5 +1,5 @@
 use tempfile::tempdir;
-use windagent_protocol::v3::SessionId;
+use windagent_types::SessionId;
 
 use super::*;
 use crate::orchestration::mailbox::{receive_batch, run_mailbox};
@@ -325,9 +325,9 @@ fn browser_tools_only_reach_the_web_kind_with_the_browser_enabled() {
 
 #[test]
 fn desktop_tools_reach_only_untyped_and_desktop_workers() {
-    let service: Arc<dyn DesktopService> = crate::assistant::worker_desktop::WorkerDesktop::new(
-        Arc::new(crate::assistant::worker_desktop::WindowsDesktop),
-    );
+    let service: Arc<dyn DesktopService> = crate::desktop::worker::WorkerDesktop::new(Arc::new(
+        crate::desktop::worker::WindowsDesktop,
+    ));
     for (kind, expected) in [
         (None, true),
         (Some(WorkerKind::Desktop), true),

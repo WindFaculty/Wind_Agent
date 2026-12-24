@@ -11,13 +11,12 @@ use std::time::{Duration, Instant};
 
 use crate::common::{MockProvider, MockStep};
 use windagent_gateway::{CatalogModel, Provider};
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    AuthKind, HostPermissionMode, ModelId, ModelRef, OrchDispatch, OrchDispatchId,
-    OrchDispatchState, OrchIsolation, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskKind,
-    OrchTaskState, OrchWorker, OrchWorkerState, OrchestrationSettings, Protocol, ProviderId,
-    SafeU64, SessionExecution, StorageMode, WorkspaceId,
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
+    OrchWorker, OrchWorkerState,
 };
+use windagent_protocol::Profile;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
 use windagent_runtime_host::sessions::SessionActor;
@@ -25,7 +24,13 @@ use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+use windagent_setting_api::{HostPermissionMode, OrchestrationSettings};
 pub use windagent_testkit::git_repo;
+use windagent_types::{
+    ModelId, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, ProviderId, SafeU64, WorkspaceId,
+};
+use windagent_vm_api::SessionExecution;
+use windagent_workspace_api::StorageMode;
 
 pub const MOCK_A: &str = "mock-a";
 pub const MOCK_B: &str = "mock-b";
@@ -119,7 +124,7 @@ pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
 pub async fn open_workspace_with_coordinator(
     state: &Arc<HostState>,
     root: &Path,
-) -> (WorkspaceId, windagent_protocol::v3::SessionId) {
+) -> (WorkspaceId, windagent_types::SessionId) {
     let provisional = WorkspaceId::from("ws-control");
     state
         .upsert_workspace_record(WorkspaceRecord {
@@ -170,7 +175,7 @@ pub async fn open_workspace_with_coordinator(
 
 pub fn seed_worker(
     state: &Arc<HostState>,
-    coordinator: &windagent_protocol::v3::SessionId,
+    coordinator: &windagent_types::SessionId,
     isolation: OrchIsolation,
     model: ModelRef,
     spec: &str,

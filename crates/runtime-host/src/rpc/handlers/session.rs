@@ -5,6 +5,7 @@ use crate::state::spawn_turn;
 use std::sync::Arc;
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ContentBlock, ErrorCode, ModeSource, PERMISSION_RESPOND, PLAN_EXECUTE, PermissionDecision,
     PermissionRespondParams, PermissionRespondResult, PlanExecuteParams, PlanExecutePlace,
@@ -323,7 +324,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     if let Some(turn_id) = actor.remembered_turn(params.client_request_id.as_str()) {
         return to_value(SessionPromptResult { turn_id });
     }
-    state.memory_extractor.cancel_pending(actor.session.id());
+    state.memory.session_busy(actor.session.id());
     if let Some(model) = &params.model_ref {
         validate_model(state, model).await?;
     }
@@ -475,7 +476,7 @@ async fn resume(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionResumeParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    state.memory_extractor.cancel_pending(actor.session.id());
+    state.memory.session_busy(actor.session.id());
     let parent = actor
         .session
         .turn(&params.interrupted_turn_id)
@@ -501,7 +502,7 @@ async fn compact(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionCompactParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    state.memory_extractor.cancel_pending(actor.session.id());
+    state.memory.session_busy(actor.session.id());
     actor
         .session
         .compact_now(Arc::clone(&state.gateway))
@@ -515,7 +516,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SessionDeleteParams = parse(params)?;
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
-    state.memory_extractor.cancel_pending(actor.session.id());
+    state.memory.session_busy(actor.session.id());
     actor.cancel_running().await;
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);

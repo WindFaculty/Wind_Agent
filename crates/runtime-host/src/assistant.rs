@@ -5,16 +5,12 @@
 //! frames (1 FPS), forwards 24 kHz PCM voice output and live transcripts to the Desktop UI,
 //! enables native Google Search grounding, and executes workspace/agent collaboration tools.
 
-mod commands;
-mod decide;
 mod executor;
-mod gate;
 mod instant;
 mod planner;
 mod prompt;
 mod stt;
 mod tasks;
-pub mod worker_desktop;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
@@ -31,25 +27,26 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::providers::{Provider, is_secure_base_url};
-use windagent_platform::screen_capture::{
-    RawRgbImage, capture_screen, capture_window, list_screens, list_windows, resize_rgb,
-};
-use windagent_protocol::v3::{
+use windagent_assistant_api::{
     AssistantCaptureMode, AssistantListSourcesResult, AssistantMode, AssistantPlannerState,
     AssistantRunTaskParams, AssistantRunTaskResult, AssistantScreenSource,
     AssistantSetConfigParams, AssistantSetConfigResult, AssistantSource, AssistantStartParams,
     AssistantStartResult, AssistantState, AssistantStatusResult, AssistantTask,
-    AssistantTaskStatus, AssistantToolStatus, AssistantUpdate, AssistantWindowSource, AuthKind,
-    ContentBlock, DEFAULT_ASSISTANT_MODEL, DEFAULT_ASSISTANT_STT_MODEL, DEFAULT_ASSISTANT_VOICE,
-    Protocol, ProviderId, SafeU64, SessionId, WorkspaceId,
+    AssistantTaskStatus, AssistantToolStatus, AssistantUpdate, AssistantWindowSource,
+    DEFAULT_ASSISTANT_MODEL, DEFAULT_ASSISTANT_STT_MODEL, DEFAULT_ASSISTANT_VOICE,
 };
+use windagent_gateway::providers::{Provider, is_secure_base_url};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_platform::screen_capture::{
+    RawRgbImage, capture_screen, capture_window, list_screens, list_windows, resize_rgb,
+};
+use windagent_session_api::ContentBlock;
+use windagent_types::{ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::{GrepOptions, ReadResult, list_tree, paths::resolve, read_text_range};
 
 use crate::base::Base;
 use crate::models::Models;
-use crate::state::HostState;
-use crate::state::spawn_turn;
+use crate::orchestration::Orchestrator;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const CAPTURE_INTERVAL: Duration = Duration::from_millis(1000);
@@ -425,7 +422,7 @@ impl AssistantService {
     /// Starts a planner task on the desktop (Freefall-style).
     pub async fn run_task(
         self: &Arc<Self>,
-        state: Arc<HostState>,
+        state: Arc<Orchestrator>,
         params: AssistantRunTaskParams,
     ) -> Result<AssistantRunTaskResult, String> {
         let text = params.text.trim().to_string();
@@ -632,7 +629,7 @@ impl AssistantService {
 
     pub async fn start(
         self: &Arc<Self>,
-        state: Arc<HostState>,
+        state: Arc<Orchestrator>,
         params: AssistantStartParams,
     ) -> Result<AssistantStartResult, String> {
         self.stop_inner(Some(&state), false).await;
@@ -1057,7 +1054,7 @@ fn encode_preview_frame(img: &RawRgbImage) -> Option<AssistantUpdate> {
 }
 
 async fn run_capture_loop(
-    state: Arc<HostState>,
+    state: Arc<Orchestrator>,
     cmd_tx: mpsc::Sender<LiveCommand>,
     mut capture_rx: watch::Receiver<CaptureConfig>,
     cancel: CancellationToken,
@@ -1175,7 +1172,7 @@ fn is_quota_error(message: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 async fn run_live_websocket(
     service: Arc<AssistantService>,
-    state: Arc<HostState>,
+    state: Arc<Orchestrator>,
     provider: Provider,
     key: zeroize::Zeroizing<String>,
     model_id: String,
@@ -1756,7 +1753,7 @@ fn parse_grounding_sources(meta: Option<&Value>) -> Option<Vec<AssistantSource>>
 
 async fn execute_assistant_tool(
     service: Arc<AssistantService>,
-    state: Arc<HostState>,
+    state: Arc<Orchestrator>,
     cmd_tx: mpsc::Sender<LiveCommand>,
     call: IncomingToolCall,
 ) {
@@ -1830,7 +1827,7 @@ fn tool_running_summary(name: &str, args: &Value) -> String {
 
 async fn run_tool(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     cmd_tx: &mpsc::Sender<LiveCommand>,
     call: &IncomingToolCall,
 ) -> Result<(String, Value), String> {
@@ -2055,7 +2052,9 @@ async fn run_tool(
                 .ensure_session(&sid)
                 .await
                 .map_err(|_| "Không tìm thấy phiên WindAgent đang mở.".to_string())?;
-            state.memory_extractor.cancel_pending(actor.session.id());
+            if let Some(hooks) = state.hooks() {
+                hooks.turn_starting(actor.session.id());
+            }
             let content = vec![ContentBlock::Text {
                 text: prompt_text.clone(),
             }];
@@ -2067,7 +2066,7 @@ async fn run_tool(
                 workspace.begin_turn(&turn_id).await;
             }
             actor.index_now().await;
-            spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id.clone());
+            state.run_turn(&actor, &turn_id);
             Ok((
                 "Đã gửi nhiệm vụ sang tác tử WindAgent chính.".to_string(),
                 json!({

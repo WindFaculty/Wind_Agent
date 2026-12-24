@@ -6,7 +6,7 @@
 use windagent_gateway::GatewayError;
 use windagent_gateway_api::CallFailure;
 use windagent_policy::TokenError;
-use windagent_protocol::v3::ErrorCode;
+use windagent_types::ErrorCode;
 use windagent_workspace::paths::PathError;
 use windagent_workspace::{WorkspaceError, slash_path};
 

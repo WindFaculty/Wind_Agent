@@ -7,9 +7,10 @@
 
 use std::path::{Path, PathBuf};
 
+use windagent_company_api::{EmployeeDocKind, EmployeeProfile};
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{EmployeeDocKind, EmployeeId, EmployeeProfile, ErrorCode, SafeU64};
 use windagent_store::ProfileRoot;
+use windagent_types::{EmployeeId, ErrorCode, SafeU64};
 
 pub const MAX_SOUL_BYTES: usize = 2048;
 pub const MAX_EMPLOYEE_MEMORY_BYTES: usize = 4096;

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use common::*;
 use windagent_agent::{Session, SessionLoadParams};
-use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
 use windagent_store::read_log;
 
 fn text(content: &str) -> Vec<ContentBlock> {

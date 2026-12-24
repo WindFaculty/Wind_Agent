@@ -17,8 +17,10 @@ use std::process::exit;
 use serde::Serialize;
 use serde_json::Value;
 use windagent_agent::context::estimate_tokens;
-use windagent_protocol::v3::{CallId, ContentBlock, ModelId, Protocol, ProviderId, SessionId};
+use windagent_gateway_api::Protocol;
+use windagent_session_api::ContentBlock;
 use windagent_store::eventlog::{EventRecord, ItemCompleted, StoredEvent, read_log};
+use windagent_types::{CallId, ModelId, ProviderId, SessionId};
 
 /// Công thức tổng prompt token thật của một call, theo protocol.
 const PROMPT_TOKEN_FORMULA: &str = "OpenAI (openai_chat/openai_responses) và mặc định: \
@@ -941,10 +943,10 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::TempDir;
-    use windagent_protocol::v3::TurnId;
     use windagent_store::eventlog::{
         ItemCompleted, ModelCallFinished, ModelCallStarted, UserMessage, append_batch,
     };
+    use windagent_types::TurnId;
 
     #[test]
     fn classify_covers_four_classes() {

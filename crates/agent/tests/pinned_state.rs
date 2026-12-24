@@ -8,7 +8,8 @@ use windagent_agent::Item;
 use windagent_agent::PersistedToolCall;
 use windagent_agent::context::{self, CompactionRecord};
 use windagent_gateway::{Part, Role};
-use windagent_protocol::v3::{CallId, ContentBlock, ItemId, ToolCallId, TurnId, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_types::{CallId, ItemId, ToolCallId, TurnId};
 
 fn turn(id: &str) -> TurnId {
     TurnId::new(id.to_string())
@@ -105,8 +106,10 @@ fn compaction(covers_until_seq: u64) -> CompactionRecord {
 #[ignore = "run explicitly with --ignored --nocapture"]
 fn long_session_costs() {
     use std::time::Instant;
-    use windagent_agent::{plan::parse_tasks_md, render_memory_markdown};
-    use windagent_protocol::v3::{MemoryEntry, MemoryScope, MemorySource, SafeU64};
+    use windagent_agent::plan::parse_tasks_md;
+    use windagent_memory::render_memory_markdown;
+    use windagent_memory_api::{MemoryEntry, MemoryScope, MemorySource};
+    use windagent_types::SafeU64;
 
     fn measure(label: &str, mut run: impl FnMut()) {
         run();

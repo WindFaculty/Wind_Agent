@@ -8,10 +8,12 @@
 //! stuck check.
 
 use rusqlite::{Connection, Transaction, params};
-use windagent_protocol::v3::{
-    ErrorCode, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchGateId,
-    OrchGateState, OrchIsolation, OrchMessageKind, OrchOutcome, OrchRunId, OrchTaskId,
-    OrchTaskState, OrchWorker, OrchWorkerState, SafeU64,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchGate, OrchGateState, OrchIsolation, OrchMessageKind,
+    OrchOutcome, OrchTaskState, OrchWorker, OrchWorkerState,
+};
+use windagent_types::{
+    ErrorCode, ModelRef, OrchDispatchId, OrchGateId, OrchRunId, OrchTaskId, SafeU64,
 };
 
 use super::lifecycle::{
@@ -531,7 +533,8 @@ pub(crate) fn stop_dispatch_tx(
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{OrchRun, OrchTask, OrchTaskId, SessionId};
+    use windagent_orchestration_api::{OrchRun, OrchTask};
+    use windagent_types::{OrchTaskId, SessionId};
 
     use super::*;
     use crate::orchestration::mailbox::receive_batch;

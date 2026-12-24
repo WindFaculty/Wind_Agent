@@ -1,6 +1,8 @@
 //! Everything that reaches a model: gateway, credentials, usage of calls and
 //! the outcome of provider tests.
 
+pub(crate) mod ops;
+
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::Deref;
@@ -18,13 +20,13 @@ use windagent_gateway::{
     scheduler::UsageSink,
     search::{BrowserSearchBackend, SearchClient, SearchClientConfig},
 };
-use windagent_protocol::v3::{
-    ApiCallLogEntry, ApiCallSource, CallId, ErrorCode, HostSettings, HostUpdate, ModelRef,
-    ProviderId, ProvidersTestResult, SafeU64, SessionId,
-};
+use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, ProvidersTestResult};
+use windagent_protocol::v3::HostUpdate;
 use windagent_redaction::register_secret;
+use windagent_setting_api::HostSettings;
 use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
 use windagent_store::index::ModelCallRow;
+use windagent_types::{CallId, ErrorCode, ModelRef, ProviderId, SafeU64, SessionId};
 
 use crate::base::Base;
 use crate::base::settings::save_settings;
@@ -189,7 +191,7 @@ impl Models {
             .browser
             .as_ref()
             .and_then(|browser| browser.driver_decision.as_ref())
-            && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
+            && driver.backend == windagent_gateway_api::DecisionBackend::Ollama
         {
             gateway.track_decision_model(&driver.model);
         }
@@ -280,8 +282,8 @@ impl Models {
             .into_iter()
             .map(|((p, m), (calls, tokens))| {
                 (
-                    windagent_protocol::v3::ProviderId::from(p),
-                    windagent_protocol::v3::ModelId::from(m),
+                    windagent_types::ProviderId::from(p),
+                    windagent_types::ModelId::from(m),
                     calls,
                     tokens,
                 )
@@ -524,13 +526,13 @@ pub(crate) fn apply_model_selection(gateway: &Gateway, settings: &HostSettings) 
 
 fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
     let protocol = match entry.protocol {
-        Some(windagent_protocol::v3::Protocol::OpenaiChat) => "openai_chat",
-        Some(windagent_protocol::v3::Protocol::OpenaiResponses) => "openai_responses",
-        Some(windagent_protocol::v3::Protocol::AnthropicMessages) => "anthropic_messages",
-        Some(windagent_protocol::v3::Protocol::GeminiGenerateContent) => "gemini_generate_content",
-        Some(windagent_protocol::v3::Protocol::GeminiLive) => "gemini_live",
-        Some(windagent_protocol::v3::Protocol::GeminiDecisions) => "gemini_decisions",
-        Some(windagent_protocol::v3::Protocol::Ollama) => "ollama",
+        Some(windagent_gateway_api::Protocol::OpenaiChat) => "openai_chat",
+        Some(windagent_gateway_api::Protocol::OpenaiResponses) => "openai_responses",
+        Some(windagent_gateway_api::Protocol::AnthropicMessages) => "anthropic_messages",
+        Some(windagent_gateway_api::Protocol::GeminiGenerateContent) => "gemini_generate_content",
+        Some(windagent_gateway_api::Protocol::GeminiLive) => "gemini_live",
+        Some(windagent_gateway_api::Protocol::GeminiDecisions) => "gemini_decisions",
+        Some(windagent_gateway_api::Protocol::Ollama) => "ollama",
         None => "openai_chat",
     };
     let source = match entry.source {
@@ -583,7 +585,7 @@ pub fn catalog_entry(models: &Models, reference: &ModelRef) -> Option<ModelCatal
 pub fn protocol_of(
     models: &Models,
     reference: &ModelRef,
-) -> Option<windagent_protocol::v3::Protocol> {
+) -> Option<windagent_gateway_api::Protocol> {
     if let Some(entry) = catalog_entry(models, reference) {
         return Some(entry.protocol);
     }
@@ -611,7 +613,7 @@ pub fn parse_model_ref(value: &str) -> Option<ModelRef> {
     let (provider, model) = value.split_once('/')?;
     Some(ModelRef {
         provider_id: ProviderId::from(provider),
-        model_id: windagent_protocol::v3::ModelId::from(model),
+        model_id: windagent_types::ModelId::from(model),
     })
 }
 
@@ -683,7 +685,7 @@ mod tests {
 
     #[test]
     fn gateway_policy_maps_routing_settings_with_gateway_defaults() {
-        use windagent_protocol::v3::{BreakerSettings, GatewayPolicySettings, RoutingSettings};
+        use windagent_gateway_api::{BreakerSettings, GatewayPolicySettings, RoutingSettings};
 
         // Không có routing hoặc không có policy: giữ mặc định của gateway.
         let mut settings = default_settings();

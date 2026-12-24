@@ -9,18 +9,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
+use windagent_agent_api::{ContextSettings, WebSearchSettings};
+use windagent_desktop_api::BrowserSettings;
+use windagent_extension_api::SkillsSettings;
 use windagent_gateway::{
     CredentialSource, DecisionClient, Gateway, GatewayError, Message, ModelGateway, ModelRequest,
     Part, ReasoningEffort, ToolSpec,
 };
+use windagent_gateway_api::Protocol;
 use windagent_policy::{Decision, Rules, action_hash, evaluate};
-use windagent_protocol::v3::{
-    BrowserSettings, CallId, ChangeSetFileChange, ChangeSource, CheckpointKind, ContentBlock,
-    ContextSettings, ErrorCode, HunkId, ItemId, ModeSource, ModelRef, PermissionCategory,
-    PermissionDecision, PermissionExpiry, PermissionResolvedBy, PlanExecutePlace, Protocol,
-    RequestId, RewindScope, SafeU64, SessionId, SessionItem, SessionMode, SessionUpdate,
-    SessionUpdateNotification, SkillsSettings, ToolCallId, TurnId, TurnState, VersionToken,
-    WebSearchSettings, WorkspaceId, WorkspaceUpdate,
+use windagent_policy_api::{
+    PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
+};
+use windagent_session_api::{
+    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SessionItem,
+    SessionMode, SessionUpdate, SessionUpdateNotification, TurnState,
 };
 use windagent_store::eventlog::{
     BrowserStep as StoredBrowserStep, ChangeSetFileEntry,
@@ -39,8 +42,13 @@ use windagent_store::eventlog::{
     TurnCompleted, TurnStarted as StoredTurnStarted, TurnStateChanged, UserMessage,
 };
 use windagent_store::{BatchWriter, ContextBreakdown, read_log};
+use windagent_types::{
+    CallId, ErrorCode, HunkId, ItemId, ModelRef, RequestId, SafeU64, SessionId, ToolCallId, TurnId,
+    VersionToken, WorkspaceId,
+};
 use windagent_workspace::ChangeSet;
 use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::{ChangeSetFileChange, ChangeSource, WorkspaceUpdate};
 
 use crate::checkpoint::CheckpointService;
 use crate::context::{
@@ -225,7 +233,7 @@ pub struct PreparedSummary {
 
 #[derive(Debug, Clone)]
 pub struct ReviewEvent {
-    pub changeset_id: windagent_protocol::v3::ChangeSetId,
+    pub changeset_id: windagent_types::ChangeSetId,
     pub path: Option<String>,
     pub hunk_id: Option<HunkId>,
     pub review_state: String,
@@ -444,7 +452,7 @@ pub struct Session {
     /// FW9: lời nhắc ghi bản nháp; `None` thì tắt.
     pub(crate) draft_watch: Mutex<Option<draft_reminder::DraftWatch>>,
     /// First background `NeedsApproval` verdict of the current turn.
-    background_pending: Mutex<Option<windagent_protocol::v3::PendingApproval>>,
+    background_pending: Mutex<Option<windagent_run_api::PendingApproval>>,
     /// Host-forced tool profile (PH21 maintenance sessions); overrides the
     /// environment and the mode-derived profile when present.
     forced_profile: Mutex<Option<ToolProfile>>,
@@ -1073,8 +1081,8 @@ impl Session {
     pub async fn emit_memory_updated(
         &self,
         memory_id: String,
-        scope: windagent_protocol::v3::MemoryScope,
-        action: windagent_protocol::v3::MemoryAction,
+        scope: windagent_memory_api::MemoryScope,
+        action: windagent_memory_api::MemoryAction,
         is_new: bool,
         batch_id: Option<String>,
     ) -> Result<u64, SessionError> {
@@ -1287,7 +1295,7 @@ impl Session {
     }
 
     /// Records the first background approval verdict of a turn.
-    pub fn record_background_pending(&self, pending: windagent_protocol::v3::PendingApproval) {
+    pub fn record_background_pending(&self, pending: windagent_run_api::PendingApproval) {
         if let Ok(mut slot) = self.background_pending.lock()
             && slot.is_none()
         {
@@ -1297,7 +1305,7 @@ impl Session {
 
     /// Copies the pending background approval recorded during the turn, if any.
     #[must_use]
-    pub fn background_pending_snapshot(&self) -> Option<windagent_protocol::v3::PendingApproval> {
+    pub fn background_pending_snapshot(&self) -> Option<windagent_run_api::PendingApproval> {
         self.background_pending
             .lock()
             .ok()
@@ -1312,9 +1320,7 @@ impl Session {
 
     /// Category of the pending background approval recorded during the turn.
     #[must_use]
-    pub fn background_pending_category(
-        &self,
-    ) -> Option<windagent_protocol::v3::PermissionCategory> {
+    pub fn background_pending_category(&self) -> Option<windagent_policy_api::PermissionCategory> {
         self.background_pending_snapshot()
             .map(|pending| pending.category)
     }
@@ -1329,7 +1335,7 @@ impl Session {
     }
 
     /// Takes the pending background approval recorded during the turn, if any.
-    pub fn take_background_pending(&self) -> Option<windagent_protocol::v3::PendingApproval> {
+    pub fn take_background_pending(&self) -> Option<windagent_run_api::PendingApproval> {
         self.background_pending
             .lock()
             .ok()
@@ -1441,7 +1447,7 @@ impl Session {
         event: String,
         hook_id: String,
         tool: Option<String>,
-        outcome: windagent_protocol::v3::HookOutcome,
+        outcome: windagent_extension_api::HookOutcome,
         exit_code: Option<SafeU64>,
         duration_ms: SafeU64,
         summary: Option<String>,
@@ -1899,13 +1905,20 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
+            let dir = |scope| crate::tools::memory::scope_memory_dir(self.workspace(), scope);
+            let user_dir = dir(windagent_memory_api::MemoryScope::User);
+            let workspace_dir = dir(windagent_memory_api::MemoryScope::Workspace);
             if policy.memory_relevance {
                 let query = crate::context::pinned_task(items)
                     .map(|(_, task)| task)
                     .unwrap_or_default();
-                crate::memory::build_prompt_memory_segment_relevant(self.workspace(), &query)
+                windagent_memory::build_prompt_memory_segment_relevant_from_dirs(
+                    &user_dir,
+                    &workspace_dir,
+                    &query,
+                )
             } else {
-                crate::memory::build_prompt_memory_segment(self.workspace())
+                windagent_memory::build_prompt_memory_segment_from_dirs(&user_dir, &workspace_dir)
             }
         } else {
             None
@@ -2558,7 +2571,7 @@ impl Session {
         // workspace và người dùng giữ nguyên.
         if let Some(allowed) = self.lock(&self.tools)?.bundled_skills() {
             discovery.entries.retain(|entry| {
-                entry.source != windagent_protocol::v3::SkillSource::Bundled
+                entry.source != windagent_extension_api::SkillSource::Bundled
                     || allowed.contains(&entry.name.as_str())
             });
         }
@@ -3131,8 +3144,8 @@ impl Session {
         turn_id: &TurnId,
         tool_call_id: &ToolCallId,
         title: &str,
-        kind: windagent_protocol::v3::ToolKind,
-        status: windagent_protocol::v3::ToolStatus,
+        kind: windagent_session_api::ToolKind,
+        status: windagent_session_api::ToolStatus,
         args_preview: &str,
         output: Option<&str>,
     ) -> Result<(), SessionError> {
@@ -3159,7 +3172,7 @@ impl Session {
             Some(turn_id),
         )
         .await?;
-        if status == windagent_protocol::v3::ToolStatus::Completed {
+        if status == windagent_session_api::ToolStatus::Completed {
             self.complete_item(Item::ToolResult {
                 item_id: new_item_id(),
                 turn_id: turn_id.clone(),
@@ -3643,20 +3656,20 @@ impl Session {
         }
     }
 
-    pub fn remember_version(&self, display: &str, version: &windagent_protocol::v3::VersionToken) {
+    pub fn remember_version(&self, display: &str, version: &windagent_types::VersionToken) {
         if let Ok(mut versions) = self.versions.lock() {
             versions.insert(display.to_lowercase(), version.clone());
         }
     }
 
-    pub fn version(&self, display: &str) -> Option<windagent_protocol::v3::VersionToken> {
+    pub fn version(&self, display: &str) -> Option<windagent_types::VersionToken> {
         self.versions
             .lock()
             .ok()
             .and_then(|versions| versions.get(&display.to_lowercase()).cloned())
     }
 
-    pub fn version_map(&self) -> HashMap<String, windagent_protocol::v3::VersionToken> {
+    pub fn version_map(&self) -> HashMap<String, windagent_types::VersionToken> {
         self.versions
             .lock()
             .map(|versions| versions.clone())
@@ -3870,6 +3883,23 @@ impl Session {
         .await?;
         self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
+    }
+
+    /// Cancels `turn_id` while `drive`, its [`Self::run_turn`], keeps running,
+    /// and returns what `drive` ended with; `None` when it has not ended within
+    /// `grace`.
+    ///
+    /// Whoever polls `drive` must stop it this way. Awaiting [`Self::cancel`]
+    /// alone leaves `drive` paused, and a paused `drive` may hold the lock of
+    /// the event log that `cancel` waits for: neither would ever go on.
+    pub async fn cancel_driven<F: Future>(
+        &self,
+        turn_id: &TurnId,
+        drive: std::pin::Pin<&mut F>,
+        grace: Duration,
+    ) -> Option<F::Output> {
+        let both = async { tokio::join!(self.cancel(Some(turn_id)), drive).1 };
+        tokio::time::timeout(grace, both).await.ok()
     }
 
     pub async fn cancel(&self, turn_id: Option<&TurnId>) -> Result<TurnState, SessionError> {
@@ -4562,7 +4592,7 @@ impl Session {
             .map(|op| ChangeSetFileChange {
                 path: windagent_workspace::paths::path_string(op.to.as_ref().unwrap_or(&op.path)),
                 status: if op.to.is_some() {
-                    windagent_protocol::v3::FileChangeStatus::Renamed
+                    windagent_workspace_api::FileChangeStatus::Renamed
                 } else {
                     op.kind.status()
                 },
@@ -4607,7 +4637,7 @@ impl Session {
     /// Appends one review change so the index and a restarted host rebuild it.
     pub async fn record_changeset_review(
         &self,
-        changeset_id: &windagent_protocol::v3::ChangeSetId,
+        changeset_id: &windagent_types::ChangeSetId,
         path: Option<String>,
         hunk_id: Option<HunkId>,
         review_state: &str,
@@ -4996,7 +5026,7 @@ impl Session {
         self.emit_internal(
             SessionUpdate::ModelChanged {
                 model_ref: model_ref.clone(),
-                effective: windagent_protocol::v3::ModelEffective::NextCall,
+                effective: windagent_gateway_api::ModelEffective::NextCall,
             },
             self.active_turn()?.as_ref(),
         )
@@ -5610,9 +5640,9 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
         } => StoredEvent::ModelCallFinished(StoredModelCallFinished {
             call_id: call_id.clone(),
             turn_id: TurnId::from("unknown"),
-            provider_id: windagent_protocol::v3::ProviderId::from("unknown"),
-            model_id: windagent_protocol::v3::ModelId::from("unknown"),
-            protocol: windagent_protocol::v3::Protocol::OpenaiChat,
+            provider_id: windagent_types::ProviderId::from("unknown"),
+            model_id: windagent_types::ModelId::from("unknown"),
+            protocol: windagent_gateway_api::Protocol::OpenaiChat,
             started: windagent_store::now_ms(),
             first_byte_ms: None,
             ended: windagent_store::now_ms(),
@@ -5976,12 +6006,12 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
                 .map(|file| ChangeSetFileChange {
                     path: file.path.clone(),
                     status: if file.old_path.is_some() || file.op == "rename" {
-                        windagent_protocol::v3::FileChangeStatus::Renamed
+                        windagent_workspace_api::FileChangeStatus::Renamed
                     } else {
                         match file.op.as_str() {
-                            "create" => windagent_protocol::v3::FileChangeStatus::Added,
-                            "delete" => windagent_protocol::v3::FileChangeStatus::Deleted,
-                            _ => windagent_protocol::v3::FileChangeStatus::Modified,
+                            "create" => windagent_workspace_api::FileChangeStatus::Added,
+                            "delete" => windagent_workspace_api::FileChangeStatus::Deleted,
+                            _ => windagent_workspace_api::FileChangeStatus::Modified,
                         }
                     },
                     added: SafeU64::saturating(file.added),
@@ -5997,7 +6027,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
         }),
         StoredEvent::ModelCallFinished(payload) => Some(SessionUpdate::ModelCallFinished {
             call_id: payload.call_id.clone(),
-            usage: Some(windagent_protocol::v3::TokenUsage {
+            usage: Some(windagent_session_api::TokenUsage {
                 input_tokens: SafeU64::saturating(payload.input_tokens.unwrap_or(0)),
                 output_tokens: SafeU64::saturating(payload.output_tokens.unwrap_or(0)),
                 reasoning_tokens: SafeU64::saturating(payload.reasoning_tokens.unwrap_or(0)),
@@ -6011,7 +6041,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
         }),
         StoredEvent::ModelChanged(payload) => Some(SessionUpdate::ModelChanged {
             model_ref: payload.model_ref.clone(),
-            effective: windagent_protocol::v3::ModelEffective::NextCall,
+            effective: windagent_gateway_api::ModelEffective::NextCall,
         }),
         StoredEvent::CompactionStarted(payload) => Some(SessionUpdate::CompactionStarted {
             tokens_before: SafeU64::saturating(payload.tokens_before),
@@ -6365,7 +6395,7 @@ impl Session {
         &self,
         call_id: &CallId,
         model: &ModelRef,
-        protocol: windagent_protocol::v3::Protocol,
+        protocol: windagent_gateway_api::Protocol,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
         self.emit_internal(
@@ -6385,7 +6415,7 @@ impl Session {
         &self,
         call_id: &CallId,
         model: &ModelRef,
-        protocol: windagent_protocol::v3::Protocol,
+        protocol: windagent_gateway_api::Protocol,
         snapshot: &crate::report::ModelCallReport,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
@@ -6448,7 +6478,7 @@ impl Session {
         });
         let update = SessionUpdate::ModelCallFinished {
             call_id: call_id.clone(),
-            usage: usage.map(|usage| windagent_protocol::v3::TokenUsage {
+            usage: usage.map(|usage| windagent_session_api::TokenUsage {
                 input_tokens: SafeU64::saturating(usage.input),
                 output_tokens: SafeU64::saturating(usage.output),
                 reasoning_tokens: SafeU64::saturating(usage.reasoning.unwrap_or(0)),
@@ -6487,7 +6517,7 @@ impl Session {
     ) -> Result<(), SessionError> {
         let protocol = record
             .protocol
-            .unwrap_or(windagent_protocol::v3::Protocol::OpenaiChat);
+            .unwrap_or(windagent_gateway_api::Protocol::OpenaiChat);
         let stop_reason = if record.error.is_some() {
             "error".to_string()
         } else {
@@ -6521,7 +6551,7 @@ impl Session {
             attempts: Vec::new(),
         });
         let usage = (record.input_tokens.is_some() || record.output_tokens.is_some()).then(|| {
-            windagent_protocol::v3::TokenUsage {
+            windagent_session_api::TokenUsage {
                 input_tokens: SafeU64::saturating(record.input_tokens.unwrap_or(0)),
                 output_tokens: SafeU64::saturating(record.output_tokens.unwrap_or(0)),
                 reasoning_tokens: SafeU64::saturating(record.reasoning_tokens.unwrap_or(0)),
@@ -6550,11 +6580,13 @@ mod tests {
     use crate::item::PersistedToolCall;
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
     use tempfile::TempDir;
-    use windagent_protocol::v3::{
-        CheckpointKind, HookOutcome, MemoryAction, MemoryScope, ModelId, PlanExecutePlace,
-        ProviderId, RewindScope, SkillSource, SpecTask, SpecTaskStatus,
+    use windagent_extension_api::{HookOutcome, SkillSource};
+    use windagent_memory_api::{MemoryAction, MemoryScope};
+    use windagent_session_api::{
+        CheckpointKind, PlanExecutePlace, RewindScope, SpecTask, SpecTaskStatus,
     };
     use windagent_store::ProfileRoot;
+    use windagent_types::{ModelId, ProviderId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     fn test_workspace() -> (TempDir, Arc<Workspace>) {
@@ -6600,6 +6632,29 @@ mod tests {
         .await
         .expect("create session");
         (session, sink)
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_turn_that_holds_the_event_log_lets_it_end() {
+        let (dir, workspace) = test_workspace();
+        let log_path = dir.path().join("session.jsonl");
+        let (session, _sink) = create_test_session(workspace, log_path, None).await;
+        let text = "xin chào".to_string();
+        let turn = session
+            .prompt(vec![ContentBlock::Text { text }], None)
+            .await
+            .expect("prompt");
+        let drive = async {
+            let _writing = session.emit_lock.lock().await;
+            tokio::task::yield_now().await;
+            "ended"
+        };
+        tokio::pin!(drive);
+        assert!(futures_util::poll!(&mut drive).is_pending());
+        let ended = session.cancel_driven(&turn, drive, Duration::from_secs(5));
+        assert_eq!(ended.await, Some("ended"));
+        let state = session.turn(&turn).expect("turn").expect("known").state;
+        assert_eq!(state, TurnState::CancelRequested);
     }
 
     #[tokio::test]
@@ -7523,7 +7578,7 @@ mod tests {
     #[tokio::test]
     async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
         let (dir, workspace) = test_workspace();
-        let ws_mem = crate::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
+        let ws_mem = crate::tools::memory::scope_memory_dir(&workspace, MemoryScope::Workspace);
         std::fs::create_dir_all(&ws_mem).expect("mem dir");
         std::fs::write(
             ws_mem.join("MEMORY.md"),

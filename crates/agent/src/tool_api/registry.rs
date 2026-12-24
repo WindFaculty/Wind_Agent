@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use windagent_gateway::ToolSpec;
-use windagent_protocol::v3::SessionMode;
+use windagent_session_api::SessionMode;
 
 use super::contract::{Tool, ToolManifest, ToolProfile};
 

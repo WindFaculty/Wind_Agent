@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use futures_util::future::BoxFuture;
 use lsp_types::Diagnostic;
 use serde_json::Value;
-use windagent_protocol::v3::LspLanguage;
+use windagent_code_api::LspLanguage;
 use windagent_workspace::registry::Workspace;
 
 pub trait LspService: Send + Sync {

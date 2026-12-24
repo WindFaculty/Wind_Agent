@@ -13,10 +13,11 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{ContentRef, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_store::{ObjectStore, Sha256Hex};
+use windagent_types::ContentRef;
 
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 /// Default page size in bytes when `limit` is omitted.
 pub const DEFAULT_LIMIT_BYTES: u64 = 16 * 1024;
@@ -239,7 +240,7 @@ fn render_search(hash: &Sha256Hex, text: &str, term: &str, limit_bytes: u64) -> 
 fn wrap_untrusted(hash: &Sha256Hex, body: &str) -> String {
     // Same escaping as the loop's wrap_untrusted: content must not be able
     // to close its own untrusted block.
-    let escaped = super::escape_untrusted_close(body);
+    let escaped = crate::tool_api::escape_untrusted_close(body);
     format!("<untrusted source=\"artifact\" ref=\"{hash}\">\n{escaped}\n</untrusted>")
 }
 
@@ -385,7 +386,7 @@ mod tests {
 
     #[test]
     fn manifest_schema_and_registry_expose_read_artifact() {
-        use crate::tools::{Tool, ToolRegistry};
+        use crate::tool_api::{Tool, ToolRegistry};
 
         // P3.2 hints print `read_artifact {"ref":"<hash>"}`; the generated
         // schema must name the parameter `ref`, not the Rust field.

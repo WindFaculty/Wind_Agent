@@ -13,13 +13,15 @@ use windagent_agent::external::{
     AgentVersion, ExternalContext, pin_matches, resolve_acp_command_current,
     unpinned_package_spec_error,
 };
-use windagent_protocol::v3::{
-    AcpAgentConfig, ChangeSource, ContentBlock, HostSettings, OrchDispatch, OrchDispatchId,
-    OrchIsolation, OrchOutcome, OrchRun, OrchTask, SessionId, TurnId, TurnState, WorkspaceId,
-    WorktreeState,
-};
+use windagent_extension_api::AcpAgentConfig;
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchOutcome, OrchRun, OrchTask};
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_setting_api::HostSettings;
+use windagent_types::{OrchDispatchId, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::ChangeSetMeta;
 use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::ChangeSource;
 
 use super::{
     ExecutorPhase, PreambleTools, WorkerCleanup, WorkerExecutor, WorkerMerge, WorkerPreambleInput,
@@ -28,9 +30,9 @@ use super::{
     notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, truncate_chars,
     worker_done_draft, worker_preamble,
 };
+use crate::orchestration::Orchestrator;
 use crate::orchestration::{approvals, bridge, limits, mailbox};
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 
 pub(super) struct ExternalWorkerArgs {
     pub dispatch: OrchDispatch,
@@ -79,7 +81,7 @@ fn summarize_text(text: &str) -> String {
 /// Resolves `codex` / `claude_code` / `acp:<name>` to an existing ACP config
 /// (user config > preset > cached registry, via `AcpService`).
 fn resolve_acp_config(
-    state: &HostState,
+    state: &Orchestrator,
     settings: &HostSettings,
     agent: &str,
 ) -> Result<AcpAgentConfig, String> {
@@ -140,7 +142,7 @@ fn external_agent_enabled(settings: &HostSettings, config: &AcpAgentConfig, agen
 /// Launch preflight for an external worker: flag, enabled, config exists,
 /// pinned package, installed command, declaration pin and durable probe gate
 /// (same SEC-G5-106 rule as background schedules).
-async fn worker_gate(state: &Arc<HostState>, agent: &str) -> Result<AcpAgentConfig, String> {
+async fn worker_gate(state: &Arc<Orchestrator>, agent: &str) -> Result<AcpAgentConfig, String> {
     let settings = state.settings_snapshot();
     if !state.orchestration_runtime_enabled() {
         return Err("policy_denied: orchestration is disabled".to_string());
@@ -233,7 +235,7 @@ async fn finish_worker_turn(
 /// merged it successfully but Windows refused to remove the directory while
 /// the agent's cwd was still inside it (registry row `leftover`). A merge
 /// conflict keeps its `leftover` worktree for inspection.
-async fn retry_terminal_worktree_discard(state: &Arc<HostState>, dispatch_id: &OrchDispatchId) {
+async fn retry_terminal_worktree_discard(state: &Arc<Orchestrator>, dispatch_id: &OrchDispatchId) {
     let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(dispatch_id) else {
         return;
@@ -255,7 +257,7 @@ async fn retry_terminal_worktree_discard(state: &Arc<HostState>, dispatch_id: &O
         return;
     };
     if row.state == WorktreeState::Leftover {
-        let _ = crate::scheduler::executor::discard_worktree_by_id(state, &worktree_id).await;
+        let _ = crate::runs::worktrees::discard_worktree_by_id(state, &worktree_id).await;
     }
 }
 
@@ -264,7 +266,7 @@ async fn retry_terminal_worktree_discard(state: &Arc<HostState>, dispatch_id: &O
 /// here, `after_dispatch` drives review/escalation, then the worker finishes.
 #[allow(clippy::too_many_arguments)]
 async fn settle_company_exit(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     dispatch: &OrchDispatch,
@@ -358,15 +360,14 @@ async fn settle_company_exit(
             .map(|(_, text)| text)
             .or_else(|| (!final_text.trim().is_empty()).then(|| final_text.to_string()))
     };
-    crate::scheduler::company_orch::after_dispatch(
-        state,
-        dispatch,
-        task,
-        outcome,
-        Some(executor),
-        text_for_company.as_deref(),
-    )
-    .await;
+    state
+        .company_dispatch_ended(
+            dispatch,
+            outcome,
+            Some(executor),
+            text_for_company.as_deref(),
+        )
+        .await;
     flush_orch_updates(state).await;
     finish_worker(state, executor, cleanup.actor.take(), Some(session_id)).await;
     cleanup.session_id = None;
@@ -376,7 +377,7 @@ async fn settle_company_exit(
 /// Runs one external (ACP) worker from `mark_worker_started` through the
 /// prompt/wake loop and settles it on `done`, exit, stop or timeout.
 pub(super) async fn run_external_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     args: ExternalWorkerArgs,
@@ -409,28 +410,17 @@ pub(super) async fn run_external_worker(
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     let company_profile = match &company_meta {
-        Some(meta) => {
-            let runtime_settings = state.settings_snapshot();
-            let employee_id =
-                windagent_protocol::v3::EmployeeId::new(meta.assignee.clone().unwrap_or_default());
-            Some(crate::scheduler::company_orch::profile::worker_profile_for(
-                store,
-                &runtime_settings,
-                &employee_id,
-                meta.kind,
-                dispatch.worker.model_ref.as_ref(),
-            )?)
-        }
+        Some(meta) => Some(
+            state
+                .company_tasks()?
+                .worker_profile(meta, dispatch.worker.model_ref.as_ref())?,
+        ),
         None => None,
     };
-    let company_context = company_meta.as_ref().and_then(|meta| {
-        let runtime_settings = state.settings_snapshot();
-        crate::scheduler::company_orch::profile::company_context_for_task(
-            state,
-            meta,
-            &runtime_settings,
-        )
-    });
+    let company_context = match &company_meta {
+        Some(meta) => state.company_tasks()?.context(meta),
+        None => None,
+    };
     if let Some(context) = &company_context {
         actor.session.set_company_context(context.clone());
     }
@@ -568,13 +558,7 @@ pub(super) async fn run_external_worker(
     // the initial ACP prompt (there is no WindAgent system prompt for ACP).
     let preamble = match (&company_meta, &company_profile) {
         (Some(meta), Some(profile)) => {
-            let departments = store.list_departments().unwrap_or_default();
-            let task_prompt = crate::scheduler::company_orch::profile::prompt_for_task(
-                meta,
-                &profile.employee,
-                &departments,
-                "",
-            );
+            let task_prompt = state.company_tasks()?.prompt(meta, &profile.employee);
             let context_text = company_context
                 .as_ref()
                 .map(|context| context.text.clone())

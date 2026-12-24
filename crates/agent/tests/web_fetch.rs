@@ -14,7 +14,9 @@ use common::*;
 use serde_json::json;
 use windagent_agent::Session;
 use windagent_agent::tools::{HostResolver, WebFetch};
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, TurnState};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_types::RequestId;
 
 struct TestResolver;
 

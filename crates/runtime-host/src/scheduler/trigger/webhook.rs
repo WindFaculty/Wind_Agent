@@ -20,12 +20,13 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{OrchTrigger, TriggerId, WebhookConfig, WorkspaceId};
+use windagent_schedule_api::{OrchTrigger, WebhookConfig};
+use windagent_types::{TriggerId, WorkspaceId};
 
 use super::hmac;
 use super::run;
 use super::template::{self, RawEvent};
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 use crate::work::triggers;
 
 pub(crate) const WEBHOOK_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -109,13 +110,13 @@ impl WebhookServer {
 
 #[derive(Clone)]
 struct WebhookState {
-    host: Arc<HostState>,
+    host: Arc<Schedules>,
     limiter: Arc<WebhookRateLimiter>,
 }
 
 /// Starts the loopback webhook listener on `bind:port`.
 pub(crate) async fn start_webhook_server(
-    host: Arc<HostState>,
+    host: Arc<Schedules>,
     bind: IpAddr,
     port: u16,
     limiter: Arc<WebhookRateLimiter>,
@@ -207,7 +208,7 @@ async fn webhook_handler(
     let Some(webhook_config) = trigger.webhook.clone() else {
         return error_response(StatusCode::NOT_FOUND, "unknown trigger").into_response();
     };
-    if trigger.kind != windagent_protocol::v3::TriggerKind::Webhook || !trigger.enabled {
+    if trigger.kind != windagent_schedule_api::TriggerKind::Webhook || !trigger.enabled {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "trigger disabled").into_response();
     }
     if !content_type_is_json(&headers) {
@@ -666,7 +667,8 @@ pub(crate) fn parse_webhook_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::{OrchTrigger, SafeU64, TriggerId, TriggerKind, TriggerTemplate};
+    use windagent_schedule_api::{OrchTrigger, TriggerKind, TriggerTemplate};
+    use windagent_types::{SafeU64, TriggerId};
 
     fn sample_trigger() -> OrchTrigger {
         OrchTrigger {

@@ -5,7 +5,9 @@
 pub mod graph;
 mod lsp;
 mod settings;
+mod tool;
 
 pub use graph::*;
 pub use lsp::*;
 pub use settings::*;
+pub use tool::*;

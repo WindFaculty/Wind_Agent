@@ -27,17 +27,16 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::vm_exec::VmExecRequest;
 use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    ModelRef, SafeU64, SessionId, StorageMode, ToolCallId, VmExecState, VmNetworkPreset,
-    VmSettings, WorkspaceId,
-};
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::{SessionActor, WorkspaceActor};
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+use windagent_types::{ModelRef, SafeU64, SessionId, ToolCallId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
+use windagent_vm_api::{VmExecState, VmNetworkPreset, VmSettings};
+use windagent_workspace_api::StorageMode;
 
 const CHILD_ENV: &str = "WINDAGENT_E2E_REATTACH_CHILD";
 const TEST_NAME: &str = "vm_guestd_gan_lai_sau_khi_host_khoi_dong_lai";
@@ -169,7 +168,7 @@ async fn child(base: PathBuf) {
     let boot = vm
         .exec(
             VmExecRequest {
-                turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
+                turn_id: windagent_types::TurnId::from("turn-e2e"),
                 command: "echo boot-ok".to_string(),
                 cwd_host: cwd_host.clone(),
                 timeout: Duration::from_secs(120),
@@ -192,7 +191,7 @@ async fn child(base: PathBuf) {
         let _ = long_vm
             .exec(
                 VmExecRequest {
-                    turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
+                    turn_id: windagent_types::TurnId::from("turn-e2e"),
                     command: LONG_COMMAND.to_string(),
                     cwd_host,
                     timeout: Duration::from_secs(120),

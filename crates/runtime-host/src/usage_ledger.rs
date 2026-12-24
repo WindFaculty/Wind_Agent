@@ -4,11 +4,10 @@
 use std::collections::BTreeMap;
 
 use windagent_gateway::{format_usd, parse_usd_micros};
-use windagent_protocol::v3::{
-    CallId, ErrorCode, ModelId, ModelRef, Protocol, ProviderId, SessionId, TurnId,
-};
+use windagent_gateway_api::Protocol;
 use windagent_store::eventlog::{ModelCallCaller, ModelCallRouting};
 use windagent_store::index::{ModelCallFilter, ModelCallRow};
+use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId, SessionId, TurnId};
 
 use crate::models::Models;
 

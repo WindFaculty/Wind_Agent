@@ -18,30 +18,34 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
+use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
-use windagent_policy::{
-    Action, AgentKind, CanonicalPath, CommandContext, Decision, auto_mode_block, classify,
-    is_secret_path,
+use windagent_orchestration_api::{
+    OrchApprovalDecision, OrchIsolation, OrchMessage, OrchMessageKind, OrchMessageReplyParams,
+    OrchWorker,
 };
+use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
+use windagent_policy_api::PermissionCategory;
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, CompanyTaskId,
-    EmployeeId, ErrorCode, MemoryScope, OrchApprovalDecision, OrchDispatchId, OrchIsolation,
-    OrchMessage, OrchMessageId, OrchMessageKind, OrchMessageReplyParams, OrchRunId, OrchTaskId,
-    OrchWorker, PermissionCategory, RunApprovalDecision, RunId, RunState, SafeU64, ScheduleId,
-    SessionId, WorkspaceId,
+use windagent_run_api::{
+    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
 use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
+use windagent_types::{
+    CompanyTaskId, EmployeeId, ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId,
+    RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
+};
 
 use super::events::flush_orch_updates;
 use super::lifecycle::receipt_payload_hash;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
+use crate::asks::{ApprovalScope, approval_scope, pending_for_action};
 use crate::base::Base;
+use crate::orchestration::Orchestrator;
+use crate::runs::approvals::emit_approvals_changed;
 use crate::safety::{describe, judge_worker_approval};
-use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
-use crate::state::HostState;
 use crate::work::orchestration::{
     APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
     cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
@@ -163,161 +167,6 @@ fn mailbox_store_err(error: mailbox::MailboxError) -> StoreError {
     StoreError::Io(std::io::Error::other(error.to_string()))
 }
 
-// ---------------------------------------------------------------------------
-// Approval scope (DES-ORCH-015)
-// ---------------------------------------------------------------------------
-
-/// What the coordinator may do with one worker permission request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApprovalScope {
-    /// The coordinator may allow (through the toggle and the G7 judge).
-    Coordinator,
-    /// Only a human may allow; coordinator allow answers `policy_denied`.
-    HumanOnly(String),
-    /// No one may allow; policy already denies the action.
-    HardDeny(String),
-}
-
-fn action_outside_workspace(action: &Action) -> bool {
-    match action {
-        Action::ReadFile { facts, .. }
-        | Action::WriteFile { facts, .. }
-        | Action::DeleteFile { facts, .. } => !facts.inside_workspace,
-        Action::RunCommand { cwd, .. } => !cwd.inside_workspace,
-        Action::MemoryWrite {
-            scope: MemoryScope::User,
-        } => true,
-        _ => false,
-    }
-}
-
-fn action_is_secret(action: &Action) -> bool {
-    match action {
-        Action::ReadFile { facts, .. }
-        | Action::WriteFile { facts, .. }
-        | Action::DeleteFile { facts, .. } => facts.is_secret,
-        _ => false,
-    }
-}
-
-fn delete_inside_workspace(action: &Action) -> bool {
-    match action {
-        Action::DeleteFile { facts, .. } => facts.inside_workspace && !facts.is_secret,
-        Action::RunCommand {
-            command_line,
-            shell,
-            cwd,
-            workspace_root,
-            secret_dirs,
-            ..
-        } => {
-            if !cwd.inside_workspace {
-                return false;
-            }
-            // A delete command that also touches an outside path, a secret
-            // file or an unanalysable construct is never coordinator-only.
-            let classification = classify(
-                command_line,
-                *shell,
-                &CommandContext {
-                    workspace_root,
-                    secret_dirs,
-                },
-            );
-            !classification.dynamic
-                && !classification.matches.is_empty()
-                && classification
-                    .matches
-                    .iter()
-                    .all(|item| item.category == PermissionCategory::Delete)
-        }
-        _ => false,
-    }
-}
-
-/// Classifies one worker permission `Ask` (or an auto-mode blocked action).
-/// Coordinator approval is limited to `Delete` inside the workspace,
-/// `BashJobOnly`, `InstallOrDownload`, `BrowserDownload` and `Action::Other`;
-/// everything else is human-only, and `Decision::Deny` is never approvable.
-#[must_use]
-pub fn approval_scope(
-    action: &Action,
-    decision: &Decision,
-    _workspace_root: &Path,
-) -> ApprovalScope {
-    if let Decision::Deny { reason } = decision {
-        return ApprovalScope::HardDeny(reason.clone());
-    }
-    if let Some(rule) = auto_mode_block(action) {
-        return ApprovalScope::HumanOnly(format!("auto mode block: {}", rule.category));
-    }
-    if action_outside_workspace(action) {
-        return ApprovalScope::HumanOnly("outside workspace".to_string());
-    }
-    match action {
-        Action::ExternalToolCall { .. } => {
-            return ApprovalScope::HumanOnly("external tool call".to_string());
-        }
-        Action::SpawnAgent {
-            kind: AgentKind::External(_),
-            ..
-        } => {
-            return ApprovalScope::HumanOnly("external agent".to_string());
-        }
-        Action::ReadFile { path, .. } | Action::DeleteFile { path, .. }
-            if action_is_secret(action) || is_secret_path(path.as_str(), &[]) =>
-        {
-            return ApprovalScope::HumanOnly("secret file".to_string());
-        }
-        _ => {}
-    }
-    match decision {
-        Decision::Ask { category, .. } => match category {
-            PermissionCategory::Delete => {
-                if delete_inside_workspace(action) {
-                    ApprovalScope::Coordinator
-                } else {
-                    ApprovalScope::HumanOnly("outside workspace".to_string())
-                }
-            }
-            PermissionCategory::BashJobOnly
-            | PermissionCategory::InstallOrDownload
-            | PermissionCategory::BrowserDownload => ApprovalScope::Coordinator,
-            PermissionCategory::SecretFile => ApprovalScope::HumanOnly("secret file".to_string()),
-            PermissionCategory::OutsideWorkspace => {
-                ApprovalScope::HumanOnly("outside workspace".to_string())
-            }
-            PermissionCategory::BrowserCredential => {
-                ApprovalScope::HumanOnly("browser credential".to_string())
-            }
-            PermissionCategory::BrowserSubmit => {
-                ApprovalScope::HumanOnly("browser submit".to_string())
-            }
-            PermissionCategory::PrivateNetwork => {
-                ApprovalScope::HumanOnly("private network".to_string())
-            }
-            PermissionCategory::ExternalAgent => {
-                ApprovalScope::HumanOnly("external agent".to_string())
-            }
-            PermissionCategory::GitRemoteOrReset => {
-                ApprovalScope::HumanOnly("git remote or reset".to_string())
-            }
-            PermissionCategory::Budget => ApprovalScope::HumanOnly("budget".to_string()),
-            PermissionCategory::DesktopControl => {
-                ApprovalScope::HumanOnly("desktop control".to_string())
-            }
-        },
-        Decision::Allow => {
-            if matches!(action, Action::Other) {
-                ApprovalScope::Coordinator
-            } else {
-                ApprovalScope::HumanOnly("not coordinator approvable".to_string())
-            }
-        }
-        Decision::Deny { .. } => unreachable!("handled above"),
-    }
-}
-
 fn category_text(category: PermissionCategory) -> String {
     serde_json::to_value(category)
         .ok()
@@ -347,7 +196,7 @@ fn scope_strings(scope: &ApprovalScope) -> Result<(&'static str, Option<String>)
 /// and unconsumed row for the same action turns the retried call into a
 /// one-shot `AutoAllow` without a second audit record.
 pub struct WorkerApprovalGuard {
-    state: Weak<HostState>,
+    state: Weak<Orchestrator>,
     run_id: OrchRunId,
     task_id: OrchTaskId,
     dispatch_id: OrchDispatchId,
@@ -383,7 +232,7 @@ pub(super) fn bash_grant_applies(worker: &OrchWorker) -> bool {
 impl WorkerApprovalGuard {
     #[must_use]
     pub fn new(
-        state: Weak<HostState>,
+        state: Weak<Orchestrator>,
         run_id: OrchRunId,
         task_id: OrchTaskId,
         dispatch_id: OrchDispatchId,
@@ -415,7 +264,7 @@ impl WorkerApprovalGuard {
         state: &crate::sessions::Sessions,
         session: &Session,
         tool: &str,
-        pending: &windagent_protocol::v3::PendingApproval,
+        pending: &windagent_run_api::PendingApproval,
         action_summary: &str,
     ) -> bool {
         let granted = state.work.with_conn(|conn| {
@@ -472,7 +321,7 @@ impl WorkerApprovalGuard {
     #[allow(clippy::too_many_arguments)]
     async fn on_company_decision(
         &self,
-        state: &Arc<HostState>,
+        state: &Arc<Orchestrator>,
         session: &Session,
         action: &Action,
         decision: &Decision,
@@ -847,7 +696,7 @@ fn build_approval_mail_body(
 
 #[allow(clippy::too_many_arguments)]
 async fn ensure_approval(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     session: &Session,
     run_id: &OrchRunId,
     task_id: &OrchTaskId,
@@ -855,7 +704,7 @@ async fn ensure_approval(
     workspace_id: Option<WorkspaceId>,
     action: &Action,
     decision: &Decision,
-    pending: &windagent_protocol::v3::PendingApproval,
+    pending: &windagent_run_api::PendingApproval,
     scope: &ApprovalScope,
     root: &CanonicalPath,
     args: &Value,
@@ -1103,7 +952,7 @@ enum ClaimOutcome {
 /// to the worker + optional receipt), wake + inbox change. The first answerer
 /// wins; later answers get `answer_conflict` without any audit.
 pub(crate) async fn resolve_approval(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     approval_id: &str,
     outcome: ApprovalOutcome,
     approver: &'static str,
@@ -1273,7 +1122,7 @@ fn receipt_replay(
 /// allowed. The answer is receipted on `(run_id, "orch_reply", request_id)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn coordinator_reply(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     original: &OrchMessage,
     decision: OrchApprovalDecision,
     body: &str,
@@ -1417,7 +1266,7 @@ pub(crate) async fn coordinator_reply(
 /// when no orchestration approval matches, so the caller can fall through to
 /// the background-run/company path.
 pub(crate) async fn human_decide(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     params: &ApprovalsDecideParams,
     now: SafeU64,
 ) -> Result<Option<ApprovalsDecideResult>, ApprovalError> {
@@ -1478,7 +1327,7 @@ pub(crate) async fn human_decide(
 /// request_id)`. On `question` / worker-sent approval mail it behaves like the
 /// old free-text reply with `from = "human"` and no session ownership check.
 pub(crate) async fn human_reply_rpc(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     request_id: &str,
     params: OrchMessageReplyParams,
     now: SafeU64,
@@ -1612,7 +1461,7 @@ pub(crate) fn list_pending_for_inbox(
 /// timeout, restart) and emits `approvals/changed` when something changed.
 /// Used by the worker runner and by PH10's wall-clock timeout.
 pub(crate) async fn cancel_pending_for_dispatch(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
     reason: &str,
     now: SafeU64,
@@ -1638,181 +1487,6 @@ pub(crate) async fn cancel_pending_for_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_policy::BrowserTargetFacts;
-    use windagent_policy::PathFacts;
-
-    fn delete_action(path: &str, inside: bool, secret: bool) -> Action {
-        Action::DeleteFile {
-            path: CanonicalPath::new(path),
-            facts: PathFacts {
-                inside_workspace: inside,
-                is_secret: secret,
-                is_protected: false,
-            },
-        }
-    }
-
-    fn run_action(command: &str, inside: bool) -> Action {
-        Action::RunCommand {
-            command_line: command.to_string(),
-            shell: windagent_policy::Shell::Bash,
-            cwd: PathFacts {
-                inside_workspace: inside,
-                is_secret: false,
-                is_protected: false,
-            },
-            workspace_root: CanonicalPath::new("/ws"),
-            secret_dirs: Vec::new(),
-            network: false,
-            checked_read: false,
-        }
-    }
-
-    fn ask(category: PermissionCategory) -> Decision {
-        Decision::Ask {
-            category,
-            reason: "reason".to_string(),
-            details: vec!["x".to_string()],
-        }
-    }
-
-    #[test]
-    fn coordinator_scope_covers_only_the_allow_list() {
-        let root = Path::new("/ws");
-        assert_eq!(
-            approval_scope(
-                &delete_action("a.txt", true, false),
-                &ask(PermissionCategory::Delete),
-                root
-            ),
-            ApprovalScope::Coordinator
-        );
-        assert_eq!(
-            approval_scope(
-                &run_action("bash x.sh", true),
-                &ask(PermissionCategory::BashJobOnly),
-                root
-            ),
-            ApprovalScope::Coordinator
-        );
-        for category in [
-            PermissionCategory::BashJobOnly,
-            PermissionCategory::InstallOrDownload,
-            PermissionCategory::BrowserDownload,
-        ] {
-            assert_eq!(
-                approval_scope(&run_action("echo hi", true), &ask(category), root),
-                ApprovalScope::Coordinator,
-                "{category:?}"
-            );
-        }
-        assert_eq!(
-            approval_scope(
-                &Action::Other,
-                &ask(PermissionCategory::ExternalAgent),
-                root
-            ),
-            ApprovalScope::HumanOnly("external agent".to_string())
-        );
-        assert_eq!(
-            approval_scope(
-                &delete_action("outside.txt", false, false),
-                &ask(PermissionCategory::Delete),
-                root
-            ),
-            ApprovalScope::HumanOnly("outside workspace".to_string())
-        );
-        assert_eq!(
-            approval_scope(
-                &delete_action(".env", true, true),
-                &ask(PermissionCategory::SecretFile),
-                root
-            ),
-            ApprovalScope::HumanOnly("secret file".to_string())
-        );
-        assert_eq!(
-            approval_scope(
-                &delete_action(".env", true, true),
-                &ask(PermissionCategory::Delete),
-                root
-            ),
-            ApprovalScope::HumanOnly("secret file".to_string())
-        );
-        assert_eq!(
-            approval_scope(
-                &run_action("git push", true),
-                &ask(PermissionCategory::GitRemoteOrReset),
-                root
-            ),
-            ApprovalScope::HumanOnly("git remote or reset".to_string())
-        );
-        let mcp = Action::ExternalToolCall {
-            server: "s".into(),
-            tool: "t".into(),
-            schema_hash: "h".into(),
-            read_only_hint: false,
-        };
-        assert_eq!(
-            approval_scope(&mcp, &ask(PermissionCategory::ExternalAgent), root),
-            ApprovalScope::HumanOnly("external tool call".to_string())
-        );
-        let browser = Action::BrowserAction {
-            kind: windagent_policy::BrowserActionKind::Type { submit: false },
-            target: BrowserTargetFacts {
-                origin: "https://example.com".into(),
-                is_password_or_otp: false,
-                ..BrowserTargetFacts::default()
-            },
-        };
-        assert_eq!(
-            approval_scope(&browser, &ask(PermissionCategory::BrowserCredential), root),
-            ApprovalScope::HumanOnly("browser credential".to_string())
-        );
-        let spawn = Action::SpawnAgent {
-            kind: AgentKind::External("codex".into()),
-            first_use_in_session: false,
-        };
-        assert_eq!(
-            approval_scope(&spawn, &ask(PermissionCategory::ExternalAgent), root),
-            ApprovalScope::HumanOnly("external agent".to_string())
-        );
-        // Credential read auto-mode block wins even on Decision::Allow.
-        let credential_read = Action::ReadFile {
-            path: CanonicalPath::new("/home/u/.ssh/id_rsa"),
-            facts: PathFacts {
-                inside_workspace: false,
-                is_secret: false,
-                is_protected: false,
-            },
-        };
-        assert!(matches!(
-            approval_scope(&credential_read, &Decision::Allow, root),
-            ApprovalScope::HumanOnly(reason) if reason.starts_with("auto mode block:")
-        ));
-        assert!(matches!(
-            approval_scope(
-                &delete_action("a.txt", true, false),
-                &Decision::Deny {
-                    reason: "hard".into()
-                },
-                root
-            ),
-            ApprovalScope::HardDeny(_)
-        ));
-        // Auto-mode blocked write to startup even with Allow.
-        let startup = Action::WriteFile {
-            path: CanonicalPath::new("/ws/startup/run.ps1"),
-            facts: PathFacts {
-                inside_workspace: true,
-                is_secret: false,
-                is_protected: false,
-            },
-        };
-        assert!(matches!(
-            approval_scope(&startup, &Decision::Allow, root),
-            ApprovalScope::HumanOnly(reason) if reason.contains("system_config")
-        ));
-    }
 
     #[test]
     fn approval_mail_body_is_bounded_and_contains_decision_contract() {

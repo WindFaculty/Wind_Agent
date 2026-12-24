@@ -31,19 +31,14 @@ pub fn register(router: &mut Router<Bridge>) {
 
 /// One change set as every client sees it; also used for `review.changed`.
 pub(super) async fn load(bridge: &Bridge, change_id: &str, path: Option<&str>) -> Result<Change> {
-    let result: v3::ChangesetGetResult = bridge
-        .v3(
-            "changeset/get",
-            &v3::ChangesetGetParams {
-                changeset_id: v3::ChangeSetId::from(change_id),
-                path: path.map(str::to_owned),
-            },
-        )
-        .await?;
-    Ok(change(result))
+    bridge.state.wait_journals().await;
+    let detail = crate::changeset::ops::get(&bridge.state, &v3::ChangeSetId::from(change_id), path)
+        .await
+        .map_err(error::from_code)?;
+    Ok(change(detail))
 }
 
-fn change(result: v3::ChangesetGetResult) -> Change {
+fn change(result: crate::changeset::ops::ChangeSetDetail) -> Change {
     Change {
         change_id: result.changeset_id.as_str().into(),
         workspace_id: result.workspace_id.as_str().into(),
@@ -126,28 +121,26 @@ async fn list(bridge: &Bridge, params: ChangeListParams) -> Result<ChangeListRes
         .transpose()?;
     let workspace_id = params.workspace_id.as_str();
     let watermark = bridge.hub.watermark::<WorkspaceTopic>(Some(workspace_id));
-    let listed: v3::ChangesetListResult = bridge
-        .v3(
-            "changeset/list",
-            &v3::ChangesetListParams {
-                workspace_id: Some(v3::WorkspaceId::from(workspace_id)),
-                session_id: params
-                    .session_id
-                    .as_ref()
-                    .map(|id| v3::SessionId::from(id.as_str())),
-                turn_id: params
-                    .turn_id
-                    .as_ref()
-                    .map(|id| v3::TurnId::from(id.as_str())),
-                review_state: params.review_state.map(convert::v3_review_state),
-                status: None,
-            },
-        )
-        .await?;
+    bridge.state.wait_journals().await;
+    let query = crate::changeset::ops::ListQuery {
+        workspace_id: Some(v3::WorkspaceId::from(workspace_id)),
+        session_id: params
+            .session_id
+            .as_ref()
+            .map(|id| v3::SessionId::from(id.as_str())),
+        turn_id: params
+            .turn_id
+            .as_ref()
+            .map(|id| v3::TurnId::from(id.as_str())),
+        review_state: params.review_state.map(convert::v3_review_state),
+        status: None,
+    };
+    let listed = crate::changeset::ops::list(&bridge.state, &query)
+        .await
+        .map_err(error::from_code)?;
     // v3 lists newest first, ties broken by id ascending; the cursor is the
     // position after that order.
     let rest: Vec<_> = listed
-        .changesets
         .into_iter()
         .filter(|summary| {
             after.as_ref().is_none_or(|(created, id)| {
@@ -205,18 +198,15 @@ async fn list(bridge: &Bridge, params: ChangeListParams) -> Result<ChangeListRes
 }
 
 async fn diff(bridge: &Bridge, params: ChangeDiffGetParams) -> Result<ChangeDiffGetResult> {
+    bridge.state.wait_journals().await;
     let id = v3::ChangeSetId::from(params.change_id.as_str());
-    let found: v3::ChangesetGetResult = bridge
-        .v3(
-            "changeset/get",
-            &v3::ChangesetGetParams {
-                changeset_id: id.clone(),
-                path: None,
-            },
-        )
-        .await?;
-    let workspace_id = v3::WorkspaceId::from(found.workspace_id.as_str());
-    let actor = crate::rpc::handlers::require_workspace(&bridge.state, &workspace_id)
+    let found = crate::changeset::ops::get(&bridge.state, &id, None)
+        .await
+        .map_err(error::from_code)?;
+    let workspace_id = found.workspace_id;
+    let actor = bridge
+        .state
+        .ensure_workspace(&workspace_id)
         .await
         .map_err(error::from_code)?;
     let stored: StoredChangeSet = actor
@@ -334,24 +324,23 @@ async fn review(bridge: &Bridge, params: ChangeReviewParams) -> Result<ChangeRev
         ReviewAction::Keep => v3::ReviewAction::Keep,
         ReviewAction::Revert => v3::ReviewAction::Revert,
     };
-    let result: v3::ChangesetReviewResult = bridge
-        .v3(
-            "changeset/review",
-            &v3::ChangesetReviewParams {
-                changeset_id: params
-                    .change_id
-                    .as_ref()
-                    .map(|id| v3::ChangeSetId::from(id.as_str())),
-                turn_id: params
-                    .turn_id
-                    .as_ref()
-                    .map(|id| v3::TurnId::from(id.as_str())),
-                scope,
-                targets,
-                action,
-            },
-        )
-        .await?;
+    let input = crate::changeset::ops::ReviewInput {
+        changeset_id: params
+            .change_id
+            .as_ref()
+            .map(|id| v3::ChangeSetId::from(id.as_str())),
+        turn_id: params
+            .turn_id
+            .as_ref()
+            .map(|id| v3::TurnId::from(id.as_str())),
+        scope,
+        targets,
+        action,
+    };
+    bridge.state.wait_journals().await;
+    let result = crate::changeset::ops::review(&bridge.state, input)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
     let mut changes = Vec::with_capacity(result.changesets.len());
     for summary in &result.changesets {

@@ -364,12 +364,12 @@ mod tests {
     }
 
     fn turn(
-        state: windagent_protocol::v3::TurnState,
+        state: windagent_session_api::TurnState,
         stop: &str,
         error: Option<&str>,
     ) -> windagent_agent::TurnOutcome {
         windagent_agent::TurnOutcome {
-            turn_id: windagent_protocol::v3::TurnId::from("turn_1"),
+            turn_id: windagent_types::TurnId::from("turn_1"),
             state,
             stop_reason: stop.to_string(),
             error: error.map(str::to_string),
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn classify_worker_failure_maps_timeout_turn_token_and_budget() {
-        use windagent_protocol::v3::TurnState;
+        use windagent_session_api::TurnState;
         let ok = Ok(turn(TurnState::Completed, "end_turn", None));
         assert_eq!(classify_worker_failure(&ok, false, 10, 100, 30), None);
         assert_eq!(

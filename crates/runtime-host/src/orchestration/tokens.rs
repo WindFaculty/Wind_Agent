@@ -3,7 +3,7 @@
 //!
 //! Each dispatch gets one random bearer token (`wao_` + 64 hex chars). Only
 //! `sha256(token)` is stored in `orch_worker_tokens`; the raw token lives in
-//! memory (`HostState.orchestration_tokens`, zeroized on drop) while the
+//! memory (`Orchestrator.orchestration_tokens`, zeroized on drop) while the
 //! worker is active. Tokens are revoked in the same transaction as every
 //! transition that stops or ends a worker: `revoked_ms` is stamped while the
 //! hash is kept, so the bridge can still recognize the revoked token and
@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64};
 use zeroize::Zeroizing;
 
 use super::lifecycle::LifecycleError;
@@ -39,7 +39,7 @@ impl WorkerToken {
     pub(crate) fn generate() -> Result<Self, LifecycleError> {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|error| LifecycleError {
-            code: Box::new(windagent_protocol::v3::ErrorCode::Internal),
+            code: Box::new(windagent_types::ErrorCode::Internal),
             message: format!("worker token generation failed: {error}"),
         })?;
         let mut raw = String::with_capacity(4 + 64);
@@ -180,7 +180,7 @@ pub(crate) fn revoke_in_store(
     })
 }
 
-/// In-memory raw tokens keyed by dispatch id (`HostState.orchestration_tokens`).
+/// In-memory raw tokens keyed by dispatch id (`Orchestrator.orchestration_tokens`).
 /// Entries are zeroized when removed/replaced/dropped.
 #[derive(Default)]
 pub struct OrchTokens {
@@ -234,7 +234,7 @@ impl OrchTokens {
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{
+    use windagent_orchestration_api::{
         OrchDispatch, OrchDispatchState, OrchIsolation, OrchTask, OrchTaskState, OrchWorker,
         OrchWorkerState,
     };

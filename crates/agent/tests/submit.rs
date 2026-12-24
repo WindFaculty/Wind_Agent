@@ -13,7 +13,7 @@ use windagent_agent::Item;
 use windagent_agent::submit_gate::{submit_nudge_due, submit_required_for};
 use windagent_agent::{SpawnOutcome, SpawnRequest, SubagentService};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
-use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, TurnState};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, TurnState};
 
 fn prompt() -> Vec<ContentBlock> {
     vec![ContentBlock::Text {

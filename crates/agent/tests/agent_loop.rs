@@ -8,7 +8,7 @@ use common::*;
 use serde_json::json;
 use windagent_agent::{Session, SessionError, SessionLoadParams, SessionParams};
 use windagent_gateway::{FinishReason, ModelEvent, Part, Role};
-use windagent_protocol::v3::{ContentBlock, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
 
 fn prompt_text(session: &windagent_agent::Session) -> Vec<ContentBlock> {
     let _ = session;
@@ -60,7 +60,7 @@ async fn one_turn_reads_searches_patches_runs_commands_and_updates_todos() {
     let changesets = fixture.workspace.changesets();
     assert!(
         changesets.iter().any(|stored| stored.changeset.source
-            == windagent_protocol::v3::ChangeSource::Agent
+            == windagent_workspace_api::ChangeSource::Agent
             && stored.changeset.ops.len() == 2),
         "expected one agent ChangeSet with two files, got {changesets:?}"
     );
@@ -492,7 +492,7 @@ async fn rerouted_is_persisted_and_pins_the_new_model_for_the_turn() {
         &update.update,
         SessionUpdate::RoutingDecided { chosen, cause, note, .. }
             if chosen.model_id.as_str() == "mock-2"
-                && *cause == windagent_protocol::v3::RoutingCause::Failover
+                && *cause == windagent_gateway_api::RoutingCause::Failover
                 && note.is_some()
     )));
 
@@ -511,20 +511,20 @@ async fn auto_model_emits_persisted_routing_decided_and_pins_across_tool_steps()
     let fixture = fixture(&[("a.txt", "a\n")]);
     let (session, sink) = new_session(&fixture, "mock-1").await;
     session
-        .set_model(windagent_protocol::v3::ModelRef::auto())
+        .set_model(windagent_types::ModelRef::auto())
         .await
         .expect("set auto model");
 
     let gateway = ScriptedGateway::new();
     gateway.push_auto(Ok(windagent_gateway::AutoResolution {
         chosen: model_ref("auto-picked"),
-        protocol: windagent_protocol::v3::Protocol::OpenaiChat,
-        tier: windagent_protocol::v3::ModelTier::Standard,
+        protocol: windagent_gateway_api::Protocol::OpenaiChat,
+        tier: windagent_gateway_api::ModelTier::Standard,
         task_type: "edit".to_string(),
-        source: windagent_protocol::v3::RoutingSource::DecisionModel,
-        classifier: Some(windagent_protocol::v3::ModelRef {
-            provider_id: windagent_protocol::v3::ProviderId::from("ollama"),
-            model_id: windagent_protocol::v3::ModelId::from("tev1:4b-q4_K_M"),
+        source: windagent_gateway_api::RoutingSource::DecisionModel,
+        classifier: Some(windagent_types::ModelRef {
+            provider_id: windagent_types::ProviderId::from("ollama"),
+            model_id: windagent_types::ModelId::from("tev1:4b-q4_K_M"),
         }),
         confidence: Some("0.92".to_string()),
         latency_ms: 88,
@@ -566,10 +566,10 @@ async fn auto_model_emits_persisted_routing_decided_and_pins_across_tool_steps()
                 &update.update,
                 SessionUpdate::RoutingDecided {
                     chosen,
-                    cause: windagent_protocol::v3::RoutingCause::Auto,
-                    tier: Some(windagent_protocol::v3::ModelTier::Standard),
+                    cause: windagent_gateway_api::RoutingCause::Auto,
+                    tier: Some(windagent_gateway_api::ModelTier::Standard),
                     task_type: Some(task),
-                    source: windagent_protocol::v3::RoutingSource::DecisionModel,
+                    source: windagent_gateway_api::RoutingSource::DecisionModel,
                     ..
                 } if chosen.model_id.as_str() == "auto-picked" && task == "edit"
             )
@@ -642,21 +642,19 @@ impl windagent_agent::BackgroundGuard for BudgetParkGuard {
 
     fn on_budget_exhausted<'a>(
         &'a self,
-        budget: Option<&'a windagent_protocol::v3::Budget>,
+        budget: Option<&'a windagent_gateway_api::Budget>,
         reason: &'a str,
     ) -> futures_util::future::BoxFuture<'a, windagent_agent::BackgroundVerdict> {
         Box::pin(async move {
             let Some(budget) = budget else {
                 return windagent_agent::BackgroundVerdict::Allow;
             };
-            windagent_agent::BackgroundVerdict::NeedsApproval(
-                windagent_protocol::v3::PendingApproval {
-                    category: windagent_protocol::v3::PermissionCategory::Budget,
-                    reason: reason.to_string(),
-                    details: budget.id.clone(),
-                    action_key: self.key.clone(),
-                },
-            )
+            windagent_agent::BackgroundVerdict::NeedsApproval(windagent_run_api::PendingApproval {
+                category: windagent_policy_api::PermissionCategory::Budget,
+                reason: reason.to_string(),
+                details: budget.id.clone(),
+                action_key: self.key.clone(),
+            })
         })
     }
 }
@@ -673,12 +671,12 @@ async fn background_budget_denial_records_budget_pending_approval() {
         token_limit: 0,
         usage: Arc::default(),
     });
-    let budget = windagent_protocol::v3::Budget {
+    let budget = windagent_gateway_api::Budget {
         id: "eng".to_string(),
-        scope: windagent_protocol::v3::BudgetScope::Department,
+        scope: windagent_gateway_api::BudgetScope::Department,
         provider_id: None,
         scope_id: Some("eng".to_string()),
-        period: windagent_protocol::v3::BudgetPeriod::Day,
+        period: windagent_gateway_api::BudgetPeriod::Day,
         limit_usd: "50".to_string(),
     };
     let gateway = ScriptedGateway::new();
@@ -702,7 +700,7 @@ async fn background_budget_denial_records_budget_pending_approval() {
         .expect("budget pending recorded");
     assert_eq!(
         pending.category,
-        windagent_protocol::v3::PermissionCategory::Budget
+        windagent_policy_api::PermissionCategory::Budget
     );
     assert_eq!(pending.action_key, "stable-budget-key");
 }
@@ -773,7 +771,7 @@ async fn prompt_is_rejected_while_another_turn_runs() {
     let error = SessionError::Busy(first.clone());
     assert_eq!(
         error.code(),
-        windagent_protocol::v3::ErrorCode::WorkspaceBusy {
+        windagent_types::ErrorCode::WorkspaceBusy {
             turn_id: first.clone()
         }
     );
@@ -893,7 +891,7 @@ impl ProbeTool {
                 name: "probe".to_string(),
                 description: "Probe test tool".to_string(),
                 parameters: json!({"type": "object", "additionalProperties": false}),
-                kind: windagent_protocol::v3::ToolKind::Other,
+                kind: windagent_session_api::ToolKind::Other,
                 default_policy: windagent_agent::DefaultPolicy::Auto,
             },
             executed: Arc::new(AtomicBool::new(false)),
@@ -1317,7 +1315,7 @@ impl CountingTool {
                     "properties": {},
                     "additionalProperties": false
                 }),
-                kind: windagent_protocol::v3::ToolKind::Read,
+                kind: windagent_session_api::ToolKind::Read,
                 default_policy: windagent_agent::DefaultPolicy::Auto,
             },
             calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -1824,7 +1822,7 @@ async fn candidate_select_runs_matrix_in_fake_vm_and_restores_branch() {
         context_window: Some(128_000),
         max_steps: None,
         summary_model: None,
-        mode: Some(windagent_protocol::v3::SessionMode::Autonomous),
+        mode: Some(windagent_session_api::SessionMode::Autonomous),
         context: None,
     })
     .await

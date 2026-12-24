@@ -2,8 +2,8 @@
 //! `Feature{supported, limitation}` của cua). Hàm thuần để test mọi nhánh;
 //! UI hiện lý do tiếng Việt thay vì lỗi chung.
 
-use windagent_protocol::v3::{VmFeature, VmFeatureName};
 use windagent_vm::{VmNetworkPreset, VmState};
+use windagent_vm_api::{VmFeature, VmFeatureName};
 
 use crate::vm::gui::GuiSessionState;
 

@@ -20,7 +20,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{ContentBlock, ContentRef, TurnId};
+use windagent_session_api::ContentBlock;
+use windagent_types::{ContentRef, TurnId};
 
 use crate::item::Item;
 use crate::review_marker::{ReviewMarker, ReviewVerdict};
@@ -1257,7 +1258,7 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::{ItemId, ToolCallId};
+    use windagent_types::{ItemId, ToolCallId};
 
     #[test]
     fn parses_exit_code_from_wrapped_host_and_vm_results() {
@@ -1503,7 +1504,7 @@ mod tests {
             Item::UserMessage {
                 item_id: ItemId::new(format!("item-{seq}")),
                 turn_id: turn(),
-                content: vec![windagent_protocol::v3::ContentBlock::Text {
+                content: vec![windagent_session_api::ContentBlock::Text {
                     text: text.to_string(),
                 }],
                 system: false,

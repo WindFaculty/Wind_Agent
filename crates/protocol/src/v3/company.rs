@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
 pub use windagent_company_api::{
-    AutonomyLevel, CompanySummary, CompanyTask, ConnectorAccount, Department, EmployeeDocKind,
-    EmployeeHarness, EmployeeProfile, EvalCase, EvalExpectation, EvalResult, EvalRun, EvalSuite,
-    Goal, GoalState, ModelPolicy, Project, ProjectState, ReviewVerdict, ReviewedCriterion,
-    TaskCheckout, TaskKind, TaskReview, TaskState, TeamInfo,
+    AutonomyLevel, CompanyStartParams, CompanySummary, CompanyTask, ConnectorAccount, Department,
+    EmployeeDocKind, EmployeeHarness, EmployeeProfile, EvalCase, EvalExpectation, EvalResult,
+    EvalRun, EvalSuite, Goal, GoalState, ModelPolicy, Project, ProjectState, ReviewVerdict,
+    ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState, TeamInfo,
 };
 
 pub const COMPANY_START: &str = "company/start";
@@ -36,13 +36,6 @@ pub const COMPANY_EMPLOYEE_DOC_UPDATE: &str = "company/employee/doc/update";
 pub const COMPANY_ORCHESTRATION_CORE_ROLLBACK: &str = "company/orchestration_core.rollback";
 
 pub use windagent_types::{CompanyTaskId, DepartmentId, EmployeeId, GoalId, ProjectId};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CompanyStartParams {
-    pub goal_title: String,
-    pub goal_statement: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

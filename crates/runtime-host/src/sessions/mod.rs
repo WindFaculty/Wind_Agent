@@ -4,7 +4,11 @@
 //! The modules above (sub-agents, orchestration, virtual machines, memory) reach
 //! a session through [`SessionHooks`]; nothing here names them.
 
+pub(crate) mod checkpoint_ops;
+pub(crate) mod hooks_ops;
+pub(crate) mod mcp_ops;
 mod session;
+pub(crate) mod skills_ops;
 mod workspace;
 
 use std::{
@@ -18,8 +22,10 @@ use std::{
 use futures_util::future::BoxFuture;
 use windagent_agent::Session;
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{ErrorCode, HostSettings, SessionId, StorageMode, WorkspaceId};
+use windagent_setting_api::HostSettings;
+use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::{Workspace, WorkspaceRegistry};
+use windagent_workspace_api::StorageMode;
 
 use crate::{
     base::settings::{WorkspaceRecord, save_workspace_records},
@@ -51,6 +57,10 @@ pub(crate) trait SessionHooks: Send + Sync {
     /// The user changed the settings of one session.
     fn session_configured(&self);
     fn session_closing(&self, id: &SessionId);
+    /// A prompt is about to be added to the session.
+    fn turn_starting(&self, id: &SessionId);
+    /// Runs a turn that was already recorded, and what follows its end.
+    fn run_turn(&self, actor: &Arc<SessionActor>, turn_id: &TurnId);
 }
 
 pub struct Sessions {
@@ -83,7 +93,13 @@ impl Sessions {
         &self.models
     }
 
-    fn hooks(&self) -> Option<Arc<dyn SessionHooks>> {
+    pub(crate) fn run_turn(&self, actor: &Arc<SessionActor>, turn_id: &TurnId) {
+        if let Some(hooks) = self.hooks() {
+            hooks.run_turn(actor, turn_id);
+        }
+    }
+
+    pub(crate) fn hooks(&self) -> Option<Arc<dyn SessionHooks>> {
         self.hooks.get().cloned()
     }
 

@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use windagent_agent_api::guest::decode_base64;
+use windagent_assistant_api::DEFAULT_ASSISTANT_STT_MODEL;
 use windagent_gateway::providers::Provider;
-use windagent_protocol::v3::guest_runtime::decode_base64;
-use windagent_protocol::v3::{AuthKind, DEFAULT_ASSISTANT_STT_MODEL, Protocol, ProviderId};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_types::ProviderId;
 
 use crate::models::Models;
 

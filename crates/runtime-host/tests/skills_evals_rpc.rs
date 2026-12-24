@@ -15,9 +15,10 @@ use common::{
 };
 use serde_json::{Value, json};
 use windagent_agent::skills::render_skill_markdown;
-use windagent_protocol::v3::{EmployeeId, EvalRun, ModelRef, RunState, SafeU64};
+use windagent_company_api::EvalRun;
 use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
+use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64};
 
 fn spawn_host(profile: &ProfileFixture) -> HostProcess {
     let mut host = HostProcess::spawn(profile);

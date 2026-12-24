@@ -12,15 +12,22 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use serde::Deserialize;
 use windagent_agent::company_review::{ReviewOutcome as ReviewSubmissionOutcome, SubmittedReview};
-use windagent_protocol::v3::{
-    ApprovalEntry, AutonomyLevel, Budget, BudgetPeriod, BudgetScope, BudgetStatus, ChangeSetId,
-    CompanySettings, CompanyStartParams, CompanySummary, CompanyTask, CompanyTaskId,
-    ConnectorAccount, Department, DepartmentId, EmployeeHarness, EmployeeId, EmployeeProfile, Goal,
-    GoalId, GoalState, HostSettings, ModelPolicy, ModelRef, PermissionCategory, Project, ProjectId,
-    ProjectState, ReviewVerdict, ReviewedCriterion, RunId, RunIsolation, RunState, SafeU64,
-    Schedule, ScheduleId, ScheduleTrigger, SessionExecution, SessionMode, SessionReuse, TaskKind,
-    TaskReview, TaskState, WorkspaceId,
+use windagent_company_api::{
+    AutonomyLevel, CompanySettings, CompanyStartParams, CompanySummary, CompanyTask,
+    ConnectorAccount, Department, EmployeeHarness, EmployeeProfile, Goal, GoalState, ModelPolicy,
+    Project, ProjectState, ReviewVerdict, ReviewedCriterion, TaskKind, TaskReview, TaskState,
 };
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope, BudgetStatus};
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::{ApprovalEntry, RunIsolation};
+use windagent_schedule_api::{Schedule, ScheduleTrigger, SessionReuse};
+use windagent_session_api::SessionMode;
+use windagent_setting_api::HostSettings;
+use windagent_types::{
+    ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelRef, ProjectId, RunId,
+    RunState, SafeU64, ScheduleId, WorkspaceId,
+};
+use windagent_vm_api::SessionExecution;
 
 use super::{Scheduler, SchedulerError};
 use crate::work::WorkStore;
@@ -2169,9 +2176,9 @@ impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSou
 mod tests {
     use super::*;
     use crate::work::runs::RunRow;
-    use windagent_protocol::v3::{
-        BudgetPeriod, McpServerConfig, McpTransport, ModelId, ProviderId,
-    };
+    use windagent_extension_api::{McpServerConfig, McpTransport};
+    use windagent_gateway_api::BudgetPeriod;
+    use windagent_types::{ModelId, ProviderId};
 
     fn budget(scope: BudgetScope) -> Budget {
         Budget {
@@ -3209,7 +3216,7 @@ mod tests {
             limit_usd: "5".to_string(),
             spent_usd: "0".to_string(),
             reserved_usd: "0".to_string(),
-            state: windagent_protocol::v3::BudgetState::Ok,
+            state: windagent_gateway_api::BudgetState::Ok,
         }];
         let summary = scheduler.company_summary(budgets.clone()).unwrap();
         assert_eq!(summary.tasks_by_state.get("ready"), Some(&SafeU64::new(1)));

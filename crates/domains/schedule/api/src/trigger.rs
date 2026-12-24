@@ -235,3 +235,59 @@ pub struct OrchTriggerState {
     #[serde(default)]
     pub auth_required: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchTriggerListResult {
+    pub triggers: Vec<OrchTrigger>,
+    pub states: Vec<OrchTriggerState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchTriggerUpsertParams {
+    pub trigger: OrchTriggerInput,
+    /// Write-only webhook secret (16..=256 printable ASCII); stored in the
+    /// credential store, never persisted in SQLite/settings or returned.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub webhook_secret: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchTriggerUpsertResult {
+    pub trigger: OrchTrigger,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub state: Option<OrchTriggerState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchTriggerRemoveResult {
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OrchTriggerPollResult {
+    /// `polled`, `not_modified`, `disabled`, or `error`.
+    pub status: String,
+    #[serde(default)]
+    pub events: u32,
+    #[serde(default)]
+    pub runs_created: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error: Option<String>,
+}

@@ -3,9 +3,8 @@
 use super::company::{write_connector, write_department, write_employee};
 use super::schedules::{ScheduleRow, write_schedule};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::v3::{
-    ConnectorAccount, Department, EmployeeId, EmployeeProfile, ScheduleId,
-};
+use windagent_company_api::{ConnectorAccount, Department, EmployeeProfile};
+use windagent_types::{EmployeeId, ScheduleId};
 
 use super::*;
 

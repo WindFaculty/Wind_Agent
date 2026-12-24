@@ -10,11 +10,13 @@ use common::v4::Client;
 use common::{MockProvider, MockStep, ProfileFixture};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::{
-    LookAroundSettings, ModelRef, OrchestrationSettings, SafeU64, SessionExecution, TriggerSettings,
-};
+use windagent_memory_api::LookAroundSettings;
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_schedule_api::TriggerSettings;
+use windagent_setting_api::OrchestrationSettings;
 use windagent_testkit::wait_until_or_panic;
+use windagent_types::{ModelRef, SafeU64};
+use windagent_vm_api::SessionExecution;
 
 fn profile_with_mock(port: u16) -> ProfileFixture {
     profile_with_mock_and_webhook(port, 0)

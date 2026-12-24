@@ -7,11 +7,13 @@ use std::sync::Arc;
 use common::*;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
+use windagent_agent::tool_api::{Tool, ToolContext, ToolOutcome, ToolRegistry};
 use windagent_agent::tools::solution_check::RunCommandWithCheck;
-use windagent_agent::tools::{Tool, ToolContext, ToolOutcome, ToolRegistry};
 use windagent_agent::{Item, Session};
 use windagent_policy::Action;
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::ContentBlock;
+use windagent_types::{RequestId, ToolCallId, TurnId};
 
 const GOOD: &str = "read a b\necho $((a+b))\n";
 const BAD: &str = "read a b\nif [ $a -gt 5 ]; then echo 0; else echo $((a+b)); fi\n";
@@ -751,7 +753,7 @@ async fn repeated_echoes_get_a_note_in_a_real_turn() {
 #[tokio::test]
 async fn check_command_grants_nothing_beyond_its_sub_commands() {
     use windagent_policy::{Decision, evaluate};
-    use windagent_protocol::v3::PermissionCategory;
+    use windagent_policy_api::PermissionCategory;
     let fixture = fixture(&[("s.py", "print(1)\n"), ("g.py", "print(1)\n")]);
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     let rules = session.rules().expect("rules");

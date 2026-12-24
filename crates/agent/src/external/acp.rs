@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use windagent_platform::job::{Job, JobLimits};
-use windagent_protocol::v3::{PermissionCategory, SessionMode, ToolCallId, ToolKind, TurnId};
+use windagent_policy_api::PermissionCategory;
+use windagent_session_api::{SessionMode, ToolKind};
+use windagent_types::{ToolCallId, TurnId};
 
 use super::{
     ACP_PROTOCOL_VERSION, AcpActivity, AcpAgentConfig, AcpProbeOutcome, EXTERNAL_TIMEOUT,
@@ -214,7 +216,7 @@ fn acp_path_protected(workspace: &Workspace, path: &str) -> bool {
 }
 
 fn bounded_redacted(value: &str) -> String {
-    let (redacted, _) = windagent_protocol::redaction::redact_secrets(value);
+    let (redacted, _) = windagent_redaction::redact_secrets(value);
     let (cut, _) = crate::tool_api::truncate_bytes(&redacted, 1024);
     cut
 }
@@ -675,7 +677,7 @@ impl AcpSession {
         if trimmed.is_empty() {
             return error;
         }
-        let (redacted, _) = windagent_protocol::redaction::redact_secrets(trimmed);
+        let (redacted, _) = windagent_redaction::redact_secrets(trimmed);
         let (cut, _) = crate::tool_api::truncate_bytes(&redacted, 2048);
         format!("{error}\n[stderr]\n{cut}")
     }
@@ -1475,7 +1477,7 @@ impl Client {
         let resolved = windagent_workspace::paths::resolve(&ctx.workspace, path, None)
             .map_err(|error| error.to_string())?;
         let draft = ChangeSetDraft::new(Arc::clone(&ctx.workspace)).meta(ChangeSetMeta {
-            source: windagent_protocol::v3::ChangeSource::ExternalAgent,
+            source: windagent_workspace_api::ChangeSource::ExternalAgent,
             session_id: Some(ctx.session.id().clone()),
             turn_id: Some(ctx.turn_id.clone()),
             tool_call_id: None,

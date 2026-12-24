@@ -1,7 +1,7 @@
 //! How a worker report reads to the owner: the words after the task title in
 //! the coordinator's conversation and in the user notification.
 
-use windagent_protocol::v3::{
+use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchMessageKind, OrchOutcome, OrchWorkerState,
 };
 

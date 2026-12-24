@@ -34,14 +34,11 @@ use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
+use windagent_agent_api::guest::HUMAN_CONTROLS_REASON;
 use windagent_gateway::{CatalogModel, Provider};
+use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_guestd_proto::Stream;
 use windagent_protocol::Profile;
-use windagent_protocol::v3::guest_runtime::HUMAN_CONTROLS_REASON;
-use windagent_protocol::v3::{
-    AgentVmSettings, AuthKind, ModelId, ModelRef, Protocol, ProviderId, SafeU64, StorageMode,
-    TurnId, TurnState, VmNetworkPreset, VmSettings, WorkspaceId,
-};
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::vm::agent::AgentVmService;
@@ -51,8 +48,12 @@ use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+use windagent_session_api::TurnState;
 use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
+use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
+use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-gui";
 const MOCK_MODEL_ID: &str = "mock-g7-p9a";
@@ -407,8 +408,8 @@ async fn wait_tool_call_status(
                     && update.tool_call_id.as_str() == tool_call_id
                     && matches!(
                         update.status,
-                        windagent_protocol::v3::ToolStatus::Completed
-                            | windagent_protocol::v3::ToolStatus::Failed
+                        windagent_session_api::ToolStatus::Completed
+                            | windagent_session_api::ToolStatus::Failed
                     )
                 {
                     return Some((

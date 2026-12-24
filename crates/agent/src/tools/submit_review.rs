@@ -5,10 +5,11 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{ReviewVerdict, ReviewedCriterion, SessionMode, ToolKind};
+use windagent_company_api::{ReviewVerdict, ReviewedCriterion};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::company_review::SubmittedReview;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -109,16 +110,15 @@ mod tests {
 
     use serde_json::json;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{
-        ModelId, ModelRef, ProviderId, ReviewVerdict, ToolCallId, TurnId,
-    };
+    use windagent_company_api::ReviewVerdict;
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
     use crate::company_review::{CompanyReviewService, ReviewOutcome, SubmittedReview};
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolContext;
+    use crate::tool_api::ToolContext;
 
     struct FakeReviewService {
         captured: Arc<Mutex<Option<SubmittedReview>>>,

@@ -8,11 +8,12 @@ use std::sync::Arc;
 use common::*;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::tools::ToolRegistry;
+use windagent_agent::tool_api::ToolRegistry;
 use windagent_agent::tools::desktop::{DesktopCall, DesktopService};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_policy::Action;
-use windagent_protocol::v3::{ContentBlock, SessionId};
+use windagent_session_api::ContentBlock;
+use windagent_types::SessionId;
 
 /// Chỉ để đăng ký `desktop_*`; không test nào gọi tới máy.
 struct NoDesktop;

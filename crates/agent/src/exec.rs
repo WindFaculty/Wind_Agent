@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
 use windagent_platform::sandbox::{self, SandboxGrant};
-use windagent_protocol::v3::{ContentRef, SandboxMode};
+use windagent_policy_api::SandboxMode;
+use windagent_types::ContentRef;
 
 pub use windagent_policy::Shell;
 
@@ -421,25 +422,7 @@ fn direct_spec(spec: &RunSpec, program: &Path, args: &[String]) -> Result<Comman
         .args(args.iter().map(String::as_str)))
 }
 
-pub fn is_scrubbed_variable(name: &OsStr) -> bool {
-    let name = name.to_string_lossy().to_ascii_uppercase();
-    name.starts_with("WINDAGENT")
-        || name.ends_with("_API_KEY")
-        || name.starts_with("OPENROUTER")
-        || name.starts_with("NVIDIA_API")
-        || name.starts_with("ANTHROPIC")
-        || name.starts_with("OPENAI")
-        || name.ends_with("_TOKEN")
-        || name.contains("_SECRET")
-        || name.contains("PASSWORD")
-        || name.ends_with("_PAT")
-        || name == "DATABASE_URL"
-        || name.starts_with("AWS_")
-        || name.starts_with("AZURE_")
-        || name.starts_with("GH_")
-        || name.starts_with("GITHUB_")
-        || name == "NPM_TOKEN"
-}
+pub use windagent_platform::supervisor::is_scrubbed_variable;
 
 /// Variables non-interactive Bash reads before running the command: `BASH_ENV`
 /// is sourced and `BASH_FUNC_*` imports functions. Only `run_command` removes

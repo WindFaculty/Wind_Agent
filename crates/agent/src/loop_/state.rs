@@ -3,7 +3,8 @@
 use std::sync::atomic::Ordering;
 
 use windagent_gateway::{Message, ModelRequest};
-use windagent_protocol::v3::{ModelRef, Protocol};
+use windagent_gateway_api::Protocol;
+use windagent_types::ModelRef;
 
 use crate::context::Thresholds;
 use crate::error::SessionError;
@@ -75,7 +76,7 @@ impl TurnState {
         session.safety_blocks.store(0, Ordering::SeqCst);
         let autonomous = matches!(
             session.mode(),
-            Ok(windagent_protocol::v3::SessionMode::Autonomous)
+            Ok(windagent_session_api::SessionMode::Autonomous)
         );
         let no_progress_policy = session.context_policy().unwrap_or_default();
         let no_progress = no_progress_policy

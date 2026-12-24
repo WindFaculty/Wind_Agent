@@ -9,28 +9,29 @@ use futures_util::StreamExt;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use windagent_assistant_api::{
+    AssistantCaptureMode, AssistantMode, AssistantPlannerState, AssistantTaskStatus,
+    AssistantUpdate,
+};
 use windagent_desktop_control as dc;
 use windagent_desktop_control::{CaptureTarget, CapturedFrame, InputEvent, WindowInfo};
 use windagent_gateway::{
     AutoResolveInput, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice,
 };
 use windagent_platform::screen_capture::RawRgbImage;
-use windagent_protocol::v3::{
-    AssistantCaptureMode, AssistantMode, AssistantPlannerState, AssistantTaskStatus,
-    AssistantUpdate, CallId, ModelId, ModelRef, ProviderId, SafeU64,
-};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 use crate::base::Base;
 use crate::models::Models;
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 
 use super::AssistantService;
-use super::commands::{Command, MAX_COMMANDS_PER_TURN};
-use super::decide::{DecisionEngine, DecisionImages};
 use super::executor::{self, ExecContext, HeldState};
-use super::gate::{self, GateContext, Verdict};
 use super::instant;
 use super::prompt::{self, ContextInput};
+use crate::desktop::commands::{Command, MAX_COMMANDS_PER_TURN};
+use crate::desktop::decide::{DecisionEngine, DecisionImages};
+use crate::desktop::gate::{self, GateContext, Verdict};
 
 const MAX_TURNS: u32 = 8;
 const PLANNER_MODEL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -160,7 +161,7 @@ async fn emit_command_activity(
     state: &Base,
     call_id: &str,
     line: &str,
-    status: windagent_protocol::v3::AssistantToolStatus,
+    status: windagent_assistant_api::AssistantToolStatus,
     summary: String,
 ) {
     emit_update(
@@ -450,7 +451,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Failed,
+                windagent_assistant_api::AssistantToolStatus::Failed,
                 message,
             )
             .await;
@@ -481,7 +482,7 @@ async fn process_batch(
                     state,
                     &call_id,
                     raw,
-                    windagent_protocol::v3::AssistantToolStatus::Failed,
+                    windagent_assistant_api::AssistantToolStatus::Failed,
                     message.clone(),
                 )
                 .await;
@@ -504,7 +505,7 @@ async fn process_batch(
                                 state,
                                 &call_id,
                                 raw,
-                                windagent_protocol::v3::AssistantToolStatus::Failed,
+                                windagent_assistant_api::AssistantToolStatus::Failed,
                                 format!("Bị từ chối: {reason}"),
                             )
                             .await;
@@ -529,7 +530,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Completed,
+                windagent_assistant_api::AssistantToolStatus::Completed,
                 summary,
             )
             .await;
@@ -540,7 +541,7 @@ async fn process_batch(
             state,
             &call_id,
             raw,
-            windagent_protocol::v3::AssistantToolStatus::Running,
+            windagent_assistant_api::AssistantToolStatus::Running,
             format!("Đang thực thi: {raw}"),
         )
         .await;
@@ -563,7 +564,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Completed,
+                windagent_assistant_api::AssistantToolStatus::Completed,
                 result.summary.clone(),
             )
             .await;
@@ -618,7 +619,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Failed,
+                windagent_assistant_api::AssistantToolStatus::Failed,
                 result.feedback.clone(),
             )
             .await;
@@ -714,7 +715,7 @@ async fn run_inner(
             ) {
                 let pairs: Vec<(String, Command)> = commands
                     .into_iter()
-                    .map(|command| (super::commands::render_line(&command), command))
+                    .map(|command| (crate::desktop::commands::render_line(&command), command))
                     .collect();
                 state.log.log(
                     "assistant_instant_match",
@@ -823,7 +824,7 @@ async fn run_inner(
         );
 
         // 5. Parse reply lines.
-        let parsed = super::commands::parse_reply(&reply);
+        let parsed = crate::desktop::commands::parse_reply(&reply);
         let mut valid: Vec<(String, Command)> = Vec::new();
         for entry in parsed {
             match entry.result {
@@ -923,7 +924,7 @@ async fn run_inner(
 
 pub(super) async fn run_planner(
     service: Arc<AssistantService>,
-    state: Arc<HostState>,
+    state: Arc<Orchestrator>,
     task_id: u64,
     task_text: String,
     cancel: CancellationToken,

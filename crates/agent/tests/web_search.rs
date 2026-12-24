@@ -16,16 +16,17 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::Item;
 use windagent_agent::prompt::SYSTEM_PROMPT;
 use windagent_agent::tools::{BrowserManagerSearchBackend, WebSearch};
+use windagent_agent_api::WebSearchSettings;
 use windagent_browser::{BrowserManager, LaunchOptions};
 use windagent_gateway::MemoryCredentials;
 use windagent_gateway::search::{
     BrowserSearchBackend, BrowserSearchError, SearchClientConfig, SearchEntry, SearchRequest,
     UNTRUSTED_HEADER,
 };
-use windagent_protocol::v3::{
-    ContentBlock, ProviderId, SafeU64, SearchBackend, SessionUpdate, ToolKind, ToolStatus,
-    TurnState, WebSearchSettings,
+use windagent_session_api::{
+    ContentBlock, SearchBackend, SessionUpdate, ToolKind, ToolStatus, TurnState,
 };
+use windagent_types::{ProviderId, SafeU64};
 
 #[derive(Clone)]
 struct MockSearchState {

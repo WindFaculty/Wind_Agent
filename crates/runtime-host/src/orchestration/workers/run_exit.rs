@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{ChangeSource, OrchIsolation, OrchOutcome, TurnState};
+use windagent_orchestration_api::{OrchIsolation, OrchOutcome};
+use windagent_session_api::TurnState;
 use windagent_workspace::ChangeSetMeta;
+use windagent_workspace_api::ChangeSource;
 
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 
 use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{
@@ -21,7 +23,7 @@ use crate::orchestration::limits;
 /// Bước `ExitCompany`: task công ty kết thúc theo turn cuối, không gộp
 /// worktree ở đây (review gate của công ty lo phần gộp).
 pub(super) async fn exit_company(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,
@@ -124,15 +126,14 @@ pub(super) async fn exit_company(
         .ok()
         .flatten()
         .map(|(_, text)| text);
-    crate::scheduler::company_orch::after_dispatch(
-        state,
-        &dispatch,
-        &task,
-        dispatch_outcome,
-        Some(executor),
-        final_text.as_deref(),
-    )
-    .await;
+    state
+        .company_dispatch_ended(
+            &dispatch,
+            dispatch_outcome,
+            Some(executor),
+            final_text.as_deref(),
+        )
+        .await;
     flush_orch_updates(state).await;
     let cleanup_actor = cleanup.actor.take();
     cleanup.session_id = None;
@@ -144,7 +145,7 @@ pub(super) async fn exit_company(
 /// Bước `ExitLegacy`: exit không `orch_done` — gộp worktree nếu có, fail
 /// dispatch kèm `worker_done` hệ thống trong một giao dịch receipt.
 pub(super) async fn exit_legacy(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
     run: &mut WorkerRun,

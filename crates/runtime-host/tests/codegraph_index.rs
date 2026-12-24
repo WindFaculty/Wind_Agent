@@ -12,16 +12,28 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use windagent_code_api::{GraphLanguage, GraphState};
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
-use windagent_protocol::v3::{GraphLanguage, GraphState};
 use windagent_runtime_host::codegraph::{Change, Limits, Pipeline, View, WorkspaceIndex};
 use windagent_store::paths::ProfileRoot;
 use windagent_workspace::{ChangeSetDraft, Edit, Workspace, WorkspaceRegistry, read_text, resolve};
 
 const SETTLE: Duration = Duration::from_secs(5);
+
+fn open_index(
+    workspace: Arc<Workspace>,
+    cache: PathBuf,
+    pipeline: Pipeline,
+    limits: Limits,
+    changes: tokio::sync::mpsc::UnboundedSender<Change>,
+) -> Arc<WorkspaceIndex> {
+    windagent_runtime_host::ports::code::workspace_index(
+        workspace, cache, pipeline, limits, changes,
+    )
+}
 
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -80,7 +92,7 @@ impl Fixture {
     fn open(&self, workspace: &Arc<Workspace>) -> (Arc<WorkspaceIndex>, UnboundedReceiver<Change>) {
         let (changes, published) = unbounded_channel();
         let cache = self.dir.path().join("cache");
-        let index = WorkspaceIndex::open(
+        let index = open_index(
             Arc::clone(workspace),
             cache,
             STAND_IN,
@@ -396,7 +408,7 @@ async fn a_failed_build_stays_visible() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
     assert_eq!(index.sync().await.state, GraphState::Failed);
 
     // Long enough for the next query to look at the files again.
@@ -418,7 +430,7 @@ async fn a_repository_over_the_limit_says_what_it_left_out() {
         bytes: 1024,
     };
     let cache = fixture.dir.path().join("cache");
-    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, STAND_IN, limits, changes);
+    let index = open_index(Arc::clone(&workspace), cache, STAND_IN, limits, changes);
 
     let view = ready(&index).await;
 
@@ -463,7 +475,7 @@ async fn slow_rebuilds_are_spaced_and_do_not_block_queries() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
     while index.sync().await.snapshot == 0 {}
 
     let started = Instant::now();
@@ -516,7 +528,7 @@ async fn a_query_during_the_first_scan_says_so_and_a_change_follows() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
 
     let early = index.sync().await;
 
@@ -565,7 +577,7 @@ async fn manifests_reach_the_resolver_and_their_changes_rebuild() {
     };
     let cache = fixture.dir.path().join("cache");
     let limits = Limits::default();
-    let index = WorkspaceIndex::open(Arc::clone(&workspace), cache, pipeline, limits, changes);
+    let index = open_index(Arc::clone(&workspace), cache, pipeline, limits, changes);
     let view = ready(&index).await;
     published.recv().await.expect("first scan");
     let seen = || MANIFESTS_SEEN.lock().expect("lock").clone();
@@ -666,7 +678,7 @@ async fn real_analysis_matches_a_clean_scan_after_edit_sequences() {
         let (changes, published) = unbounded_channel();
         let cache = fixture.dir.path().join(name);
         let pipeline = Pipeline::default();
-        let index = WorkspaceIndex::open(
+        let index = open_index(
             Arc::clone(&workspace),
             cache,
             pipeline,
@@ -764,4 +776,32 @@ async fn real_analysis_matches_a_clean_scan_after_edit_sequences() {
         }
     }
     println!("slowest wait after a sequence: {slowest:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watcher_never_indexes_secret_files_created_while_running() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("secret-ws");
+    write(&workspace, "lib.rs", "pub fn visible() {}\n");
+    let (index, _changes) = fixture.open(&workspace);
+    let view = ready(&index).await;
+    assert!(contents(&view).contains_key("lib.rs"));
+
+    write(&workspace, ".env", "API_KEY=not-for-the-graph\n");
+    write(&workspace, "id_rsa", "-----BEGIN PRIVATE KEY-----\n");
+    let started = Instant::now();
+    loop {
+        let view = index.sync().await;
+        let indexed = contents(&view);
+        if indexed.contains_key("lib.rs") && started.elapsed() >= Duration::from_millis(800) {
+            assert!(!indexed.contains_key(".env"), "{indexed:?}");
+            assert!(!indexed.contains_key("id_rsa"), "{indexed:?}");
+            break;
+        }
+        assert!(
+            started.elapsed() < SETTLE,
+            "secret files reached the graph or graph never settled: {indexed:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

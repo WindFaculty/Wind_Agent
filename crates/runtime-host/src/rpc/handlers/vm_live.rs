@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     ErrorCode, RpcError, SafeU64, SessionId, ToolCallId, ToolKind, ToolStatus, VM_CONSOLE,
     VM_EXEC_CANCEL, VM_EXEC_FORGET, VM_EXEC_LIST, VM_EXEC_OUTPUT, VM_EXEC_STDIN, VM_PROCESSES,

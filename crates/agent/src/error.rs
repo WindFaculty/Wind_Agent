@@ -1,7 +1,7 @@
 //! Session operation errors shared by the session state and its tool contract.
 
-use windagent_protocol::v3::{ErrorCode, TurnId};
 use windagent_store::StoreError;
+use windagent_types::{ErrorCode, TurnId};
 use windagent_workspace::WorkspaceError;
 
 use crate::wire::WireCode as _;

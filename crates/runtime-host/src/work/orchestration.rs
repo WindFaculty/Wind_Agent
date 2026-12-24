@@ -26,10 +26,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{
-    ApprovalEntry, ChangeSetId, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage,
-    OrchMessageId, OrchOutcome, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
-    OrchWorker, SafeU64, SessionId,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchGate, OrchMessage, OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker,
+};
+use windagent_run_api::ApprovalEntry;
+use windagent_types::{
+    ChangeSetId, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId, SafeU64,
+    SessionId,
 };
 
 use crate::work::{StoreResult, WorkStore};
@@ -759,7 +762,7 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchTask> {
             .map(OrchTaskId::new),
         kind: match row.get::<_, Option<String>>("kind")? {
             Some(text) => parse_bare(&text)?,
-            None => windagent_protocol::v3::OrchTaskKind::Work,
+            None => windagent_orchestration_api::OrchTaskKind::Work,
         },
         title: row.get("title")?,
         spec: row.get("spec")?,
@@ -2276,10 +2279,10 @@ impl WorkStore {
 #[cfg(test)]
 mod tests {
     use tempfile::tempdir;
-    use windagent_protocol::v3::{
-        ModelId, ModelRef, OrchDispatchState, OrchGateState, OrchIsolation, OrchMessageKind,
-        OrchWorkerState, ProviderId,
+    use windagent_orchestration_api::{
+        OrchDispatchState, OrchGateState, OrchIsolation, OrchMessageKind, OrchWorkerState,
     };
+    use windagent_types::{ModelId, ModelRef, ProviderId};
 
     use super::*;
     use crate::work::WorkStore;
@@ -2498,7 +2501,7 @@ mod tests {
             ]
         );
         let old_schedule = store
-            .get_schedule(&windagent_protocol::v3::ScheduleId::new("sched-old"))
+            .get_schedule(&windagent_types::ScheduleId::new("sched-old"))
             .unwrap()
             .expect("pre-PH03 schedule survives");
         assert_eq!(old_schedule.name, "old");
@@ -2520,7 +2523,7 @@ mod tests {
         assert_eq!(schema_snapshot(&reopened), before);
         assert!(
             reopened
-                .get_schedule(&windagent_protocol::v3::ScheduleId::new("sched-old"))
+                .get_schedule(&windagent_types::ScheduleId::new("sched-old"))
                 .unwrap()
                 .is_some()
         );

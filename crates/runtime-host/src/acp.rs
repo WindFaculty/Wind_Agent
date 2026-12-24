@@ -20,13 +20,17 @@ use windagent_agent::external::{
     acp_preset, declaration_pin_for, launch_command_hash, pin_matches, probe_acp_agent,
     resolve_acp_command_current, split_package_spec, unpinned_package_spec_error,
 };
-use windagent_protocol::v3::{
+use windagent_extension_api::{
     AcpAgentConfig, AcpAgentInfo, AcpAgentSource, AcpAgentsProbeResult, AcpInstallMethod,
-    ErrorCode, HostSettings, RegistryAgent, SafeU64,
+    RegistryAgent,
 };
+use windagent_setting_api::HostSettings;
 use windagent_store::{ProfileRoot, now_ms};
+use windagent_types::{ErrorCode, SafeU64};
 
 /// ACP Registry v1 CDN endpoint, overridable with `WINDAGENT_ACP_REGISTRY_URL`.
+pub(crate) mod ops;
+
 pub const ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /// How long a cached registry counts as fresh before a refetch is attempted.

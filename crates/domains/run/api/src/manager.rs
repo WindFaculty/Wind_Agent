@@ -8,19 +8,7 @@ use windagent_types::{
     ScheduleId, SessionId, WorkspaceId, optional,
 };
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum RunState {
-    Queued,
-    Running,
-    NeedsApproval,
-    Done,
-    Failed,
-    Cancelled,
-    Interrupted,
-}
+pub use windagent_types::RunState;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -297,4 +285,34 @@ pub struct ApprovalEntry {
 pub enum RunApprovalDecision {
     Allow,
     Deny,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalsDecideParams {
+    pub run_id: RunId,
+    pub action_key: String,
+    pub decision: RunApprovalDecision,
+    /// Orchestration dispatch id (PH11) to disambiguate two worker approvals
+    /// sharing `(run_id, action_key)`; absent for background/company rows.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub dispatch_id: Option<OrchDispatchId>,
+    /// Optional message for the run, stored in its log like a session steer.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalsDecideResult {
+    pub run_id: RunId,
+    pub state: RunState,
 }

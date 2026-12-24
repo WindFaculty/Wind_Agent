@@ -14,6 +14,7 @@ use super::super::{Bridge, Result, convert, error};
 use super::publish;
 use crate::base::Base;
 use crate::mcp::naming::{derive_var_credential_target, validate_server_id};
+use crate::sessions::mcp_ops;
 
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<McpList, _, _>(|b, _| async move { list(&b).await });
@@ -95,9 +96,7 @@ fn server_view(state: &crate::sessions::Sessions, view: &v3::McpServerView) -> M
 }
 
 async fn view_of(state: &crate::sessions::Sessions, server_id: &str) -> Option<McpServer> {
-    state
-        .mcp
-        .list_views()
+    mcp_ops::list(state)
         .await
         .into_iter()
         .find(|view| view.id == server_id)
@@ -175,10 +174,9 @@ fn config_from_input(state: &Base, input: &McpServerInput) -> Result<v3::McpServ
 
 async fn list(bridge: &Bridge) -> Result<McpListResult> {
     let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
-    let listed: v3::McpListResult = bridge.v3("mcp/list", &v3::McpListParams {}).await?;
+    let listed = mcp_ops::list(&bridge.state).await;
     Ok(McpListResult {
         items: listed
-            .servers
             .iter()
             .map(|view| server_view(&bridge.state, view))
             .collect(),
@@ -188,8 +186,9 @@ async fn list(bridge: &Bridge) -> Result<McpListResult> {
 
 async fn upsert(bridge: &Bridge, params: McpUpsertParams) -> Result<McpServer> {
     let config = config_from_input(&bridge.state, &params.server)?;
+    let server_id = config.id.clone();
     if let Some(expected) = params.expected_revision
-        && let Some(current) = view_of(&bridge.state, &config.id).await
+        && let Some(current) = view_of(&bridge.state, &server_id).await
         && expected != current.revision
     {
         return Err(conflict(
@@ -197,19 +196,16 @@ async fn upsert(bridge: &Bridge, params: McpUpsertParams) -> Result<McpServer> {
             current.revision,
         ));
     }
-    let request = v3::McpUpsertParams {
-        server: config,
-        secrets: params.secrets,
-    };
-    let _: v3::McpUpsertResult = bridge.v3("mcp/upsert", &request).await?;
-    changed_view(bridge, &request.server.id).await
+    mcp_ops::upsert(&bridge.state, config, params.secrets)
+        .await
+        .map_err(error::from_code)?;
+    changed_view(bridge, &server_id).await
 }
 
 async fn remove(bridge: &Bridge, params: McpServerParams) -> Result<Empty> {
-    let request = v3::McpRemoveParams {
-        server_id: params.server_id.clone(),
-    };
-    let _: v3::McpRemoveResult = bridge.v3("mcp/remove", &request).await?;
+    mcp_ops::remove(&bridge.state, &params.server_id)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
     if view_of(&bridge.state, &params.server_id).await.is_some() {
@@ -226,13 +222,12 @@ async fn remove(bridge: &Bridge, params: McpServerParams) -> Result<Empty> {
 }
 
 async fn import(bridge: &Bridge, params: McpImportParams) -> Result<McpImportResult> {
-    let request = v3::McpImportParams {
-        config_json: params.config_json,
-    };
-    let result: v3::McpImportResult = bridge.v3("mcp/import", &request).await?;
+    let server_ids = mcp_ops::import(&bridge.state, &params.config_json)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
-    let mut servers = Vec::with_capacity(result.server_ids.len());
-    for server_id in &result.server_ids {
+    let mut servers = Vec::with_capacity(server_ids.len());
+    for server_id in &server_ids {
         servers.push(
             send_view(bridge, server_id)
                 .await
@@ -250,25 +245,22 @@ async fn changed_view(bridge: &Bridge, server_id: &str) -> Result<McpServer> {
 }
 
 async fn login(bridge: &Bridge, params: McpServerParams) -> Result<McpServer> {
-    let request = v3::McpLoginParams {
-        server_id: params.server_id.clone(),
-    };
-    let _: v3::McpLoginResult = bridge.v3("mcp/login", &request).await?;
+    mcp_ops::login(&bridge.state, &params.server_id)
+        .await
+        .map_err(error::from_code)?;
     changed_view(bridge, &params.server_id).await
 }
 
 async fn logout(bridge: &Bridge, params: McpServerParams) -> Result<McpServer> {
-    let request = v3::McpLogoutParams {
-        server_id: params.server_id.clone(),
-    };
-    let _: v3::McpLogoutResult = bridge.v3("mcp/logout", &request).await?;
+    mcp_ops::logout(&bridge.state, &params.server_id)
+        .await
+        .map_err(error::from_code)?;
     changed_view(bridge, &params.server_id).await
 }
 
 async fn restart(bridge: &Bridge, params: McpServerParams) -> Result<McpServer> {
-    let request = v3::McpRestartParams {
-        server_id: params.server_id.clone(),
-    };
-    let _: v3::McpRestartResult = bridge.v3("mcp/restart", &request).await?;
+    mcp_ops::restart(&bridge.state, &params.server_id)
+        .await
+        .map_err(error::from_code)?;
     changed_view(bridge, &params.server_id).await
 }

@@ -86,3 +86,6 @@ pub enum AgentVmTemplateState {
     Ready,
     Failed,
 }
+
+/// Tên mặc định của máy ảo dùng chung.
+pub const AGENT_VM_DEFAULT_NAME: &str = "default";

@@ -1,6 +1,6 @@
 //! Pure submit-gate decisions shared by session, loop and submit tool.
 
-use windagent_protocol::v3::SessionMode;
+use windagent_session_api::SessionMode;
 
 /// Env buộc một nudge submit khi model trả lời text trần (M4 CT-10; vòng
 /// lặp đọc trường này ở P4.3).

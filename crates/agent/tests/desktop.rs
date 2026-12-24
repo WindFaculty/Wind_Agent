@@ -13,7 +13,9 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::tools::desktop::{DesktopAct, DesktopCall, DesktopObserve, DesktopService};
 use windagent_policy::Action;
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, SessionId};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::ContentBlock;
+use windagent_types::{RequestId, SessionId};
 
 const SECRET: &str = "NỘI-DUNG-MÀN-HÌNH";
 

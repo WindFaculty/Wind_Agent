@@ -4,27 +4,16 @@
 use std::path::Path;
 
 use windagent_agent::CompanyContext;
-use windagent_protocol::v3::{
-    EmployeeHarness, EmployeeId, EmployeeProfile, HostSettings, ModelRef, OrchIsolation, TaskKind,
-};
+use windagent_company_api::{EmployeeHarness, EmployeeProfile, TaskKind};
+use windagent_orchestration_api::OrchIsolation;
+use windagent_setting_api::HostSettings;
+use windagent_types::{EmployeeId, ModelRef};
 
 use super::projection::company_task_view;
+use crate::orchestration::company::CompanyWorkerProfile;
 use crate::scheduler::company;
 use crate::work::WorkStore;
 use crate::work::company_runs::CompanyTaskMeta;
-
-/// Host-side worker profile derived from a company employee.
-#[derive(Debug, Clone)]
-pub struct CompanyWorkerProfile {
-    pub employee: EmployeeProfile,
-    /// `internal`, `codex`, `claude_code` or `acp:<agent_id>`.
-    pub agent: String,
-    pub model_ref: Option<ModelRef>,
-    pub isolation: OrchIsolation,
-    pub mcp_servers: Vec<String>,
-    pub acp_agents: Vec<String>,
-    pub max_parallel_runs: u64,
-}
 
 /// Maps `EmployeeHarness` to an orchestration worker `agent` string.
 #[must_use]
@@ -127,7 +116,7 @@ pub(crate) fn company_context_for_task(
 ) -> Option<CompanyContext> {
     let store = &state.work;
     let goal = store
-        .get_goal(&windagent_protocol::v3::GoalId::new(meta.goal_id.clone()))
+        .get_goal(&windagent_types::GoalId::new(meta.goal_id.clone()))
         .ok()
         .flatten()?;
     let task_view = company_task_view(meta);
@@ -157,7 +146,7 @@ pub(crate) fn company_context_for_task(
         .map(|manager| manager.name);
     let project = meta.project_id.as_deref().and_then(|id| {
         store
-            .get_project(&windagent_protocol::v3::ProjectId::new(id))
+            .get_project(&windagent_types::ProjectId::new(id))
             .ok()
             .flatten()
     });
@@ -210,8 +199,7 @@ fn synthetic_employee(meta: &CompanyTaskMeta) -> EmployeeProfile {
                     .unwrap_or_else(|| "unknown".to_string()),
             );
             if let Some(department) = &meta.department_id {
-                employee.department_id =
-                    windagent_protocol::v3::DepartmentId::new(department.clone());
+                employee.department_id = windagent_types::DepartmentId::new(department.clone());
             }
             employee
         })
@@ -222,7 +210,7 @@ fn synthetic_employee(meta: &CompanyTaskMeta) -> EmployeeProfile {
 pub(crate) fn prompt_for_task(
     meta: &CompanyTaskMeta,
     employee: &EmployeeProfile,
-    departments: &[windagent_protocol::v3::Department],
+    departments: &[windagent_company_api::Department],
     schedule_prompt: &str,
 ) -> String {
     match meta.kind {

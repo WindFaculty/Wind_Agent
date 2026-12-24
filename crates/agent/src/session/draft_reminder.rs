@@ -6,7 +6,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime};
 
-use windagent_protocol::v3::{SessionMode, TurnId};
+use windagent_session_api::SessionMode;
+use windagent_types::TurnId;
 
 use crate::error::SessionError;
 use crate::item::Item;
