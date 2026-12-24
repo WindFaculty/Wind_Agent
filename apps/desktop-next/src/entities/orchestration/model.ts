@@ -94,12 +94,15 @@ export const workerState = (worker: OrchestrationWorker | undefined): StateInfo 
 
 const ENDED_BADLY: readonly OrchestrationWorkerState[] = ["failed", "stopped", "abandoned"];
 
-/** What the host accepts for a worker in this state. */
-export function controls(state: OrchestrationWorkerState) {
+/** Wind Agent's own runner. Only it can be paused, and only it works in a machine. */
+export const OWN_RUNNER = "internal";
+
+/** What the host accepts for this worker in its present state. */
+export function controls({ state, runner }: Pick<OrchestrationWorker, "state" | "runner">) {
   const open = OPEN.includes(state);
   const ended = ENDED_BADLY.includes(state);
   return {
-    pause: state === "running" || state === "starting",
+    pause: runner === OWN_RUNNER && (state === "running" || state === "starting"),
     resume: state === "paused",
     stop: open,
     /** `retry` follows an attempt that ended; an open one is handed over to a fresh worker. */
@@ -109,7 +112,7 @@ export function controls(state: OrchestrationWorkerState) {
   };
 }
 
-const RUNNERS: Record<string, string> = { internal: "Wind Agent", codex: "Codex", claude_code: "Claude Code" };
+const RUNNERS: Record<string, string> = { [OWN_RUNNER]: "Wind Agent", codex: "Codex", claude_code: "Claude Code" };
 export const runnerName = (runner: string): string => RUNNERS[runner] ?? runner.replace(/^acp:/, "");
 
 export const tokensOf = ({ usage }: OrchestrationWorker): number => usage.input_tokens + usage.output_tokens;

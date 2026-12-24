@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { ModelRef, OrchestrationWorker } from "@/shared/api";
-import { changeOf, keysOf } from "./reassign-choices";
+import type { ModelRef, OrchestrationWorker, VmStatus } from "@/shared/api";
+import { changeOf, keysOf, placesFor, withRunner } from "./reassign-choices";
 
 const auto: ModelRef = { provider_id: "auto", model_id: "auto" };
 const models = new Map([["auto/auto", auto]]);
@@ -21,4 +21,14 @@ test("sends only what the user changed", () => {
     place: { type: "vm", vm_id: "vm_2" },
     model_ref: auto,
   });
+});
+
+test("only Wind Agent's own runner is offered the shared machine", () => {
+  const machines = [{ vm_id: "vm_1" }, { vm_id: "default", name: "Máy ảo dùng chung" }] as VmStatus[];
+  expect(placesFor("internal", machines)).toEqual([
+    ["host", "Máy của bạn"],
+    ["default", "Máy ảo dùng chung"],
+  ]);
+  expect(placesFor("codex", machines)).toEqual([["host", "Máy của bạn"]]);
+  expect(withRunner({ place: "default", runner: "internal", model: "" }, "codex").place).toBe("host");
 });

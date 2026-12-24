@@ -10,7 +10,7 @@ export function WorkerControls({ worker }: { worker: OrchestrationWorker }) {
   const api = useClient().orchestration.worker;
   const { busy, problem, act } = useAction();
   const { worker_id } = worker;
-  const { pause, resume, stop, rerun, abandon } = controls(worker.state);
+  const { pause, resume, stop, rerun, abandon } = controls(worker);
   return (
     <>
       <div className={css.controls} aria-label={`Điều khiển ${worker.title}, ${workerState(worker)[0]}`} role="group">

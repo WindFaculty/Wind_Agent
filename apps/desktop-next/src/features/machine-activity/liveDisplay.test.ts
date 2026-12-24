@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import {
   DisplayClaims,
   LiveDisplay,
+  PREPARING_RETRY_MS,
   type DisplayApi,
+  type LiveDisplayOptions,
   type LiveState,
   type RfbClient,
   type Schedule,
@@ -99,7 +101,7 @@ function deferred<T>() {
 const flush = () => Promise.resolve().then(() => Promise.resolve()).then(() => Promise.resolve());
 const dummyTarget = {} as HTMLElement;
 
-function harness(overrides: Partial<DisplayApi> = {}) {
+function harness(overrides: Partial<DisplayApi> = {}, options: Partial<LiveDisplayOptions> = {}) {
   const clock = new FakeClock();
   const instances: FakeRfb[] = [];
   const states: LiveState[] = [];
@@ -142,6 +144,7 @@ function harness(overrides: Partial<DisplayApi> = {}) {
     retryDelayMs: 1000,
     maxRetryDelayMs: 4000,
     schedule: clock.schedule,
+    ...options,
   });
 
   return { clock, display, instances, states, counts: () => ({ opens, tickets, closes, loads }) };
@@ -252,6 +255,30 @@ test("reports the failure reason when open rejects", async () => {
   ]);
   expect(instances).toHaveLength(0);
   expect(counts().closes).toBe(0);
+});
+
+test("while the machine prepares its screen, opens again until it is ready", async () => {
+  const building = new Error("building");
+  let tries = 0;
+  const { display, clock, instances, states } = harness(
+    {
+      open: () => (++tries < 3 ? Promise.reject(building) : Promise.resolve({ stream: { url: "ws://ready" } })),
+    },
+    { isPreparing: (error) => error === building },
+  );
+  await display.start();
+  clock.advance(PREPARING_RETRY_MS);
+  await flush();
+  expect(states.map((state) => state.phase)).toEqual(["connecting", "preparing", "preparing"]);
+  clock.advance(PREPARING_RETRY_MS);
+  await flush();
+  expect(instances[0]?.url).toBe("ws://ready");
+  display.stop();
+
+  const left = harness({ open: () => Promise.reject(building) }, { isPreparing: () => true });
+  await left.display.start();
+  left.display.stop();
+  expect(left.clock.pending).toBe(0);
 });
 
 test("stops retrying and closes host on ticket failure, security failure, or stop during ticket", async () => {

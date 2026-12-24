@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useClient, type Client } from "@/shared/api";
+import { isApiError, useClient, type Client } from "@/shared/api";
 import { Button } from "@/shared/ui/Button";
 import { State, type Tone } from "@/shared/ui/State";
 import { DisplayClaims, LiveDisplay, type LiveState } from "./liveDisplay";
@@ -8,9 +8,14 @@ import css from "./MachineActivity.module.css";
 function captionOf(state: LiveState): readonly [Tone, string] {
   if (state.phase === "connected") return ["run", "Trực tiếp"];
   if (state.phase === "reconnecting") return ["need", "Đang nối lại"];
+  if (state.phase === "preparing") return ["need", "Đang chuẩn bị"];
   if (state.phase === "error") return ["stop", "Không mở được màn hình"];
   return ["idle", "Đang nối"];
 }
+
+/** The first time, the shared machine installs what a screen needs. */
+const isPreparing = (error: unknown): boolean =>
+  isApiError(error, "invalid_state") && error.details?.state === "building";
 
 const claimsByClient = new WeakMap<Client, DisplayClaims>();
 
@@ -50,6 +55,7 @@ export function LiveScreen({ vmId, sessionId }: { vmId: string; sessionId: strin
           return client.vm.display.close(screen);
         },
       },
+      isPreparing,
       onState: (next) => {
         if (alive) setState(next);
       },
@@ -84,6 +90,12 @@ export function LiveScreen({ vmId, sessionId }: { vmId: string; sessionId: strin
         {state.phase === "connecting" && (
           <div className={css.overlay} role="status">
             <State tone="run">Đang nối tới màn hình…</State>
+          </div>
+        )}
+        {state.phase === "preparing" && (
+          <div className={css.overlay} role="status">
+            <State tone="need">Máy đang chuẩn bị màn hình</State>
+            <p>Lần đầu có thể mất vài phút. Hình sẽ tự hiện khi xong.</p>
           </div>
         )}
         {state.phase === "reconnecting" && (

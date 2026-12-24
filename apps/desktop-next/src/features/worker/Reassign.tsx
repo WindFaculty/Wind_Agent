@@ -1,22 +1,13 @@
 import { useState } from "react";
 import { chatModels, modelOptions, useCatalog, useModelName } from "@/entities/catalog";
-import { HOST_ID, machineName, placeId, useMachineList } from "@/entities/machine";
-import { controls, runnerName, useRunners } from "@/entities/orchestration";
-import { useClient, type OrchestrationView, type OrchestrationWorker, type VmStatus } from "@/shared/api";
+import { useMachineList } from "@/entities/machine";
+import { controls, OWN_RUNNER, runnerName, useRunners } from "@/entities/orchestration";
+import { useClient, type OrchestrationView, type OrchestrationWorker } from "@/shared/api";
 import { useAction } from "@/shared/lib/useAction";
 import { Button } from "@/shared/ui/Button";
 import { SelectField } from "@/shared/ui/Field";
 import { PaneSection } from "@/shared/ui/Pane";
-import { changeOf, choicesOf, keysOf } from "./reassign-choices";
-
-const placesOf = (machines: readonly VmStatus[], current: string): [string, string][] => {
-  const places: [string, string][] = [
-    [HOST_ID, "Máy của bạn"],
-    ...machines.map((machine): [string, string] => [machine.vm_id, machineName(machine)]),
-  ];
-  // A machine that is gone still names where the worker ran.
-  return places.some(([key]) => key === current) ? places : [...places, [current, current]];
-};
+import { changeOf, choicesOf, keysOf, placesFor, withRunner } from "./reassign-choices";
 
 interface Props {
   worker: OrchestrationWorker;
@@ -34,7 +25,7 @@ export function Reassign({ worker, view, placeOnly = false }: Props) {
   const nameOf = useModelName();
   const { busy, problem, act } = useAction();
   const [picked, setPicked] = useState(() => keysOf(worker));
-  if (!controls(worker.state).reassign) return null;
+  if (!controls(worker).reassign) return null;
   const { runners, models } = choicesOf(view, known, catalog.status === "ready" ? chatModels(catalog.data) : []);
   const change = changeOf(worker, picked, models);
   const pick = (part: Partial<typeof picked>) => setPicked((old) => ({ ...old, ...part }));
@@ -45,16 +36,17 @@ export function Reassign({ worker, view, placeOnly = false }: Props) {
       <SelectField
         label="Chạy ở"
         value={picked.place}
-        options={placesOf(machines, placeId(worker.place))}
+        options={placesFor(picked.runner, machines)}
         onChange={(place) => pick({ place })}
       />
+      {picked.runner !== OWN_RUNNER && <p>{runnerName(picked.runner)} chỉ chạy được trên máy của bạn.</p>}
       {!placeOnly && (
         <>
           <SelectField
             label="Giao cho"
             value={picked.runner}
             options={runners.map((runner) => [runner, runnerName(runner)])}
-            onChange={(runner) => pick({ runner })}
+            onChange={(runner) => setPicked((old) => withRunner(old, runner))}
           />
           <SelectField
             label="Model"
@@ -66,7 +58,7 @@ export function Reassign({ worker, view, placeOnly = false }: Props) {
       )}
       {change && (
         <>
-          <p>Lần chạy hiện tại sẽ dừng, worker mới làm lại từ đầu.</p>
+          <p>Lần chạy hiện tại sẽ dừng. Worker mới giữ các file đã sửa và bắt đầu lại nhiệm vụ.</p>
           <Button
             tone="primary"
             disabled={busy}

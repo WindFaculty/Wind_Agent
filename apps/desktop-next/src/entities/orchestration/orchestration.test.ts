@@ -3,7 +3,7 @@ import type { OrchestrationWorkerState } from "@/shared/api";
 import { Live, type LiveState } from "@/shared/api/live";
 import { MOCK_WORKSPACE_ID } from "@/shared/api/mock";
 import { setup } from "@/shared/api/mock-session";
-import { allJobs, controls, pickJob, planSteps } from "./model";
+import { OWN_RUNNER, allJobs, controls, pickJob, planSteps } from "./model";
 import { logLive, runLive } from "./queries";
 
 const data = <S>(live: { store: { getState(): LiveState<S> } }): S => {
@@ -106,13 +106,19 @@ test("offered controls are the ones the host accepts", async () => {
       if (state === "starting" && busy) await settle(client.orchestration.worker.reassign({ worker_id: busy.worker!.worker_id }));
       await run(200);
     }
-    const { worker_id } = jobs().find((job) => job.worker?.state === state)!.worker!;
+    const worker = jobs().find((job) => job.worker?.state === state)!.worker!;
+    const { worker_id } = worker;
     const accepted = (command: Promise<unknown>) => settle(command.then(() => true, () => false));
-    const can = controls(state);
+    const can = controls({ ...worker, runner: OWN_RUNNER });
     // Refused commands change nothing, so the accepted ones go last.
     if (!can.resume) expect(await accepted(client.orchestration.worker.resume({ worker_id }))).toBe(false);
     if (!can.pause) expect(await accepted(client.orchestration.worker.pause({ worker_id }))).toBe(false);
     expect(await accepted(client.orchestration.worker.stop({ worker_id }))).toBe(can.stop);
     if (can.stop) expect(await accepted(client.orchestration.worker.retry({ worker_id }))).toBe(true);
   }
+});
+
+test("only Wind Agent's own runner can be paused", () => {
+  expect(controls({ state: "running", runner: OWN_RUNNER }).pause).toBe(true);
+  expect(controls({ state: "running", runner: "codex" })).toMatchObject({ pause: false, stop: true, reassign: true });
 });

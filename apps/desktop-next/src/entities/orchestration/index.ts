@@ -3,6 +3,7 @@ export {
   controls,
   pickJob,
   planSteps,
+  OWN_RUNNER,
   runnerName,
   tokensOf,
   workerState,

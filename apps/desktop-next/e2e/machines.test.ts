@@ -22,10 +22,10 @@ describe("Trang Máy ảo", () => {
         await page.waitElement({ role: "heading", name: "Máy ảo 1", within: ACTIVITY });
       });
 
-      await page.step("Máy có worker mở hình trực tiếp trước; host giả không có hình nên báo lý do", async () => {
+      await page.step("Đổi sang hình trực tiếp; host giả không có hình nên báo lý do, rồi xem lại", async () => {
         const mode: Query = { role: "group", name: "Chế độ màn hình", within: ACTIVITY };
+        await page.click({ role: "button", name: "Trực tiếp", within: mode });
         await page.waitElement({ role: "alert", within: ACTIVITY });
-        expect((await page.queryOne({ role: "button", name: "Trực tiếp", within: mode }))?.pressed).toBe("true");
         await page.click({ role: "button", name: "Xem lại", within: mode });
         await page.waitElement({ role: "figure", within: ACTIVITY });
         await page.waitElement(SLIDER);

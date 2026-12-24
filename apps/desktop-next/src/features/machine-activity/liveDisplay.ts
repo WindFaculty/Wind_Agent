@@ -4,7 +4,7 @@
  * be verified directly against a fake RFB and virtual clock.
  */
 
-export type LivePhase = "connecting" | "connected" | "reconnecting" | "error" | "closed";
+export type LivePhase = "connecting" | "preparing" | "connected" | "reconnecting" | "error" | "closed";
 
 export interface LiveState {
   phase: LivePhase;
@@ -37,6 +37,8 @@ export interface LiveDisplayOptions {
   target: HTMLElement;
   api: DisplayApi;
   onState(state: LiveState): void;
+  /** Whether `open` failed only because the machine still gets its screen ready; it is then tried again. */
+  isPreparing?(error: unknown): boolean;
   loadRfb?: RfbLoader;
   /** First reconnect delay; doubles on consecutive drops up to `maxRetryDelayMs`. */
   retryDelayMs?: number;
@@ -46,6 +48,7 @@ export interface LiveDisplayOptions {
 
 export const INITIAL_RETRY_MS = 1_000;
 export const MAX_RETRY_MS = 10_000;
+export const PREPARING_RETRY_MS = 3_000;
 
 const loadNoVnc: RfbLoader = () => import("@novnc/novnc");
 
@@ -92,6 +95,7 @@ export class LiveDisplay {
   private readonly target: HTMLElement;
   private readonly api: DisplayApi;
   private readonly onState: (state: LiveState) => void;
+  private readonly isPreparing: (error: unknown) => boolean;
   private readonly loadRfb: RfbLoader;
   private readonly retryDelayMs: number;
   private readonly maxRetryDelayMs: number;
@@ -111,6 +115,7 @@ export class LiveDisplay {
     this.target = options.target;
     this.api = options.api;
     this.onState = options.onState;
+    this.isPreparing = options.isPreparing ?? (() => false);
     this.loadRfb = options.loadRfb ?? loadNoVnc;
     this.retryDelayMs = options.retryDelayMs ?? INITIAL_RETRY_MS;
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? MAX_RETRY_MS;
@@ -121,6 +126,10 @@ export class LiveDisplay {
     if (this.stopped || this.started) return;
     this.started = true;
     this.emit("connecting");
+    await this.open();
+  }
+
+  private async open(): Promise<void> {
     let url: string;
     try {
       const opened = await this.api.open();
@@ -133,6 +142,14 @@ export class LiveDisplay {
       url = opened.stream.url;
     } catch (error) {
       if (this.stopped) return;
+      if (this.isPreparing(error)) {
+        this.emit("preparing");
+        this.cancelRetry = this.schedule(() => {
+          this.cancelRetry = undefined;
+          void this.open();
+        }, PREPARING_RETRY_MS);
+        return;
+      }
       this.emit("error", errorMessage(error));
       return;
     }
