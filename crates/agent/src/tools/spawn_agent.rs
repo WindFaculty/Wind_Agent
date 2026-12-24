@@ -5,6 +5,7 @@
 //! [`crate::subagent::SubagentService`], which owns child sessions, the
 //! workspace engine and the external process sandbox.
 
+use crate::tool_api::parse_target;
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -79,36 +80,6 @@ fn limits_for(
 }
 
 pub struct SpawnAgent;
-
-fn parse_target(agent: &str) -> Result<AgentTarget, String> {
-    match agent.trim() {
-        "internal" => Ok(AgentTarget::Internal),
-        "" => Err("Thiếu tên agent.".to_string()),
-        name if name.starts_with("acp:") => {
-            let name = name.trim_start_matches("acp:").trim();
-            if name.is_empty() {
-                Err("Thiếu tên ACP agent sau `acp:`.".to_string())
-            } else {
-                Ok(AgentTarget::External(format!("acp:{name}")))
-            }
-        }
-        name @ ("codex" | "claude_code") => Ok(AgentTarget::External(name.to_string())),
-        other => Err(format!(
-            "Agent không hỗ trợ: {other}. Dùng internal, codex, claude_code hoặc acp:<name>."
-        )),
-    }
-}
-
-/// The external agent name in one tool call, used to release the first-use
-/// claim when the user denies it.
-#[must_use]
-pub fn external_agent_name(args: &Value) -> Option<String> {
-    let agent = args.get("agent")?.as_str()?;
-    match parse_target(agent) {
-        Ok(AgentTarget::External(name)) => Some(name),
-        _ => None,
-    }
-}
 
 /// `mode: "plan"` is only meaningful for an internal child; an external
 /// agent has no session mode to receive it.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::exec::OutputPreview;
+use windagent_agent::vm_exec::OutputPreview;
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 use windagent_gateway::{LoopbackLease, LoopbackRun};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TurnId, VersionToken};

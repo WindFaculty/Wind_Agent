@@ -12,7 +12,12 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_types::{SessionId, ToolCallId};
 
-use crate::exec::OutputPreview;
+/// Latest output tail for streaming previews.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPreview {
+    pub tail: String,
+    pub total_bytes: u64,
+}
 
 /// Một yêu cầu chạy lệnh trong guest.
 #[derive(Debug, Clone)]

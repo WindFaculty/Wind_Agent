@@ -875,7 +875,7 @@ async fn plan_execute(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 }
 
 fn format_spec_execution_prompt(
-    spec: &windagent_agent::plan::SpecRecord,
+    spec: &windagent_agent::plan_record::SpecRecord,
     selected_task: Option<(&str, &str)>,
 ) -> String {
     let mut prompt = String::new();

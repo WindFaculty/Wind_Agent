@@ -7,6 +7,7 @@
 mod common;
 
 use std::sync::Arc;
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use common::*;
 use serde_json::{Value, json};

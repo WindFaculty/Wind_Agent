@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
 use serde::Serialize;

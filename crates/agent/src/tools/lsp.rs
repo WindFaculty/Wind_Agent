@@ -1,4 +1,5 @@
 //! Model-facing LSP tools and the WorkspaceEdit policy boundary (DES-G5-208).
+use crate::tools::lsp_diagnostics::{diagnostic_line, trim};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -6,7 +7,7 @@ use std::time::SystemTime;
 
 use futures_util::future::BoxFuture;
 use lsp_types::{
-    Diagnostic, DocumentChangeOperation, DocumentChanges, OneOf, Position, TextEdit, WorkspaceEdit,
+    DocumentChangeOperation, DocumentChanges, OneOf, Position, TextEdit, WorkspaceEdit,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -556,31 +557,10 @@ pub(super) fn collect_rows(
     }
 }
 
-pub(super) fn diagnostic_line(path: &str, diagnostic: &Diagnostic) -> String {
-    let position = diagnostic.range.start;
-    trim(
-        &format!(
-            "{path}:{}:{}: {}",
-            u64::from(position.line) + 1,
-            u64::from(position.character) + 1,
-            diagnostic.message,
-        ),
-        1024,
-    )
-}
-
 pub(super) fn render_rows(rows: Vec<String>) -> String {
     if rows.is_empty() {
         "No results".into()
     } else {
         trim(&rows.join("\n"), 16 * 1024)
     }
-}
-
-fn trim(text: &str, bytes: usize) -> String {
-    if text.len() <= bytes {
-        return text.into();
-    }
-    let end = text.floor_char_boundary(bytes.saturating_sub(3));
-    format!("{}...", &text[..end])
 }

@@ -24,6 +24,7 @@ pub mod lsp;
 pub mod mode_gate;
 pub mod orchestration;
 pub mod plan;
+pub mod plan_record;
 mod probe_match;
 pub mod progress;
 pub mod prompt;
@@ -40,7 +41,7 @@ pub mod summary;
 pub(crate) mod text_segments;
 pub(crate) mod tokens;
 pub mod tool_api;
-mod tool_registry;
+pub mod tool_registry;
 pub mod tools;
 pub mod turn;
 pub(crate) mod untrusted;
@@ -59,8 +60,8 @@ pub use context::{
 };
 pub use error::SessionError;
 pub use exec::{
-    CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputPreview, OutputSink, RunSpec,
-    RunStatus, Shell, ShellFlavor, run_command,
+    CommandResult, DEFAULT_TIMEOUT, ExecError, MAX_TIMEOUT, OutputSink, RunSpec, RunStatus, Shell,
+    ShellFlavor, run_command,
 };
 pub use external::{ExternalContext, ExternalLoopback};
 pub use hooks::{
@@ -74,7 +75,7 @@ pub use orchestration::{
     ORCH_COORDINATOR_TOOL_NAMES, ORCH_WORKER_TOOL_NAMES, OrchCaller, OrchWorkerCaller,
     OrchestrationService, OrchestrationWorkerService,
 };
-pub use plan::ProposedPlanRecord;
+pub use plan_record::ProposedPlanRecord;
 pub use session::permission;
 pub use session::permission::{
     AutoRoute, BackgroundGuard, BackgroundOptions, BackgroundVerdict, PermissionBroker,
@@ -89,13 +90,14 @@ pub use sink::{
 };
 pub use summary::collect_summary;
 pub use summary::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
+pub use tool_api::memory_dirs;
 pub use tool_api::subagent::{
     AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest, SubagentService,
 };
 pub use tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
-pub use tools::memory::memory_dirs;
 pub use turn::{ActiveTurn, STOP_REASON_PAUSED, TurnOutcome, TurnRecord};
 pub use verification::{TurnVerification, VerificationEntry};
+pub use vm_exec::OutputPreview;
 
 /// The rules, skills and memory a real host gives a session.
 #[cfg(test)]
@@ -106,5 +108,6 @@ pub(crate) fn test_services() -> SessionServices {
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
         logs: Arc::new(windagent_session_store::LogFiles),
+        tools: Arc::new(crate::tool_registry::Builtin),
     }
 }

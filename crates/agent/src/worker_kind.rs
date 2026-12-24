@@ -1,6 +1,7 @@
 //! Loại worker (FW4): một bảng khai báo duy nhất cho tool, skill và ngân sách.
 //! Không ghi loại thì worker giữ nguyên hành vi cũ. Loại chỉ bớt tool.
 
+use crate::tool_registry::BuiltinTools as _;
 use std::sync::Arc;
 
 use crate::tool_api::ToolRegistry;

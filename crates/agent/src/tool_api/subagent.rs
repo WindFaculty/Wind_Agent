@@ -6,6 +6,7 @@
 //! crate keeps the request/outcome types plus the external CLI/ACP adapters.
 
 use futures_util::future::BoxFuture;
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_session_api::SessionMode;
 use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId};
@@ -195,6 +196,37 @@ impl SpawnOutcome {
 /// Host service that creates the child session and runs the requested agent.
 pub trait SubagentService: Send + Sync {
     fn spawn<'a>(&'a self, request: SpawnRequest) -> BoxFuture<'a, Result<SpawnOutcome, String>>;
+}
+
+/// Reads the `agent` argument of a spawn.
+pub fn parse_target(agent: &str) -> Result<AgentTarget, String> {
+    match agent.trim() {
+        "internal" => Ok(AgentTarget::Internal),
+        "" => Err("Thiếu tên agent.".to_string()),
+        name if name.starts_with("acp:") => {
+            let name = name.trim_start_matches("acp:").trim();
+            if name.is_empty() {
+                Err("Thiếu tên ACP agent sau `acp:`.".to_string())
+            } else {
+                Ok(AgentTarget::External(format!("acp:{name}")))
+            }
+        }
+        name @ ("codex" | "claude_code") => Ok(AgentTarget::External(name.to_string())),
+        other => Err(format!(
+            "Agent không hỗ trợ: {other}. Dùng internal, codex, claude_code hoặc acp:<name>."
+        )),
+    }
+}
+
+/// The external agent name in one tool call, used to release the first-use
+/// claim when the user denies it.
+#[must_use]
+pub fn external_agent_name(args: &Value) -> Option<String> {
+    let agent = args.get("agent")?.as_str()?;
+    match parse_target(agent) {
+        Ok(AgentTarget::External(name)) => Some(name),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use common::*;
 use serde_json::json;

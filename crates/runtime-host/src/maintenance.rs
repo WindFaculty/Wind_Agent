@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
 use rusqlite::{OptionalExtension, params};

@@ -1,9 +1,8 @@
 //! Concrete built-in tool registration for [`ToolRegistry`].
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::tool_api::{DISABLE_WEB_TOOLS_ENV, ToolProfile, ToolRegistry};
+use crate::tool_api::{ToolRegistry, Toolset};
 use crate::tools::{
     activate_skill, artifact, browser, candidate_select, desktop, edit_tools, exec_tool,
     file_tools, gui, lsp, memory, orch, probe_tool, repo_map, request_review, scratchpad,
@@ -11,16 +10,102 @@ use crate::tools::{
     todo, web_fetch, web_research, web_search, worker_orch, write_plan,
 };
 
-impl ToolRegistry {
-    pub fn m1() -> Self {
-        let web_tools_disabled = std::env::var_os(DISABLE_WEB_TOOLS_ENV).is_some();
-        let mut registry = Self {
-            tools: BTreeMap::new(),
-            web_tools_disabled,
-            profile: ToolProfile::from_env().unwrap_or_default(),
-            only: None,
-            skills: None,
-        };
+/// The tools this repository ships, for sessions that switch groups on and off.
+pub struct Builtin;
+
+impl Toolset for Builtin {
+    fn standard(&self) -> ToolRegistry {
+        ToolRegistry::m1()
+    }
+
+    fn set_browser(&self, registry: &mut ToolRegistry, on: bool) {
+        if on {
+            registry.register_browser_tools();
+        } else {
+            registry.unregister_browser_tools();
+        }
+    }
+
+    fn set_gui(&self, registry: &mut ToolRegistry, on: bool) {
+        if on {
+            registry.register_gui_tools();
+        } else {
+            registry.unregister_gui_tools();
+        }
+    }
+
+    fn add_code_graph(&self, registry: &mut ToolRegistry, decide: bool) {
+        registry.register_code_graph_tool(decide);
+    }
+}
+
+/// Fills a registry with the built-in tools.
+pub trait BuiltinTools: Sized {
+    fn m1() -> Self;
+
+    /// Bộ công cụ dành cho `windagent-guest-runtime` chạy trong máy ảo Linux
+    /// (ADR-G7-005): giữ công cụ tệp, chỉnh sửa, `run_command` (bash), test/probe,
+    /// web_fetch/web_search, plan/skills/memory/todo/artifact; tắt trình duyệt
+    /// Edge host, LSP Windows và các dịch vụ agent ngoài/sub-agent host-side.
+    #[must_use]
+    fn guest() -> Self;
+
+    /// Central registration point for built-in M3a tools (TASK-G5-004).
+    ///
+    /// Later M3a phases add their static built-in tools here so parallel
+    /// branches do not collide elsewhere in `ToolRegistry`:
+    /// - F3 (plan/spec): `write_plan`
+    /// - F4 (skills): `activate_skill`
+    /// - F7 (memory): `memory`
+    /// - F8 (lsp): `lsp`, `lsp_rename`
+    ///
+    /// Dynamic MCP tools (`mcp__<server>__<tool>`, F5) register per-session
+    /// via [`Self::register`].
+    fn register_m3a_tools(&mut self);
+
+    /// Registers the seven coordinator tools (DES-ORCH-010). They are hidden
+    /// from every session except an Orchestrate session with a bound
+    /// orchestration service (`Session::tool_specs`/`Session::tool`) and are
+    /// blocked again by the mode gate and the tools themselves.
+    fn register_orch_tools(&mut self);
+
+    /// Registers the three worker-only tools (`orch_ask`, `orch_note`,
+    /// `orch_done`, DES-ORCH-010). They are never part of
+    /// [`Self::m1`]: the host adds them only to orchestration worker
+    /// registries, and `Session::tool_specs`/`Session::tool` hide them outside
+    /// a worker session with a bound worker service.
+    fn register_worker_orch_tools(&mut self);
+
+    /// Registers browser control tools unless [`DISABLE_WEB_TOOLS_ENV`] was set
+    /// when this registry was built (for offline benchmarks).
+    fn register_browser_tools(&mut self);
+
+    fn unregister_browser_tools(&mut self);
+
+    /// Registers `desktop_observe`/`desktop_act` backed by the host's safety
+    /// gate. Only the orchestration host calls this, for workers.
+    fn register_desktop_tools(&mut self, service: Arc<dyn desktop::DesktopService>);
+
+    /// Lệnh `solution_check` (FW2) trong `run_command`: không thuộc
+    /// [`Self::m1`]; host đăng ký theo loại worker viết mã.
+    fn register_solution_check(&mut self);
+
+    /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
+    /// worker viết văn bản.
+    fn register_text_check(&mut self);
+
+    /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.
+    fn register_gui_tools(&mut self);
+
+    fn unregister_gui_tools(&mut self);
+
+    /// Registers the `code_graph` tool for an installed graph service.
+    fn register_code_graph_tool(&mut self, decide: bool);
+}
+
+impl BuiltinTools for ToolRegistry {
+    fn m1() -> Self {
+        let mut registry = Self::from_env();
         registry.register(Arc::new(file_tools::ReadFile));
         registry.register(Arc::new(file_tools::ReadMany));
         registry.register(Arc::new(file_tools::ListDir));
@@ -39,7 +124,7 @@ impl ToolRegistry {
             registry.register(Arc::new(test_tool::RunTests));
             registry.register(Arc::new(probe_tool::RunProbe));
         }
-        if !web_tools_disabled {
+        if !registry.web_tools_disabled() {
             registry.register(Arc::new(web_fetch::WebFetch::new()));
             registry.register(Arc::new(web_search::WebSearch));
             registry.register(Arc::new(web_research::WebResearch::new()));
@@ -65,12 +150,7 @@ impl ToolRegistry {
         registry
     }
 
-    /// Bộ công cụ dành cho `windagent-guest-runtime` chạy trong máy ảo Linux
-    /// (ADR-G7-005): giữ công cụ tệp, chỉnh sửa, `run_command` (bash), test/probe,
-    /// web_fetch/web_search, plan/skills/memory/todo/artifact; tắt trình duyệt
-    /// Edge host, LSP Windows và các dịch vụ agent ngoài/sub-agent host-side.
-    #[must_use]
-    pub fn guest() -> Self {
+    fn guest() -> Self {
         let mut registry = Self::m1();
         registry.unregister_browser_tools();
         for disabled in [
@@ -81,23 +161,12 @@ impl ToolRegistry {
             "submit_review",
             "candidate_select",
         ] {
-            registry.tools.remove(disabled);
+            registry.remove(disabled);
         }
         registry
     }
 
-    /// Central registration point for built-in M3a tools (TASK-G5-004).
-    ///
-    /// Later M3a phases add their static built-in tools here so parallel
-    /// branches do not collide elsewhere in `ToolRegistry`:
-    /// - F3 (plan/spec): `write_plan`
-    /// - F4 (skills): `activate_skill`
-    /// - F7 (memory): `memory`
-    /// - F8 (lsp): `lsp`, `lsp_rename`
-    ///
-    /// Dynamic MCP tools (`mcp__<server>__<tool>`, F5) register per-session
-    /// via [`Self::register`].
-    pub fn register_m3a_tools(&mut self) {
+    fn register_m3a_tools(&mut self) {
         self.register(Arc::new(write_plan::WritePlan));
         self.register(Arc::new(lsp::Lsp));
         self.register(Arc::new(lsp::Rename));
@@ -105,11 +174,7 @@ impl ToolRegistry {
         self.register(Arc::new(memory::MemoryTool));
     }
 
-    /// Registers the seven coordinator tools (DES-ORCH-010). They are hidden
-    /// from every session except an Orchestrate session with a bound
-    /// orchestration service (`Session::tool_specs`/`Session::tool`) and are
-    /// blocked again by the mode gate and the tools themselves.
-    pub fn register_orch_tools(&mut self) {
+    fn register_orch_tools(&mut self) {
         self.register(Arc::new(orch::OrchPlan));
         self.register(Arc::new(orch::OrchStart));
         self.register(Arc::new(orch::OrchStatus));
@@ -119,21 +184,14 @@ impl ToolRegistry {
         self.register(Arc::new(orch::OrchRetry));
     }
 
-    /// Registers the three worker-only tools (`orch_ask`, `orch_note`,
-    /// `orch_done`, DES-ORCH-010). They are never part of
-    /// [`Self::m1`]: the host adds them only to orchestration worker
-    /// registries, and `Session::tool_specs`/`Session::tool` hide them outside
-    /// a worker session with a bound worker service.
-    pub fn register_worker_orch_tools(&mut self) {
+    fn register_worker_orch_tools(&mut self) {
         self.register(Arc::new(worker_orch::OrchAsk));
         self.register(Arc::new(worker_orch::OrchNote));
         self.register(Arc::new(worker_orch::OrchDone));
     }
 
-    /// Registers browser control tools unless [`DISABLE_WEB_TOOLS_ENV`] was set
-    /// when this registry was built (for offline benchmarks).
-    pub fn register_browser_tools(&mut self) {
-        if self.web_tools_disabled {
+    fn register_browser_tools(&mut self) {
+        if self.web_tools_disabled() {
             return;
         }
         browser::register_all(self);
@@ -141,47 +199,39 @@ impl ToolRegistry {
         self.register(Arc::new(web_research::WebResearch::new()));
     }
 
-    pub fn unregister_browser_tools(&mut self) {
+    fn unregister_browser_tools(&mut self) {
         for name in browser::BROWSER_TOOL_NAMES {
-            self.tools.remove(name);
+            self.remove(name);
         }
-        self.tools.remove(browser::BROWSER_TASK_TOOL_NAME);
-        self.tools.remove("web_research");
+        self.remove(browser::BROWSER_TASK_TOOL_NAME);
+        self.remove("web_research");
     }
 
-    /// Registers `desktop_observe`/`desktop_act` backed by the host's safety
-    /// gate. Only the orchestration host calls this, for workers.
-    pub fn register_desktop_tools(&mut self, service: Arc<dyn desktop::DesktopService>) {
+    fn register_desktop_tools(&mut self, service: Arc<dyn desktop::DesktopService>) {
         self.register(Arc::new(desktop::DesktopObserve(Arc::clone(&service))));
         self.register(Arc::new(desktop::DesktopAct(service)));
     }
 
-    /// Lệnh `solution_check` (FW2) trong `run_command`: không thuộc
-    /// [`Self::m1`]; host đăng ký theo loại worker viết mã.
-    pub fn register_solution_check(&mut self) {
+    fn register_solution_check(&mut self) {
         self.register(Arc::new(solution_check::RunCommandWithCheck));
     }
 
-    /// `text_check` (FW3): không thuộc [`Self::m1`]; host đăng ký theo loại
-    /// worker viết văn bản.
-    pub fn register_text_check(&mut self) {
+    fn register_text_check(&mut self) {
         self.register(Arc::new(text_check::TextCheck));
     }
 
-    /// Registers the GUI tools (`gui_observe`, `gui_act`) for VM sessions with GUI enabled.
-    pub fn register_gui_tools(&mut self) {
+    fn register_gui_tools(&mut self) {
         self.register(Arc::new(gui::GuiObserve));
         self.register(Arc::new(gui::GuiAct));
     }
 
-    pub fn unregister_gui_tools(&mut self) {
+    fn unregister_gui_tools(&mut self) {
         for name in gui::GUI_TOOL_NAMES {
-            self.tools.remove(name);
+            self.remove(name);
         }
     }
 
-    /// Registers the `code_graph` tool for an installed graph service.
-    pub fn register_code_graph_tool(&mut self, decide: bool) {
+    fn register_code_graph_tool(&mut self, decide: bool) {
         self.register(Arc::new(crate::tools::code_graph::CodeGraph::new(decide)));
     }
 }

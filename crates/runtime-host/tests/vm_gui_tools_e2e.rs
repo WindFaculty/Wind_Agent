@@ -534,5 +534,6 @@ fn services() -> windagent_agent::SessionServices {
         skills: Arc::new(windagent_skill::SkillFiles),
         memories: Arc::new(windagent_memory::MemoryFiles),
         logs: Arc::new(windagent_session_store::LogFiles),
+        tools: Arc::new(windagent_agent::tool_registry::Builtin),
     }
 }

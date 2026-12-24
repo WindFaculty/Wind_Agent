@@ -119,7 +119,7 @@ pub(super) fn tool_group_end(runtimes: &[CallRuntime], start: usize) -> (usize, 
 
 fn release_spawn_claim(session: &Session, tool: &str, args: &Value) {
     if tool == "spawn_agent" {
-        if let Some(name) = crate::tools::external_agent_name(args) {
+        if let Some(name) = crate::tool_api::external_agent_name(args) {
             session.release_external_agent(&name);
         }
     } else if tool == "orch_start"

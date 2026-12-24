@@ -16,14 +16,13 @@ use windagent_types::ContentRef;
 use windagent_workspace_api::PathError;
 use windagent_workspace_api::WorkspaceError;
 
-use crate::exec::{
-    self, ExecError, OutputPreview, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec,
-};
+use crate::exec::{self, ExecError, OutputSink, RunSpec, RunStatus, SandboxBackend, SandboxSpec};
 use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, ToolSummary,
     host_description, params_schema,
 };
 use crate::tools::plain_read;
+use crate::vm_exec::OutputPreview;
 use crate::vm_exec::{VmExec, VmExecRequest};
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]

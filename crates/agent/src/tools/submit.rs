@@ -350,6 +350,7 @@ pub fn validate_submit(
 
 #[cfg(test)]
 mod tests {
+    use crate::tool_registry::BuiltinTools as _;
     use serde_json::json;
     use windagent_types::{ItemId, ToolCallId, TurnId};
 

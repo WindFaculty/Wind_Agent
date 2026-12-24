@@ -42,7 +42,6 @@ pub mod worker_orch;
 pub(crate) mod write_plan;
 
 pub use activate_skill::ActivateSkill;
-pub(crate) use spawn_agent::external_agent_name;
 pub use web_fetch::{HostResolver, WebFetch};
 pub use web_research::WebResearch;
 pub use web_search::WebSearch;
@@ -50,6 +49,7 @@ pub use write_plan::WritePlan;
 
 #[cfg(test)]
 mod tests {
+    use crate::tool_registry::BuiltinTools as _;
     #[test]
     fn a_vm_id_maps_only_its_path() {
         for (id, expected) in [
@@ -436,6 +436,7 @@ mod tests {
 #[cfg(test)]
 mod environment_description_tests {
     use crate::tool_api::{ToolProfile, ToolRegistry};
+    use crate::tool_registry::BuiltinTools as _;
 
     /// Phiên host không được thấy chữ nào về VM: model đi tìm `/tmp/work` và
     /// bị dừng vì ra ngoài workspace.

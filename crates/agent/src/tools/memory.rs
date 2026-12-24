@@ -1,16 +1,15 @@
 //! `memory`: persistent cross-session memory tool (`view`, `add`, `update`, `remove`)
 //! (DES-G5-014, DES-G5-205, SEC-G5-006).
 
+use crate::tool_api::memory_dirs;
 use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_disk::ProfileRoot;
-use windagent_memory_api::{MemoryAction, MemoryDirs, MemoryScope};
+use windagent_memory_api::{MemoryAction, MemoryScope};
 use windagent_policy_api::Action;
 use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind};
 use windagent_types::ErrorCode;
-use windagent_workspace_api::Workspace;
 
 use crate::item::Item;
 use crate::tool_api::ToolSession;
@@ -42,15 +41,6 @@ pub struct MemoryToolParams {
 }
 
 pub struct MemoryTool;
-
-/// The folders that hold what is remembered for this workspace.
-#[must_use]
-pub fn memory_dirs(workspace: &dyn Workspace) -> MemoryDirs {
-    MemoryDirs {
-        user: workspace.profile().memory_dir(),
-        workspace: ProfileRoot::workspace_local(workspace.root()).memory_dir(),
-    }
-}
 
 impl Tool for MemoryTool {
     fn manifest(&self) -> &ToolManifest {

@@ -62,7 +62,7 @@ pub fn language_id(path: &Path) -> Option<(LspLanguage, &'static str)> {
 }
 
 pub fn file_uri(path: &Path) -> Result<String, String> {
-    let path = windagent_platform::fs::strip_verbatim(path);
+    let path = windagent_disk::strip_verbatim(path);
     let url = url::Url::from_file_path(&path)
         .map_err(|()| format!("Invalid LSP path: {}", path.display()))?;
     // Round-trip through the same drive normalization as incoming URIs.

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use serde::Serialize;
 use tokio::io::BufReader;

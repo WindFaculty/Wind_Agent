@@ -1307,6 +1307,7 @@ fn git_ok(root: &Path, args: &[&str]) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tool_registry::BuiltinTools as _;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 

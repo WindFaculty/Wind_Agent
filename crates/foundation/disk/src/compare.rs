@@ -31,6 +31,18 @@ pub fn path_string(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// Remove the `\\?\` / `\\?\UNC\` verbatim prefixes from a canonical path.
+pub fn strip_verbatim(path: &Path) -> PathBuf {
+    let display = path.as_os_str().to_string_lossy();
+    if let Some(rest) = display.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = display.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Component-wise comparison: case-insensitive on Windows, exact on POSIX.
 fn component_eq(left: Component<'_>, right: Component<'_>) -> bool {
     #[cfg(windows)]

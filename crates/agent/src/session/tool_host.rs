@@ -19,7 +19,7 @@ use windagent_workspace_api::ChangeSource;
 use crate::error::SessionError;
 use crate::gui_screen::GuiScreen;
 use crate::item::Item;
-use crate::plan::ProposedPlanRecord;
+use crate::plan_record::ProposedPlanRecord;
 use crate::session::Session;
 use crate::tool_api::session::{
     ApprovalGate, ApproveOutcome, CommandHost, GuiRecorder, OrchestrationHost, SessionHistory,

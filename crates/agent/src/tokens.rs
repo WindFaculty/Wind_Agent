@@ -10,6 +10,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
 
+use windagent_types::ErrorCode;
+
+use crate::wire::WireCode;
+
 /// Why an approval token was not issued or not accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenError {
@@ -167,6 +171,16 @@ fn hex(bytes: &[u8]) -> String {
         output.push(DIGITS[(byte & 0x0f) as usize] as char);
     }
     output
+}
+
+impl WireCode for TokenError {
+    fn error_code(&self) -> ErrorCode {
+        match self {
+            Self::Invalid => ErrorCode::ApprovalInvalid,
+            Self::Expired => ErrorCode::ApprovalExpired,
+            Self::Internal => ErrorCode::Internal,
+        }
+    }
 }
 
 #[cfg(test)]

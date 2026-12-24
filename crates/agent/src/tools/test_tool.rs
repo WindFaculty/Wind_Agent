@@ -876,6 +876,7 @@ fn collect_repo_files(root: &Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::tool_registry::BuiltinTools as _;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 

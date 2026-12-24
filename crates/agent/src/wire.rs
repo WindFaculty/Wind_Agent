@@ -3,7 +3,6 @@
 //! Those crates know nothing about the wire. The agent and the host turn their
 //! errors into codes here, and only here, until API v4 replaces this protocol.
 
-use crate::tokens::TokenError;
 use windagent_gateway_api::CallFailure;
 use windagent_gateway_api::GatewayError;
 use windagent_types::ErrorCode;
@@ -70,15 +69,5 @@ impl WireCode for CallFailure {
 impl WireCode for GatewayError {
     fn error_code(&self) -> ErrorCode {
         self.failure().error_code()
-    }
-}
-
-impl WireCode for TokenError {
-    fn error_code(&self) -> ErrorCode {
-        match self {
-            Self::Invalid => ErrorCode::ApprovalInvalid,
-            Self::Expired => ErrorCode::ApprovalExpired,
-            Self::Internal => ErrorCode::Internal,
-        }
     }
 }

@@ -508,7 +508,7 @@ async fn finish_stream_call(
     {
         session.record_turn_plan(
             turn_id,
-            crate::plan::ProposedPlanRecord {
+            crate::plan_record::ProposedPlanRecord {
                 plan_id: written.plan_id,
                 path: written.path,
                 title: written.title,

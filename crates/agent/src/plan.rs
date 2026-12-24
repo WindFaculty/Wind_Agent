@@ -28,14 +28,7 @@ pub const SPECS_DIR_REL: &str = ".windagent/specs";
 
 const SPEC_STATE_FILE: &str = ".state.json";
 const MAX_SPEC_ID_LEN: usize = 48;
-/// One proposed plan persisted in a session's event log (`PlanProposed`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProposedPlanRecord {
-    pub plan_id: String,
-    pub path: String,
-    pub title: Option<String>,
-    pub text: String,
-}
+use crate::plan_record::SpecRecord;
 
 /// Allowed files inside `.windagent/specs/<spec_id>/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,19 +84,6 @@ pub struct SpecWriteResult {
     pub tasks_path: String,
     pub tasks: Vec<SpecTask>,
     pub warnings: Vec<String>,
-}
-
-/// Full spec state read from disk for `spec/get` and `plan/execute`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecRecord {
-    pub spec_id: String,
-    pub requirements_path: String,
-    pub design_path: String,
-    pub tasks_path: String,
-    pub tasks: Vec<SpecTask>,
-    pub requirements: Option<String>,
-    pub design: Option<String>,
-    pub tasks_markdown: Option<String>,
 }
 
 /// Result of parsing `tasks.md`.

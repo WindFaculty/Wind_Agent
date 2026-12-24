@@ -201,6 +201,7 @@ fn normalize_vm_path(ctx: &ToolContext, raw: &str) -> String {
 mod tests {
     use super::*;
     use crate::tool_api::{Tool, ToolRegistry};
+    use crate::tool_registry::BuiltinTools as _;
 
     #[test]
     fn manifest_schema_exposes_query_path_max_tokens() {

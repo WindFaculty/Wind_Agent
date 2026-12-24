@@ -10,7 +10,7 @@ mod objects;
 mod paths;
 
 pub use atomic::write_atomic;
-pub use compare::{path_string, paths_equal_ci, relative_under};
+pub use compare::{path_string, paths_equal_ci, relative_under, strip_verbatim};
 pub use key::normalize_path;
 pub use objects::{ObjectMeta, ObjectStore};
 pub use paths::*;

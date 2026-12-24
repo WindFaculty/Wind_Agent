@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-disk.workspace = true
 windagent-redaction = { path = "../redaction" }
 windagent-types = { path = "../types" }
 serde.workspace = true

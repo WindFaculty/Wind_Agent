@@ -268,6 +268,7 @@ fn clip_line(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tool_registry::BuiltinTools as _;
     use windagent_disk::ProfileRoot;
 
     fn store_with(content: &[u8]) -> (tempfile::TempDir, ObjectStore, Sha256Hex) {

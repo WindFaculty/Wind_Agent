@@ -1,6 +1,7 @@
 //! Session, turn and item persistence with one monotonic sequence per session
 //! (DES-G3-030, DES-G3-043).
 
+use crate::tool_api::Toolset;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -67,7 +68,7 @@ use crate::error::SessionError;
 use crate::item::{
     Item, ReasoningData, new_call_id, new_item_id, new_request_id, new_session_id, new_turn_id,
 };
-use crate::plan::{ProposedPlanRecord, SpecRecord};
+use crate::plan_record::{ProposedPlanRecord, SpecRecord};
 use crate::tool_api::session::ApproveOutcome;
 use permission::PermissionBroker;
 
@@ -211,6 +212,7 @@ pub struct SessionServices {
     pub skills: Arc<dyn Skills>,
     pub memories: Arc<dyn Memories>,
     pub logs: Arc<dyn EventLogs>,
+    pub tools: Arc<dyn Toolset>,
 }
 
 /// Parameters for [`Session::load`].
@@ -507,6 +509,7 @@ impl Session {
             Some(dir) => dir.join(format!("{id}.jsonl")),
             None => params.workspace.profile().session_log(current_year(), &id),
         });
+        let tools = params.services.tools.standard();
         let writer = params.services.logs.open(&log_path)?;
         let title = params.title.unwrap_or_else(|| UNTITLED.to_string());
         let initial_mode = params.mode.unwrap_or_default();
@@ -551,7 +554,7 @@ impl Session {
             prepare_task_seq: AtomicU64::new(0),
             request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
-            tools: Mutex::new(ToolRegistry::m1()),
+            tools: Mutex::new(tools),
             tool_hook_runner: Mutex::new(None),
             session_start_hook_fired: AtomicBool::new(false),
             session_end_hook_fired: AtomicBool::new(false),
@@ -835,6 +838,7 @@ impl Session {
             &*params.workspace,
             &context_policy,
         );
+        let tools = params.services.tools.standard();
         let writer = params.services.logs.open(&params.log_path)?;
         let session = Arc::new(Self {
             id: session_id,
@@ -864,7 +868,7 @@ impl Session {
             prepare_task_seq: AtomicU64::new(0),
             request_overhead_bytes: AtomicU64::new(0),
             rules: Mutex::new(Rules::default()),
-            tools: Mutex::new(ToolRegistry::m1()),
+            tools: Mutex::new(tools),
             tool_hook_runner: Mutex::new(None),
             session_start_hook_fired: AtomicBool::new(false),
             session_end_hook_fired: AtomicBool::new(false),
@@ -1926,7 +1930,7 @@ impl Session {
     ) -> Result<crate::prompt::PromptSnapshot, SessionError> {
         let policy = self.context_policy()?;
         let memory_segment = if self.memory_enabled() {
-            let dirs = crate::tools::memory::memory_dirs(&**self.workspace());
+            let dirs = crate::tool_api::memory_dirs(&**self.workspace());
             let about = policy.memory_relevance.then(|| {
                 crate::context::pinned_task(items)
                     .map(|(_, task)| task)
@@ -2619,7 +2623,9 @@ impl Session {
             *slot = Some(service);
         }
         if let Ok(mut tools) = self.tools.lock() {
-            tools.register_code_graph_tool(mode == CodeGraphToolMode::Decide);
+            self.services
+                .tools
+                .add_code_graph(&mut tools, mode == CodeGraphToolMode::Decide);
         }
     }
 
@@ -2897,21 +2903,13 @@ impl Session {
 
     pub fn set_browser_enabled(&self, enabled: bool) -> Result<(), SessionError> {
         let mut tools = self.lock(&self.tools)?;
-        if enabled {
-            tools.register_browser_tools();
-        } else {
-            tools.unregister_browser_tools();
-        }
+        self.services.tools.set_browser(&mut tools, enabled);
         Ok(())
     }
 
     pub fn set_gui_enabled(&self, enabled: bool) -> Result<(), SessionError> {
         let mut tools = self.lock(&self.tools)?;
-        if enabled {
-            tools.register_gui_tools();
-        } else {
-            tools.unregister_gui_tools();
-        }
+        self.services.tools.set_gui(&mut tools, enabled);
         Ok(())
     }
 
@@ -7606,7 +7604,7 @@ mod tests {
     #[tokio::test]
     async fn memory_relevance_flag_and_lazy_skills_catalog_wiring() {
         let (dir, workspace) = test_workspace();
-        let ws_mem = crate::tools::memory::memory_dirs(&*workspace).workspace;
+        let ws_mem = crate::tool_api::memory_dirs(&*workspace).workspace;
         std::fs::create_dir_all(&ws_mem).expect("mem dir");
         std::fs::write(
             ws_mem.join("MEMORY.md"),

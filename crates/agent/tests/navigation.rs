@@ -4,6 +4,7 @@ mod common;
 
 use std::path::Path;
 use std::sync::Arc;
+use windagent_agent::tool_registry::BuiltinTools as _;
 
 use common::*;
 use futures_util::future::BoxFuture;

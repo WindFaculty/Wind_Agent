@@ -13,7 +13,6 @@ use windagent_workspace_api::ResolvedPath;
 use windagent_workspace_api::Workspace;
 use windagent_workspace_api::{ChangeSet, OpKind};
 
-use super::lsp::diagnostic_line;
 use crate::lsp::{LspService, language_id};
 use crate::tool_api::{FileActionKind, ToolContext, file_action};
 
@@ -279,4 +278,26 @@ fn new_errors(path: &str, before: &[Diagnostic], after: Vec<Diagnostic>) -> Vec<
         .take(3)
         .map(|d| diagnostic_line(path, d))
         .collect()
+}
+
+pub fn diagnostic_line(path: &str, diagnostic: &Diagnostic) -> String {
+    let position = diagnostic.range.start;
+    trim(
+        &format!(
+            "{path}:{}:{}: {}",
+            u64::from(position.line) + 1,
+            u64::from(position.character) + 1,
+            diagnostic.message,
+        ),
+        1024,
+    )
+}
+
+/// `text` cut to at most `bytes` bytes, ending in "..." when cut.
+pub fn trim(text: &str, bytes: usize) -> String {
+    if text.len() <= bytes {
+        return text.into();
+    }
+    let end = text.floor_char_boundary(bytes.saturating_sub(3));
+    format!("{}...", &text[..end])
 }

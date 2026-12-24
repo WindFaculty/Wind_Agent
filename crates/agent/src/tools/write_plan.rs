@@ -10,10 +10,10 @@ use windagent_policy_api::Action;
 use windagent_session_api::{SessionUpdate, ToolKind};
 
 use crate::plan::{
-    MAX_WRITE_PLAN_BYTES, PLANS_DIR_REL, ProposedPlanRecord, SPECS_DIR_REL, SpecFile,
-    derive_spec_id, resolve_plan_target, resolve_spec_target, validate_spec_id, write_plan_file,
-    write_spec_file,
+    MAX_WRITE_PLAN_BYTES, PLANS_DIR_REL, SPECS_DIR_REL, SpecFile, derive_spec_id,
+    resolve_plan_target, resolve_spec_target, validate_spec_id, write_plan_file, write_spec_file,
 };
+use crate::plan_record::ProposedPlanRecord;
 use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     params_schema,

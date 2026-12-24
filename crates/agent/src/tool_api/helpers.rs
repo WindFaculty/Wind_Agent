@@ -2,11 +2,22 @@
 
 use schemars::JsonSchema;
 use serde_json::Value;
+use windagent_disk::ProfileRoot;
+use windagent_memory_api::MemoryDirs;
 use windagent_policy_api::{Action, CanonicalPath, PathFacts, is_protected_path, is_secret_path};
 use windagent_workspace_api::PathError;
 use windagent_workspace_api::Workspace;
 
 use super::contract::{ToolContext, ToolOutcome};
+
+/// The folders that hold what is remembered for this workspace.
+#[must_use]
+pub fn memory_dirs(workspace: &dyn Workspace) -> MemoryDirs {
+    MemoryDirs {
+        user: workspace.profile().memory_dir(),
+        workspace: ProfileRoot::workspace_local(workspace.root()).memory_dir(),
+    }
+}
 
 /// Bản host của một mô tả: thay từng đoạn nói về VM.
 pub fn host_description(full: &str, cuts: &[(&str, &str)]) -> String {

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::vm_exec::OutputPreview;
 use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
 use windagent_platform::sandbox::{self, SandboxGrant};
@@ -152,13 +153,6 @@ pub struct CommandResult {
     pub sandbox_note: Option<String>,
     /// Time spent applying the workspace's first-time grant in this run.
     pub first_grant_ms: Option<u64>,
-}
-
-/// Latest output tail for streaming previews.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputPreview {
-    pub tail: String,
-    pub total_bytes: u64,
 }
 
 /// Storage for the full output (up to [`SINK_MAX_BYTES`]). The store crate

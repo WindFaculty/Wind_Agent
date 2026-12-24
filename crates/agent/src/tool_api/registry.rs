@@ -13,24 +13,34 @@ use super::contract::{Tool, ToolManifest, ToolProfile};
 /// offline benchmarks.
 pub const DISABLE_WEB_TOOLS_ENV: &str = "WINDAGENT_DISABLE_WEB_TOOLS";
 
+/// The tools a program was built with. A session starts from `standard` and
+/// switches the optional groups as its surroundings change.
+pub trait Toolset: Send + Sync {
+    fn standard(&self) -> ToolRegistry;
+    fn set_browser(&self, registry: &mut ToolRegistry, on: bool);
+    fn set_gui(&self, registry: &mut ToolRegistry, on: bool);
+    /// `decide` offers only the questions that help choose what to read.
+    fn add_code_graph(&self, registry: &mut ToolRegistry, decide: bool);
+}
+
 /// Name to implementation. F7 adds `web_fetch` and `spawn_agent` with
 /// [`ToolRegistry::register`]; the agent loop does not change.
 #[derive(Default, Clone)]
 pub struct ToolRegistry {
-    pub(crate) tools: BTreeMap<String, Arc<dyn Tool>>,
+    tools: BTreeMap<String, Arc<dyn Tool>>,
     /// Read once from [`DISABLE_WEB_TOOLS_ENV`] when built via
     /// [`ToolRegistry::m1`] so offline benchmarks never expose web/browser tools.
-    pub(crate) web_tools_disabled: bool,
+    web_tools_disabled: bool,
     /// Hồ sơ công cụ của registry này (M4 P2.1): lưu trên registry và đọc lúc
     /// [`Self::specs`] (request-time). Mặc định `Interactive` (toàn bộ registry
     /// như cũ); phiên đích danh đặt qua [`Self::set_profile`] hoặc
     /// [`Self::filtered`].
-    pub(crate) profile: ToolProfile,
+    profile: ToolProfile,
     /// Bộ lọc cuối theo loại worker (FW4): tên ngoài danh sách không đăng ký
     /// được nữa.
-    pub(crate) only: Option<Vec<&'static str>>,
+    only: Option<Vec<&'static str>>,
     /// Skill bundled được phép hiện theo loại worker; `None` là tất cả.
-    pub(crate) skills: Option<&'static [&'static str]>,
+    skills: Option<&'static [&'static str]>,
 }
 
 impl ToolRegistry {
@@ -49,11 +59,31 @@ impl ToolRegistry {
         self.only = Some(names);
     }
 
-    /// Builds the M1/M2 tool registry.
+    /// An empty registry that follows the environment.
     ///
     /// Reads [`DISABLE_WEB_TOOLS_ENV`] once when built: when set to any value
     /// (for offline benchmarks), `web_fetch`, `web_search` and any later
     /// [`Self::register_browser_tools`] calls are skipped.
+    #[must_use]
+    pub fn from_env() -> Self {
+        Self {
+            tools: BTreeMap::new(),
+            web_tools_disabled: std::env::var_os(DISABLE_WEB_TOOLS_ENV).is_some(),
+            profile: ToolProfile::from_env().unwrap_or_default(),
+            only: None,
+            skills: None,
+        }
+    }
+
+    #[must_use]
+    pub fn web_tools_disabled(&self) -> bool {
+        self.web_tools_disabled
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.tools.remove(name);
+    }
+
     /// PH21: an empty registry (zero tools) for host-enforced `ToolProfile::None`.
     #[must_use]
     pub fn empty() -> Self {
