@@ -189,6 +189,7 @@ impl HostState {
             extension,
             supervisor,
             hooks: std::sync::OnceLock::new(),
+            startup: Default::default(),
         });
         extension_port.attach(&sessions);
         let machines = Arc::new(Machines {
@@ -253,9 +254,7 @@ impl HostState {
             layer: Arc::clone(&schedules),
             memory,
             maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
-            journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
-            recovery_started: AtomicBool::new(false),
             assistant: Arc::new(assistant),
         });
 

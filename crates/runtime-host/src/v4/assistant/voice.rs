@@ -7,7 +7,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use serde_json::json;
 use tokio::sync::Mutex as AsyncMutex;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::assistant as q;
@@ -383,16 +382,11 @@ async fn watch_audio_call(
 }
 
 async fn start_assistant(bridge: &Arc<Bridge>) -> Result<()> {
-    bridge
-        .v3::<_, serde_json::Value>("assistant/start", &json!({}))
-        .await
-        .map(|_| ())
+    super::start_service(bridge).await
 }
 
 async fn stop_assistant(bridge: &Arc<Bridge>) {
-    let _ = bridge
-        .v3::<_, serde_json::Value>("assistant/stop", &json!({}))
-        .await;
+    bridge.state.assistant.stop().await;
     super::flush_pending_transcript(bridge);
 }
 

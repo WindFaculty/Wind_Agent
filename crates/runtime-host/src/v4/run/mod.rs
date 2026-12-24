@@ -13,7 +13,8 @@ use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
-use crate::scheduler::SchedulerError;
+use crate::look_around;
+use crate::scheduler::{SchedulerError, ops};
 use windagent_run::RunRow;
 
 pub use feed::RunFeed;
@@ -143,7 +144,7 @@ async fn schedule_list(
         .map(|cursor| parse_cursor(cursor.as_str()))
         .transpose()?;
     let mut published = bridge.run.lock().await;
-    let raw = fetch_schedules(bridge).await?;
+    let raw = fetch_schedules(bridge)?;
     let all_ids: HashSet<String> = raw
         .iter()
         .filter_map(|schedule| schedule.id.as_ref().map(|id| id.as_str().to_string()))
@@ -222,7 +223,7 @@ async fn schedule_upsert(bridge: &Bridge, params: q::ScheduleUpsertParams) -> Re
                 "Cần expected_revision khi sửa lịch đã có.",
             )
         })?;
-        let schedules = fetch_schedules(bridge).await?;
+        let schedules = fetch_schedules(bridge)?;
         let Some(current) = schedules
             .into_iter()
             .find(|schedule| schedule.id.as_ref() == Some(&id))
@@ -241,21 +242,17 @@ async fn schedule_upsert(bridge: &Bridge, params: q::ScheduleUpsertParams) -> Re
         None
     };
     let input = convert::schedule_input(params, existing.as_ref())?;
-    let result: p::ScheduleUpsertResult = bridge
-        .v3(
-            "schedule/upsert",
-            &p::ScheduleUpsertParams { schedule: input },
-        )
-        .await?;
+    let stored = ops::put_schedule(&bridge.state, input)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
     // Read again under the lock: a later change may already be out.
-    let saved = fetch_schedules(bridge)
-        .await?
+    let saved = fetch_schedules(bridge)?
         .into_iter()
-        .find(|schedule| schedule.id == result.schedule.id);
+        .find(|schedule| schedule.id == stored.id);
     let Some(saved) = saved else {
-        return convert::schedule_view(result.schedule);
+        return convert::schedule_view(stored);
     };
     let view = convert::schedule_view(saved)?;
     publish_schedule(bridge, &mut published, view.clone());
@@ -263,14 +260,9 @@ async fn schedule_upsert(bridge: &Bridge, params: q::ScheduleUpsertParams) -> Re
 }
 
 async fn schedule_remove(bridge: &Bridge, params: q::ScheduleIdParams) -> Result<Empty> {
-    let _: p::ScheduleRemoveResult = bridge
-        .v3(
-            "schedule/remove",
-            &p::ScheduleRemoveParams {
-                schedule_id: params.schedule_id.clone(),
-            },
-        )
-        .await?;
+    ops::remove_schedule(&bridge.state, &params.schedule_id)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
     publish_schedule_removed(bridge, &mut published, &params.schedule_id);
@@ -278,35 +270,26 @@ async fn schedule_remove(bridge: &Bridge, params: q::ScheduleIdParams) -> Result
 }
 
 async fn schedule_run_now(bridge: &Bridge, params: q::ScheduleIdParams) -> Result<q::Run> {
-    let result: p::ScheduleRunNowResult = bridge
-        .v3(
-            "schedule/run_now",
-            &p::ScheduleRunNowParams {
-                schedule_id: params.schedule_id,
-            },
-        )
-        .await?;
+    let run_id =
+        ops::run_schedule_now(&bridge.state, &params.schedule_id).map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let detail = fetch_run_detail(bridge, &result.run_id).await?;
+    let detail = fetch_run_detail(bridge, &run_id)?;
     let view = convert::run_from_detail(&detail);
     publish_run(bridge, &mut published, view.clone());
     Ok(view)
 }
 
 async fn schedule_pause(bridge: &Bridge, params: q::SchedulePauseParams) -> Result<q::Schedule> {
-    let _: p::SchedulePauseResult = bridge
-        .v3(
-            "schedule/pause",
-            &p::SchedulePauseParams {
-                schedule_id: params.schedule_id.clone(),
-                paused: params.paused,
-            },
-        )
-        .await?;
+    bridge
+        .state
+        .scheduler
+        .schedules
+        .set_paused(&params.schedule_id, params.paused)
+        .map_err(scheduler_error)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let schedules = fetch_schedules(bridge).await?;
+    let schedules = fetch_schedules(bridge)?;
     let Some(schedule) = schedules
         .into_iter()
         .find(|schedule| schedule.id.as_ref() == Some(&params.schedule_id))
@@ -325,14 +308,9 @@ async fn schedule_background_set(
     bridge: &Bridge,
     params: q::ScheduleBackgroundSetParams,
 ) -> Result<Empty> {
-    let _: p::BackgroundSetEnabledResult = bridge
-        .v3(
-            "background/set_enabled",
-            &p::BackgroundSetEnabledParams {
-                enabled: params.enabled,
-            },
-        )
-        .await?;
+    ops::enable_background(&bridge.state, params.enabled)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     Ok(Empty {})
 }
@@ -378,14 +356,8 @@ async fn run_list(bridge: &Bridge, params: q::RunListParams) -> Result<q::RunLis
         .iter()
         .any(|row| row.state == p::RunState::NeedsApproval)
     {
-        let listed: p::ApprovalsListResult = bridge
-            .v3(
-                "approvals/list",
-                &p::ApprovalsListParams { workspace_id: None },
-            )
-            .await?;
-        listed
-            .approvals
+        let waiting = ops::waiting_approvals(&bridge.state, None).map_err(error::from_failure)?;
+        waiting
             .into_iter()
             .filter(|entry| entry.dispatch_id.is_none())
             .map(|entry| {
@@ -413,46 +385,29 @@ async fn run_list(bridge: &Bridge, params: q::RunListParams) -> Result<q::RunLis
 }
 
 async fn run_get(bridge: &Bridge, params: q::RunGetParams) -> Result<q::RunGetResult> {
-    let result: p::RunGetResult = bridge
-        .v3(
-            "run/get",
-            &p::RunGetParams {
-                run_id: params.run_id,
-            },
-        )
-        .await?;
-    Ok(convert::run_detail_view(result.run))
+    let run = fetch_run_detail(bridge, &params.run_id)?;
+    Ok(convert::run_detail_view(run))
 }
 
 async fn run_cancel(bridge: &Bridge, params: q::RunGetParams) -> Result<q::Run> {
-    let _: p::RunCancelResult = bridge
-        .v3(
-            "run/cancel",
-            &p::RunCancelParams {
-                run_id: params.run_id.clone(),
-            },
-        )
-        .await?;
+    ops::cancel_run(&bridge.state, &params.run_id)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let detail = fetch_run_detail(bridge, &params.run_id).await?;
+    let detail = fetch_run_detail(bridge, &params.run_id)?;
     let view = convert::run_from_detail(&detail);
     publish_run(bridge, &mut published, view.clone());
     Ok(view)
 }
 
 async fn run_retry(bridge: &Bridge, params: q::RunGetParams) -> Result<q::Run> {
-    let _: p::RunRetryResult = bridge
-        .v3(
-            "run/retry",
-            &p::RunRetryParams {
-                run_id: params.run_id.clone(),
-            },
-        )
-        .await?;
+    ops::retry_run(&bridge.state, &params.run_id)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let detail = fetch_run_detail(bridge, &params.run_id).await?;
+    let detail = fetch_run_detail(bridge, &params.run_id)?;
     let view = convert::run_from_detail(&detail);
     publish_run(bridge, &mut published, view.clone());
     Ok(view)
@@ -463,7 +418,7 @@ async fn trigger_list(
     params: q::TriggerListParams,
 ) -> Result<q::TriggerListResult> {
     let mut published = bridge.run.lock().await;
-    let triggers = fetch_triggers(bridge).await?;
+    let triggers = fetch_triggers(bridge)?;
     let all_ids: HashSet<String> = triggers
         .iter()
         .map(|trigger| trigger.trigger_id.as_str().to_string())
@@ -502,7 +457,7 @@ async fn trigger_upsert(bridge: &Bridge, params: q::TriggerUpsertParams) -> Resu
                 "Cần expected_revision khi sửa trigger đã có.",
             )
         })?;
-        let triggers = fetch_triggers(bridge).await?;
+        let triggers = fetch_triggers(bridge)?;
         let current = triggers
             .into_iter()
             .find(|trigger| &trigger.trigger_id == id)
@@ -514,11 +469,15 @@ async fn trigger_upsert(bridge: &Bridge, params: q::TriggerUpsertParams) -> Resu
         }
     }
     let request = convert::trigger_input(params)?;
-    let result: p::OrchTriggerUpsertResult = bridge.v3("orch/trigger.upsert", &request).await?;
+    let result = bridge
+        .state
+        .triggers
+        .upsert(request)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let saved = fetch_triggers(bridge)
-        .await?
+    let saved = fetch_triggers(bridge)?
         .into_iter()
         .find(|trigger| trigger.trigger_id == result.trigger.id);
     let Some(view) = saved else {
@@ -529,14 +488,11 @@ async fn trigger_upsert(bridge: &Bridge, params: q::TriggerUpsertParams) -> Resu
 }
 
 async fn trigger_remove(bridge: &Bridge, params: q::TriggerRemoveParams) -> Result<Empty> {
-    let result: p::OrchTriggerRemoveResult = bridge
-        .v3(
-            "orch/trigger.remove",
-            &p::OrchTriggerRemoveParams {
-                trigger_id: params.trigger_id.clone(),
-            },
-        )
-        .await?;
+    let result = bridge
+        .state
+        .triggers
+        .remove(&params.trigger_id)
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
     if result.removed {
@@ -549,17 +505,15 @@ async fn trigger_poll(
     bridge: &Bridge,
     params: q::TriggerPollParams,
 ) -> Result<q::TriggerPollResult> {
-    let result: p::OrchTriggerPollResult = bridge
-        .v3(
-            "orch/trigger.poll",
-            &p::OrchTriggerPollParams {
-                trigger_id: params.trigger_id.clone(),
-            },
-        )
-        .await?;
+    let result = bridge
+        .state
+        .triggers
+        .poll(&params.trigger_id)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let triggers = fetch_triggers(bridge).await?;
+    let triggers = fetch_triggers(bridge)?;
     if let Some(trigger) = triggers
         .into_iter()
         .find(|trigger| trigger.trigger_id == params.trigger_id)
@@ -571,7 +525,7 @@ async fn trigger_poll(
 
 async fn attention_list(bridge: &Bridge) -> Result<q::AttentionListResult> {
     let mut published = bridge.run.lock().await;
-    let items = fetch_attentions(bridge).await?;
+    let items = fetch_attentions(bridge)?;
     for item in &items {
         publish_attention(bridge, &mut published, item.clone());
     }
@@ -583,20 +537,15 @@ async fn attention_dismiss(
     bridge: &Bridge,
     params: q::AttentionDismissParams,
 ) -> Result<q::AttentionItem> {
-    let result: p::OrchAttentionDismissResult = bridge
-        .v3(
-            "orch/attention.dismiss",
-            &p::OrchAttentionDismissParams {
-                item_id: params.attention_id.as_str().to_string(),
-            },
-        )
-        .await?;
+    let item_id = params.attention_id.as_str();
+    windagent_orchestration::attention::dismiss(&bridge.state.work, item_id)
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let items = fetch_attentions(bridge).await?;
+    let items = fetch_attentions(bridge)?;
     let Some(item) = items
         .into_iter()
-        .find(|item| item.attention_id.as_str() == result.item_id)
+        .find(|item| item.attention_id.as_str() == item_id)
     else {
         return Err(error::internal("attention item disappeared after dismiss"));
     };
@@ -609,7 +558,7 @@ async fn insight_list(
     params: q::InsightListParams,
 ) -> Result<q::InsightListResult> {
     let mut published = bridge.run.lock().await;
-    let reports = fetch_insights(bridge).await?;
+    let reports = fetch_insights(bridge)?;
     for report in &reports {
         publish_insight(bridge, &mut published, report.clone());
     }
@@ -633,11 +582,11 @@ fn insight_run_now(bridge: &Arc<Bridge>) -> Result<JobAccepted> {
         jobs.start::<q::InsightRunNow, _, _>(
             "Xem trước việc đang chờ",
             move |_handle| async move {
-                let result: p::LookAroundRunNowResult = worker
-                    .v3("look_around/run_now", &p::LookAroundRunNowParams {})
-                    .await?;
+                let report = look_around::run_now(&worker.state, &worker.state.maintenance)
+                    .await
+                    .map_err(error::from_failure)?;
                 worker.settled().await;
-                let report = convert::insight(result.report);
+                let report = convert::insight(report);
                 let mut published = worker.run.lock().await;
                 publish_insight(&worker, &mut published, report.clone());
                 Ok(report)
@@ -650,20 +599,16 @@ async fn insight_dismiss(
     bridge: &Bridge,
     params: q::InsightDismissParams,
 ) -> Result<q::InsightReport> {
-    let result: p::LookAroundDismissResult = bridge
-        .v3(
-            "look_around/dismiss",
-            &p::LookAroundDismissParams {
-                report_id: params.insight_id.as_str().to_string(),
-            },
-        )
-        .await?;
+    let report_id = params.insight_id.as_str();
+    look_around::dismiss(&bridge.state, report_id)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut published = bridge.run.lock().await;
-    let reports = fetch_insights(bridge).await?;
+    let reports = fetch_insights(bridge)?;
     let Some(report) = reports
         .into_iter()
-        .find(|report| report.insight_id.as_str() == result.report_id)
+        .find(|report| report.insight_id.as_str() == report_id)
     else {
         return Err(error::internal("insight report disappeared after dismiss"));
     };

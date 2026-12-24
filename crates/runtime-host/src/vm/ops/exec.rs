@@ -8,25 +8,22 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
-    ErrorCode, RpcError, SafeU64, SessionId, ToolCallId, ToolKind, ToolStatus, VM_CONSOLE,
-    VM_EXEC_CANCEL, VM_EXEC_FORGET, VM_EXEC_LIST, VM_EXEC_OUTPUT, VM_EXEC_STDIN, VM_PROCESSES,
-    VM_TERMINAL_CLOSE, VM_TERMINAL_OPEN, VM_TERMINAL_READ, VM_TERMINAL_RESIZE, VM_TERMINAL_WRITE,
     VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult, VmExecForgetParams,
-    VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult, VmExecOutputParams,
-    VmExecOutputResult, VmExecState, VmExecStdinParams, VmExecStdinResult, VmProcess,
-    VmProcessesParams, VmProcessesResult, VmTerminalCloseParams, VmTerminalCloseResult,
-    VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams, VmTerminalReadResult,
-    VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams, VmTerminalWriteResult,
+    VmExecForgetResult, VmExecListParams, VmExecListResult, VmExecOutputParams, VmExecStdinParams,
+    VmExecStdinResult, VmProcessesParams, VmProcessesResult, VmTerminalCloseParams,
+    VmTerminalCloseResult, VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams,
+    VmTerminalReadResult, VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams,
+    VmTerminalWriteResult,
 };
 use windagent_session_api::log::{StoredEvent, ToolCallRecorded};
+use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_session_store::read_log;
+use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
+use windagent_vm_api::{VmExecInfo, VmExecOutputResult, VmExecState, VmProcess};
 
-use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
-use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
+use crate::vm::Machines;
 use windagent_text::{decode_base64, encode_base64};
 use windagent_vm_service::service::VmOperationError;
 
@@ -39,49 +36,10 @@ const CONSOLE_MAX_BYTES: u64 = 128 * 1024;
 const EXEC_OUTPUT_DEFAULT_BYTES: u64 = 64 * 1024;
 const EXEC_OUTPUT_MAX_BYTES: u64 = 128 * 1024;
 
-pub(crate) fn register(router: &mut Router) {
-    router.register(VM_EXEC_LIST, "vm", |ctx, params| {
-        Box::pin(exec_list(ctx, params))
-    });
-    router.register(VM_EXEC_CANCEL, "vm", |ctx, params| {
-        Box::pin(exec_cancel(ctx, params))
-    });
-    router.register(VM_EXEC_STDIN, "vm", |ctx, params| {
-        Box::pin(exec_stdin(ctx, params))
-    });
-    router.register_detailed(VM_EXEC_OUTPUT, "vm", |ctx, params| {
-        Box::pin(exec_output(ctx, params))
-    });
-    router.register_detailed(VM_EXEC_FORGET, "vm", |ctx, params| {
-        Box::pin(exec_forget(ctx, params))
-    });
-    router.register_detailed(VM_TERMINAL_OPEN, "vm", |ctx, params| {
-        Box::pin(terminal_open(ctx, params))
-    });
-    router.register_detailed(VM_TERMINAL_READ, "vm", |ctx, params| {
-        Box::pin(terminal_read(ctx, params))
-    });
-    router.register_detailed(VM_TERMINAL_WRITE, "vm", |ctx, params| {
-        Box::pin(terminal_write(ctx, params))
-    });
-    router.register_detailed(VM_TERMINAL_RESIZE, "vm", |ctx, params| {
-        Box::pin(terminal_resize(ctx, params))
-    });
-    router.register_detailed(VM_TERMINAL_CLOSE, "vm", |ctx, params| {
-        Box::pin(terminal_close(ctx, params))
-    });
-    router.register(VM_PROCESSES, "vm", |ctx, params| {
-        Box::pin(processes(ctx, params))
-    });
-    router.register(VM_CONSOLE, "vm", |ctx, params| {
-        Box::pin(console(ctx, params))
-    });
-}
-
 /// Phiên sở hữu máy ảo mà `actor` dùng: sub-agent dùng chung VM của phiên
 /// cha nên đi ngược chuỗi `parent_session_id` tới phiên gốc.
-async fn vm_owner(state: &Arc<HostState>, actor: &SessionActor) -> Result<SessionId, ErrorCode> {
-    let mut current = require_session(state, actor.session.id()).await?;
+async fn vm_owner(state: &Arc<Machines>, actor: &SessionActor) -> Result<SessionId, ErrorCode> {
+    let mut current = state.open_session(actor.session.id()).await?;
     let mut owner = current.session.id().clone();
     for _ in 0..8 {
         let parent = match current.session.parent_session_id() {
@@ -89,7 +47,7 @@ async fn vm_owner(state: &Arc<HostState>, actor: &SessionActor) -> Result<Sessio
             _ => break,
         };
         owner = parent.clone();
-        current = require_session(state, &parent).await?;
+        current = state.open_session(&parent).await?;
     }
     Ok(owner)
 }
@@ -276,17 +234,18 @@ async fn shared_exec_known(
     Ok(exists)
 }
 
-async fn exec_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmExecListParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn exec_list(
+    state: &Arc<Machines>,
+    params: VmExecListParams,
+) -> Result<VmExecListResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
         let Some(log_path) = owner_log_path(state, &actor, &owner) else {
-            return to_value(VmExecListResult { execs: Vec::new() });
+            return Ok(VmExecListResult { execs: Vec::new() });
         };
         let execs = tokio::task::spawn_blocking(move || {
             shared_tool_execs(&log_path)
@@ -296,47 +255,49 @@ async fn exec_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         })
         .await
         .map_err(|_| ErrorCode::Internal)?;
-        return to_value(VmExecListResult { execs });
+        return Ok(VmExecListResult { execs });
     }
     let execs = state.vm.list_execs_all(owner.as_str()).await;
-    to_value(VmExecListResult { execs })
+    Ok(VmExecListResult { execs })
 }
 
-async fn exec_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmExecCancelParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn exec_cancel(
+    state: &Arc<Machines>,
+    params: VmExecCancelParams,
+) -> Result<VmExecCancelResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
         if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
-            return Err(ErrorCode::NotFound);
+            return Err(ErrorCode::NotFound.into());
         }
         // Guest-runtime chưa có RPC hủy riêng một tool; hủy cả lượt qua `session/cancel`.
-        return to_value(VmExecCancelResult { cancelled: false });
+        return Ok(VmExecCancelResult { cancelled: false });
     }
     let cancelled = state
         .vm
         .cancel_exec(owner.as_str(), &params.exec_id)
         .await?;
-    to_value(VmExecCancelResult { cancelled })
+    Ok(VmExecCancelResult { cancelled })
 }
 
-async fn exec_stdin(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmExecStdinParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn exec_stdin(
+    state: &Arc<Machines>,
+    params: VmExecStdinParams,
+) -> Result<VmExecStdinResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
         if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
-            return Err(ErrorCode::NotFound);
+            return Err(ErrorCode::NotFound.into());
         }
-        return to_value(VmExecStdinResult {
+        return Ok(VmExecStdinResult {
             accepted_bytes: SafeU64::new(0),
             stdin_open: false,
         });
@@ -345,23 +306,19 @@ async fn exec_stdin(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .vm
         .exec_stdin(owner.as_str(), &params.exec_id, params.data, params.close)
         .await?;
-    to_value(VmExecStdinResult {
-        accepted_bytes: safe(accepted_bytes),
+    Ok(VmExecStdinResult {
+        accepted_bytes: SafeU64::saturating(accepted_bytes),
         stdin_open,
     })
 }
 
-fn vm_operation_rpc_error(error: VmOperationError) -> RpcError {
+fn vm_operation_rpc_error(error: VmOperationError) -> Failure {
     eprintln!(
         "windagent-runtime-host: thao tác lệnh/terminal VM lỗi ({}): {}",
         error.code.as_str(),
         error.message
     );
-    RpcError {
-        code: error.code.rpc_code(),
-        message: error.message,
-        data: error.code,
-    }
+    Failure::new(error.code, error.message)
 }
 
 fn invalid_dimension(value: SafeU64) -> Option<u16> {
@@ -370,20 +327,19 @@ fn invalid_dimension(value: SafeU64) -> Option<u16> {
         .filter(|dimension| *dimension > 0)
 }
 
-fn dimension_error() -> RpcError {
+fn dimension_error() -> Failure {
     vm_operation_rpc_error(VmOperationError::new(
         ErrorCode::InvalidParams,
         "Kích thước terminal không hợp lệ.",
     ))
 }
 
-async fn exec_output(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmExecOutputParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+pub(crate) async fn exec_output(
+    state: &Arc<Machines>,
+    params: VmExecOutputParams,
+) -> Result<VmExecOutputResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     let max_bytes = params
         .max_bytes
         .map(|value| value.get())
@@ -394,59 +350,54 @@ async fn exec_output(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .is_some()
     {
         let Some(log_path) = owner_log_path(state, &actor, &owner) else {
-            return Err(RpcError::from_code(ErrorCode::NotFound));
+            return Err(Failure::from(ErrorCode::NotFound));
         };
         let exec_id = params.exec_id.clone();
         let result =
             tokio::task::spawn_blocking(move || shared_exec_output(&log_path, &exec_id, max_bytes))
                 .await
-                .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
-                .map_err(RpcError::from_code)?;
-        return to_value(result).map_err(RpcError::from_code);
+                .map_err(|_| Failure::from(ErrorCode::Internal))??;
+        return Ok(result);
     }
     let result = state
         .vm
         .exec_output(owner.as_str(), &params.exec_id, max_bytes)
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(result).map_err(RpcError::from_code)
+    Ok(result)
 }
 
-async fn exec_forget(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmExecForgetParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+pub(crate) async fn exec_forget(
+    state: &Arc<Machines>,
+    params: VmExecForgetParams,
+) -> Result<VmExecForgetResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     if crate::vm::session::shared_vm_name_for_session(state, &owner)
         .await
         .is_some()
     {
-        let forgotten = shared_exec_known(state, &actor, &owner, &params.exec_id)
-            .await
-            .map_err(RpcError::from_code)?;
+        let forgotten = shared_exec_known(state, &actor, &owner, &params.exec_id).await?;
         // Sổ lệnh của phiên dùng chung là nhật ký event của host: bỏ chỉ là
         // thao tác hiển thị phía UI, không có ledger guest để xóa.
-        return to_value(VmExecForgetResult { forgotten }).map_err(RpcError::from_code);
+        return Ok(VmExecForgetResult { forgotten });
     }
     let forgotten = state
         .vm
         .exec_forget(owner.as_str(), &params.exec_id)
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(VmExecForgetResult { forgotten }).map_err(RpcError::from_code)
+    Ok(VmExecForgetResult { forgotten })
 }
 
-async fn terminal_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmTerminalOpenParams = parse(params).map_err(RpcError::from_code)?;
+pub(crate) async fn terminal_open(
+    state: &Arc<Machines>,
+    params: VmTerminalOpenParams,
+) -> Result<VmTerminalOpenResult, Failure> {
     let cols = invalid_dimension(params.cols).ok_or_else(dimension_error)?;
     let rows = invalid_dimension(params.rows).ok_or_else(dimension_error)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     let terminal_id = if let Some(vm_name) =
         crate::vm::session::shared_vm_name_for_session(state, &owner).await
     {
@@ -462,97 +413,90 @@ async fn terminal_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
             .await
             .map_err(vm_operation_rpc_error)?
     };
-    to_value(VmTerminalOpenResult { terminal_id }).map_err(RpcError::from_code)
+    Ok(VmTerminalOpenResult { terminal_id })
 }
 
-async fn terminal_read(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmTerminalReadParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+pub(crate) async fn terminal_read(
+    state: &Arc<Machines>,
+    params: VmTerminalReadParams,
+) -> Result<VmTerminalReadResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     let chunk = state
         .vm
         .terminal_read(owner.as_str(), &params.terminal_id, params.offset.get())
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(VmTerminalReadResult {
+    Ok(VmTerminalReadResult {
         data_base64: encode_base64(&chunk.data),
         next_offset: SafeU64::saturating(chunk.next_offset),
         exited: chunk.exited,
         exit_code: chunk.exit_code,
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn terminal_write(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmTerminalWriteParams = parse(params).map_err(RpcError::from_code)?;
+pub(crate) async fn terminal_write(
+    state: &Arc<Machines>,
+    params: VmTerminalWriteParams,
+) -> Result<VmTerminalWriteResult, Failure> {
     let data = decode_base64(&params.data_base64).map_err(|_| {
         vm_operation_rpc_error(VmOperationError::new(
             ErrorCode::InvalidParams,
             "Dữ liệu terminal không phải base64 hợp lệ.",
         ))
     })?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     state
         .vm
         .terminal_write(owner.as_str(), &params.terminal_id, &data)
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(VmTerminalWriteResult {
+    Ok(VmTerminalWriteResult {
         accepted_bytes: SafeU64::saturating(data.len() as u64),
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn terminal_resize(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmTerminalResizeParams = parse(params).map_err(RpcError::from_code)?;
+pub(crate) async fn terminal_resize(
+    state: &Arc<Machines>,
+    params: VmTerminalResizeParams,
+) -> Result<VmTerminalResizeResult, Failure> {
     let cols = invalid_dimension(params.cols).ok_or_else(dimension_error)?;
     let rows = invalid_dimension(params.rows).ok_or_else(dimension_error)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     state
         .vm
         .terminal_resize(owner.as_str(), &params.terminal_id, cols, rows)
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(VmTerminalResizeResult {
+    Ok(VmTerminalResizeResult {
         cols: SafeU64::new(u64::from(cols)),
         rows: SafeU64::new(u64::from(rows)),
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn terminal_close(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmTerminalCloseParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
-    let owner = vm_owner(state, &actor).await.map_err(RpcError::from_code)?;
+pub(crate) async fn terminal_close(
+    state: &Arc<Machines>,
+    params: VmTerminalCloseParams,
+) -> Result<VmTerminalCloseResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
+    let owner = vm_owner(state, &actor).await?;
     state
         .vm
         .terminal_close(owner.as_str(), &params.terminal_id)
         .await
         .map_err(vm_operation_rpc_error)?;
-    to_value(VmTerminalCloseResult {
+    Ok(VmTerminalCloseResult {
         terminal_id: params.terminal_id,
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmProcessesParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn processes(
+    state: &Arc<Machines>,
+    params: VmProcessesParams,
+) -> Result<VmProcessesResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     let sampled_ms = now_epoch_ms();
     if let Some(vm_name) = crate::vm::session::shared_vm_name_for_session(state, &owner).await {
@@ -567,9 +511,9 @@ async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 );
                 ErrorCode::Internal
             })?;
-        return to_value(VmProcessesResult {
+        return Ok(VmProcessesResult {
             processes,
-            sampled_ms: safe(sampled_ms),
+            sampled_ms: SafeU64::saturating(sampled_ms),
             busy: false,
         });
     }
@@ -579,35 +523,36 @@ async fn processes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .await
         .map_err(vm_error)?
     else {
-        return to_value(VmProcessesResult {
+        return Ok(VmProcessesResult {
             processes: Vec::new(),
-            sampled_ms: safe(sampled_ms),
+            sampled_ms: SafeU64::saturating(sampled_ms),
             busy: true,
         });
     };
     let processes = rows
         .into_iter()
         .map(|row| VmProcess {
-            pid: safe(u64::from(row.pid)),
-            ppid: row.ppid.map(|value| safe(u64::from(value))),
+            pid: SafeU64::saturating(u64::from(row.pid)),
+            ppid: row.ppid.map(|value| SafeU64::saturating(u64::from(value))),
             user: row.user,
-            cpu_percent_x100: row.cpu_percent_x100.map(safe),
-            rss_bytes: row.rss_bytes.map(safe),
-            elapsed_s: row.elapsed_s.map(safe),
+            cpu_percent_x100: row.cpu_percent_x100.map(SafeU64::saturating),
+            rss_bytes: row.rss_bytes.map(SafeU64::saturating),
+            elapsed_s: row.elapsed_s.map(SafeU64::saturating),
             command: row.command,
         })
         .collect();
-    to_value(VmProcessesResult {
+    Ok(VmProcessesResult {
         processes,
-        sampled_ms: safe(sampled_ms),
+        sampled_ms: SafeU64::saturating(sampled_ms),
         busy: false,
     })
 }
 
-async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmConsoleParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn console(
+    state: &Arc<Machines>,
+    params: VmConsoleParams,
+) -> Result<VmConsoleResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     let max_bytes = params
         .max_bytes
@@ -626,7 +571,7 @@ async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 );
                 ErrorCode::Internal
             })?;
-        return to_value(VmConsoleResult { text, truncated });
+        return Ok(VmConsoleResult { text, truncated });
     }
     let mgr = Arc::clone(state.vm.manager());
     let sid = owner.as_str().to_string();
@@ -634,13 +579,13 @@ async fn console(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .await
         .map_err(|_| ErrorCode::Internal)?
         .map_err(vm_error)?;
-    to_value(VmConsoleResult { text, truncated })
+    Ok(VmConsoleResult { text, truncated })
 }
 
 #[cfg(test)]
 mod tests {
     use super::invalid_dimension;
-    use windagent_protocol::v3::SafeU64;
+    use windagent_types::SafeU64;
 
     #[test]
     fn kich_thuoc_terminal_chi_nhan_1_den_u16_max() {

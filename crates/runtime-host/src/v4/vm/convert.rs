@@ -26,6 +26,10 @@ pub fn network(value: p::VmNetworkPreset) -> q::VmNetworkPreset {
     }
 }
 
+pub fn wide(value: u32) -> p::SafeU64 {
+    p::SafeU64::new(u64::from(value))
+}
+
 pub fn v3_network(value: q::VmNetworkPreset) -> p::VmNetworkPreset {
     match value {
         q::VmNetworkPreset::Default => p::VmNetworkPreset::Default,

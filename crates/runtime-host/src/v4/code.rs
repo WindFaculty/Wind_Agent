@@ -15,10 +15,13 @@ use windagent_api_v4::ns::code::{
     TraceGet, TraceGetParams, TraceGetResult, TraceList, TraceListResult, TraceSpan, TraceSummary,
 };
 use windagent_api_v4::value::{JobAccepted, TraceId};
+use windagent_code::codegraph::{QueryError, record_traces, traces};
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
+use crate::sessions::WorkspaceActor;
+use crate::workspace::graph;
 
 pub fn register(router: &mut Router<Bridge>) {
     router
@@ -38,12 +41,8 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<GraphRefresh, _, _>(
         |bridge, params| async move { refresh(&bridge, params).await },
     );
-    router.handle::<TraceControl, _, _>(|bridge, params| async move {
-        trace_control(&bridge, params).await
-    });
-    router.handle::<TraceList, _, _>(
-        |bridge, params| async move { trace_list(&bridge, params).await },
-    );
+    router.handle::<TraceControl, _, _>(|_, params| async move { Ok(trace_control(&params)) });
+    router.handle::<TraceList, _, _>(|_, _| async move { Ok(trace_list()) });
     router
         .handle::<TraceGet, _, _>(|bridge, params| async move { trace_get(&bridge, params).await });
     router.handle::<LspInstall, _, _>(|bridge, params| async move {
@@ -63,23 +62,31 @@ fn u32_of(value: v3::SafeU64) -> u32 {
     u32::try_from(value.get()).unwrap_or(u32::MAX)
 }
 
-/// The code graph queries report their errors in English; users read Vietnamese.
-fn readable(error: ApiError) -> ApiError {
-    if error.code != ErrorCode::InvalidParams {
-        return error;
-    }
-    let message = error.message.as_str();
-    if message.starts_with("unknown target") {
-        let text = message
-            .replacen(
-                "unknown target",
-                "Không tìm thấy đối tượng trong đồ thị mã",
-                1,
-            )
-            .replacen("; did you mean: ", ". Có phải ý bạn: ", 1);
-        return ApiError::new(ErrorCode::InvalidParams, text);
-    }
-    match message {
+async fn owner(bridge: &Bridge, id: &v3::WorkspaceId) -> Result<Arc<WorkspaceActor>> {
+    bridge
+        .state
+        .open_workspace(id)
+        .await
+        .map_err(error::from_code)
+}
+
+/// The graph words its errors for models, in English; users read Vietnamese.
+fn readable(error: QueryError) -> ApiError {
+    let message = match error {
+        QueryError::UnknownTarget {
+            target,
+            suggestions,
+        } => {
+            let mut text = format!("Không tìm thấy đối tượng trong đồ thị mã `{target}`");
+            if !suggestions.is_empty() {
+                text.push_str(". Có phải ý bạn: ");
+                text.push_str(&suggestions.join(", "));
+            }
+            return ApiError::new(ErrorCode::InvalidParams, text);
+        }
+        QueryError::InvalidParams(message) => message,
+    };
+    match message.as_str() {
         "query is empty" => {
             return error::invalid("query", "Chuỗi tìm kiếm không được để trống.");
         }
@@ -91,24 +98,14 @@ fn readable(error: ApiError) -> ApiError {
         }
         _ => {}
     }
-    for (prefix, field, label) in [
-        (
-            "depth must be between 1 and ",
-            "depth",
-            "depth phải từ 1 đến ",
-        ),
-        (
-            "limit must be between 1 and ",
-            "limit",
-            "limit phải từ 1 đến ",
-        ),
-    ] {
-        if let Some(rest) = message.strip_prefix(prefix) {
+    for field in ["depth", "limit"] {
+        let prefix = format!("{field} must be between 1 and ");
+        if let Some(rest) = message.strip_prefix(&prefix) {
             let end = rest.trim_end_matches('.');
-            return error::invalid(field, &format!("{label}{end}."));
+            return error::invalid(field, &format!("{field} phải từ 1 đến {end}."));
         }
     }
-    error
+    ApiError::new(ErrorCode::InvalidParams, message)
 }
 
 fn node_ref(node: v3::GraphNodeRef) -> GraphNodeRef {
@@ -171,14 +168,8 @@ fn language_stats(stats: v3::GraphLanguageStats) -> GraphLanguageStats {
 }
 
 async fn status(bridge: &Bridge, params: GraphWorkspaceParams) -> Result<GraphStatusResult> {
-    let result: v3::CodegraphStatusResult = bridge
-        .v3(
-            "codegraph/status",
-            &v3::CodegraphStatusParams {
-                workspace_id: workspace_id(&params.workspace_id),
-            },
-        )
-        .await?;
+    let owner = owner(bridge, &workspace_id(&params.workspace_id)).await?;
+    let result = bridge.state.codegraph.status(&owner);
     Ok(GraphStatusResult {
         state: convert::graph_state(result.state),
         snapshot: convert::num(result.snapshot),
@@ -202,15 +193,16 @@ async fn status(bridge: &Bridge, params: GraphWorkspaceParams) -> Result<GraphSt
 }
 
 async fn map(bridge: &Bridge, params: GraphMapParams) -> Result<GraphMapResult> {
-    let result: v3::CodegraphMapResult = bridge
-        .v3::<_, v3::CodegraphMapResult>(
-            "codegraph/map",
-            &v3::CodegraphMapParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                path: params.path,
-                include_tests: params.include_tests.unwrap_or(false),
-            },
-        )
+    let request = v3::CodegraphMapParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        path: params.path,
+        include_tests: params.include_tests.unwrap_or(false),
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = bridge
+        .state
+        .codegraph
+        .map(&owner, &request)
         .await
         .map_err(readable)?;
     Ok(GraphMapResult {
@@ -233,15 +225,16 @@ async fn map(bridge: &Bridge, params: GraphMapParams) -> Result<GraphMapResult> 
 }
 
 async fn search(bridge: &Bridge, params: GraphSearchParams) -> Result<GraphSearchResult> {
-    let result: v3::CodegraphSearchResult = bridge
-        .v3::<_, v3::CodegraphSearchResult>(
-            "codegraph/search",
-            &v3::CodegraphSearchParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                query: params.query,
-                limit: v3_limit(params.limit),
-            },
-        )
+    let request = v3::CodegraphSearchParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        query: params.query,
+        limit: v3_limit(params.limit),
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = bridge
+        .state
+        .codegraph
+        .search(&owner, &request)
         .await
         .map_err(readable)?;
     Ok(GraphSearchResult {
@@ -262,14 +255,15 @@ async fn search(bridge: &Bridge, params: GraphSearchParams) -> Result<GraphSearc
 }
 
 async fn inspect(bridge: &Bridge, params: GraphInspectParams) -> Result<GraphInspectResult> {
-    let result: v3::CodegraphInspectResult = bridge
-        .v3::<_, v3::CodegraphInspectResult>(
-            "codegraph/inspect",
-            &v3::CodegraphInspectParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                target: params.target,
-            },
-        )
+    let request = v3::CodegraphInspectParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        target: params.target,
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = bridge
+        .state
+        .codegraph
+        .inspect(&owner, &request)
         .await
         .map_err(readable)?;
     Ok(GraphInspectResult {
@@ -290,19 +284,20 @@ async fn neighbors(bridge: &Bridge, params: GraphNeighborsParams) -> Result<Grap
         .into_iter()
         .map(convert::v3_graph_edge_kind)
         .collect();
-    let result: v3::CodegraphNeighborsResult = bridge
-        .v3::<_, v3::CodegraphNeighborsResult>(
-            "codegraph/neighbors",
-            &v3::CodegraphNeighborsParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                target: params.target,
-                direction: convert::v3_graph_direction(params.direction),
-                kinds,
-                depth: v3_limit(params.depth),
-                limit: v3_limit(params.limit),
-                offset: v3_limit(params.offset),
-            },
-        )
+    let request = v3::CodegraphNeighborsParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        target: params.target,
+        direction: convert::v3_graph_direction(params.direction),
+        kinds,
+        depth: v3_limit(params.depth),
+        limit: v3_limit(params.limit),
+        offset: v3_limit(params.offset),
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = bridge
+        .state
+        .codegraph
+        .neighbors(&owner, &request)
         .await
         .map_err(readable)?;
     Ok(GraphNeighborsResult {
@@ -314,18 +309,19 @@ async fn neighbors(bridge: &Bridge, params: GraphNeighborsParams) -> Result<Grap
 }
 
 async fn flow(bridge: &Bridge, params: GraphFlowParams) -> Result<GraphFlowResult> {
-    let result: v3::CodegraphFlowResult = bridge
-        .v3::<_, v3::CodegraphFlowResult>(
-            "codegraph/flow",
-            &v3::CodegraphFlowParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                entry: params.entry,
-                goal: params.goal,
-                depth: v3_limit(params.depth),
-                limit: v3_limit(params.limit),
-                include_external: params.include_external.unwrap_or(false),
-            },
-        )
+    let request = v3::CodegraphFlowParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        entry: params.entry,
+        goal: params.goal,
+        depth: v3_limit(params.depth),
+        limit: v3_limit(params.limit),
+        include_external: params.include_external.unwrap_or(false),
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = bridge
+        .state
+        .codegraph
+        .flow(&owner, &request)
         .await
         .map_err(readable)?;
     Ok(GraphFlowResult {
@@ -365,16 +361,14 @@ async fn flow(bridge: &Bridge, params: GraphFlowParams) -> Result<GraphFlowResul
 }
 
 async fn impact(bridge: &Bridge, params: GraphImpactParams) -> Result<GraphImpactResult> {
-    let result: v3::CodegraphImpactResult = bridge
-        .v3::<_, v3::CodegraphImpactResult>(
-            "codegraph/impact",
-            &v3::CodegraphImpactParams {
-                workspace_id: workspace_id(&params.workspace_id),
-                targets: params.targets.unwrap_or_default(),
-                depth: v3_limit(params.depth),
-                limit: v3_limit(params.limit),
-            },
-        )
+    let request = v3::CodegraphImpactParams {
+        workspace_id: workspace_id(&params.workspace_id),
+        targets: params.targets.unwrap_or_default(),
+        depth: v3_limit(params.depth),
+        limit: v3_limit(params.limit),
+    };
+    let owner = owner(bridge, &request.workspace_id).await?;
+    let result = graph::impact(&bridge.state, &owner, request)
         .await
         .map_err(readable)?;
     Ok(GraphImpactResult {
@@ -397,41 +391,25 @@ async fn impact(bridge: &Bridge, params: GraphImpactParams) -> Result<GraphImpac
 }
 
 async fn refresh(bridge: &Arc<Bridge>, params: GraphWorkspaceParams) -> Result<JobAccepted> {
-    let workspace_id = workspace_id(&params.workspace_id);
     // A workspace that is not open is refused now, not by the job.
-    crate::rpc::handlers::require_workspace(&bridge.state, &workspace_id)
-        .await
-        .map_err(error::from_code)?;
+    let owner = owner(bridge, &workspace_id(&params.workspace_id)).await?;
     let worker = Arc::clone(bridge);
     let jobs = Arc::clone(&bridge.jobs);
     Ok(jobs.start::<GraphRefresh, _, _>(
         "Phân tích kiểu cho đồ thị mã",
         move |_handle| async move {
-            let result: v3::CodegraphSemanticRefreshResult = worker
-                .v3(
-                    "codegraph/semantic_refresh",
-                    &v3::CodegraphSemanticRefreshParams { workspace_id },
-                )
-                .await?;
+            let semantic = worker.state.codegraph.refresh_semantic(&owner).await;
             Ok(GraphRefreshResult {
-                semantic: convert::graph_semantic_state(result.semantic),
+                semantic: convert::graph_semantic_state(semantic),
             })
         },
     ))
 }
 
-async fn trace_control(bridge: &Bridge, params: TraceControlParams) -> Result<TraceControlResult> {
-    let result: v3::CodegraphTraceControlResult = bridge
-        .v3(
-            "codegraph/trace_control",
-            &v3::CodegraphTraceControlParams {
-                enabled: params.enabled,
-            },
-        )
-        .await?;
-    Ok(TraceControlResult {
-        enabled: result.enabled,
-    })
+fn trace_control(params: &TraceControlParams) -> TraceControlResult {
+    TraceControlResult {
+        enabled: record_traces(params.enabled),
+    }
 }
 
 fn trace_summary(summary: v3::GraphTraceSummary) -> TraceSummary {
@@ -446,28 +424,20 @@ fn trace_summary(summary: v3::GraphTraceSummary) -> TraceSummary {
     }
 }
 
-async fn trace_list(
-    bridge: &Bridge,
-    _params: windagent_api_v4::value::Empty,
-) -> Result<TraceListResult> {
-    let result: v3::CodegraphTraceListResult = bridge
-        .v3("codegraph/trace_list", &v3::CodegraphTraceListParams {})
-        .await?;
-    Ok(TraceListResult {
-        items: result.traces.into_iter().map(trace_summary).collect(),
-    })
+fn trace_list() -> TraceListResult {
+    TraceListResult {
+        items: traces().into_iter().map(trace_summary).collect(),
+    }
 }
 
 async fn trace_get(bridge: &Bridge, params: TraceGetParams) -> Result<TraceGetResult> {
-    let result: v3::CodegraphTraceGetResult = bridge
-        .v3(
-            "codegraph/trace_get",
-            &v3::CodegraphTraceGetParams {
-                trace_id: params.trace_id.0,
-                workspace_id: params.workspace_id.map(|id| workspace_id(&id)),
-            },
-        )
-        .await?;
+    let result = graph::trace(
+        &bridge.state,
+        &params.trace_id.0,
+        params.workspace_id.as_ref().map(workspace_id).as_ref(),
+    )
+    .await
+    .map_err(error::from_code)?;
     Ok(TraceGetResult {
         summary: trace_summary(result.summary),
         build: result.build,
@@ -494,14 +464,13 @@ async fn lsp_install(bridge: &Arc<Bridge>, params: LspInstallParams) -> Result<J
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
         jobs.start::<LspInstall, _, _>("Cài máy chủ ngôn ngữ", move |_handle| async move {
-            let result: v3::LspInstallResult = worker
-                .v3(
-                    "lsp/install",
-                    &v3::LspInstallParams {
-                        language: convert::v3_lsp_language(language),
-                    },
-                )
-                .await?;
+            let result = crate::lsp::install(
+                &worker.state,
+                &worker.state.lsp,
+                convert::v3_lsp_language(language),
+            )
+            .await
+            .map_err(error::from_failure)?;
             Ok(LspInstallResult {
                 language: convert::lsp_language(result.language),
                 path: result.path,

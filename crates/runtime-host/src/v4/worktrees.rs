@@ -11,6 +11,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
+use crate::runs::cleanup;
 
 pub fn register(router: &mut Router<Bridge>) {
     router
@@ -24,14 +25,14 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 async fn list(bridge: &Bridge, params: WorktreeListParams) -> Result<WorktreeListResult> {
-    let result: v3::WorktreeListResult = bridge
-        .v3(
-            "worktree/list",
-            &v3::WorktreeListParams {
-                workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
-            },
-        )
-        .await?;
+    let result: v3::WorktreeListResult = cleanup::list_worktrees(
+        &bridge.state,
+        v3::WorktreeListParams {
+            workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
+        },
+    )
+    .await
+    .map_err(error::from_code)?;
     Ok(WorktreeListResult {
         items: result.worktrees.into_iter().map(entry).collect(),
         generated_ms: convert::num(result.generated_at_ms),
@@ -77,19 +78,19 @@ async fn cleanup_preview(
     bridge: &Bridge,
     params: WorktreeCleanupPreviewParams,
 ) -> Result<WorktreeCleanupPreviewResult> {
-    let result: v3::WorktreeCleanupPreviewResult = bridge
-        .v3(
-            "worktree/cleanup_preview",
-            &v3::WorktreeCleanupPreviewParams {
-                older_than_days: params.older_than_days,
-                states: params
-                    .states
-                    .map(|states| states.into_iter().map(convert::v3_worktree_state).collect()),
-                workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
-                include_dirty: params.include_dirty,
-            },
-        )
-        .await?;
+    let result: v3::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
+        &bridge.state,
+        v3::WorktreeCleanupPreviewParams {
+            older_than_days: params.older_than_days,
+            states: params
+                .states
+                .map(|states| states.into_iter().map(convert::v3_worktree_state).collect()),
+            workspace_id: params.workspace_id.map(|id| v3::WorkspaceId::from(id.0)),
+            include_dirty: params.include_dirty,
+        },
+    )
+    .await
+    .map_err(error::from_code)?;
     Ok(WorktreeCleanupPreviewResult {
         generated_ms: convert::num(result.generated_at_ms),
         rules: WorktreeCleanupRules {
@@ -161,27 +162,25 @@ async fn cleanup_apply(
             "Cần ít nhất một worktree để xoá.",
         ));
     }
-    let listed: v3::WorktreeListResult = bridge
-        .v3(
-            "worktree/list",
-            &v3::WorktreeListParams { workspace_id: None },
-        )
-        .await?;
-    let preview: v3::WorktreeCleanupPreviewResult = bridge
-        .v3(
-            "worktree/cleanup_preview",
-            &v3::WorktreeCleanupPreviewParams {
-                older_than_days: Some(0),
-                states: Some(vec![
-                    v3::WorktreeState::Ready,
-                    v3::WorktreeState::Leftover,
-                    v3::WorktreeState::Discarded,
-                ]),
-                workspace_id: None,
-                include_dirty: Some(false),
-            },
-        )
-        .await?;
+    let listed: v3::WorktreeListResult =
+        cleanup::list_worktrees(&bridge.state, v3::WorktreeListParams { workspace_id: None })
+            .await
+            .map_err(error::from_code)?;
+    let preview: v3::WorktreeCleanupPreviewResult = cleanup::preview_cleanup(
+        &bridge.state,
+        v3::WorktreeCleanupPreviewParams {
+            older_than_days: Some(0),
+            states: Some(vec![
+                v3::WorktreeState::Ready,
+                v3::WorktreeState::Leftover,
+                v3::WorktreeState::Discarded,
+            ]),
+            workspace_id: None,
+            include_dirty: Some(false),
+        },
+    )
+    .await
+    .map_err(error::from_code)?;
     let mut deleted: Vec<String> = Vec::new();
     let mut kept: Vec<WorktreeKept> = Vec::new();
     let mut failed: Vec<WorktreeFailed> = Vec::new();
@@ -234,15 +233,15 @@ async fn cleanup_apply(
         }
     }
     if !to_delete.is_empty() {
-        let applied: v3::WorktreeCleanupApplyResult = bridge
-            .v3(
-                "worktree/cleanup_apply",
-                &v3::WorktreeCleanupApplyParams {
-                    preview_token: preview.preview_token,
-                    worktree_ids: to_delete,
-                },
-            )
-            .await?;
+        let applied: v3::WorktreeCleanupApplyResult = cleanup::apply_cleanup(
+            &bridge.state,
+            v3::WorktreeCleanupApplyParams {
+                preview_token: preview.preview_token,
+                worktree_ids: to_delete,
+            },
+        )
+        .await
+        .map_err(error::from_code)?;
         deleted.extend(applied.deleted);
         for item in applied.kept {
             let reason = keep_reason(&item.reason).unwrap_or(WorktreeKeepReason::GitUnknown);

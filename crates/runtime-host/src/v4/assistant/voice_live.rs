@@ -17,9 +17,10 @@ use windagent_gateway_api::{LiveError, LiveEvent, ModelService};
 use windagent_protocol::v3 as p;
 use windagent_voice_call::State;
 
-use super::super::{Bridge, session};
+use super::super::{Bridge, session, turn};
 use super::voice;
 use super::voice_audio::{AudioSink, test_ms};
+use crate::conversation;
 
 /// Tổng thời gian chờ kết nối và setup Gemini Live.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -576,17 +577,9 @@ impl Conversation {
             .session(&sid)
             .and_then(|actor| actor.session.active_turn().ok().flatten());
         if let Some(turn_id) = active_turn {
-            let params = p::SessionSteerParams {
-                session_id: sid.clone(),
-                turn_id: turn_id.clone(),
-                client_request_id: uuid::Uuid::new_v4().to_string().into(),
-                content: vec![p::ContentBlock::Text { text: text.clone() }],
-            };
-            match bridge
-                .v3::<_, p::SessionSteerResult>("session/steer", &params)
-                .await
-            {
-                Ok(result) if result.accepted => {
+            let hint = vec![p::ContentBlock::Text { text: text.clone() }];
+            match turn::steer_with(bridge, sid.as_str(), turn_id.as_str(), hint).await {
+                Ok(accepted) if accepted => {
                     self.pending_turn = Some(turn_id.as_str().to_owned());
                     return Ok(());
                 }
@@ -602,17 +595,16 @@ impl Conversation {
                 }
             }
         }
-        let params = p::SessionPromptParams {
-            session_id: sid,
-            client_request_id: uuid::Uuid::new_v4().to_string().into(),
-            content: vec![p::ContentBlock::Text { text }],
-            model_ref: None,
-        };
-        let result: p::SessionPromptResult = bridge
-            .v3("session/prompt", &params)
-            .await
-            .map_err(|cause| format!("Không gửi được lời nói tới phiên: {}", cause.message))?;
-        self.pending_turn = Some(result.turn_id.as_str().to_owned());
+        let turn_id = conversation::turn::start(
+            &bridge.state,
+            &sid,
+            &uuid::Uuid::new_v4().to_string(),
+            vec![p::ContentBlock::Text { text }],
+            None,
+        )
+        .await
+        .map_err(|cause| format!("Không gửi được lời nói tới phiên: {}", cause.message))?;
+        self.pending_turn = Some(turn_id.as_str().to_owned());
         Ok(())
     }
 

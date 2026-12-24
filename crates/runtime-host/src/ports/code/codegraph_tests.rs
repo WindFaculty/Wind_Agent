@@ -223,6 +223,7 @@ async fn dropping_sessions_releases_the_host_bridge() {
         extension: Arc::clone(&source.extension),
         supervisor: Arc::clone(&source.supervisor),
         hooks: Default::default(),
+        startup: Default::default(),
     });
     let weak = Arc::downgrade(&sessions);
     let workspace = source.registry.open(&root).expect("open");

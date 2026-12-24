@@ -1,13 +1,14 @@
 //! Màn hình trực tiếp và đồng bộ tệp giữa máy ảo với workspace.
 
-use serde_json::json;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SessionId, VmId};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
+use windagent_vm_api::{VmConflictChoice, VmDisplayLeaseHolder};
 
 use super::super::{Bridge, Result, error};
 use super::{convert, core, not_session, shared};
+use crate::vm::ops as vm_ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmDisplayOpen, _, _>(|bridge, params| async move {
@@ -15,12 +16,14 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmDisplayClose, _, _>(|bridge, params| async move {
         let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
-        bridge
-            .v3::<_, p::VmDisplayCloseResult>(
-                "vm/display_close",
-                &json!({ "session_id": screen.owner }),
-            )
-            .await?;
+        vm_ops::display::display_close(
+            &bridge.state,
+            p::VmDisplayCloseParams {
+                session_id: screen.owner.as_str().into(),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         let status = display_status_of(&bridge, &screen).await?;
         bridge.vm.publish_display(&bridge, &status);
         Ok(Empty {})
@@ -30,32 +33,45 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmDisplayTicket, _, _>(|bridge, params| async move {
         let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
-        let result: p::VmDisplayTicketResult = bridge
-            .v3("vm/display_ticket", &json!({ "session_id": screen.owner }))
-            .await?;
+        let result: p::VmDisplayTicketResult = vm_ops::display::display_ticket(
+            &bridge.state,
+            p::VmDisplayTicketParams {
+                session_id: screen.owner.as_str().into(),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(convert::ticket(result.ws_url))
     });
     router.handle::<q::VmDisplayLeaseSet, _, _>(|bridge, params| async move {
         let screen = screen_of(&bridge, params.vm_id, params.session_id).await?;
         let holder = match params.holder {
-            q::VmDisplayHolder::Agent => "agent",
-            q::VmDisplayHolder::Human => "human",
+            q::VmDisplayHolder::Agent => VmDisplayLeaseHolder::Agent,
+            q::VmDisplayHolder::Human => VmDisplayLeaseHolder::Human,
         };
-        bridge
-            .v3::<_, p::VmDisplayLeaseResult>(
-                "vm/display_lease",
-                &json!({ "session_id": screen.owner, "holder": holder }),
-            )
-            .await?;
+        vm_ops::display::display_lease(
+            &bridge.state,
+            p::VmDisplayLeaseParams {
+                session_id: screen.owner.as_str().into(),
+                holder,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         let status = display_status_of(&bridge, &screen).await?;
         bridge.vm.publish_display(&bridge, &status);
         Ok(status)
     });
     router.handle::<q::VmSyncChanges, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmChangesResult = bridge
-            .v3("vm/changes", &json!({ "session_id": params.vm_id.0 }))
-            .await?;
+        let result: p::VmChangesResult = vm_ops::sync::changes(
+            &bridge.state,
+            p::VmChangesParams {
+                session_id: params.vm_id.as_str().into(),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmSyncChangesResult {
             items: result.files.into_iter().map(convert::file_change).collect(),
             computed_ms: super::super::convert::num(result.computed_ms),
@@ -70,19 +86,19 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmSyncResolve, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
         let keep = match params.keep {
-            q::VmConflictSide::Host => "host",
-            q::VmConflictSide::Guest => "guest",
+            q::VmConflictSide::Host => VmConflictChoice::Host,
+            q::VmConflictSide::Guest => VmConflictChoice::Guest,
         };
-        bridge
-            .v3::<_, p::VmResolveConflictResult>(
-                "vm/resolve_conflict",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "path": params.path,
-                    "keep": keep,
-                }),
-            )
-            .await?;
+        vm_ops::machine::resolve_conflict(
+            &bridge.state,
+            p::VmResolveConflictParams {
+                session_id: params.vm_id.as_str().into(),
+                path: params.path,
+                keep,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         bridge.settled().await;
         let status = core::status_of(&bridge, &params.vm_id.0).await?;
         bridge.vm.publish_status(&bridge, &status);
@@ -143,9 +159,14 @@ async fn display_status(bridge: &Bridge, params: q::VmDisplayParams) -> Result<q
 }
 
 async fn display_status_of(bridge: &Bridge, screen: &Screen) -> Result<q::VmDisplayStatus> {
-    let value: p::VmDisplayStatusResult = bridge
-        .v3("vm/display_status", &json!({ "session_id": screen.owner }))
-        .await?;
+    let value: p::VmDisplayStatusResult = vm_ops::display::display_status(
+        &bridge.state,
+        p::VmDisplayStatusParams {
+            session_id: screen.owner.as_str().into(),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(q::VmDisplayStatus {
         vm_id: screen.vm_id.clone(),
         session_id: screen.session_id.clone(),
@@ -163,16 +184,16 @@ async fn display_open(
     if screen.session_id.is_some() {
         shared::require_desktop(bridge, screen.vm_id.as_str()).await?;
     }
-    let result: p::VmDisplayOpenResult = bridge
-        .v3(
-            "vm/display_open",
-            &json!({
-                "session_id": screen.owner,
-                "width": params.width,
-                "height": params.height,
-            }),
-        )
-        .await?;
+    let result: p::VmDisplayOpenResult = vm_ops::display::display_open(
+        &bridge.state,
+        p::VmDisplayOpenParams {
+            session_id: screen.owner.as_str().into(),
+            width: params.width.map(convert::wide),
+            height: params.height.map(convert::wide),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let status = display_status_of(bridge, &screen)
         .await
         .unwrap_or(q::VmDisplayStatus {
@@ -203,12 +224,15 @@ async fn store_text(bridge: &Bridge, text: Option<String>) -> Result<Option<Blob
 
 async fn sync_diff(bridge: &Bridge, params: q::VmSyncDiffParams) -> Result<q::VmSyncDiffResult> {
     session_machine(bridge, &params.vm_id.0)?;
-    let result: p::VmDiffResult = bridge
-        .v3(
-            "vm/diff",
-            &json!({ "session_id": params.vm_id.0, "path": params.path }),
-        )
-        .await?;
+    let result: p::VmDiffResult = vm_ops::sync::diff(
+        &bridge.state,
+        p::VmDiffParams {
+            session_id: params.vm_id.as_str().into(),
+            path: params.path,
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let host = store_text(bridge, result.host_text).await?;
     let guest = store_text(bridge, result.guest_text).await?;
     Ok(q::VmSyncDiffResult {
@@ -247,12 +271,15 @@ async fn sync_log(bridge: &Bridge, params: q::VmSyncLogParams) -> Result<q::VmSy
         .limit
         .map_or(100usize, |value| value as usize)
         .clamp(1, 500);
-    let result: p::VmSyncLogResult = bridge
-        .v3(
-            "vm/sync_log",
-            &json!({ "session_id": params.vm_id.0, "limit": 500 }),
-        )
-        .await?;
+    let result: p::VmSyncLogResult = vm_ops::sync::sync_log(
+        &bridge.state,
+        p::VmSyncLogParams {
+            session_id: params.vm_id.as_str().into(),
+            limit: Some(p::SafeU64::new(500)),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let all: Vec<(usize, p::VmSyncEntry)> = result.entries.into_iter().enumerate().collect();
     let start = cursor.map_or(0, |(at, index)| {
         all.iter()

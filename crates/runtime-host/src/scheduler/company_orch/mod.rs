@@ -3,6 +3,7 @@
 
 mod artifacts;
 pub(crate) mod flow;
+pub(crate) mod ops;
 mod profile;
 mod worker_tasks;
 
@@ -10,6 +11,6 @@ pub(crate) use worker_tasks::WorkerTasks;
 
 pub use flow::list_company_tasks;
 pub(crate) use flow::{
-    CompanyApprovalError, HeartbeatOutcome, company_start, decide_company_approval,
-    dispatch_from_heartbeat, ensure_company_coordinators, pause_company,
+    CompanyApprovalError, HeartbeatOutcome, decide_company_approval, dispatch_from_heartbeat,
+    ensure_company_coordinators,
 };

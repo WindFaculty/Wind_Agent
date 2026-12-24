@@ -1,6 +1,5 @@
 //! Lệnh, tiến trình, terminal, số liệu và nhật ký hoạt động của máy ảo.
 
-use serde_json::json;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::Empty;
 use windagent_protocol::v3 as p;
@@ -8,6 +7,7 @@ use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, error};
 use super::{convert, not_session, shared};
+use crate::vm::ops as vm_ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmExecList, _, _>(|bridge, params| async move {
@@ -23,9 +23,14 @@ pub fn register(router: &mut Router<Bridge>) {
             });
         }
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecListResult = bridge
-            .v3("vm/exec_list", &json!({ "session_id": params.vm_id.0 }))
-            .await?;
+        let result: p::VmExecListResult = vm_ops::exec::exec_list(
+            &bridge.state,
+            p::VmExecListParams {
+                session_id: params.vm_id.as_str().into(),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         let vm_id = params.vm_id.0;
         Ok(q::VmExecListResult {
             items: result
@@ -42,16 +47,16 @@ pub fn register(router: &mut Router<Bridge>) {
             .hub
             .watermark::<q::VmTopic>(Some(params.vm_id.as_str()));
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecOutputResult = bridge
-            .v3(
-                "vm/exec_output",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "exec_id": params.exec_id.0,
-                    "max_bytes": params.max_bytes.map(u64::from),
-                }),
-            )
-            .await?;
+        let result: p::VmExecOutputResult = vm_ops::exec::exec_output(
+            &bridge.state,
+            p::VmExecOutputParams {
+                session_id: params.vm_id.as_str().into(),
+                exec_id: params.exec_id.0,
+                max_bytes: params.max_bytes.map(convert::wide),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmExecOutputResult {
             output: q::VmText {
                 text: result.text,
@@ -67,17 +72,17 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmExecStdin, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecStdinResult = bridge
-            .v3(
-                "vm/exec_stdin",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "exec_id": params.exec_id.0,
-                    "data": params.data,
-                    "close": params.close,
-                }),
-            )
-            .await?;
+        let result: p::VmExecStdinResult = vm_ops::exec::exec_stdin(
+            &bridge.state,
+            p::VmExecStdinParams {
+                session_id: params.vm_id.as_str().into(),
+                exec_id: params.exec_id.0,
+                data: params.data,
+                close: params.close,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmExecStdinResult {
             accepted_bytes: super::super::convert::num(result.accepted_bytes),
             stdin_open: result.stdin_open,
@@ -85,32 +90,43 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmExecCancel, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmExecCancelResult = bridge
-            .v3(
-                "vm/exec_cancel",
-                &json!({ "session_id": params.vm_id.0, "exec_id": params.exec_id.0 }),
-            )
-            .await?;
+        let result: p::VmExecCancelResult = vm_ops::exec::exec_cancel(
+            &bridge.state,
+            p::VmExecCancelParams {
+                session_id: params.vm_id.as_str().into(),
+                exec_id: params.exec_id.0,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmExecCancelResult {
             cancelled: result.cancelled,
         })
     });
     router.handle::<q::VmExecForget, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        bridge
-            .v3::<_, p::VmExecForgetResult>(
-                "vm/exec_forget",
-                &json!({ "session_id": params.vm_id.0, "exec_id": params.exec_id.0 }),
-            )
-            .await?;
+        vm_ops::exec::exec_forget(
+            &bridge.state,
+            p::VmExecForgetParams {
+                session_id: params.vm_id.as_str().into(),
+                exec_id: params.exec_id.0,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(Empty {})
     });
     register_terminals(router);
     router.handle::<q::VmProcessList, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmProcessesResult = bridge
-            .v3("vm/processes", &json!({ "session_id": params.vm_id.0 }))
-            .await?;
+        let result: p::VmProcessesResult = vm_ops::exec::processes(
+            &bridge.state,
+            p::VmProcessesParams {
+                session_id: params.vm_id.as_str().into(),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmProcessListResult {
             items: result.processes.into_iter().map(convert::process).collect(),
             sampled_ms: super::super::convert::num(result.sampled_ms),
@@ -122,16 +138,16 @@ pub fn register(router: &mut Router<Bridge>) {
 fn register_terminals(router: &mut Router<Bridge>) {
     router.handle::<q::VmTerminalOpen, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalOpenResult = bridge
-            .v3(
-                "vm/terminal_open",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "cols": params.cols,
-                    "rows": params.rows,
-                }),
-            )
-            .await?;
+        let result: p::VmTerminalOpenResult = vm_ops::exec::terminal_open(
+            &bridge.state,
+            p::VmTerminalOpenParams {
+                session_id: params.vm_id.as_str().into(),
+                cols: convert::wide(params.cols),
+                rows: convert::wide(params.rows),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmTerminal {
             terminal_id: result.terminal_id.into(),
             stream: None,
@@ -139,16 +155,16 @@ fn register_terminals(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmTerminalRead, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalReadResult = bridge
-            .v3(
-                "vm/terminal_read",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "terminal_id": params.terminal_id.0,
-                    "offset": params.offset.get(),
-                }),
-            )
-            .await?;
+        let result: p::VmTerminalReadResult = vm_ops::exec::terminal_read(
+            &bridge.state,
+            p::VmTerminalReadParams {
+                session_id: params.vm_id.as_str().into(),
+                terminal_id: params.terminal_id.0,
+                offset: super::super::convert::v3_num(params.offset),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmTerminalReadResult {
             data_base64: result.data_base64,
             next_offset: super::super::convert::num(result.next_offset),
@@ -158,46 +174,46 @@ fn register_terminals(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmTerminalWrite, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        let result: p::VmTerminalWriteResult = bridge
-            .v3(
-                "vm/terminal_write",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "terminal_id": params.terminal_id.0,
-                    "data_base64": params.data_base64,
-                }),
-            )
-            .await?;
+        let result: p::VmTerminalWriteResult = vm_ops::exec::terminal_write(
+            &bridge.state,
+            p::VmTerminalWriteParams {
+                session_id: params.vm_id.as_str().into(),
+                terminal_id: params.terminal_id.0,
+                data_base64: params.data_base64,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(q::VmInputResult {
             accepted_bytes: super::super::convert::num(result.accepted_bytes),
         })
     });
     router.handle::<q::VmTerminalResize, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        bridge
-            .v3::<_, p::VmTerminalResizeResult>(
-                "vm/terminal_resize",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "terminal_id": params.terminal_id.0,
-                    "cols": params.cols,
-                    "rows": params.rows,
-                }),
-            )
-            .await?;
+        vm_ops::exec::terminal_resize(
+            &bridge.state,
+            p::VmTerminalResizeParams {
+                session_id: params.vm_id.as_str().into(),
+                terminal_id: params.terminal_id.0,
+                cols: convert::wide(params.cols),
+                rows: convert::wide(params.rows),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(Empty {})
     });
     router.handle::<q::VmTerminalClose, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        bridge
-            .v3::<_, p::VmTerminalCloseResult>(
-                "vm/terminal_close",
-                &json!({
-                    "session_id": params.vm_id.0,
-                    "terminal_id": params.terminal_id.0,
-                }),
-            )
-            .await?;
+        vm_ops::exec::terminal_close(
+            &bridge.state,
+            p::VmTerminalCloseParams {
+                session_id: params.vm_id.as_str().into(),
+                terminal_id: params.terminal_id.0,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         Ok(Empty {})
     });
     router.handle::<q::VmActivityList, _, _>(|bridge, params| async move {

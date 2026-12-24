@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use serde_json::Value;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::approval::{
     Approval, ApprovalCategory, ApprovalDecide, ApprovalDecideParams, ApprovalDecision,
@@ -19,6 +18,8 @@ use windagent_protocol::v3::{
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, notification, session, turn};
+use crate::conversation;
+use crate::scheduler::ops;
 
 /// Answered approvals that stay in the list. They are not kept over a restart.
 const MAX_ANSWERED: usize = 500;
@@ -224,14 +225,8 @@ async fn ask(bridge: &Bridge, session_id: &str, update: &SessionUpdate) {
 /// Takes over the questions of background work that came or went.
 pub async fn refresh(bridge: &Bridge) -> Result<()> {
     let _background = bridge.approvals.background.lock().await;
-    let waiting: v3::ApprovalsListResult = bridge
-        .v3(
-            "approvals/list",
-            &v3::ApprovalsListParams { workspace_id: None },
-        )
-        .await?;
+    let waiting = ops::waiting_approvals(&bridge.state, None).map_err(error::from_failure)?;
     let waiting: HashMap<_, _> = waiting
-        .approvals
         .into_iter()
         .map(|entry| (background_id(&entry), entry))
         .collect();
@@ -460,21 +455,13 @@ async fn decide(bridge: &Bridge, params: ApprovalDecideParams) -> Result<Empty> 
     let allow = params.decision == ApprovalDecision::Allow;
     match asker {
         Asker::Turn { request_id, token } => {
-            bridge
-                .v3::<_, Value>(
-                    "permission/respond",
-                    &v3::PermissionRespondParams {
-                        request_id,
-                        approval_token: token,
-                        decision: if allow {
-                            PermissionDecision::AllowOnce
-                        } else {
-                            PermissionDecision::Deny
-                        },
-                        remember: remember.then_some(true),
-                    },
-                )
-                .await?;
+            let decision = if allow {
+                PermissionDecision::AllowOnce
+            } else {
+                PermissionDecision::Deny
+            };
+            conversation::answer_permission(&bridge.state, &request_id, &token, decision, remember)
+                .map_err(error::from_failure)?;
             if let (Some(text), Some(session_id), Some(turn_id)) = (
                 comment,
                 &approval.source.session_id,
@@ -496,7 +483,9 @@ async fn decide(bridge: &Bridge, params: ApprovalDecideParams) -> Result<Empty> 
             answer.decision = decision;
             answer.comment = comment;
             let _background = bridge.approvals.background.lock().await;
-            bridge.v3::<_, Value>("approvals/decide", &answer).await?;
+            ops::decide_approval(&bridge.state, &answer)
+                .await
+                .map_err(error::from_failure)?;
             bridge.settled().await;
             bridge
                 .approvals

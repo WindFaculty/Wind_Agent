@@ -8,6 +8,7 @@ pub(crate) mod checkpoint_ops;
 mod hooks;
 pub mod mcp;
 mod session;
+mod startup;
 mod workspace;
 
 use std::{
@@ -90,6 +91,7 @@ pub struct Sessions {
     pub extension: Arc<windagent_extension::Extension>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub(crate) hooks: OnceLock<Arc<dyn SessionHooks>>,
+    pub(crate) startup: startup::Startup,
 }
 
 impl Sessions {

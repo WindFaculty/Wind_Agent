@@ -31,7 +31,7 @@ struct Gate {
 /// Prints `{"url", "token"}` on one line, then serves until stdin closes or a
 /// client asks the host to stop.
 pub async fn serve(runtime: Arc<HostRuntime>, port: u16) -> io::Result<()> {
-    let host = Host::start(runtime)?;
+    let host = Host::start(&runtime)?;
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let gate = Gate {
         server: Arc::clone(&host.server),

@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{SafeU64, SessionId};
 use windagent_protocol::v3 as p;
@@ -13,6 +12,7 @@ use super::super::{Bridge, Result, error};
 use super::convert;
 use super::core::invalid_state;
 use crate::base::Base;
+use crate::vm::ops as vm_ops;
 
 pub(super) const TITLE: &str = "Máy ảo dùng chung";
 
@@ -72,9 +72,14 @@ pub(super) fn machine(bridge: &Bridge, vm: &q::SharedVmStatus) -> q::VmStatus {
 }
 
 async fn read(bridge: &Bridge, name: &str) -> Result<q::SharedVmStatus> {
-    let status: p::AgentVmStatusResult = bridge
-        .v3("agent_vm/status", &json!({ "name": name }))
-        .await?;
+    let status: p::AgentVmStatusResult = vm_ops::shared::status(
+        &bridge.state,
+        p::AgentVmStatusParams {
+            name: Some(name.to_owned()),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(convert::shared(status))
 }
 
@@ -86,19 +91,24 @@ pub(super) async fn start(bridge: &Bridge, name: &str) -> Result<q::VmStatus> {
     if read(bridge, name).await?.state == q::VmState::Running {
         return Err(invalid_state("Máy đang chạy.", "running"));
     }
-    change(bridge, "agent_vm/start", json!({ "name": name })).await
+    let params = p::AgentVmStartParams {
+        name: Some(name.to_owned()),
+        processors: None,
+        memory_mib: None,
+        disk_gib: None,
+    };
+    changed(bridge, vm_ops::shared::start(&bridge.state, params).await)
 }
 
 pub(super) async fn stop(bridge: &Bridge, name: &str, force: bool) -> Result<q::VmStatus> {
     if read(bridge, name).await?.state != q::VmState::Running {
         return Err(invalid_state("Máy đã tắt.", "stopped"));
     }
-    change(
-        bridge,
-        "agent_vm/stop",
-        json!({ "name": name, "force": force }),
-    )
-    .await
+    let params = p::AgentVmStopParams {
+        name: Some(name.to_owned()),
+        force,
+    };
+    changed(bridge, vm_ops::shared::stop(&bridge.state, params).await)
 }
 
 pub(super) async fn resize(
@@ -107,16 +117,22 @@ pub(super) async fn resize(
     processors: Option<u32>,
     memory_mib: Option<u64>,
 ) -> Result<q::VmStatus> {
-    change(
+    let params = p::AgentVmSetResourcesParams {
+        name: Some(name.to_owned()),
+        processors: processors.map(convert::wide),
+        memory_mib: memory_mib.map(p::SafeU64::saturating),
+    };
+    changed(
         bridge,
-        "agent_vm/set_resources",
-        json!({ "name": name, "processors": processors, "memory_mib": memory_mib }),
+        vm_ops::shared::set_resources(&bridge.state, params).await,
     )
-    .await
 }
 
-async fn change(bridge: &Bridge, method: &str, params: serde_json::Value) -> Result<q::VmStatus> {
-    let result: p::AgentVmStatusResult = bridge.v3(method, &params).await?;
+fn changed(
+    bridge: &Bridge,
+    result: std::result::Result<p::AgentVmStatusResult, windagent_types::Failure>,
+) -> Result<q::VmStatus> {
+    let result = result.map_err(error::from_failure)?;
     let vm = convert::shared(result);
     bridge.vm.publish_shared(bridge, &vm);
     Ok(machine(bridge, &vm))
@@ -157,7 +173,9 @@ pub(super) async fn screen_owner(
             "Mỗi phiên trong máy ảo dùng chung có một màn hình riêng; hãy chọn phiên.",
         ));
     };
-    let actor = crate::rpc::handlers::require_session(&bridge.state, &session_id.0.clone().into())
+    let actor = bridge
+        .state
+        .open_session(&session_id.0.clone().into())
         .await
         .map_err(error::from_code)?;
     match crate::vm::session::shared_vm_name(&bridge.state, &actor).await {
@@ -204,9 +222,10 @@ pub fn register(router: &mut Router<Bridge>) {
         let name =
             windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
         let watermark = bridge.hub.watermark::<q::VmTopic>(Some(&name));
-        let result: p::AgentVmStatusResult = bridge
-            .v3("agent_vm/status", &json!({ "name": params.name }))
-            .await?;
+        let result: p::AgentVmStatusResult =
+            vm_ops::shared::status(&bridge.state, p::AgentVmStatusParams { name: params.name })
+                .await
+                .map_err(error::from_failure)?;
         let vm = convert::shared(result);
         bridge.vm.publish_shared(&bridge, &vm);
         Ok(q::SharedVmStatusResult { vm, watermark })
@@ -219,13 +238,17 @@ pub fn register(router: &mut Router<Bridge>) {
             "Khởi động máy ảo dùng chung",
             move |_handle| async move {
                 let _busy = worker.vm.begin(&name);
-                let params = json!({
-                    "name": params.name,
-                    "processors": params.processors,
-                    "memory_mib": params.memory_mib,
-                    "disk_gib": params.disk_gib,
-                });
-                let _: p::AgentVmStatusResult = worker.v3("agent_vm/start", &params).await?;
+                let _: p::AgentVmStatusResult = vm_ops::shared::start(
+                    &worker.state,
+                    p::AgentVmStartParams {
+                        name: params.name,
+                        processors: params.processors.map(convert::wide),
+                        memory_mib: params.memory_mib.map(super::super::convert::v3_num),
+                        disk_gib: params.disk_gib.map(convert::wide),
+                    },
+                )
+                .await
+                .map_err(error::from_failure)?;
                 refresh(&worker, Some(name.clone())).await;
                 Ok(q::VmSharedStartResult { name })
             },
@@ -235,12 +258,15 @@ pub fn register(router: &mut Router<Bridge>) {
         let name =
             windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
-        let result: p::AgentVmStatusResult = bridge
-            .v3(
-                "agent_vm/stop",
-                &json!({ "name": params.name, "force": params.force }),
-            )
-            .await?;
+        let result: p::AgentVmStatusResult = vm_ops::shared::stop(
+            &bridge.state,
+            p::AgentVmStopParams {
+                name: params.name,
+                force: params.force,
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         let vm = convert::shared(result);
         bridge.vm.publish_shared(&bridge, &vm);
         Ok(vm)
@@ -249,16 +275,16 @@ pub fn register(router: &mut Router<Bridge>) {
         let name =
             windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
-        let result: p::AgentVmStatusResult = bridge
-            .v3(
-                "agent_vm/set_resources",
-                &json!({
-                    "name": params.name,
-                    "processors": params.processors,
-                    "memory_mib": params.memory_mib,
-                }),
-            )
-            .await?;
+        let result: p::AgentVmStatusResult = vm_ops::shared::set_resources(
+            &bridge.state,
+            p::AgentVmSetResourcesParams {
+                name: params.name,
+                processors: params.processors.map(convert::wide),
+                memory_mib: params.memory_mib.map(super::super::convert::v3_num),
+            },
+        )
+        .await
+        .map_err(error::from_failure)?;
         let vm = convert::shared(result);
         bridge.vm.publish_shared(&bridge, &vm);
         Ok(vm)
@@ -273,12 +299,15 @@ pub fn register(router: &mut Router<Bridge>) {
                 let resolved =
                     windagent_vm_service::shared::AgentVmService::resolve_name(name.as_deref());
                 let _busy = worker.vm.begin(&resolved);
-                let _: p::AgentVmStatusResult = worker
-                    .v3(
-                        "agent_vm/resize_disk",
-                        &json!({ "name": name, "disk_gib": disk_gib }),
-                    )
-                    .await?;
+                let _: p::AgentVmStatusResult = vm_ops::shared::resize_disk(
+                    &worker.state,
+                    p::AgentVmResizeDiskParams {
+                        name: name.clone(),
+                        disk_gib: convert::wide(disk_gib),
+                    },
+                )
+                .await
+                .map_err(error::from_failure)?;
                 refresh(&worker, name.clone()).await;
                 Ok(q::VmSharedDiskResizeResult { disk_gib })
             },
@@ -294,7 +323,9 @@ fn register_templates(router: &mut Router<Bridge>) {
             "Dựng template nền máy ảo dùng chung",
             move |_handle| async move {
                 let result: p::AgentVmTemplateResult =
-                    worker.v3("agent_vm/build_template", &json!({})).await?;
+                    vm_ops::shared::build_template(&worker.state, p::AgentVmBuildTemplateParams {})
+                        .await
+                        .map_err(error::from_failure)?;
                 Ok(q::VmSharedTemplateBuildResult {
                     version: result.version.unwrap_or_default(),
                     path: result.path.unwrap_or_default(),
@@ -311,15 +342,15 @@ fn register_templates(router: &mut Router<Bridge>) {
         Ok(bridge.jobs.start::<q::VmSharedCleanup, _, _>(
             "Dọn thư mục phiên cũ trong máy ảo dùng chung",
             move |_handle| async move {
-                let result: p::AgentVmCleanupResult = worker
-                    .v3(
-                        "agent_vm/cleanup",
-                        &json!({
-                            "name": params.name,
-                            "older_than_s": params.older_than_s.map(|v| v.get()),
-                        }),
-                    )
-                    .await?;
+                let result: p::AgentVmCleanupResult = vm_ops::shared::cleanup(
+                    &worker.state,
+                    p::AgentVmCleanupParams {
+                        name: params.name,
+                        older_than_s: params.older_than_s.map(super::super::convert::v3_num),
+                    },
+                )
+                .await
+                .map_err(error::from_failure)?;
                 Ok(q::VmSharedCleanupResult {
                     removed: u32::try_from(result.removed.get()).unwrap_or(u32::MAX),
                 })
@@ -329,9 +360,7 @@ fn register_templates(router: &mut Router<Bridge>) {
 }
 
 async fn refresh(worker: &Bridge, name: Option<String>) {
-    if let Ok(status) = worker
-        .v3::<_, p::AgentVmStatusResult>("agent_vm/status", &json!({ "name": name }))
-        .await
+    if let Ok(status) = vm_ops::shared::status(&worker.state, p::AgentVmStatusParams { name }).await
     {
         let vm = convert::shared(status);
         worker.vm.publish_shared(worker, &vm);

@@ -38,6 +38,7 @@ use windagent_rpc::Router;
 use super::{Bridge, Result, convert, error, session};
 use crate::orchestration::control::{self, ReassignWorkerInput};
 use crate::orchestration::lifecycle::LifecycleError;
+use crate::orchestration::ops;
 use crate::orchestration::orch_view::{
     self, OrchRunViewState, OrchWorkerPlace, OrchWorkerViewState, SessionFacts,
 };
@@ -648,15 +649,9 @@ async fn worker_stop(
     params: OrchestrationWorkerParams,
 ) -> Result<OrchestrationWorker> {
     let dispatch_id = OrchDispatchId::from(params.worker_id.0);
-    let _: v3::OrchWorkerStopResult = bridge
-        .v3(
-            "orch/worker.stop",
-            &v3::OrchWorkerStopParams {
-                dispatch_id: dispatch_id.clone(),
-                request_id: request_id("stop"),
-            },
-        )
-        .await?;
+    ops::stop_worker(&bridge.state, &dispatch_id, &request_id("stop"))
+        .await
+        .map_err(error::from_failure)?;
     current_worker(bridge, &dispatch_id).await
 }
 
@@ -665,15 +660,9 @@ async fn worker_retry(
     params: OrchestrationWorkerParams,
 ) -> Result<OrchestrationWorker> {
     let dispatch_id = OrchDispatchId::from(params.worker_id.0);
-    let _: v3::OrchWorkerRetryResult = bridge
-        .v3(
-            "orch/worker.retry",
-            &v3::OrchWorkerRetryParams {
-                dispatch_id: dispatch_id.clone(),
-                request_id: request_id("retry"),
-            },
-        )
-        .await?;
+    ops::retry_worker(&bridge.state, &dispatch_id, &request_id("retry"))
+        .await
+        .map_err(error::from_failure)?;
     current_worker(bridge, &dispatch_id).await
 }
 
@@ -682,15 +671,9 @@ async fn worker_abandon(
     params: OrchestrationWorkerParams,
 ) -> Result<OrchestrationWorker> {
     let dispatch_id = OrchDispatchId::from(params.worker_id.0);
-    let _: v3::OrchWorkerAbandonResult = bridge
-        .v3(
-            "orch/worker.abandon",
-            &v3::OrchWorkerAbandonParams {
-                dispatch_id: dispatch_id.clone(),
-                request_id: request_id("abandon"),
-            },
-        )
-        .await?;
+    ops::abandon_worker(&bridge.state, &dispatch_id, &request_id("abandon"))
+        .await
+        .map_err(error::from_failure)?;
     current_worker(bridge, &dispatch_id).await
 }
 
@@ -746,18 +729,16 @@ async fn gate_resolve(
     bridge: &Bridge,
     params: OrchestrationGateResolveParams,
 ) -> Result<OrchestrationGate> {
-    let result: v3::OrchGateResolveResult = bridge
-        .v3(
-            "orch/gate.resolve",
-            &v3::OrchGateResolveParams {
-                gate_id: v3::OrchGateId::from(params.gate_id.0),
-                resolution: params.resolution,
-                request_id: request_id("gate"),
-            },
-        )
-        .await?;
+    let gate = ops::resolve_gate(
+        &bridge.state,
+        &v3::OrchGateId::from(params.gate_id.0),
+        &params.resolution,
+        &request_id("gate"),
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
-    Ok(view::gate(result.gate))
+    Ok(view::gate(gate))
 }
 
 async fn message_reply(
@@ -767,17 +748,15 @@ async fn message_reply(
     if params.body.trim().is_empty() {
         return Err(error::invalid("body", "Câu trả lời đang để trống."));
     }
-    let result: v3::OrchMessageReplyResult = bridge
-        .v3(
-            "orch/message.reply",
-            &v3::OrchMessageReplyParams {
-                message_id: v3::OrchMessageId::from(params.message_id.0),
-                body: params.body,
-                request_id: request_id("reply"),
-                decision: None,
-            },
-        )
-        .await?;
+    let answer = v3::OrchMessageReplyParams {
+        message_id: v3::OrchMessageId::from(params.message_id.0),
+        body: params.body,
+        request_id: request_id("reply"),
+        decision: None,
+    };
+    let message = ops::reply(&bridge.state, answer)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
-    Ok(view::message(result.message))
+    Ok(view::message(message))
 }

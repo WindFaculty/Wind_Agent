@@ -32,6 +32,7 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
+use crate::vm::ops as vm_ops;
 
 pub(super) use self::convert::not_session;
 use self::store::{
@@ -709,9 +710,13 @@ async fn watch_shared(bridge: &Bridge) {
     if bridge.vm.is_busy(&name) {
         return;
     }
-    let status: p::AgentVmStatusResult = match bridge
-        .v3("agent_vm/status", &serde_json::json!({ "name": name }))
-        .await
+    let status: p::AgentVmStatusResult = match vm_ops::shared::status(
+        &bridge.state,
+        p::AgentVmStatusParams {
+            name: Some(name.clone()),
+        },
+    )
+    .await
     {
         Ok(status) => status,
         Err(_) => return,

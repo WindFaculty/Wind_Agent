@@ -153,6 +153,12 @@ impl std::fmt::Display for ApprovalError {
     }
 }
 
+impl From<ApprovalError> for windagent_types::Failure {
+    fn from(error: ApprovalError) -> Self {
+        Self::new(*error.code, error.message)
+    }
+}
+
 impl From<StoreError> for ApprovalError {
     fn from(error: StoreError) -> Self {
         Self::internal(error.to_string())

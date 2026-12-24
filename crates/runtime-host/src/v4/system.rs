@@ -42,7 +42,7 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<SystemHealth, _, _>(|_, _| async { Ok(Empty {}) });
     router.handle::<SystemStatus, _, _>(|bridge, _| async move { Ok(status(&bridge)) });
     router.handle::<SystemShutdown, _, _>(|bridge, _| async move {
-        bridge.v3.begin_shutdown().await;
+        bridge.shut_down().await;
         let stop = bridge.stop.clone();
         tokio::spawn(async move {
             tokio::time::sleep(LAST_REPLY).await;

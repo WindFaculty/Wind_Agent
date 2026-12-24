@@ -11,21 +11,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
 use windagent_guestd_proto::SHARE_BINARY_REL;
-use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
-    ErrorCode, RpcError, VM_DISPLAY_CLOSE, VM_DISPLAY_LEASE, VM_DISPLAY_OPEN, VM_DISPLAY_STATUS,
-    VM_DISPLAY_TICKET, VmDisplayCloseParams, VmDisplayCloseResult, VmDisplayLeaseHolder,
-    VmDisplayLeaseParams, VmDisplayLeaseResult, VmDisplayOpenParams, VmDisplayOpenResult,
-    VmDisplayState, VmDisplayStatusParams, VmDisplayStatusResult, VmDisplayTicketParams,
-    VmDisplayTicketResult,
+    VmDisplayCloseParams, VmDisplayCloseResult, VmDisplayLeaseParams, VmDisplayLeaseResult,
+    VmDisplayOpenParams, VmDisplayOpenResult, VmDisplayStatusParams, VmDisplayStatusResult,
+    VmDisplayTicketParams, VmDisplayTicketResult,
 };
+use windagent_types::{ErrorCode, Failure};
 use windagent_vm::{VmManager, VmNetworkPreset};
+use windagent_vm_api::{VmDisplayLeaseHolder, VmDisplayState};
 
-use super::{HostContext, parse, require_session, to_value};
-use crate::rpc::Router;
 use crate::sessions::SessionActor;
+use crate::vm::Machines;
 use crate::vm::session::VmSessionProxy;
 use windagent_vm_service::display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, DisplayLeaseHolder,
@@ -42,37 +39,15 @@ const DISPLAY_TOKEN_ENV: &str = "WINDAGENT_DISPLAY_TOKEN";
 const DISPLAY_REQUIRES_DEFAULT_NETWORK: &str = "Không mở được màn hình máy ảo: preset mạng hiện tại không phải Default nên guest không nối ngược về cổng màn hình được. Hãy đổi sang preset Default (Internet mở, chặn LAN).";
 const DISPLAY_GUESTD_MISSING: &str = "Không mở được màn hình máy ảo: thiếu binary windagent-guestd trong thư mục chia sẻ (/work/.windagent/bin/windagent-guestd). Hãy dùng phiên có root và preset Default để host chép binary trước.";
 
-pub(crate) fn register(router: &mut Router) {
-    router.register_detailed(VM_DISPLAY_OPEN, "vm", |ctx, params| {
-        Box::pin(display_open(ctx, params))
-    });
-    router.register_detailed(VM_DISPLAY_CLOSE, "vm", |ctx, params| {
-        Box::pin(display_close(ctx, params))
-    });
-    router.register_detailed(VM_DISPLAY_STATUS, "vm", |ctx, params| {
-        Box::pin(display_status(ctx, params))
-    });
-    router.register_detailed(VM_DISPLAY_TICKET, "vm", |ctx, params| {
-        Box::pin(display_ticket(ctx, params))
-    });
-    router.register_detailed(VM_DISPLAY_LEASE, "vm", |ctx, params| {
-        Box::pin(display_lease(ctx, params))
-    });
-}
-
-fn manager(state: &crate::vm::Machines) -> Arc<VmManager> {
+fn manager(state: &Machines) -> Arc<VmManager> {
     Arc::clone(state.vm.manager())
 }
 
-fn rpc_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
-    RpcError {
-        code: code.rpc_code(),
-        message: message.into(),
-        data: code,
-    }
+fn rpc_error(code: ErrorCode, message: impl Into<String>) -> Failure {
+    Failure::new(code, message.into())
 }
 
-fn vm_operation_error(error: VmOperationError) -> RpcError {
+fn vm_operation_error(error: VmOperationError) -> Failure {
     eprintln!(
         "windagent-runtime-host: thao tác màn hình VM lỗi ({}): {}",
         error.code.as_str(),
@@ -109,7 +84,7 @@ struct SharedDisplayTarget {
 }
 
 async fn shared_display_target(
-    state: &crate::vm::Machines,
+    state: &Machines,
     actor: &SessionActor,
 ) -> Option<SharedDisplayTarget> {
     let session_id = actor.session.id();
@@ -130,12 +105,11 @@ async fn shared_display_target(
     })
 }
 
-async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmDisplayOpenParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
+pub(crate) async fn display_open(
+    state: &Arc<Machines>,
+    params: VmDisplayOpenParams,
+) -> Result<VmDisplayOpenResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let sid = params.session_id.as_str().to_string();
     let width = params
         .width
@@ -148,7 +122,7 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
     if !(DISPLAY_MIN_WIDTH..=DISPLAY_MAX_WIDTH).contains(&width)
         || !(DISPLAY_MIN_HEIGHT..=DISPLAY_MAX_HEIGHT).contains(&height)
     {
-        return Err(RpcError::from_code(ErrorCode::InvalidParams));
+        return Err(Failure::from(ErrorCode::InvalidParams));
     }
     if let Some(shared) = shared_display_target(state, &actor).await {
         return display_open_shared(state, &actor, params, width as u32, height as u32, shared)
@@ -178,7 +152,7 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
         (record, guestd_present)
     })
     .await
-    .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
+    .map_err(|_| Failure::from(ErrorCode::Internal))?;
     let root_workload = record
         .as_ref()
         .map(|record| record.spec.root_workload)
@@ -258,26 +232,17 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
         },
         holder: map_holder(holder),
     };
-    match to_value(result) {
-        Ok(value) => Ok(value),
-        Err(code) => {
-            if !was_open {
-                let _ = state.vm.stop_service(&sid, DISPLAY_SERVICE_NAME).await;
-                display.close_locked(&sid).await;
-            }
-            Err(RpcError::from_code(code))
-        }
-    }
+    Ok(result)
 }
 
 async fn display_open_shared(
-    state: &crate::vm::Machines,
+    state: &Machines,
     actor: &Arc<SessionActor>,
     params: VmDisplayOpenParams,
     width: u32,
     height: u32,
     shared: SharedDisplayTarget,
-) -> Result<Value, RpcError> {
+) -> Result<VmDisplayOpenResult, Failure> {
     let sid = params.session_id.as_str().to_string();
     let vm_name = shared.vm_name;
     let agent_vm = state.vm.agent_vm();
@@ -395,25 +360,14 @@ async fn display_open_shared(
         },
         holder: map_holder(holder),
     };
-    match to_value(result) {
-        Ok(value) => Ok(value),
-        Err(code) => {
-            if !was_open {
-                let _ = agent_vm
-                    .stop_service(&vm_name, &sid, DISPLAY_SERVICE_NAME)
-                    .await;
-            }
-            Err(RpcError::from_code(code))
-        }
-    }
+    Ok(result)
 }
 
-async fn display_close(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmDisplayCloseParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
+pub(crate) async fn display_close(
+    state: &Arc<Machines>,
+    params: VmDisplayCloseParams,
+) -> Result<VmDisplayCloseResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let sid = params.session_id.as_str().to_string();
     if let Some(shared) = shared_display_target(state, &actor).await {
         let display = state.vm.agent_vm().display();
@@ -431,10 +385,9 @@ async fn display_close(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
         {
             eprintln!("windagent-runtime-host: dừng dịch vụ màn hình phiên {sid} lỗi: {error}");
         }
-        return to_value(VmDisplayCloseResult {
+        return Ok(VmDisplayCloseResult {
             session_id: params.session_id,
-        })
-        .map_err(RpcError::from_code);
+        });
     }
     let display = state.vm.display();
     let _ops = display.lock_ops(&sid).await;
@@ -447,46 +400,41 @@ async fn display_close(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
             error.message
         );
     }
-    to_value(VmDisplayCloseResult {
+    Ok(VmDisplayCloseResult {
         session_id: params.session_id,
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn display_status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmDisplayStatusParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
+pub(crate) async fn display_status(
+    state: &Arc<Machines>,
+    params: VmDisplayStatusParams,
+) -> Result<VmDisplayStatusResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     if let Some(_shared) = shared_display_target(state, &actor).await {
         let display = state.vm.agent_vm().display();
         let status = display.status(params.session_id.as_str());
-        return to_value(VmDisplayStatusResult {
+        return Ok(VmDisplayStatusResult {
             session_id: params.session_id.clone(),
             guest_connected: status.guest_connected,
             viewer_connected: status.viewer_connected,
             holder: map_holder(display.lease(params.session_id.as_str())),
-        })
-        .map_err(RpcError::from_code);
+        });
     }
     let display = state.vm.display();
     let status = display.status(params.session_id.as_str());
-    to_value(VmDisplayStatusResult {
+    Ok(VmDisplayStatusResult {
         session_id: params.session_id.clone(),
         guest_connected: status.guest_connected,
         viewer_connected: status.viewer_connected,
         holder: map_holder(display.lease(params.session_id.as_str())),
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn display_ticket(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmDisplayTicketParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
+pub(crate) async fn display_ticket(
+    state: &Arc<Machines>,
+    params: VmDisplayTicketParams,
+) -> Result<VmDisplayTicketResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let ws_url = if shared_display_target(state, &actor).await.is_some() {
         state
             .vm
@@ -498,15 +446,14 @@ async fn display_ticket(ctx: Arc<HostContext>, params: Value) -> Result<Value, R
         state.vm.display().ticket(params.session_id.as_str()).await
     }
     .map_err(|message| rpc_error(ErrorCode::InvalidParams, message))?;
-    to_value(VmDisplayTicketResult { ws_url }).map_err(RpcError::from_code)
+    Ok(VmDisplayTicketResult { ws_url })
 }
 
-async fn display_lease(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmDisplayLeaseParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id)
-        .await
-        .map_err(RpcError::from_code)?;
+pub(crate) async fn display_lease(
+    state: &Arc<Machines>,
+    params: VmDisplayLeaseParams,
+) -> Result<VmDisplayLeaseResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let requested = unmap_holder(params.holder);
     let shared = shared_display_target(state, &actor).await;
     let updated = if let Some(shared) = &shared {
@@ -535,11 +482,10 @@ async fn display_lease(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
             rpc_error(ErrorCode::Internal, error)
         })?;
     }
-    to_value(VmDisplayLeaseResult {
+    Ok(VmDisplayLeaseResult {
         session_id: params.session_id,
         holder: map_holder(updated),
     })
-    .map_err(RpcError::from_code)
 }
 
 #[cfg(test)]
@@ -565,16 +511,16 @@ mod tests {
         let ws_actor = WorkspaceActor::open(
             Arc::clone(&state),
             workspace,
-            windagent_protocol::v3::StorageMode::AppData,
+            windagent_workspace_api::StorageMode::AppData,
         )
         .await
         .expect("WorkspaceActor");
         let actor = SessionActor::create(
             Arc::clone(&state),
             Arc::clone(&ws_actor),
-            windagent_protocol::v3::ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-model"),
+            windagent_types::ModelRef {
+                provider_id: windagent_types::ProviderId::from("mock"),
+                model_id: windagent_types::ModelId::from("mock-model"),
             },
             Some("Route test".to_string()),
             None,
@@ -597,7 +543,7 @@ mod tests {
             session_id: sid.as_str().to_string(),
             vm_name: "default".to_string(),
             workspace_root: "C:/ws".to_string(),
-            model_ref: windagent_protocol::v3::ModelRef::auto(),
+            model_ref: windagent_types::ModelRef::auto(),
             last_acked_seq: 0,
             exec_id: None,
             pack_manifest: crate::guest_io::PackManifest::default(),
@@ -624,9 +570,9 @@ mod tests {
                 "máy ảo chưa hỗ trợ chạy dịch vụ nền (guest service)",
             ),
         ));
-        assert_eq!(error.data, ErrorCode::Internal);
+        assert_eq!(error.code, ErrorCode::Internal);
         assert_eq!(
-            error.message,
+            &*error.message,
             "máy ảo không khả dụng: máy ảo chưa hỗ trợ chạy dịch vụ nền (guest service)"
         );
     }

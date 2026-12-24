@@ -7,11 +7,16 @@ use tokio::sync::MutexGuard;
 use windagent_api_v4::ns::run as q;
 use windagent_api_v4::value::ScheduleId;
 use windagent_events::AnyEvent;
+use windagent_orchestration::attention;
 use windagent_protocol::v3 as p;
 
-use super::super::Bridge;
+use super::super::{Bridge, error};
 use super::convert;
-use crate::look_around::LookAroundChanged;
+use crate::look_around::{self, LookAroundChanged};
+use crate::scheduler::ops;
+
+/// Số báo cáo xem trước gần nhất được giữ trong khung nhìn.
+const MAX_INSIGHTS: usize = 20;
 
 /// Trạng thái đã phát của topic `run` (lịch, việc, trigger, hộp chờ, insight).
 #[derive(Default)]
@@ -147,20 +152,17 @@ pub(super) fn publish_insight(bridge: &Bridge, published: &mut Published, view: 
         .publish::<q::RunTopic>(None, &q::RunEvent::InsightUpdated(view));
 }
 
-pub(super) async fn fetch_schedules(bridge: &Bridge) -> super::super::Result<Vec<p::Schedule>> {
-    let result: p::ScheduleListResult = bridge
-        .v3(
-            "schedule/list",
-            &p::ScheduleListParams { workspace_id: None },
-        )
-        .await?;
-    Ok(result.schedules)
+pub(super) fn fetch_schedules(bridge: &Bridge) -> super::super::Result<Vec<p::Schedule>> {
+    bridge
+        .state
+        .scheduler
+        .schedules
+        .list(None)
+        .map_err(super::scheduler_error)
 }
 
-pub(super) async fn fetch_triggers(bridge: &Bridge) -> super::super::Result<Vec<q::Trigger>> {
-    let result: p::OrchTriggerListResult = bridge
-        .v3("orch/trigger.list", &p::OrchTriggerListParams {})
-        .await?;
+pub(super) fn fetch_triggers(bridge: &Bridge) -> super::super::Result<Vec<q::Trigger>> {
+    let result = bridge.state.triggers.list().map_err(error::from_failure)?;
     let states: HashMap<&str, &p::OrchTriggerState> = result
         .states
         .iter()
@@ -176,39 +178,27 @@ pub(super) async fn fetch_triggers(bridge: &Bridge) -> super::super::Result<Vec<
         .collect())
 }
 
-pub(super) async fn fetch_attentions(
-    bridge: &Bridge,
-) -> super::super::Result<Vec<q::AttentionItem>> {
-    let result: p::OrchAttentionListResult = bridge
-        .v3("orch/attention.list", &p::OrchAttentionListParams {})
-        .await?;
-    Ok(result.items.into_iter().map(convert::attention).collect())
+pub(super) fn fetch_attentions(bridge: &Bridge) -> super::super::Result<Vec<q::AttentionItem>> {
+    let items = attention::list(&bridge.state.work, attention::MAX_ATTENTION_ITEMS)
+        .map_err(error::from_failure)?;
+    Ok(items.into_iter().map(convert::attention).collect())
 }
 
-pub(super) async fn fetch_insights(bridge: &Bridge) -> super::super::Result<Vec<q::InsightReport>> {
-    let result: p::LookAroundListResult = bridge
-        .v3("look_around/list", &p::LookAroundListParams {})
-        .await?;
-    Ok(result.reports.into_iter().map(convert::insight).collect())
+pub(super) fn fetch_insights(bridge: &Bridge) -> super::super::Result<Vec<q::InsightReport>> {
+    let reports =
+        look_around::list_reports(&bridge.state, MAX_INSIGHTS).map_err(error::from_failure)?;
+    Ok(reports.into_iter().map(convert::insight).collect())
 }
 
-pub(super) async fn fetch_run_detail(
+pub(super) fn fetch_run_detail(
     bridge: &Bridge,
     run_id: &windagent_api_v4::value::RunId,
 ) -> super::super::Result<p::RunDetail> {
-    let result: p::RunGetResult = bridge
-        .v3(
-            "run/get",
-            &p::RunGetParams {
-                run_id: run_id.clone(),
-            },
-        )
-        .await?;
-    Ok(result.run)
+    ops::run_detail(&bridge.state, run_id).map_err(error::from_failure)
 }
 
 pub(super) async fn sync_attentions(bridge: &Bridge, published: &mut Published) {
-    match fetch_attentions(bridge).await {
+    match fetch_attentions(bridge) {
         Ok(items) => {
             for item in items {
                 publish_attention(bridge, published, item);
@@ -225,7 +215,7 @@ pub(super) async fn sync_attentions(bridge: &Bridge, published: &mut Published) 
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
     if let Some(change) = event.get::<p::SchedulesChangedNotification>() {
         let mut published = bridge.run.lock().await;
-        match fetch_schedules(bridge).await {
+        match fetch_schedules(bridge) {
             Ok(schedules) => {
                 let found = schedules
                     .into_iter()
@@ -248,12 +238,12 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
         }
     } else if let Some(change) = event.get::<p::RunsChangedNotification>() {
         let mut published = bridge.run.lock().await;
-        if let Ok(detail) = fetch_run_detail(bridge, &change.run_id).await {
+        if let Ok(detail) = fetch_run_detail(bridge, &change.run_id) {
             publish_run(bridge, &mut published, convert::run_from_detail(&detail));
         }
     } else if let Some(changed) = event.get::<LookAroundChanged>() {
         let mut published = bridge.run.lock().await;
-        match fetch_insights(bridge).await {
+        match fetch_insights(bridge) {
             Ok(reports) => {
                 for report in reports {
                     if report.insight_id.as_str() == changed.report_id {

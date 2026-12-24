@@ -5,6 +5,7 @@ pub mod company_orch;
 pub mod eval;
 pub mod executor;
 mod layer;
+pub(crate) mod ops;
 mod parallel;
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,7 @@ use windagent_company::Company;
 use windagent_events::Events;
 use windagent_run::{RunError, RunQueue};
 use windagent_schedule::{Due, ScheduleError, Timetable};
-use windagent_types::{Failure, RunId, RunState};
+use windagent_types::{ErrorCode, Failure, RunId, RunState};
 
 use crate::ports;
 use crate::work::WorkStore;
@@ -43,6 +44,21 @@ pub enum SchedulerError {
 impl From<crate::work::StoreError> for SchedulerError {
     fn from(error: crate::work::StoreError) -> Self {
         Self::Internal(error.to_string())
+    }
+}
+
+/// The reason of an internal error stays in the log.
+impl From<SchedulerError> for Failure {
+    fn from(error: SchedulerError) -> Self {
+        match error {
+            SchedulerError::NotFound => ErrorCode::NotFound,
+            SchedulerError::InvalidParams(_) => ErrorCode::InvalidParams,
+            SchedulerError::Conflict { run_id, state } => {
+                ErrorCode::RunStateConflict { run_id, state }
+            }
+            SchedulerError::ClaimLost { .. } | SchedulerError::Internal(_) => ErrorCode::Internal,
+        }
+        .into()
     }
 }
 

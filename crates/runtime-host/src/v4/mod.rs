@@ -1,9 +1,8 @@
-//! API v4 on top of the host as it is now.
+//! API v4: translates between the contract and the domains.
 //!
-//! A handler translates its parameters to v3, runs the v3 handler and
-//! translates the result. Every v3 notification passes through one feed; the
-//! [`project`] loop turns it into v4 events. When a domain moves to its own
-//! crate, its handlers here call the domain instead and the contract stays.
+//! A handler calls the operation of a domain and translates the result; it
+//! decides nothing itself. Every event of the host passes through one feed; the
+//! [`project`] loop turns it into v4 events.
 //!
 //! One namespace is one module with `register` and, when it has events of its
 //! own, `project`.
@@ -43,20 +42,22 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
-use serde::{Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, OnceCell, mpsc};
 use tokio_util::sync::CancellationToken;
-use windagent_api_v4::error::{ApiError, ErrorCode};
+use windagent_api_v4::error::ApiError;
 use windagent_events::{AnyEvent, Listener};
 use windagent_rpc::{EventHub, HostDescription, Jobs, Router, Server};
 
 use crate::host::HostRuntime;
-use crate::rpc::{self, HostContext, handlers};
 use crate::state::HostState;
 
 type Result<T> = std::result::Result<T, ApiError>;
+
+/// How long a host that is asked to stop may take to store its state.
+const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(2);
 
 /// What waits for the projection.
 enum Fed {
@@ -78,8 +79,8 @@ impl Listener for Feed {
 /// What every v4 handler works with.
 pub struct Bridge {
     state: Arc<HostState>,
-    v3: Arc<HostContext>,
-    v3_handlers: rpc::Router,
+    /// Set once the state is stored for good.
+    ended: OnceCell<()>,
     feed: mpsc::UnboundedSender<Fed>,
     hub: Arc<EventHub>,
     jobs: Arc<Jobs>,
@@ -104,16 +105,16 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Calls a v3 method.
-    async fn v3<P: Serialize, R: DeserializeOwned>(&self, method: &str, params: &P) -> Result<R> {
-        let params = serde_json::to_value(params).map_err(error::internal)?;
-        let params = without_nulls(params);
-        let reply = self
-            .v3_handlers
-            .call(Arc::clone(&self.v3), method, params)
-            .ok_or_else(|| ApiError::new(ErrorCode::Unsupported, "Host chưa hỗ trợ việc này."))?;
-        let result = reply.await.map_err(error::from_v3)?;
-        serde_json::from_value(result).map_err(error::internal)
+    /// Finishes running work and stores it. Everyone who asks waits for the
+    /// same end.
+    async fn shut_down(&self) {
+        let finish = async {
+            let end = tokio::time::timeout(SHUTDOWN_DEADLINE, self.state.shutdown());
+            if end.await.is_err() {
+                eprintln!("windagent-runtime-host: shutdown exceeded {SHUTDOWN_DEADLINE:?}");
+            }
+        };
+        self.ended.get_or_init(|| finish).await;
     }
 
     /// Resolves after everything the host has reported so far is projected, so
@@ -129,22 +130,6 @@ impl Bridge {
     }
 }
 
-/// Bỏ các trường `null` khi gọi handler v3: v3 phân biệt vắng mặt với `null`.
-fn without_nulls(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(map) => serde_json::Value::Object(
-            map.into_iter()
-                .filter(|(_, value)| !value.is_null())
-                .map(|(key, value)| (key, without_nulls(value)))
-                .collect(),
-        ),
-        serde_json::Value::Array(items) => {
-            serde_json::Value::Array(items.into_iter().map(without_nulls).collect())
-        }
-        other => other,
-    }
-}
-
 /// API v4 of one host process, ready to serve connections.
 pub struct Host {
     bridge: Arc<Bridge>,
@@ -154,7 +139,7 @@ pub struct Host {
 impl Host {
     /// Takes over the events of the host, so a process speaks either v3
     /// or v4.
-    pub fn start(runtime: Arc<HostRuntime>) -> io::Result<Self> {
+    pub fn start(runtime: &HostRuntime) -> io::Result<Self> {
         let state = runtime.v3_state()?;
         let notifications = notification::Notifications::open(state.profile_root.root())?;
         let vm = vm::Vm::open(&state)?;
@@ -163,13 +148,10 @@ impl Host {
         let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
         state.events.listen(Arc::new(Feed(feed.clone())));
-        let v3 = HostContext::detached(runtime, Arc::clone(&state));
-        v3.install_host_shutdown_hook();
         let hub = Arc::new(EventHub::default());
         let bridge = Arc::new(Bridge {
             state: Arc::clone(&state),
-            v3: Arc::new(v3),
-            v3_handlers: handlers::router().0,
+            ended: OnceCell::new(),
             feed,
             hub: Arc::clone(&hub),
             jobs: Jobs::new(Arc::clone(&hub)),
@@ -251,7 +233,7 @@ impl Host {
 
     /// Finishes running work and stores it.
     pub async fn shutdown(&self) {
-        self.bridge.v3.begin_shutdown().await;
+        self.bridge.shut_down().await;
         self.bridge.stop.cancel();
     }
 }

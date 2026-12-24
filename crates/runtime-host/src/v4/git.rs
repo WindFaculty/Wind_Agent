@@ -54,7 +54,9 @@ pub fn register(router: &mut Router<Bridge>) {
 /// readable message instead of the short error code.
 async fn workspace(bridge: &Bridge, id: &WorkspaceId) -> Result<Arc<WorkspaceActor>> {
     let workspace_id = v3::WorkspaceId::from(id.0.clone());
-    crate::rpc::handlers::require_workspace(&bridge.state, &workspace_id)
+    bridge
+        .state
+        .open_workspace(&workspace_id)
         .await
         .map_err(error::from_code)
 }

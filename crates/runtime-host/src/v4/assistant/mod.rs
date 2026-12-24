@@ -11,14 +11,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
-use serde_json::json;
 use tokio::sync::Notify;
+use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
 use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
+use windagent_types::Failure;
 
 pub(super) use self::spoken::Spoken;
 use self::voice_live::merge_transcript;
@@ -288,28 +289,30 @@ fn store_now() -> u64 {
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::AssistantStatusGet, _, _>(|bridge, _| async move {
         let watermark = bridge.hub.watermark::<q::AssistantTopic>(None);
-        let status = status_of(&bridge).await?;
+        let status = status_of(&bridge);
         Ok(q::AssistantStatusResult { status, watermark })
     });
     router.handle::<q::AssistantHistoryList, _, _>(|bridge, params| async move {
         history(&bridge, params)
     });
-    router
-        .handle::<q::AssistantSourceList, _, _>(|bridge, _| async move { sources(&bridge).await });
+    router.handle::<q::AssistantSourceList, _, _>(|_, _| async move { Ok(sources().await) });
     router.handle::<q::AssistantAudioSend, _, _>(|bridge, params| async move {
         bridge
-            .v3::<_, Empty>(
-                "assistant/send_audio",
-                &json!({ "pcm16k_base64": params.pcm16k_base64 }),
-            )
-            .await?;
+            .state
+            .assistant
+            .send_audio(params.pcm16k_base64)
+            .await
+            .map_err(told)?;
         Ok(Empty {})
     });
     router.handle::<q::AssistantTextSend, _, _>(|bridge, params| async move {
         let text = params.text.clone();
         bridge
-            .v3::<_, Empty>("assistant/send_text", &json!({ "text": text.clone() }))
-            .await?;
+            .state
+            .assistant
+            .send_text(text.clone())
+            .await
+            .map_err(told)?;
         if !text.trim().is_empty() {
             bridge
                 .assistant
@@ -320,36 +323,26 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::AssistantCaptureSet, _, _>(|bridge, params| async move {
         let mode = v3_capture_mode(params.mode);
         bridge
-            .v3::<_, p::AssistantSetCaptureResult>(
-                "assistant/set_capture",
-                &json!({ "mode": mode, "target_id": params.target_id }),
-            )
-            .await?;
+            .state
+            .assistant
+            .set_capture(mode, params.target_id)
+            .await
+            .map_err(told)?;
         bridge.settled().await;
-        status_of(&bridge).await
+        Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantContextSet, _, _>(|bridge, params| async move {
-        bridge
-            .v3::<_, Empty>(
-                "assistant/set_context",
-                &json!({
-                    "workspace_id": params.workspace_id.map(|id| id.0),
-                    "session_id": params.session_id.map(|id| id.0),
-                }),
-            )
-            .await?;
+        bridge.state.assistant.set_context(
+            params.workspace_id.map(|id| id.0.into()),
+            params.session_id.map(|id| id.0.into()),
+        );
         bridge.settled().await;
-        status_of(&bridge).await
+        Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantModeSet, _, _>(|bridge, params| async move {
-        bridge
-            .v3::<_, p::AssistantSetModeResult>(
-                "assistant/set_mode",
-                &json!({ "mode": v3_mode(params.mode) }),
-            )
-            .await?;
+        bridge.state.assistant.set_mode(v3_mode(params.mode)).await;
         bridge.settled().await;
-        status_of(&bridge).await
+        Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantConfigSet, _, _>(|bridge, params| async move {
         if params.model_id.is_some() {
@@ -365,75 +358,81 @@ pub fn register(router: &mut Router<Bridge>) {
             ));
         }
         bridge
-            .v3::<_, p::AssistantSetConfigResult>(
-                "assistant/set_config",
-                &json!({
-                    "planner_model": params.planner_model,
-                    "decision_model": params.decision_model,
-                    "stt_model": params.stt_model,
-                }),
-            )
-            .await?;
+            .state
+            .assistant
+            .set_config(p::AssistantSetConfigParams {
+                planner_model: params.planner_model,
+                decision_model: params.decision_model,
+                stt_model: params.stt_model,
+            });
         bridge.settled().await;
-        status_of(&bridge).await
+        Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantTaskRun, _, _>(|bridge, params| async move {
-        let result: p::AssistantRunTaskResult = bridge
-            .v3(
-                "assistant/run_task",
-                &json!({ "text": params.text, "mode": params.mode.map(v3_mode) }),
-            )
-            .await?;
+        let result = bridge
+            .state
+            .assistant
+            .run_task(p::AssistantRunTaskParams {
+                text: params.text,
+                mode: params.mode.map(v3_mode),
+            })
+            .await
+            .map_err(told)?;
         Ok(task(result.task))
     });
     router.handle::<q::AssistantTaskStop, _, _>(|bridge, _| async move {
-        bridge
-            .v3::<_, p::AssistantStopTaskResult>("assistant/stop_task", &json!({}))
-            .await?;
+        bridge.state.assistant.stop_task().await;
         bridge.settled().await;
-        status_of(&bridge).await
+        Ok(status_of(&bridge))
     });
     router.handle::<q::AssistantConfirmReply, _, _>(|bridge, params| async move {
-        let result: std::result::Result<p::AssistantConfirmReplyResult, _> = bridge
-            .v3(
-                "assistant/confirm_reply",
-                &json!({ "confirm_id": params.confirm_id.0, "approved": params.approved }),
-            )
-            .await;
-        match result {
-            Ok(_) => {
-                bridge.settled().await;
-                Ok(Empty {})
-            }
-            Err(error) if error.code == windagent_api_v4::error::ErrorCode::NotFound => {
-                Err(windagent_api_v4::error::ApiError::new(
-                    windagent_api_v4::error::ErrorCode::ApprovalExpired,
-                    "Yêu cầu này không còn chờ xác nhận.",
-                ))
-            }
-            Err(error) => Err(error),
+        if !bridge
+            .state
+            .assistant
+            .confirm_reply(&params.confirm_id.0, params.approved)
+        {
+            return Err(ApiError::new(
+                ErrorCode::ApprovalExpired,
+                "Yêu cầu này không còn chờ xác nhận.",
+            ));
         }
+        bridge.settled().await;
+        Ok(Empty {})
     });
     router.handle::<q::AssistantTranscribe, _, _>(|bridge, params| async move {
-        let result: p::AssistantTranscribeResult = bridge
-            .v3(
-                "assistant/transcribe",
-                &json!({ "pcm16k_base64": params.pcm16k_base64 }),
-            )
-            .await?;
-        Ok(q::AssistantTranscript { text: result.text })
+        let text = bridge
+            .state
+            .assistant
+            .transcribe(params.pcm16k_base64)
+            .await
+            .map_err(told)?;
+        Ok(q::AssistantTranscript { text })
     });
     voice::register(router);
 }
 
-async fn status_of(bridge: &Bridge) -> Result<q::AssistantStatus> {
-    let status: p::AssistantStatusResult = bridge.v3("assistant/status", &json!({})).await?;
-    Ok(convert_status(status, bridge.assistant.pending()))
+async fn start_service(bridge: &Bridge) -> Result<()> {
+    let params = serde_json::from_value(serde_json::json!({})).map_err(error::internal)?;
+    let started = bridge.state.assistant.start(params).await;
+    started.map(drop).map_err(|message| {
+        if message.contains("API key") {
+            return error::from_failure(Failure::new(p::ErrorCode::ProviderAuth, message));
+        }
+        told(message)
+    })
 }
 
-async fn sources(bridge: &Bridge) -> Result<q::AssistantSourceListResult> {
-    let result: p::AssistantListSourcesResult =
-        bridge.v3("assistant/list_sources", &json!({})).await?;
+/// The assistant explains its own failures to the user.
+fn told(message: String) -> ApiError {
+    error::from_failure(Failure::new(p::ErrorCode::Internal, message))
+}
+
+fn status_of(bridge: &Bridge) -> q::AssistantStatus {
+    convert_status(bridge.state.assistant.status(), bridge.assistant.pending())
+}
+
+async fn sources() -> q::AssistantSourceListResult {
+    let result = windagent_assistant::Assistant::list_sources().await;
     let mut items = Vec::new();
     for screen in result.screens {
         items.push(q::AssistantSource {
@@ -455,7 +454,7 @@ async fn sources(bridge: &Bridge) -> Result<q::AssistantSourceListResult> {
             is_primary: false,
         });
     }
-    Ok(q::AssistantSourceListResult { items })
+    q::AssistantSourceListResult { items }
 }
 
 fn history(

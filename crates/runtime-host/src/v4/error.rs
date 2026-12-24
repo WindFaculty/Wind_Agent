@@ -29,8 +29,8 @@ pub fn from_code(code: V3) -> ApiError {
     from_v3(RpcError::from_code(code))
 }
 
-pub fn from_failure(failure: Failure) -> ApiError {
-    from_v3(failure.into())
+pub fn from_failure(failure: impl Into<Failure>) -> ApiError {
+    from_v3(failure.into().into())
 }
 
 pub fn from_v3(error: RpcError) -> ApiError {

@@ -24,6 +24,7 @@ use windagent_session_store::index::SessionRow;
 
 use super::history::History;
 use super::{Bridge, Result, convert, error};
+use crate::conversation;
 use crate::session_config::{SessionConfig, SessionPermission};
 use crate::sessions::SessionActor;
 
@@ -355,7 +356,9 @@ fn v3_error(error: windagent_agent_api::error::SessionError) -> windagent_api_v4
 }
 
 pub async fn actor(bridge: &Bridge, id: &str) -> Result<Arc<SessionActor>> {
-    crate::rpc::handlers::require_session(&bridge.state, &id.into())
+    bridge
+        .state
+        .open_session(&id.into())
         .await
         .map_err(error::from_code)
 }
@@ -433,20 +436,18 @@ async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionC
         execution == v3::SessionExecution::Vm
             && crate::vm::session::VmSessionManager::shared_sessions_enabled(&settings)
     })?;
-    let created: v3::SessionNewResult = bridge
-        .v3(
-            "session/new",
-            &v3::SessionNewParams {
-                workspace_id: params.workspace_id.0.into(),
-                model_ref: convert::v3_model_ref(params.model_ref),
-                title: params.title,
-                mode: params.mode.map(convert::v3_mode),
-                execution,
-                host_permission_mode: None,
-                vm: None,
-            },
-        )
-        .await?;
+    let request = v3::SessionNewParams {
+        workspace_id: params.workspace_id.0.into(),
+        model_ref: convert::v3_model_ref(params.model_ref),
+        title: params.title,
+        mode: params.mode.map(convert::v3_mode),
+        execution,
+        host_permission_mode: None,
+        vm: None,
+    };
+    let created = conversation::create(&bridge.state, request)
+        .await
+        .map_err(error::from_failure)?;
     let id = created.session_id.as_str();
     let actor = actor(bridge, id).await?;
     // Also when the host moved the session out of the machine: what the user
@@ -626,13 +627,14 @@ async fn get(bridge: &Bridge, params: SessionGetParams) -> Result<SessionGetResu
 
 async fn resume(bridge: &Bridge, params: SessionResumeParams) -> Result<SessionResumeResult> {
     let session_id = params.session_id.0;
-    let resumed: v3::SessionResumeResult = bridge
-        .v3(
-            "session/resume",
-            &json!({ "session_id": session_id, "interrupted_turn_id": params.turn_id }),
-        )
-        .await?;
-    let turn = turn(bridge, &session_id, resumed.turn_id.as_str()).await?;
+    let resumed = conversation::turn::resume(
+        &bridge.state,
+        &session_id.as_str().into(),
+        params.turn_id.0.into(),
+    )
+    .await
+    .map_err(error::from_failure)?;
+    let turn = turn(bridge, &session_id, resumed.as_str()).await?;
     Ok(SessionResumeResult { turn })
 }
 
@@ -644,11 +646,11 @@ async fn compact(bridge: &Arc<Bridge>, params: SessionIdParams) -> Result<JobAcc
     Ok(bridge
         .jobs
         .start::<SessionCompact, _, _>("Tóm tắt phiên", |mut handle| async move {
-            let params = json!({ "session_id": id });
+            let session_id = v3::SessionId::from(id.as_str());
             let done = {
-                let compact = worker.v3::<_, Value>("session/compact", &params);
+                let compact = conversation::compact(&worker.state, &session_id);
                 tokio::select! {
-                    done = compact => done.map(|_| Empty {}),
+                    done = compact => done.map(|()| Empty {}).map_err(error::from_failure),
                     () = handle.cancelled() => Ok(Empty {}),
                 }
             };
@@ -666,9 +668,9 @@ async fn compact(bridge: &Arc<Bridge>, params: SessionIdParams) -> Result<JobAcc
 async fn delete(bridge: &Bridge, params: SessionIdParams) -> Result<Empty> {
     let id = params.session_id.0;
     let workspace_id = actor(bridge, &id).await?.workspace_id.0.clone();
-    bridge
-        .v3::<_, Value>("session/delete", &json!({ "session_id": id }))
-        .await?;
+    conversation::delete(&bridge.state, &id.as_str().into())
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let mut open = bridge.sessions.0.lock().await;
     open.histories.remove(&id);
@@ -685,12 +687,24 @@ async fn delete(bridge: &Bridge, params: SessionIdParams) -> Result<Empty> {
 }
 
 async fn rename(bridge: &Bridge, params: SessionRenameParams) -> Result<Session> {
-    bridge.v3::<_, Value>("session/rename", &params).await?;
+    conversation::rename(
+        &bridge.state,
+        &params.session_id.as_str().into(),
+        &params.title,
+    )
+    .await
+    .map_err(error::from_failure)?;
     current(bridge, params.session_id.as_str()).await
 }
 
 async fn set_mode(bridge: &Bridge, params: SessionModeSetParams) -> Result<Session> {
-    bridge.v3::<_, Value>("session/set_mode", &params).await?;
+    conversation::set_mode(
+        &bridge.state,
+        &params.session_id.as_str().into(),
+        convert::v3_mode(params.mode),
+    )
+    .await
+    .map_err(error::from_failure)?;
     current(bridge, params.session_id.as_str()).await
 }
 
@@ -702,12 +716,9 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
         crate::vm::session::has_proxy_metadata(actor.session.log_path())
     })?;
     if let Some(model) = params.model_ref {
-        bridge
-            .v3::<_, Value>(
-                "session/set_model",
-                &json!({ "session_id": id, "model_ref": model }),
-            )
-            .await?;
+        conversation::set_model(&bridge.state, &id.into(), &convert::v3_model_ref(model))
+            .await
+            .map_err(error::from_failure)?;
     }
     if config != SessionConfig::default() {
         actor.configure(config).map_err(error::from_code)?;
@@ -716,23 +727,21 @@ async fn configure(bridge: &Bridge, params: SessionConfigSetParams) -> Result<Se
 }
 
 async fn execute(bridge: &Bridge, params: PlanExecuteParams) -> Result<PlanExecuteResult> {
-    let started: v3::PlanExecuteResult = bridge
-        .v3(
-            "plan/execute",
-            &v3::PlanExecuteParams {
-                session_id: params.session_id.0.into(),
-                target: v3::PlanTarget {
-                    kind: match params.kind {
-                        PlanKind::Plan => v3::PlanTargetKind::Plan,
-                        PlanKind::Spec => v3::PlanTargetKind::Spec,
-                    },
-                    id: params.id,
-                },
-                task_id: params.task_id,
-                place: convert::v3_place(params.place),
+    let request = v3::PlanExecuteParams {
+        session_id: params.session_id.0.into(),
+        target: v3::PlanTarget {
+            kind: match params.kind {
+                PlanKind::Plan => v3::PlanTargetKind::Plan,
+                PlanKind::Spec => v3::PlanTargetKind::Spec,
             },
-        )
-        .await?;
+            id: params.id,
+        },
+        task_id: params.task_id,
+        place: convert::v3_place(params.place),
+    };
+    let started = conversation::plan::execute(&bridge.state, request)
+        .await
+        .map_err(error::from_failure)?;
     let id = started.session_id.as_str();
     Ok(PlanExecuteResult {
         session: current(bridge, id).await?,
@@ -741,7 +750,13 @@ async fn execute(bridge: &Bridge, params: PlanExecuteParams) -> Result<PlanExecu
 }
 
 async fn spec(bridge: &Bridge, params: &SpecGetParams) -> Result<Spec> {
-    let spec: v3::SpecGetResult = bridge.v3("spec/get", params).await?;
+    let spec = conversation::plan::spec(
+        &bridge.state,
+        &params.workspace_id.as_str().into(),
+        &params.spec_id,
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(Spec {
         spec_id: spec.spec_id,
         requirements_path: spec.requirements_path,
@@ -752,17 +767,15 @@ async fn spec(bridge: &Bridge, params: &SpecGetParams) -> Result<Spec> {
 }
 
 async fn update_task(bridge: &Bridge, params: SpecTaskUpdateParams) -> Result<Spec> {
-    bridge
-        .v3::<_, Value>(
-            "spec/update_task",
-            &v3::SpecUpdateTaskParams {
-                workspace_id: params.workspace_id.as_str().into(),
-                spec_id: params.spec_id.clone(),
-                task_id: params.task_id,
-                status: convert::v3_task_status(params.status),
-            },
-        )
-        .await?;
+    conversation::plan::update_task(
+        &bridge.state,
+        &params.workspace_id.as_str().into(),
+        &params.spec_id,
+        &params.task_id,
+        convert::v3_task_status(params.status),
+    )
+    .await
+    .map_err(error::from_failure)?;
     let params = SpecGetParams {
         workspace_id: params.workspace_id,
         spec_id: params.spec_id,

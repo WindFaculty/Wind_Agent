@@ -365,7 +365,9 @@ async fn review(bridge: &Bridge, params: ChangeReviewParams) -> Result<ChangeRev
 
 async fn file_list(bridge: &Bridge, params: ChangeFileListParams) -> Result<ChangeFileListResult> {
     let session_id = v3::SessionId::from(params.session_id.as_str());
-    let actor = crate::rpc::handlers::require_session(&bridge.state, &session_id)
+    let actor = bridge
+        .state
+        .open_session(&session_id)
         .await
         .map_err(error::from_code)?;
     let workspace_id = actor.workspace_id.clone();

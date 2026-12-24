@@ -3,26 +3,15 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, RpcError, SessionId, VM_GUI_TEMPLATE, VM_ORPHANS, VmGuiTemplateParams,
-    VmGuiTemplateResult, VmGuiTemplateState, VmOrphan, VmOrphanKind, VmOrphansParams,
-    VmOrphansResult,
+    VmGuiTemplateParams, VmGuiTemplateResult, VmOrphansParams, VmOrphansResult,
 };
+use windagent_types::{ErrorCode, Failure, SafeU64, SessionId};
 use windagent_vm::{OrphanKind, VmError};
+use windagent_vm_api::{VmGuiTemplateState, VmOrphan, VmOrphanKind};
 
-use super::{HostContext, parse, safe, to_value};
-use crate::rpc::Router;
+use crate::vm::Machines;
 use windagent_vm_service::service::{GuiTemplateInfo, GuiTemplateState};
-
-pub(crate) fn register(router: &mut Router) {
-    router.register_detailed(VM_ORPHANS, "vm", |ctx, params| {
-        Box::pin(orphans(ctx, params))
-    });
-    router.register_detailed(VM_GUI_TEMPLATE, "vm", |ctx, params| {
-        Box::pin(gui_template(ctx, params))
-    });
-}
 
 fn map_orphan_kind(kind: OrphanKind) -> VmOrphanKind {
     match kind {
@@ -32,9 +21,10 @@ fn map_orphan_kind(kind: OrphanKind) -> VmOrphanKind {
     }
 }
 
-async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmOrphansParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn orphans(
+    state: &Arc<Machines>,
+    params: VmOrphansParams,
+) -> Result<VmOrphansResult, Failure> {
     let live = state.live_session_ids().await;
     let manager = Arc::clone(state.vm.manager());
     let apply = params.apply;
@@ -50,7 +40,7 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
         manager.find_orphans(&live_for_old, &protected_prefixes, apply)
     })
     .await
-    .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
+    .map_err(|_| Failure::from(ErrorCode::Internal))?
     .map_err(|error| {
         eprintln!("windagent-runtime-host: quét máy ảo mồ côi lỗi: {error}");
         let code = match error {
@@ -58,7 +48,7 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
             VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
             _ => ErrorCode::Internal,
         };
-        RpcError::from_code(code)
+        Failure::from(code)
     })?;
     let settings = state.settings_snapshot();
     let shared_vm = crate::vm::session::VmSessionManager::default_vm_name(&settings);
@@ -71,7 +61,7 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
             eprintln!(
                 "windagent-runtime-host: quét thư mục phiên mồ côi trong AgentVm {shared_vm} lỗi: {error}"
             );
-            RpcError::from_code(ErrorCode::Internal)
+            Failure::from(ErrorCode::Internal)
         })?;
     let shared_freed: u64 = shared_orphans
         .iter()
@@ -89,9 +79,9 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
         .map(|orphan| VmOrphan {
             kind: map_orphan_kind(orphan.kind),
             session_id: orphan.session_id.map(SessionId::from),
-            pid: orphan.pid.map(|pid| safe(u64::from(pid))),
+            pid: orphan.pid.map(|pid| SafeU64::saturating(u64::from(pid))),
             path: orphan.path.map(|path| path.to_string_lossy().into_owned()),
-            bytes: orphan.bytes.map(safe),
+            bytes: orphan.bytes.map(SafeU64::saturating),
             reason: orphan.reason,
             cleaned: orphan.cleaned,
         })
@@ -102,21 +92,21 @@ async fn orphans(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
             session_id: Some(SessionId::from(orphan.session_id)),
             pid: None,
             path: Some(orphan.path),
-            bytes: Some(safe(orphan.bytes)),
+            bytes: Some(SafeU64::saturating(orphan.bytes)),
             reason: "Thư mục phiên trong máy ảo dùng chung không còn phiên host".to_string(),
             cleaned: orphan.cleaned,
         });
     }
-    to_value(VmOrphansResult {
+    Ok(VmOrphansResult {
         orphans,
-        freed_bytes: safe(freed_bytes),
+        freed_bytes: SafeU64::saturating(freed_bytes),
     })
-    .map_err(RpcError::from_code)
 }
 
-async fn gui_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: VmGuiTemplateParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn gui_template(
+    state: &Arc<Machines>,
+    params: VmGuiTemplateParams,
+) -> Result<VmGuiTemplateResult, Failure> {
     if crate::vm::session::VmSessionManager::shared_sessions_enabled(&state.settings_snapshot()) {
         let settings = state.settings_snapshot();
         let vm = windagent_vm_service::shared::AgentVmService::resolve_name(
@@ -130,27 +120,27 @@ async fn gui_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
             .agent_vm()
             .shared_gui_template(&vm, params.build)
             .await;
-        return gui_template_result(info).map_err(RpcError::from_code);
+        return Ok(gui_template_result(info));
     }
     let info = state.vm.gui_template(params.build).await;
-    gui_template_result(info).map_err(RpcError::from_code)
+    Ok(gui_template_result(info))
 }
 
 /// Chuyển trạng thái template GUI nội bộ sang kết quả giao thức.
-pub(crate) fn gui_template_result(info: GuiTemplateInfo) -> Result<Value, ErrorCode> {
+pub(crate) fn gui_template_result(info: GuiTemplateInfo) -> VmGuiTemplateResult {
     let state = match info.state {
         GuiTemplateState::Missing => VmGuiTemplateState::Missing,
         GuiTemplateState::Building { .. } => VmGuiTemplateState::Building,
         GuiTemplateState::Ready => VmGuiTemplateState::Ready,
         GuiTemplateState::Failed { .. } => VmGuiTemplateState::Failed,
     };
-    to_value(VmGuiTemplateResult {
+    VmGuiTemplateResult {
         state,
         version: info.version,
         path: info.path,
-        size_bytes: info.size_bytes.map(safe),
+        size_bytes: info.size_bytes.map(SafeU64::saturating),
         message: info.message,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -165,8 +155,8 @@ mod tests {
             path: Some("C:/data/templates/gui-1+cua-driver-0.76.7.ext4".to_string()),
             size_bytes: Some(1024),
             message: None,
-        })
-        .expect("value");
+        });
+        let value = serde_json::to_value(value).expect("value");
         assert_eq!(value["state"], "ready");
         assert_eq!(value["version"], "gui-1+cua-driver-0.76.7");
         assert_eq!(value["size_bytes"], 1024);
@@ -180,8 +170,8 @@ mod tests {
             path: None,
             size_bytes: None,
             message: Some("lỗi tiếng Việt".to_string()),
-        })
-        .expect("value");
+        });
+        let failed = serde_json::to_value(failed).expect("value");
         assert_eq!(failed["state"], "failed");
         assert_eq!(failed["message"], "lỗi tiếng Việt");
     }

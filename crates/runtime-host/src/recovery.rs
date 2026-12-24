@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering},
+    sync::Arc,
     time::Duration,
 };
 
@@ -48,37 +48,9 @@ impl HostState {
         }
     }
 
-    pub async fn wait_journals(&self) {
-        // Recovery only starts on `initialize`. Without it there is nothing to
-        // wait for, so don't stall the caller until the timeout.
-        if !self.recovery_started.load(Ordering::SeqCst) {
-            return;
-        }
-        let mut receiver = self.journals_ready.subscribe();
-        if *receiver.borrow() {
-            return;
-        }
-        let wait = async {
-            while !*receiver.borrow() {
-                if receiver.changed().await.is_err() {
-                    return;
-                }
-            }
-        };
-        tokio::select! {
-            biased;
-            () = self.shutdown.cancelled() => {}
-            _ = tokio::time::timeout(Duration::from_secs(120), wait) => {}
-        }
-    }
-
     /// Starts the one startup recovery pass. Idempotent.
     pub fn start_recovery(self: &Arc<Self>) {
-        if self
-            .recovery_started
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
+        if !self.startup.begin() {
             return;
         }
         let state = Arc::clone(self);
@@ -151,7 +123,7 @@ impl HostState {
             cleanup_terminal_journals(&profile_root, JOURNAL_RETENTION_DAYS)
         })
         .await;
-        self.journals_ready.send_replace(true);
+        self.startup.finish();
 
         // (b) index check and background rebuild.
         #[cfg(debug_assertions)]

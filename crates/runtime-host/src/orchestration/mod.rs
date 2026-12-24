@@ -9,6 +9,7 @@ pub mod control;
 pub mod events;
 pub mod limits;
 pub mod mcp_server;
+pub(crate) mod ops;
 pub mod orch_view;
 pub mod service;
 pub mod wake;

@@ -12,8 +12,9 @@ use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, SessionId, TurnId};
 use windagent_workspace::Workspace;
 
+use crate::conversation::turn;
 use crate::sessions::{SessionActor, SessionHooks};
-use crate::state::{HostState, spawn_turn};
+use crate::state::HostState;
 use crate::vm::activity;
 
 /// Holds the host weakly: the host owns the sessions layer that owns this.
@@ -91,7 +92,7 @@ impl SessionHooks for HostWiring {
 
     fn run_turn(&self, actor: &Arc<SessionActor>, turn_id: &TurnId) {
         if let Some(state) = self.0.upgrade() {
-            spawn_turn(state, Arc::clone(actor), turn_id.clone());
+            turn::run(state, Arc::clone(actor), turn_id.clone());
         }
     }
 }

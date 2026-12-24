@@ -10,10 +10,11 @@ use windagent_trigger::template::sanitize_line;
 use windagent_trigger::{CiFixClaim, MANUAL_CI_FIX_TRIGGER_ID};
 use windagent_types::{ErrorCode, Failure, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
 
+use crate::conversation::turn;
 use crate::ports::scm::{git_timeout_s, require_git_ai_enabled, resolve_git_ai_model};
 use crate::scheduler::trigger::create_run_with_spec;
 use crate::sessions::{SessionActor, WorkspaceActor};
-use crate::state::{HostState, spawn_turn};
+use crate::state::HostState;
 use windagent_scm::ai::git_guard_paths;
 use windagent_scm::ci::{ci_log, require_run_id};
 use windagent_scm::prompt::{
@@ -65,7 +66,7 @@ async fn open_ai_git_session(
         workspace_actor.begin_turn(&turn_id).await;
     }
     actor.index_now().await;
-    spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id.clone());
+    turn::run(Arc::clone(state), Arc::clone(&actor), turn_id.clone());
     let session_id = actor.session.id().clone();
     Ok((session_id, turn_id))
 }

@@ -3,50 +3,23 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
-use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
-    AGENT_VM_BUILD_TEMPLATE, AGENT_VM_CLEANUP, AGENT_VM_RESIZE_DISK, AGENT_VM_SET_RESOURCES,
-    AGENT_VM_START, AGENT_VM_STATUS, AGENT_VM_STOP, AgentVmBuildTemplateParams,
-    AgentVmCleanupParams, AgentVmCleanupResult, AgentVmResizeDiskParams, AgentVmSessionUsage,
-    AgentVmSetResourcesParams, AgentVmStartParams, AgentVmStatusParams, AgentVmStatusResult,
-    AgentVmStopParams, AgentVmTemplateResult, AgentVmTemplateState, ErrorCode, RpcError, SafeU64,
+    AgentVmBuildTemplateParams, AgentVmCleanupParams, AgentVmCleanupResult,
+    AgentVmResizeDiskParams, AgentVmSetResourcesParams, AgentVmStartParams, AgentVmStatusParams,
+    AgentVmStatusResult, AgentVmStopParams, AgentVmTemplateResult,
 };
+use windagent_types::{ErrorCode, Failure, SafeU64};
 use windagent_vm::AgentVmSpec;
+use windagent_vm_api::{AgentVmSessionUsage, AgentVmTemplateState};
 
-use super::{HostContext, parse, safe, to_value};
-use crate::rpc::Router;
+use crate::vm::Machines;
 use windagent_vm_service::service::protocol_state;
 use windagent_vm_service::shared::{
     AGENT_VM_CLEANUP_DEFAULT_SECS, AgentTemplateInfo, AgentTemplateState, AgentVmService,
     AgentVmStatus,
 };
 
-pub(crate) fn register(router: &mut Router) {
-    router.register_detailed(AGENT_VM_STATUS, "vm", |ctx, params| {
-        Box::pin(status(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_START, "vm", |ctx, params| {
-        Box::pin(start(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_STOP, "vm", |ctx, params| {
-        Box::pin(stop(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_SET_RESOURCES, "vm", |ctx, params| {
-        Box::pin(set_resources(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_RESIZE_DISK, "vm", |ctx, params| {
-        Box::pin(resize_disk(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_BUILD_TEMPLATE, "vm", |ctx, params| {
-        Box::pin(build_template(ctx, params))
-    });
-    router.register_detailed(AGENT_VM_CLEANUP, "vm", |ctx, params| {
-        Box::pin(cleanup(ctx, params))
-    });
-}
-
-fn rpc_error(message: String) -> RpcError {
+fn rpc_error(message: String) -> Failure {
     let code = if message.contains("không hợp lệ")
         || message.starts_with("Không đủ")
         || message.contains("chỉ nới được")
@@ -56,11 +29,7 @@ fn rpc_error(message: String) -> RpcError {
     } else {
         ErrorCode::Internal
     };
-    RpcError {
-        code: code.rpc_code(),
-        message,
-        data: code,
-    }
+    Failure::new(code, message)
 }
 
 fn map_template_state(state: &AgentTemplateState) -> AgentVmTemplateState {
@@ -80,27 +49,35 @@ fn status_result(status: AgentVmStatus) -> AgentVmStatusResult {
         .into_iter()
         .map(|session| AgentVmSessionUsage {
             session_id: session.session_id,
-            used_bytes: safe(session.used_bytes),
+            used_bytes: SafeU64::saturating(session.used_bytes),
         })
         .collect();
     AgentVmStatusResult {
         name: status.name,
         state: protocol_state(status.state),
-        pid: status.pid.map(|pid| safe(u64::from(pid))),
-        processors: safe(u64::from(status.processors)),
-        online_processors: status.online_processors.map(|value| safe(u64::from(value))),
-        memory_mib: safe(status.memory_mib),
-        disk_gib: safe(status.disk_gib),
+        pid: status.pid.map(|pid| SafeU64::saturating(u64::from(pid))),
+        processors: SafeU64::saturating(u64::from(status.processors)),
+        online_processors: status
+            .online_processors
+            .map(|value| SafeU64::saturating(u64::from(value))),
+        memory_mib: SafeU64::saturating(status.memory_mib),
+        disk_gib: SafeU64::saturating(status.disk_gib),
         boot_id: status.boot_id,
-        uptime_s: status.uptime_s.map(safe),
+        uptime_s: status.uptime_s.map(SafeU64::saturating),
         template_state,
         template_ready,
         template_missing: !template_ready,
         template_version: status.template.version,
-        disk_total_bytes: status.disk.as_ref().map(|disk| safe(disk.total_bytes)),
-        disk_free_bytes: status.disk.as_ref().map(|disk| safe(disk.free_bytes)),
-        mem_total_mib: status.mem_total_mib.map(safe),
-        mem_available_mib: status.mem_available_mib.map(safe),
+        disk_total_bytes: status
+            .disk
+            .as_ref()
+            .map(|disk| SafeU64::saturating(disk.total_bytes)),
+        disk_free_bytes: status
+            .disk
+            .as_ref()
+            .map(|disk| SafeU64::saturating(disk.free_bytes)),
+        mem_total_mib: status.mem_total_mib.map(SafeU64::saturating),
+        mem_available_mib: status.mem_available_mib.map(SafeU64::saturating),
         sessions,
         message: status.message,
     }
@@ -111,26 +88,24 @@ fn template_result(info: AgentTemplateInfo) -> AgentVmTemplateResult {
         state: map_template_state(&info.state),
         version: info.version,
         path: info.path,
-        size_bytes: info.size_bytes.map(safe),
+        size_bytes: info.size_bytes.map(SafeU64::saturating),
         message: info.message,
     }
 }
 
-fn status_value(status: AgentVmStatus) -> Result<Value, ErrorCode> {
-    to_value(status_result(status))
-}
-
-async fn status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmStatusParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn status(
+    state: &Arc<Machines>,
+    params: AgentVmStatusParams,
+) -> Result<AgentVmStatusResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     let status = state.vm.agent_vm().status(&name).await.map_err(rpc_error)?;
-    status_value(status).map_err(RpcError::from_code)
+    Ok(status_result(status))
 }
 
-async fn start(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmStartParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn start(
+    state: &Arc<Machines>,
+    params: AgentVmStartParams,
+) -> Result<AgentVmStatusResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     let defaults = state.settings_snapshot().agent_vm.unwrap_or_default();
     let spec = AgentVmSpec {
@@ -154,12 +129,13 @@ async fn start(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> 
         .await
         .map_err(rpc_error)?;
     state.vm.start_agent_vm_autoscale(&name).await;
-    status_value(status).map_err(RpcError::from_code)
+    Ok(status_result(status))
 }
 
-async fn stop(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmStopParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn stop(
+    state: &Arc<Machines>,
+    params: AgentVmStopParams,
+) -> Result<AgentVmStatusResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     state.vm.stop_agent_vm_autoscale(&name).await;
     let status = state
@@ -168,17 +144,18 @@ async fn stop(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
         .stop(&name, params.force)
         .await
         .map_err(rpc_error)?;
-    status_value(status).map_err(RpcError::from_code)
+    Ok(status_result(status))
 }
 
-async fn set_resources(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmSetResourcesParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn set_resources(
+    state: &Arc<Machines>,
+    params: AgentVmSetResourcesParams,
+) -> Result<AgentVmStatusResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     let processors = match params.processors {
         Some(value) => match u32::try_from(value.get()) {
             Ok(processors) => Some(processors),
-            Err(_) => return Err(RpcError::from_code(ErrorCode::InvalidParams)),
+            Err(_) => return Err(Failure::from(ErrorCode::InvalidParams)),
         },
         None => None,
     };
@@ -188,12 +165,13 @@ async fn set_resources(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rp
         .set_resources(&name, processors, params.memory_mib.map(SafeU64::get))
         .await
         .map_err(rpc_error)?;
-    status_value(status).map_err(RpcError::from_code)
+    Ok(status_result(status))
 }
 
-async fn resize_disk(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmResizeDiskParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn resize_disk(
+    state: &Arc<Machines>,
+    params: AgentVmResizeDiskParams,
+) -> Result<AgentVmStatusResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     let status = state
         .vm
@@ -201,19 +179,21 @@ async fn resize_disk(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .resize_disk(&name, params.disk_gib.get())
         .await
         .map_err(rpc_error)?;
-    status_value(status).map_err(RpcError::from_code)
+    Ok(status_result(status))
 }
 
-async fn build_template(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let _: AgentVmBuildTemplateParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn build_template(
+    state: &Arc<Machines>,
+    _params: AgentVmBuildTemplateParams,
+) -> Result<AgentVmTemplateResult, Failure> {
     let info = state.vm.agent_vm().build_template().await;
-    to_value(template_result(info)).map_err(RpcError::from_code)
+    Ok(template_result(info))
 }
 
-async fn cleanup(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
-    let params: AgentVmCleanupParams = parse(params).map_err(RpcError::from_code)?;
-    let state = ctx.state();
+pub(crate) async fn cleanup(
+    state: &Arc<Machines>,
+    params: AgentVmCleanupParams,
+) -> Result<AgentVmCleanupResult, Failure> {
     let name = AgentVmService::resolve_name(params.name.as_deref());
     let seconds = params
         .older_than_s
@@ -225,17 +205,16 @@ async fn cleanup(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError
         .cleanup_finished(&name, Duration::from_secs(seconds))
         .await
         .map_err(rpc_error)?;
-    to_value(AgentVmCleanupResult {
-        removed: safe(removed),
+    Ok(AgentVmCleanupResult {
+        removed: SafeU64::saturating(removed),
     })
-    .map_err(RpcError::from_code)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::VmState as ProtocolVmState;
     use windagent_vm::VmState;
+    use windagent_vm_api::VmState as ProtocolVmState;
 
     #[test]
     fn status_result_giu_template_va_phien() {

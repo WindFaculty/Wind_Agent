@@ -3,22 +3,21 @@
 // `register_detailed` fixes `RpcError` as the error type.
 #![allow(clippy::result_large_err)]
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_codegraph::query::{self, QueryError};
+use windagent_code::codegraph::QueryError;
 use windagent_protocol::v3::{
     CODEGRAPH_FLOW, CODEGRAPH_IMPACT, CODEGRAPH_INSPECT, CODEGRAPH_MAP, CODEGRAPH_NEIGHBORS,
     CODEGRAPH_SEARCH, CODEGRAPH_SEMANTIC_REFRESH, CODEGRAPH_STATUS, CodegraphFlowParams,
     CodegraphImpactParams, CodegraphInspectParams, CodegraphMapParams, CodegraphNeighborsParams,
     CodegraphSearchParams, CodegraphSemanticRefreshParams, CodegraphSemanticRefreshResult,
-    CodegraphStatusParams, CodegraphStatusResult, ErrorCode, RpcError, WorkspaceId,
+    CodegraphStatusParams, ErrorCode, RpcError, WorkspaceId,
 };
 
-use super::{HandlerResult, HostContext, parse, require_workspace, safe, to_value};
-use crate::codegraph::{View, observed};
+use super::{HandlerResult, HostContext, parse, require_workspace, to_value};
 use crate::rpc::Router;
+use crate::sessions::WorkspaceActor;
 
 type QueryResult = Result<Value, RpcError>;
 
@@ -49,24 +48,10 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-/// Never waits for indexing: progress arrives as `codegraph_changed`.
 async fn status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CodegraphStatusParams = parse(params)?;
     let actor = require_workspace(ctx.state(), &params.workspace_id).await?;
-    let view = ctx.state().codegraph.index(&actor).view();
-    to_value(CodegraphStatusResult {
-        state: view.state,
-        snapshot: safe(view.snapshot),
-        languages: view.graph.stats.clone(),
-        edges: safe(view.graph.edges.len() as u64),
-        skipped: view.skipped.as_ref().clone(),
-        skipped_total: safe(view.skipped_total),
-        last_index_ms: safe(view.last_index_ms),
-        semantic: view.semantic,
-        semantic_files: safe(view.semantic_files),
-        trace_enabled: windagent_platform::trace::GLOBAL.enabled(),
-        message: view.message,
-    })
+    to_value(ctx.state().codegraph.status(&actor))
 }
 
 async fn semantic_refresh(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -80,12 +65,10 @@ fn parse_query<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcEr
     parse(params).map_err(RpcError::from_code)
 }
 
-/// The graph a query runs on, up to date with the changes before it.
-async fn current(ctx: &HostContext, id: &WorkspaceId) -> Result<View, RpcError> {
-    let actor = require_workspace(ctx.state(), id)
+async fn owner(ctx: &HostContext, id: &WorkspaceId) -> Result<Arc<WorkspaceActor>, RpcError> {
+    require_workspace(ctx.state(), id)
         .await
-        .map_err(RpcError::from_code)?;
-    Ok(ctx.state().codegraph.index(&actor).sync().await)
+        .map_err(RpcError::from_code)
 }
 
 fn answer<T: serde::Serialize>(result: Result<T, QueryError>) -> QueryResult {
@@ -111,69 +94,36 @@ fn answer<T: serde::Serialize>(result: Result<T, QueryError>) -> QueryResult {
 
 async fn map(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphMapParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    answer(query::map(&view.graph, safe(view.snapshot), &params))
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(ctx.state().codegraph.map(&owner, &params).await)
 }
 
 async fn search(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphSearchParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    answer(query::search(&view.graph, safe(view.snapshot), &params))
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(ctx.state().codegraph.search(&owner, &params).await)
 }
 
 async fn inspect(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphInspectParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    let observed = observed(&view.graph);
-    answer(query::inspect(
-        &view.graph,
-        safe(view.snapshot),
-        &params,
-        &observed,
-    ))
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(ctx.state().codegraph.inspect(&owner, &params).await)
 }
 
 async fn neighbors(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphNeighborsParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    let observed = observed(&view.graph);
-    answer(query::neighbors(
-        &view.graph,
-        safe(view.snapshot),
-        &params,
-        &observed,
-    ))
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(ctx.state().codegraph.neighbors(&owner, &params).await)
 }
 
 async fn flow(ctx: Arc<HostContext>, params: Value) -> QueryResult {
     let params: CodegraphFlowParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    let observed = observed(&view.graph);
-    answer(query::flow(
-        &view.graph,
-        safe(view.snapshot),
-        &params,
-        &observed,
-    ))
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(ctx.state().codegraph.flow(&owner, &params).await)
 }
 
 async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
-    let mut params: CodegraphImpactParams = parse_query(params)?;
-    let view = current(&ctx, &params.workspace_id).await?;
-    if params.targets.is_empty() {
-        let actor = require_workspace(ctx.state(), &params.workspace_id)
-            .await
-            .map_err(RpcError::from_code)?;
-        let changed = ctx
-            .state()
-            .git
-            .uncommitted_files(actor.workspace.display_root())
-            .await;
-        let indexed: HashSet<&str> = view.graph.files.iter().map(|f| f.path.as_str()).collect();
-        params.targets = changed
-            .into_iter()
-            .filter(|path| indexed.contains(path.as_str()))
-            .collect();
-    }
-    answer(query::impact(&view.graph, safe(view.snapshot), &params))
+    let params: CodegraphImpactParams = parse_query(params)?;
+    let owner = owner(&ctx, &params.workspace_id).await?;
+    answer(crate::workspace::graph::impact(ctx.state(), &owner, params).await)
 }

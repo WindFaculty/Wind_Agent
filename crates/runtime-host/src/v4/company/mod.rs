@@ -3,16 +3,18 @@
 
 mod convert;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::json;
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::company as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
+use windagent_company::{Company, Org};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, error, session};
+use crate::scheduler::company_orch::{self, ops};
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::CompanyStart, _, _>(
@@ -95,37 +97,47 @@ fn revision_zero() -> SafeU64 {
 }
 
 async fn start(bridge: &Bridge, params: q::CompanyStartParams) -> Result<q::Goal> {
-    let started: p::CompanyStartResult = bridge
-        .v3(
-            "company/start",
-            &json!({
-                "goal_title": params.goal_title,
-                "goal_statement": params.goal_statement,
-            }),
-        )
-        .await?;
-    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
-    org.goals
+    let request = p::CompanyStartParams {
+        goal_title: params.goal_title,
+        goal_statement: params.goal_statement,
+    };
+    let goal_id = ops::start(&bridge.state, &request)
+        .await
+        .map_err(error::from_failure)?;
+    org(bridge)?
+        .goals
         .into_iter()
-        .find(|goal| goal.id == started.goal_id)
+        .find(|goal| goal.id == goal_id)
         .map(convert::goal)
         .ok_or_else(|| error::internal("mục tiêu vừa tạo không có trong công ty"))
 }
 
 async fn pause(bridge: &Bridge) -> Result<q::CompanyPauseResult> {
-    let result: p::CompanyPauseResult = bridge.v3("company/pause", &json!({})).await?;
+    let cancelled = ops::pause(&bridge.state)
+        .await
+        .map_err(error::from_failure)?;
     Ok(q::CompanyPauseResult {
-        cancelled_runs: u32::try_from(result.cancelled_runs.get()).unwrap_or(u32::MAX),
+        cancelled_runs: u32::try_from(cancelled).unwrap_or(u32::MAX),
     })
 }
 
+fn company(bridge: &Bridge) -> &Company {
+    &bridge.state.scheduler.company
+}
+
+fn org(bridge: &Bridge) -> Result<Org> {
+    company(bridge).org().map_err(error::from_failure)
+}
+
 async fn summary(bridge: &Bridge) -> Result<q::CompanySummary> {
-    let result: p::CompanySummaryResult = bridge.v3("company/summary", &json!({})).await?;
-    Ok(convert::summary(result.summary))
+    let summary = company(bridge)
+        .summary(bridge.state.gateway.budget_status())
+        .map_err(error::from_failure)?;
+    Ok(convert::summary(summary))
 }
 
 async fn org_get(bridge: &Bridge) -> Result<q::CompanyOrg> {
-    let result: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let result = org(bridge)?;
     Ok(q::CompanyOrg {
         departments: result
             .departments
@@ -146,17 +158,17 @@ async fn org_upsert(bridge: &Bridge, params: q::CompanyOrgUpsertParams) -> Resul
     let expected = params.expected_revision;
     let department = convert::v3_department(params);
     let _guard = bridge.state.company_lock.lock().await;
-    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let org = org(bridge)?;
     let current = org
         .departments
         .into_iter()
         .find(|item| item.id == department.id)
         .map_or_else(revision_zero, |item| convert::department(item).revision);
     check_revision(expected, current)?;
-    let result: p::CompanyOrgUpsertResult = bridge
-        .v3("company/org/upsert", &json!({ "department": department }))
-        .await?;
-    Ok(convert::department(result.department))
+    let department = company(bridge)
+        .upsert_department(&department)
+        .map_err(error::from_failure)?;
+    Ok(convert::department(department))
 }
 
 async fn task_list(
@@ -168,16 +180,13 @@ async fn task_list(
         .as_ref()
         .map(|cursor| parse_cursor(cursor.as_str()))
         .transpose()?;
-    let result: p::CompanyTaskListResult = bridge
-        .v3(
-            "company/task/list",
-            &json!({
-                "goal_id": params.goal_id.map(|id| id.0),
-                "state": params.state.map(convert::v3_task_state_filter),
-            }),
-        )
-        .await?;
-    let mut items: Vec<q::CompanyTask> = result.tasks.into_iter().map(convert::task).collect();
+    let tasks = company_orch::list_company_tasks(
+        &bridge.state.work,
+        params.goal_id.map(|id| id.0.into()).as_ref(),
+        params.state.map(convert::v3_task_state_filter),
+    )
+    .map_err(error::internal)?;
+    let mut items: Vec<q::CompanyTask> = tasks.into_iter().map(convert::task).collect();
     items.sort_by(|a, b| {
         b.created_ms
             .get()
@@ -218,7 +227,7 @@ async fn employee_upsert(bridge: &Bridge, params: q::EmployeeUpsertParams) -> Re
     let employee_id = params.employee_id;
     let spec = params.spec;
     let _guard = bridge.state.company_lock.lock().await;
-    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let org = org(bridge)?;
     let existing = employee_id
         .as_ref()
         .and_then(|id| org.employees.iter().find(|item| item.id.0 == id.0));
@@ -226,10 +235,8 @@ async fn employee_upsert(bridge: &Bridge, params: q::EmployeeUpsertParams) -> Re
     check_revision(expected, current)?;
     let created_ms = existing.map(|item| super::convert::num(item.created_ms));
     let employee = convert::v3_employee(employee_id, spec, created_ms, None);
-    let result: p::CompanyEmployeeUpsertResult = bridge
-        .v3("company/employee/upsert", &json!({ "employee": employee }))
-        .await?;
-    Ok(convert::employee(result.employee))
+    let employee = ops::upsert_employee(&bridge.state, &employee).map_err(error::from_failure)?;
+    Ok(convert::employee(employee))
 }
 
 async fn employee_enabled(
@@ -237,20 +244,17 @@ async fn employee_enabled(
     params: q::EmployeeEnabledSetParams,
 ) -> Result<q::Employee> {
     let _guard = bridge.state.company_lock.lock().await;
-    let org: p::CompanyOrgGetResult = bridge.v3("company/org/get", &json!({})).await?;
+    let org = org(bridge)?;
     let current = org
         .employees
         .into_iter()
         .find(|item| item.id.0 == params.employee_id.0)
         .map_or_else(revision_zero, |item| super::convert::num(item.updated_ms));
     check_revision(params.expected_revision, current)?;
-    let result: p::CompanyEmployeeSetEnabledResult = bridge
-        .v3(
-            "company/employee/set_enabled",
-            &json!({ "employee_id": params.employee_id.0, "enabled": params.enabled }),
-        )
-        .await?;
-    Ok(convert::employee(result.employee))
+    let employee =
+        ops::enable_employee(&bridge.state, &params.employee_id.0.into(), params.enabled)
+            .map_err(error::from_failure)?;
+    Ok(convert::employee(employee))
 }
 
 async fn doc_get(bridge: &Bridge, params: q::EmployeeDocGetParams) -> Result<q::EmployeeDoc> {
@@ -258,19 +262,15 @@ async fn doc_get(bridge: &Bridge, params: q::EmployeeDocGetParams) -> Result<q::
         q::EmployeeDocKind::Soul => p::EmployeeDocKind::Soul,
         q::EmployeeDocKind::Memory => p::EmployeeDocKind::Memory,
     };
-    let result: p::CompanyEmployeeDocGetResult = bridge
-        .v3(
-            "company/employee/doc/get",
-            &json!({ "employee_id": params.employee_id.0, "kind": kind }),
-        )
-        .await?;
+    let doc = ops::read_doc(&bridge.state, &params.employee_id.0.clone().into(), kind)
+        .map_err(error::from_failure)?;
     Ok(q::EmployeeDoc {
-        employee_id: result.employee_id.0.into(),
+        employee_id: params.employee_id,
         kind: params.kind,
-        content: result.content,
-        max_bytes: super::convert::num(result.max_bytes),
-        revision: super::convert::num(result.updated_ms),
-        updated_ms: super::convert::num(result.updated_ms),
+        content: doc.content,
+        max_bytes: super::convert::num(doc.max_bytes),
+        revision: super::convert::num(doc.updated_ms),
+        updated_ms: super::convert::num(doc.updated_ms),
     })
 }
 
@@ -279,24 +279,21 @@ async fn doc_update(bridge: &Bridge, params: q::EmployeeDocUpdateParams) -> Resu
         q::EmployeeDocKind::Soul => p::EmployeeDocKind::Soul,
         q::EmployeeDocKind::Memory => p::EmployeeDocKind::Memory,
     };
-    let result: p::CompanyEmployeeDocUpdateResult = bridge
-        .v3(
-            "company/employee/doc/update",
-            &json!({
-                "employee_id": params.employee_id.0,
-                "kind": kind,
-                "content": params.content,
-                "expected_updated_ms": params.expected_revision.map(|v| v.get()),
-            }),
-        )
-        .await?;
+    let doc = ops::update_doc(
+        &bridge.state,
+        &params.employee_id.0.clone().into(),
+        kind,
+        &params.content,
+        params.expected_revision.map(super::convert::v3_num),
+    )
+    .map_err(error::from_failure)?;
     Ok(q::EmployeeDoc {
-        employee_id: result.employee_id.0.into(),
+        employee_id: params.employee_id,
         kind: params.kind,
-        content: result.content,
-        max_bytes: super::convert::num(result.max_bytes),
-        revision: super::convert::num(result.updated_ms),
-        updated_ms: super::convert::num(result.updated_ms),
+        content: doc.content,
+        max_bytes: super::convert::num(doc.max_bytes),
+        revision: super::convert::num(doc.updated_ms),
+        updated_ms: super::convert::num(doc.updated_ms),
     })
 }
 
@@ -304,31 +301,29 @@ async fn project_upsert(bridge: &Bridge, params: q::ProjectUpsertParams) -> Resu
     let expected = params.expected_revision;
     let project = convert::v3_project(params);
     let _guard = bridge.state.company_lock.lock().await;
-    let list: p::CompanyProjectListResult = bridge.v3("company/project/list", &json!({})).await?;
-    let current = list
-        .projects
+    let projects = company(bridge)
+        .projects(None)
+        .map_err(error::from_failure)?;
+    let current = projects
         .into_iter()
         .find(|item| item.id == project.id)
         .map_or_else(revision_zero, |item| convert::project(item).revision);
     check_revision(expected, current)?;
-    let result: p::CompanyProjectUpsertResult = bridge
-        .v3("company/project/upsert", &json!({ "project": project }))
-        .await?;
-    Ok(convert::project(result.project))
+    let project = company(bridge)
+        .upsert_project(&project)
+        .map_err(error::from_failure)?;
+    Ok(convert::project(project))
 }
 
 async fn project_list(
     bridge: &Bridge,
     params: q::ProjectListParams,
 ) -> Result<q::ProjectListResult> {
-    let result: p::CompanyProjectListResult = bridge
-        .v3(
-            "company/project/list",
-            &json!({ "goal_id": params.goal_id.map(|id| id.0) }),
-        )
-        .await?;
+    let projects = company(bridge)
+        .projects(params.goal_id.map(|id| id.0.into()).as_ref())
+        .map_err(error::from_failure)?;
     Ok(q::ProjectListResult {
-        items: result.projects.into_iter().map(convert::project).collect(),
+        items: projects.into_iter().map(convert::project).collect(),
     })
 }
 
@@ -339,18 +334,15 @@ async fn eval_suite_upsert(
     let expected = params.expected_revision;
     let suite = convert::v3_eval_suite(params);
     let _guard = bridge.state.company_lock.lock().await;
-    let current = bridge
-        .state
-        .scheduler
-        .company
+    let current = company(bridge)
         .suite(&suite.id)
-        .map_err(|error| error::internal(format!("{error:?}")))?
+        .map_err(error::from_failure)?
         .map_or_else(revision_zero, |item| convert::eval_suite(item).revision);
     check_revision(expected, current)?;
-    let result: p::CompanyEvalSuiteUpsertResult = bridge
-        .v3("company/eval/suite/upsert", &json!({ "suite": suite }))
-        .await?;
-    Ok(convert::eval_suite(result.suite))
+    let suite = company(bridge)
+        .upsert_suite(&suite)
+        .map_err(error::from_failure)?;
+    Ok(convert::eval_suite(suite))
 }
 
 async fn eval_run(bridge: &Arc<Bridge>, params: q::EvalRunParams) -> Result<JobAccepted> {
@@ -358,39 +350,38 @@ async fn eval_run(bridge: &Arc<Bridge>, params: q::EvalRunParams) -> Result<JobA
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
         jobs.start::<q::CompanyEvalRun, _, _>("Chạy bộ đánh giá", move |_handle| async move {
-            let result: p::CompanyEvalRunResult = worker
-                .v3(
-                    "company/eval/run",
-                    &json!({
-                        "suite_id": params.suite_id.0,
-                        "employee_id": params.employee_id.0,
-                        "skill_version": params.skill_version,
-                    }),
-                )
-                .await?;
+            let run = ops::run_eval(
+                &worker.state,
+                &params.suite_id.0,
+                &params.employee_id.0.into(),
+                params.skill_version,
+            )
+            .map_err(error::from_failure)?;
             Ok(q::CompanyEvalRunResult {
-                eval_run_id: result.run.id.into(),
+                eval_run_id: run.id.into(),
             })
         }),
     )
 }
 
 async fn eval_get(bridge: &Bridge, params: q::EvalGetParams) -> Result<q::EvalRun> {
-    let result: p::CompanyEvalGetResult = bridge
-        .v3(
-            "company/eval/get",
-            &json!({ "run_id": params.eval_run_id.0 }),
-        )
-        .await?;
-    Ok(convert::eval_run(result.run))
+    let run = company(bridge)
+        .eval_run(&params.eval_run_id.0)
+        .map_err(error::from_failure)?
+        .ok_or_else(|| error::from_code(p::ErrorCode::NotFound))?;
+    Ok(convert::eval_run(run))
 }
 
 async fn team_list(bridge: &Bridge, params: q::TeamListParams) -> Result<q::TeamListResult> {
-    let result: p::CompanyTeamListResult = bridge
-        .v3("company/team/list", &json!({ "dir": params.dir }))
-        .await?;
+    let teams = company(bridge).teams(&match params.dir {
+        Some(dir) if dir.trim().is_empty() => {
+            return Err(error::from_code(p::ErrorCode::InvalidParams));
+        }
+        Some(dir) => PathBuf::from(dir),
+        None => bridge.state.profile_root.catalog_dir(),
+    });
     Ok(q::TeamListResult {
-        items: result.teams.into_iter().map(convert::team).collect(),
+        items: teams.into_iter().map(convert::team).collect(),
     })
 }
 
@@ -398,25 +389,16 @@ async fn team_install(
     bridge: &Bridge,
     params: q::TeamInstallParams,
 ) -> Result<q::TeamInstallResult> {
-    let result: p::CompanyTeamInstallResult = bridge
-        .v3(
-            "company/team/install",
-            &json!({ "key": params.key, "version": params.version }),
-        )
-        .await?;
+    let (employees, departments) = ops::install_team(&bridge.state, &params.key, &params.version)
+        .map_err(error::from_failure)?;
     Ok(q::TeamInstallResult {
-        installed_employees: u32::try_from(result.installed_employees.get()).unwrap_or(u32::MAX),
-        departments: u32::try_from(result.departments.get()).unwrap_or(u32::MAX),
+        installed_employees: u32::try_from(employees).unwrap_or(u32::MAX),
+        departments: u32::try_from(departments).unwrap_or(u32::MAX),
     })
 }
 
 async fn team_uninstall(bridge: &Bridge, params: q::TeamUninstallParams) -> Result<Empty> {
-    bridge
-        .v3::<_, p::CompanyTeamUninstallResult>(
-            "company/team/uninstall",
-            &json!({ "key": params.key }),
-        )
-        .await?;
+    ops::uninstall_team(&bridge.state, &params.key).map_err(error::from_failure)?;
     Ok(Empty {})
 }
 
@@ -427,28 +409,21 @@ async fn connector_upsert(
     let expected = params.expected_revision;
     let account = convert::v3_connector(params);
     let _guard = bridge.state.company_lock.lock().await;
-    let list: p::CompanyConnectorListResult =
-        bridge.v3("company/connector/list", &json!({})).await?;
-    let current = list
-        .accounts
+    let accounts = company(bridge).connectors().map_err(error::from_failure)?;
+    let current = accounts
         .into_iter()
         .find(|item| item.id == account.id)
         .map_or_else(revision_zero, |item| convert::connector(item).revision);
     check_revision(expected, current)?;
-    let result: p::CompanyConnectorUpsertResult = bridge
-        .v3("company/connector/upsert", &json!({ "account": account }))
-        .await?;
-    Ok(convert::connector(result.account))
+    let account = company(bridge)
+        .upsert_connector(&account)
+        .map_err(error::from_failure)?;
+    Ok(convert::connector(account))
 }
 
 async fn connector_list(bridge: &Bridge) -> Result<q::ConnectorListResult> {
-    let result: p::CompanyConnectorListResult =
-        bridge.v3("company/connector/list", &json!({})).await?;
+    let accounts = company(bridge).connectors().map_err(error::from_failure)?;
     Ok(q::ConnectorListResult {
-        items: result
-            .accounts
-            .into_iter()
-            .map(convert::connector)
-            .collect(),
+        items: accounts.into_iter().map(convert::connector).collect(),
     })
 }

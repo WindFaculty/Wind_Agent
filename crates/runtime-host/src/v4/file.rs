@@ -22,7 +22,6 @@ use windagent_workspace::{
 
 use super::{Bridge, Result, convert, error};
 use crate::files::ops;
-use crate::rpc::handlers::require_workspace;
 use crate::state::HostState;
 
 /// Largest file the preview server reads, or opens.
@@ -281,7 +280,9 @@ fn best_paths(paths: Vec<String>, query: &str, limit: usize) -> Vec<String> {
 }
 
 async fn workspace(bridge: &Bridge, id: &str) -> Result<Arc<Workspace>> {
-    let actor = require_workspace(&bridge.state, &v3::WorkspaceId::from(id))
+    let actor = bridge
+        .state
+        .open_workspace(&v3::WorkspaceId::from(id))
         .await
         .map_err(error::from_code)?;
     Ok(Arc::clone(&actor.workspace))
@@ -293,7 +294,9 @@ pub(super) async fn reject_secret(
     path: &str,
     message: &'static str,
 ) -> Result<()> {
-    let actor = require_workspace(&bridge.state, workspace_id)
+    let actor = bridge
+        .state
+        .open_workspace(workspace_id)
         .await
         .map_err(error::from_code)?;
     let workspace = Arc::clone(&actor.workspace);
@@ -314,7 +317,9 @@ async fn preview_open(
     params: FilePreviewOpenParams,
 ) -> Result<FilePreviewOpenResult> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.as_str());
-    let actor = require_workspace(&bridge.state, &workspace_id)
+    let actor = bridge
+        .state
+        .open_workspace(&workspace_id)
         .await
         .map_err(error::from_code)?;
     let workspace = Arc::clone(&actor.workspace);

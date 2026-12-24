@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::Empty;
 use windagent_protocol::v3 as p;
@@ -14,6 +13,7 @@ use super::convert;
 use super::core::vm_error_text;
 use super::shared;
 use super::store::standalone_key;
+use crate::vm::ops as vm_ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmLog, _, _>(|bridge, params| async move { log(&bridge, params).await });
@@ -49,12 +49,15 @@ async fn log(bridge: &Bridge, params: q::VmLogParams) -> Result<q::VmLogResult> 
             "Máy này không có nhật ký máy ảo.",
         ));
     }
-    let result: p::VmLogResult = bridge
-        .v3(
-            "vm/log",
-            &json!({ "session_id": vm_id, "tail_lines": params.tail_lines }),
-        )
-        .await?;
+    let result: p::VmLogResult = vm_ops::machine::log(
+        &bridge.state,
+        p::VmLogParams {
+            session_id: vm_id.as_str().into(),
+            tail_lines: params.tail_lines.map(convert::wide),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(q::VmLogResult {
         lines: result.lines,
     })
@@ -91,12 +94,15 @@ async fn console(bridge: &Bridge, params: q::VmConsoleParams) -> Result<q::VmTex
             .map_err(error::internal)?;
         return Ok(q::VmText { text, truncated });
     }
-    let result: p::VmConsoleResult = bridge
-        .v3(
-            "vm/console",
-            &json!({ "session_id": vm_id, "max_bytes": max_bytes }),
-        )
-        .await?;
+    let result: p::VmConsoleResult = vm_ops::exec::console(
+        &bridge.state,
+        p::VmConsoleParams {
+            session_id: vm_id.as_str().into(),
+            max_bytes: Some(p::SafeU64::saturating(max_bytes as u64)),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(q::VmText {
         text: result.text,
         truncated: result.truncated,
@@ -108,7 +114,10 @@ async fn orphans(
     _params: Empty,
     apply: bool,
 ) -> Result<(q::VmOrphanListResult, q::VmOrphanCleanResult)> {
-    let result: p::VmOrphansResult = bridge.v3("vm/orphans", &json!({ "apply": apply })).await?;
+    let result: p::VmOrphansResult =
+        vm_ops::upkeep::orphans(&bridge.state, p::VmOrphansParams { apply })
+            .await
+            .map_err(error::from_failure)?;
     let items: Vec<q::VmOrphan> = result.orphans.into_iter().map(convert::orphan).collect();
     Ok((
         q::VmOrphanListResult {
@@ -122,9 +131,14 @@ async fn orphans(
 }
 
 async fn gui_template(bridge: &Bridge, params: q::VmGuiTemplateParams) -> Result<q::VmTemplate> {
-    let result: p::VmGuiTemplateResult = bridge
-        .v3("vm/gui_template", &json!({ "build": params.build }))
-        .await?;
+    let result: p::VmGuiTemplateResult = vm_ops::upkeep::gui_template(
+        &bridge.state,
+        p::VmGuiTemplateParams {
+            build: params.build,
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let template = convert::template_from_gui(result);
     bridge.vm.publish_template(bridge, &template);
     Ok(template)

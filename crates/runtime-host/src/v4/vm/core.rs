@@ -6,7 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{Value, json};
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
@@ -19,6 +18,7 @@ use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};
 use super::super::{Bridge, Result, error, session};
 use super::store::{CreateError, StandaloneMachine, host_machine, now, spec_of, standalone_key};
 use super::{convert, not_session, shared};
+use crate::vm::ops as vm_ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmStatusGet, _, _>(|bridge, params| async move {
@@ -193,9 +193,14 @@ pub(super) async fn status_of(bridge: &Bridge, vm_id: &str) -> Result<q::VmStatu
     if shared::is_machine_name(&bridge.state, vm_id) {
         return shared::status(bridge, vm_id).await;
     }
-    let status: p::VmStatusResult = bridge
-        .v3("vm/status", &json!({ "session_id": vm_id }))
-        .await?;
+    let status: p::VmStatusResult = vm_ops::machine::status(
+        &bridge.state,
+        p::VmStatusParams {
+            session_id: vm_id.into(),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let spec = spec_info(bridge, vm_id).await;
     let name = bridge
         .state
@@ -463,7 +468,9 @@ async fn start(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatu
     if vm_id == "host" {
         return Err(not_session());
     }
-    let actor = crate::rpc::handlers::require_session(&bridge.state, &vm_id.clone().into())
+    let actor = bridge
+        .state
+        .open_session(&vm_id.clone().into())
         .await
         .map_err(error::from_code)?;
     if crate::vm::session::has_proxy_metadata(actor.session.log_path()) {
@@ -567,9 +574,15 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     if vm_id == "host" {
         return Err(not_session());
     }
-    let _: p::VmStopResult = bridge
-        .v3("vm/stop", &json!({ "session_id": vm_id, "force": false }))
-        .await?;
+    let _: p::VmStopResult = vm_ops::machine::stop(
+        &bridge.state,
+        p::VmStopParams {
+            session_id: vm_id.as_str().into(),
+            force: false,
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     let status = status_of(bridge, &vm_id).await?;
     bridge.vm.publish_status(bridge, &status);
@@ -596,9 +609,14 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     if vm_id == "host" {
         return Err(not_session());
     }
-    bridge
-        .v3::<_, p::VmKillResult>("vm/kill", &json!({ "session_id": vm_id }))
-        .await?;
+    vm_ops::machine::kill(
+        &bridge.state,
+        p::VmKillParams {
+            session_id: vm_id.as_str().into(),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     let status = status_of(bridge, &vm_id).await?;
     bridge.vm.publish_status(bridge, &status);
@@ -633,12 +651,15 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
     if vm_id == "host" {
         return Err(not_session());
     }
-    bridge
-        .v3::<_, Value>(
-            "vm/delete",
-            &json!({ "session_id": vm_id, "delete_data": params.delete_data }),
-        )
-        .await?;
+    vm_ops::machine::delete(
+        &bridge.state,
+        p::VmDeleteParams {
+            session_id: vm_id.as_str().into(),
+            delete_data: params.delete_data,
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     bridge.vm.metrics.remove(&vm_id);
     bridge.vm.forget_measured(&vm_id);
@@ -659,8 +680,14 @@ async fn import(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     let jobs = Arc::clone(&bridge.jobs);
     Ok(
         jobs.start::<q::VmImport, _, _>("Nhập thay đổi từ máy ảo", move |_handle| async move {
-            let params = json!({ "session_id": vm_id });
-            let result: p::VmImportResult = worker.v3("vm/import", &params).await?;
+            let result: p::VmImportResult = vm_ops::machine::import(
+                &worker.state,
+                p::VmImportParams {
+                    session_id: vm_id.as_str().into(),
+                },
+            )
+            .await
+            .map_err(error::from_failure)?;
             Ok(q::VmImportResult {
                 files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
                 files_deleted: u32::try_from(result.files_deleted.get()).unwrap_or(u32::MAX),
@@ -677,8 +704,14 @@ async fn export(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<JobAccept
     Ok(jobs.start::<q::VmExport, _, _>(
         "Xuất thay đổi ra thư mục làm việc",
         move |_handle| async move {
-            let params = json!({ "session_id": vm_id });
-            let result: p::VmExportResult = worker.v3("vm/export", &params).await?;
+            let result: p::VmExportResult = vm_ops::machine::export(
+                &worker.state,
+                p::VmExportParams {
+                    session_id: vm_id.as_str().into(),
+                },
+            )
+            .await
+            .map_err(error::from_failure)?;
             Ok(q::VmExportResult {
                 files_changed: u32::try_from(result.files_changed.get()).unwrap_or(u32::MAX),
             })

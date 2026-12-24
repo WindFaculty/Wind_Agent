@@ -4,29 +4,19 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, VM_CHANGES, VM_DIFF, VM_SYNC_LOG, VmChangesParams, VmChangesResult, VmDiffParams,
-    VmSyncLogParams, VmSyncLogResult,
+    VmChangesParams, VmChangesResult, VmDiffParams, VmSyncLogParams, VmSyncLogResult,
 };
+use windagent_types::{ErrorCode, Failure, SafeU64};
+use windagent_vm_api::VmDiffResult;
 
-use super::{HandlerResult, HostContext, parse, require_session, safe, to_value};
-use crate::rpc::Router;
+use crate::vm::Machines;
 
-pub(crate) fn register(router: &mut Router) {
-    router.register(VM_CHANGES, "vm", |ctx, params| {
-        Box::pin(changes(ctx, params))
-    });
-    router.register(VM_DIFF, "vm", |ctx, params| Box::pin(diff(ctx, params)));
-    router.register(VM_SYNC_LOG, "vm", |ctx, params| {
-        Box::pin(sync_log(ctx, params))
-    });
-}
-
-async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmChangesParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn changes(
+    state: &Arc<Machines>,
+    params: VmChangesParams,
+) -> Result<VmChangesResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let started = Instant::now();
     if crate::vm::session::shared_vm_name(state, &actor)
         .await
@@ -43,9 +33,9 @@ async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             None => Vec::new(),
         };
         let computed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        return to_value(VmChangesResult {
+        return Ok(VmChangesResult {
             files,
-            computed_ms: safe(computed_ms),
+            computed_ms: SafeU64::saturating(computed_ms),
         });
     }
     let ws = state
@@ -55,7 +45,7 @@ async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .vm
         .changes_preview(
             params.session_id.as_str(),
-            &crate::ports::vm::folder(&ws.workspace),
+            &crate::vm::folder::folder(&ws.workspace),
         )
         .await
         .map_err(|e| {
@@ -63,16 +53,17 @@ async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             ErrorCode::Internal
         })?;
     let computed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    to_value(VmChangesResult {
+    Ok(VmChangesResult {
         files,
-        computed_ms: safe(computed_ms),
+        computed_ms: SafeU64::saturating(computed_ms),
     })
 }
 
-async fn diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmDiffParams = parse(params)?;
-    let state = ctx.state();
-    let actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn diff(
+    state: &Arc<Machines>,
+    params: VmDiffParams,
+) -> Result<VmDiffResult, Failure> {
+    let actor = state.open_session(&params.session_id).await?;
     let ws = state
         .workspace(&actor.workspace_id)
         .ok_or(ErrorCode::NotFound)?;
@@ -86,7 +77,7 @@ async fn diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 &params.path,
             )
             .await?;
-        return to_value(result);
+        return Ok(result);
     }
     let result = state
         .vm
@@ -96,16 +87,17 @@ async fn diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             &params.path,
         )
         .await?;
-    to_value(result)
+    Ok(result)
 }
 
-async fn sync_log(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
-    let params: VmSyncLogParams = parse(params)?;
-    let state = ctx.state();
-    let _actor = require_session(state, &params.session_id).await?;
+pub(crate) async fn sync_log(
+    state: &Arc<Machines>,
+    params: VmSyncLogParams,
+) -> Result<VmSyncLogResult, Failure> {
+    let _actor = state.open_session(&params.session_id).await?;
     let limit = params.limit.map(|v| v.get()).unwrap_or(100);
     // Phiên dùng chung không có đồng bộ từng lệnh: nhật ký rỗng, thay đổi lấy
     // trực tiếp từ `changes/export` của guest (`vm/changes`).
     let entries = state.vm.sync_log(params.session_id.as_str(), limit);
-    to_value(VmSyncLogResult { entries })
+    Ok(VmSyncLogResult { entries })
 }

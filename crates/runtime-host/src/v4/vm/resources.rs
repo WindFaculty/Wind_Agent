@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
 use windagent_protocol::v3 as p;
@@ -12,6 +11,7 @@ use super::super::{Bridge, Result, error};
 use super::core::{invalid_state, standalone_status, status_of};
 use super::store::{StandaloneMachine, network_name, now};
 use super::{convert, not_session, shared};
+use crate::vm::ops as vm_ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router
@@ -83,16 +83,16 @@ pub(super) async fn resize(bridge: &Arc<Bridge>, params: q::VmResizeParams) -> R
     if vm_id == "host" {
         return Err(not_session());
     }
-    bridge
-        .v3::<_, p::VmResizeResult>(
-            "vm/resize",
-            &json!({
-                "session_id": vm_id,
-                "vcpu": params.vcpu,
-                "ram_mib": params.ram_mib.get(),
-            }),
-        )
-        .await?;
+    vm_ops::machine::resize(
+        &bridge.state,
+        p::VmResizeParams {
+            session_id: vm_id.as_str().into(),
+            vcpu: convert::wide(params.vcpu),
+            ram_mib: super::super::convert::v3_num(params.ram_mib),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     let status = status_of(bridge, &vm_id).await?;
     bridge.vm.publish_status(bridge, &status);
@@ -134,9 +134,14 @@ pub(super) async fn resource_get(bridge: &Bridge, params: q::VmIdParams) -> Resu
     if vm_id == "host" {
         return Err(not_session());
     }
-    let result: p::VmResourcesResult = bridge
-        .v3("vm/resources", &json!({ "session_id": vm_id }))
-        .await?;
+    let result: p::VmResourcesResult = vm_ops::machine::resources(
+        &bridge.state,
+        p::VmResourcesParams {
+            session_id: vm_id.as_str().into(),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     Ok(convert::resources(&vm_id, result))
 }
 
@@ -170,7 +175,7 @@ pub(super) async fn resource_set(
         return Err(not_session());
     }
     if params.session_id.is_none() && shared::is_machine_name(&bridge.state, &vm_id) {
-        crate::rpc::handlers::persist_shared_autoscale(
+        vm_ops::machine::persist_agent_vm_autoscale(
             &bridge.state,
             params.autoscale_cpu,
             params.autoscale_memory,
@@ -192,20 +197,22 @@ pub(super) async fn resource_set(
         .session_id
         .as_ref()
         .map_or_else(|| vm_id.clone(), |id| id.0.clone());
-    let result: p::VmResourcesResult = bridge
-        .v3(
-            "vm/resources_set",
-            &json!({
-                "session_id": session_id,
-                "vcpu": params.vcpu,
-                "memory_mib": params.memory_mib.map(|v| v.get()),
-                "autoscale_cpu": params.autoscale_cpu,
-                "autoscale_memory": params.autoscale_memory,
-                "session_cpu_limit_percent": params.session_cpu_limit_percent,
-                "session_memory_limit_mib": params.session_memory_limit_mib.map(|v| v.get()),
-            }),
-        )
-        .await?;
+    let result: p::VmResourcesResult = vm_ops::machine::resources_set(
+        &bridge.state,
+        p::VmResourcesSetParams {
+            session_id: session_id.as_str().into(),
+            vcpu: params.vcpu.map(convert::wide),
+            memory_mib: params.memory_mib.map(super::super::convert::v3_num),
+            autoscale_cpu: params.autoscale_cpu,
+            autoscale_memory: params.autoscale_memory,
+            session_cpu_limit_percent: params.session_cpu_limit_percent.map(convert::wide),
+            session_memory_limit_mib: params
+                .session_memory_limit_mib
+                .map(super::super::convert::v3_num),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     let resources = convert::resources(&vm_id, result);
     bridge.hub.publish::<q::VmTopic>(
         Some(&vm_id),
@@ -240,16 +247,16 @@ pub(super) async fn network_set(
     if vm_id == "host" {
         return Err(not_session());
     }
-    bridge
-        .v3::<_, p::VmSetNetworkResult>(
-            "vm/set_network",
-            &json!({
-                "session_id": vm_id,
-                "preset": convert::v3_network(params.preset),
-                "proxy_port": params.proxy_port,
-            }),
-        )
-        .await?;
+    vm_ops::machine::set_network(
+        &bridge.state,
+        p::VmSetNetworkParams {
+            session_id: vm_id.as_str().into(),
+            preset: convert::v3_network(params.preset),
+            proxy_port: params.proxy_port.map(convert::wide),
+        },
+    )
+    .await
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     let status = status_of(bridge, &vm_id).await?;
     bridge.vm.publish_status(bridge, &status);

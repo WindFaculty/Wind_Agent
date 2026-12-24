@@ -5,6 +5,7 @@ mod boot;
 pub(crate) mod browser;
 pub(crate) mod changeset;
 pub mod checkpoints;
+pub(crate) mod conversation;
 pub use windagent_code::codegraph;
 mod desktop;
 pub mod exec;
