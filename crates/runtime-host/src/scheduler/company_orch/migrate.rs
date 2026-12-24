@@ -64,19 +64,6 @@ fn now_i64() -> i64 {
     now_ms().max(0)
 }
 
-/// True when the one-way migration marker exists with status `applied`.
-pub(crate) fn migration_applied_conn(conn: &Connection) -> StoreResult<bool> {
-    Ok(company_runs::get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
-}
-
-/// Refuses the legacy company path after a one-way migration until the
-/// backup is restored.
-pub(crate) fn old_path_blocked(store: &WorkStore) -> Result<bool, String> {
-    store
-        .with_conn(migration_applied_conn)
-        .map_err(|error| error.to_string())
-}
-
 fn active_company_work(conn: &Connection) -> StoreResult<(u64, u64)> {
     // A claimed/in_progress row with an active checkout is work in flight;
     // rows without a checkout are stale projections and migrate normally.

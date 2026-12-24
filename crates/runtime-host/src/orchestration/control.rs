@@ -30,8 +30,8 @@ use super::orch_view::OrchWorkerPlace;
 use super::tokens::{self, WorkerToken};
 use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
-use crate::scheduler::{ParallelSlots, SlotKey};
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
+use crate::runs::slots::{ParallelSlots, SlotKey};
 use crate::work::WorkStore;
 use crate::work::orchestration::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,
@@ -68,7 +68,7 @@ pub struct ReassignOutcome {
     pub task: OrchTask,
 }
 
-fn runtime_enabled(state: &HostState) -> Result<(), LifecycleError> {
+fn runtime_enabled(state: &Orchestrator) -> Result<(), LifecycleError> {
     if state.orchestration_runtime_enabled() {
         Ok(())
     } else {
@@ -107,7 +107,7 @@ fn append_log(
 /// restarts. Fails with `lifecycle_conflict` unless the worker is dispatched
 /// and `starting`/`ready` (the v4 screen's `starting`/`running`).
 pub async fn pause_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     worker_id: &OrchDispatchId,
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
@@ -184,7 +184,7 @@ fn pause_tx(
 
 /// Continues a paused worker on the same dispatch and session.
 pub async fn resume_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     worker_id: &OrchDispatchId,
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
@@ -300,7 +300,7 @@ fn resume_tx(
 /// The wait re-checks the durable state so a new pause or reassign cancels the
 /// pending launch instead of starting a stale runner.
 fn spawn_resumed(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: OrchDispatchId,
     parent: Option<OrchDispatchId>,
     session_id: SessionId,
@@ -331,7 +331,7 @@ fn spawn_resumed(
             {
                 return;
             }
-            if let Some(mut guard) = wait_state.scheduler.slots().try_acquire() {
+            if let Some(mut guard) = wait_state.slots.try_acquire() {
                 ParallelSlots::bind(&mut guard, SlotKey::Worker(dispatch_id.clone()));
                 let executor = Arc::new(WorkerExecutor::new_resumed(
                     &dispatch,
@@ -360,7 +360,7 @@ fn spawn_resumed(
     });
 }
 
-async fn flush(state: &Arc<HostState>) {
+async fn flush(state: &Arc<Orchestrator>) {
     super::events::flush_orch_updates(state).await;
 }
 
@@ -385,7 +385,7 @@ fn ensure_latest_dispatch(
 /// old worker's values. Fails with `lifecycle_conflict` when the worker is
 /// not the task's latest dispatch or cannot be taken over.
 pub async fn reassign_worker(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     input: &ReassignWorkerInput,
     now: SafeU64,
 ) -> Result<ReassignOutcome, LifecycleError> {
@@ -542,7 +542,7 @@ struct Replacement {
 /// Settles the old dispatch (when still open) and starts the replacement
 /// dispatch in one transaction, then enqueues it.
 async fn finish_reassignment(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     old: OrchDispatch,
     agent: String,
     model_ref: Option<ModelRef>,

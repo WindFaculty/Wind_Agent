@@ -4,7 +4,7 @@
 
 use windagent_desktop_control::CapturedFrame;
 
-use super::commands::{Command, quoted_text};
+use crate::desktop::commands::{Command, quoted_text};
 
 const PAGE_FRACTION: f64 = 0.85;
 const NOTCH_PIXELS: i64 = 120;

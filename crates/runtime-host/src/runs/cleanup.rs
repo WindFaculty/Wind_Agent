@@ -27,7 +27,7 @@ use windagent_protocol::v3::{
 };
 
 use crate::git::repo::run_git;
-use crate::state::HostState;
+use crate::runs::Runs;
 use crate::work::WorkStore;
 use crate::work::worktrees::WorktreeRow;
 
@@ -61,7 +61,7 @@ struct CleanupPreview {
     used: bool,
 }
 
-/// In-memory preview tokens (`HostState.worktree_cleanup`).
+/// In-memory preview tokens (`Runs.worktree_cleanup`).
 #[derive(Default)]
 pub struct WorktreeCleanupState {
     previews: Mutex<HashMap<String, CleanupPreview>>,
@@ -300,14 +300,16 @@ fn active_state(row: &WorktreeRow) -> bool {
     matches!(row.state, WorktreeState::Creating | WorktreeState::Merging)
 }
 
-fn run_in_use(state: &HostState, row: &WorktreeRow) -> bool {
+fn run_in_use(state: &Runs, row: &WorktreeRow) -> bool {
     let Some(run_id) = &row.run_id else {
         return false;
     };
     state
-        .scheduler
-        .run_row(run_id)
-        .map(|run| {
+        .work
+        .get_run(run_id)
+        .ok()
+        .flatten()
+        .is_some_and(|run| {
             matches!(
                 run.state,
                 RunState::Queued
@@ -316,10 +318,9 @@ fn run_in_use(state: &HostState, row: &WorktreeRow) -> bool {
                     | RunState::Interrupted
             )
         })
-        .unwrap_or(false)
 }
 
-fn is_in_use(state: &HostState, row: &WorktreeRow) -> bool {
+fn is_in_use(state: &Runs, row: &WorktreeRow) -> bool {
     active_state(row) || run_in_use(state, row) || orch_in_use(&state.work, &row.worktree_id)
 }
 
@@ -330,7 +331,7 @@ fn main_root(state: &crate::sessions::Sessions, row: &WorktreeRow) -> Option<Pat
     Some(PathBuf::from(record.root))
 }
 
-async fn inspect_row(state: &HostState, row: &WorktreeRow, now_ms: u64) -> WorktreeListEntry {
+async fn inspect_row(state: &Runs, row: &WorktreeRow, now_ms: u64) -> WorktreeListEntry {
     let path = PathBuf::from(&row.path);
     let exists = std::fs::symlink_metadata(&path).is_ok();
     let size = if exists {
@@ -459,11 +460,11 @@ fn prune_previews(previews: &mut HashMap<String, CleanupPreview>, now_ms: u64) {
 
 /// `worktree/list`: every registry row with age, size, Git state and source.
 pub async fn list_worktrees(
-    state: &Arc<HostState>,
+    state: &Arc<Runs>,
     params: WorktreeListParams,
 ) -> Result<WorktreeListResult, ErrorCode> {
     let rows = state
-        .scheduler
+        .work
         .list_worktrees()
         .map_err(|_| ErrorCode::Internal)?;
     let now = now_u64();
@@ -485,12 +486,12 @@ pub async fn list_worktrees(
 /// `worktree/cleanup_preview`: matches rules, stores a one-shot token and
 /// returns the candidates with keep reasons.
 pub async fn preview_cleanup(
-    state: &Arc<HostState>,
+    state: &Arc<Runs>,
     params: WorktreeCleanupPreviewParams,
 ) -> Result<WorktreeCleanupPreviewResult, ErrorCode> {
     let rules = resolve_rules(&params)?;
     let rows = state
-        .scheduler
+        .work
         .list_worktrees()
         .map_err(|_| ErrorCode::Internal)?;
     let now = now_u64();
@@ -584,7 +585,7 @@ fn kept_from_row(
 /// belongs to the preview's eligible ids, then re-checks the keep rules and
 /// deletes through `discard_worktree_by_id`.
 pub async fn apply_cleanup(
-    state: &Arc<HostState>,
+    state: &Arc<Runs>,
     params: WorktreeCleanupApplyParams,
 ) -> Result<WorktreeCleanupApplyResult, ErrorCode> {
     let mut requested: Vec<String> = Vec::new();
@@ -624,7 +625,7 @@ pub async fn apply_cleanup(
     let mut kept = Vec::new();
     let mut failed = Vec::new();
     for worktree_id in &requested {
-        let row = match state.scheduler.get_worktree(worktree_id) {
+        let row = match state.work.get_worktree(worktree_id) {
             Ok(Some(row)) => row,
             Ok(None) => {
                 failed.push(WorktreeFailedEntry {
@@ -675,7 +676,7 @@ pub async fn apply_cleanup(
             kept.push(kept_from_row(&row, reason, detail, git.as_ref()));
             continue;
         }
-        match crate::scheduler::executor::discard_worktree_by_id(state, worktree_id).await {
+        match super::worktrees::discard_worktree_by_id(state, worktree_id).await {
             Ok(()) => deleted.push(worktree_id.clone()),
             Err(error) => failed.push(WorktreeFailedEntry {
                 worktree_id: worktree_id.clone(),

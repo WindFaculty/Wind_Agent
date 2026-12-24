@@ -12,8 +12,8 @@ use windagent_protocol::v3::AssistantTaskStatus;
 use crate::base::Base;
 
 use super::AssistantService;
-use super::commands::Command;
-use super::decide::DecisionImages;
+use crate::desktop::commands::Command;
+use crate::desktop::decide::DecisionImages;
 
 #[derive(Debug, Default)]
 pub struct HeldState {

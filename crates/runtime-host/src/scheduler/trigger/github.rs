@@ -18,7 +18,7 @@ use super::run;
 use super::template::{self, RawEvent};
 use crate::base::Base;
 use crate::git::exec;
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 use crate::work::triggers::{self, TriggerStateRow};
 
 const GH_ACCEPT: &str = "application/vnd.github+json";
@@ -548,7 +548,7 @@ struct EndpointOutcome {
 /// Polls one `github_poll` trigger now (manual) or when due (loop). Returns
 /// the RPC-shaped result and persists the poll state.
 pub(crate) async fn poll_trigger(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     trigger_id: &TriggerId,
     manual: bool,
 ) -> OrchTriggerPollResult {

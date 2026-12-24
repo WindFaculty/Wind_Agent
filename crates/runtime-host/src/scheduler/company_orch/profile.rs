@@ -9,22 +9,10 @@ use windagent_protocol::v3::{
 };
 
 use super::projection::company_task_view;
+use crate::orchestration::company::CompanyWorkerProfile;
 use crate::scheduler::company;
 use crate::work::WorkStore;
 use crate::work::company_runs::CompanyTaskMeta;
-
-/// Host-side worker profile derived from a company employee.
-#[derive(Debug, Clone)]
-pub struct CompanyWorkerProfile {
-    pub employee: EmployeeProfile,
-    /// `internal`, `codex`, `claude_code` or `acp:<agent_id>`.
-    pub agent: String,
-    pub model_ref: Option<ModelRef>,
-    pub isolation: OrchIsolation,
-    pub mcp_servers: Vec<String>,
-    pub acp_agents: Vec<String>,
-    pub max_parallel_runs: u64,
-}
 
 /// Maps `EmployeeHarness` to an orchestration worker `agent` string.
 #[must_use]

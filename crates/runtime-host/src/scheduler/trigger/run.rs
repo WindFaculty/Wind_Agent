@@ -18,8 +18,8 @@ use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::lifecycle::{self, NewOrchTask};
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
+use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
 use crate::work::WorkStore;
 use crate::work::orchestration::{insert_orch_run_row, new_orch_run_id, to_i64 as to_i64_safe};
 use crate::work::triggers::{self, TriggerEventRow};
@@ -216,7 +216,7 @@ fn workspace_root(
 /// through the PH10 global pump.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn create_run_with_spec(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
     model: windagent_protocol::v3::ModelRef,
     agent: String,
@@ -380,7 +380,7 @@ pub(crate) async fn create_run_with_spec(
 /// in `orch_trigger_runs` so the wake pump does not start a coordinator LLM
 /// turn.
 pub(crate) async fn create_run_for_claimed(
-    state: &Arc<HostState>,
+    state: &Arc<Schedules>,
     trigger: &windagent_protocol::v3::OrchTrigger,
     event_id: &str,
     raw: &RawEvent,

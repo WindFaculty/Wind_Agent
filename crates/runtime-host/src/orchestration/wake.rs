@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use serde_json::json;
 use tokio::sync::Notify;
 use windagent_protocol::v3::{
-    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchRun, OrchRunId, SafeU64, SessionId,
+    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchMessageKind, OrchRun, OrchRunId,
+    SafeU64, SessionId,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -24,7 +25,7 @@ use super::lifecycle::{self, LifecycleError};
 use super::mailbox::{self, DeliveryBatch, dispatch_mailbox, run_mailbox};
 use super::outcome;
 use super::workers::{ExecutorPhase, WorkerPool};
-use crate::state::HostState;
+use crate::orchestration::Orchestrator;
 use crate::work::WorkStore;
 use crate::work::orchestration::{
     bare, fetch_orch_dispatch_by_worker_session, find_orch_run_by_coordinator,
@@ -44,11 +45,11 @@ fn mailbox_msg(error: mailbox::MailboxError) -> String {
 }
 
 /// In-memory wake coordinator (one per host). Lives on
-/// `HostState::orchestration_wake`.
+/// `Orchestrator::orchestration_wake`.
 pub struct OrchestrationWake {
     dirty: StdMutex<HashSet<String>>,
     notify: Notify,
-    state: std::sync::OnceLock<Weak<HostState>>,
+    state: std::sync::OnceLock<Weak<Orchestrator>>,
     /// Sessions whose batch delivery is in progress (pump already opened a
     /// turn for them); prevents opening a second turn for the same session.
     in_flight: StdMutex<HashSet<SessionId>>,
@@ -72,8 +73,8 @@ impl OrchestrationWake {
     }
 
     /// Binds the pump to the host state and spawns its single task. Called
-    /// once from `HostState::new` after the `Arc<HostState>` exists.
-    pub fn attach(self: &Arc<Self>, state: Weak<HostState>) {
+    /// once from `Orchestrator::new` after the `Arc<Orchestrator>` exists.
+    pub fn attach(self: &Arc<Self>, state: Weak<Orchestrator>) {
         let _ = self.state.set(state.clone());
         let wake = Arc::clone(self);
         let handle = tokio::runtime::Handle::try_current();
@@ -178,7 +179,7 @@ impl Drop for InFlightGuard<'_> {
     }
 }
 
-async fn pump_loop(wake: Arc<OrchestrationWake>, state: Weak<HostState>) {
+async fn pump_loop(wake: Arc<OrchestrationWake>, state: Weak<Orchestrator>) {
     loop {
         let batch: Vec<String> = {
             let mut dirty = match wake.dirty.lock() {
@@ -207,7 +208,7 @@ async fn pump_loop(wake: Arc<OrchestrationWake>, state: Weak<HostState>) {
 
 /// Pumps one mailbox once. Called by the pump task; returns `Ok(())` for
 /// expected no-ops (inactive mailbox, busy session, missing coordinator).
-pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Result<(), String> {
+pub(crate) async fn pump_mailbox(state: &Arc<Orchestrator>, mailbox: &str) -> Result<(), String> {
     if !state.orchestration_runtime_enabled() {
         return Ok(());
     }
@@ -227,7 +228,7 @@ pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Resul
     Ok(())
 }
 
-async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<(), String> {
+async fn pump_run_mailbox(state: &Arc<Orchestrator>, run_id: &OrchRunId) -> Result<(), String> {
     let store = &state.work;
     let run = store
         .get_orch_run(run_id)
@@ -307,7 +308,7 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
             // acknowledgement before the new turn starts producing mail.
             flush_orch_updates(state).await;
             actor.index_now().await;
-            crate::state::spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id);
+            state.run_turn(&actor, &turn_id);
             Ok(())
         }
         Err(error) => {
@@ -329,7 +330,7 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
 }
 
 async fn pump_dispatch_mailbox(
-    state: &Arc<HostState>,
+    state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(), String> {
     let store = &state.work;
@@ -445,9 +446,11 @@ fn format_batch(store: &WorkStore, batch: &DeliveryBatch, header: &str) -> Strin
 
 /// Readable title and success flag of a coordinator wake batch, built from
 /// the real outcome of each worker report and the task title (e.g.
-/// "Khảo sát đã xong", "Nhập dữ liệu bị lỗi", "Phần giao diện đang hỏi").
+/// "Khảo sát đã xong", "Nhập dữ liệu bị lỗi", "Phần giao diện đang hỏi"). Of
+/// several mails the title names a failure first, then one that waits for the
+/// user.
 fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> (String, bool) {
-    let pieces: Vec<(String, bool)> = batch
+    let pieces: Vec<(u8, String, bool)> = batch
         .messages
         .iter()
         .map(|message| {
@@ -464,20 +467,26 @@ fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> (String, bo
             });
             let (action, ok) =
                 outcome::message_activity(dispatch.as_ref(), message.kind, &message.body);
-            match task_title.map(|title| title.trim().to_string()) {
-                Some(title) if !title.is_empty() => (format!("{title} {action}"), ok),
-                _ => ("Có thư mới cho agent chính".to_string(), ok),
-            }
+            let rank = match message.kind {
+                _ if !ok => 0,
+                OrchMessageKind::Question | OrchMessageKind::Approval | OrchMessageKind::Gate => 1,
+                _ => 2,
+            };
+            let title = match task_title.map(|title| title.trim().to_string()) {
+                Some(title) if !title.is_empty() => format!("{title} {action}"),
+                _ => "Có thư mới cho agent chính".to_string(),
+            };
+            (rank, title, ok)
         })
         .collect();
-    match pieces.as_slice() {
-        [(title, ok)] => (title.clone(), *ok),
-        [(first, _), rest @ ..] => (
-            format!("{first} và {} thư khác", rest.len()),
-            pieces.iter().all(|(_, ok)| *ok),
-        ),
-        [] => ("Có thư mới cho agent chính".to_string(), true),
-    }
+    let Some((_, title, _)) = pieces.iter().min_by_key(|(rank, _, _)| *rank) else {
+        return ("Có thư mới cho agent chính".to_string(), true);
+    };
+    let title = match pieces.len() {
+        1 => title.clone(),
+        count => format!("{title} và {} thư khác", count - 1),
+    };
+    (title, pieces.iter().all(|(_, _, ok)| *ok))
 }
 
 /// Formats one coordinator wake batch (DES-ORCH-007): header, then every
@@ -646,12 +655,11 @@ pub(crate) fn reconcile_store(
     Ok(plan)
 }
 
-/// Startup reconciliation task (DES-ORCH-008): waits for journal recovery,
+/// Startup reconciliation task (DES-ORCH-008), run after journal recovery:
 /// skips when orchestration is disabled, marks orphaned workers unknown,
 /// relaunches `pending` dispatches FIFO and re-notifies Run mailboxes so
 /// unacknowledged batches are delivered again.
-pub async fn reconcile_startup(state: Arc<HostState>) {
-    state.wait_journals().await;
+pub async fn reconcile_startup(state: Arc<Orchestrator>) {
     if !state.orchestration_runtime_enabled() {
         state.log.log("orch_restart_skipped", json!({}));
         return;
@@ -921,6 +929,56 @@ mod tests {
                 .unwrap()
                 .expect("batch");
         assert!(format_batch_for_coordinator(&store, &run, &batch).contains(&body));
+    }
+
+    #[test]
+    fn title_of_several_mails_names_a_failure_then_what_waits_for_the_user() {
+        let (store, _dir) = open_store();
+        let run = insert_run(&store, "sess_coord");
+        let title_of = |mails: &[(&str, OrchMessageKind, &str)]| {
+            for (task, kind, body) in mails {
+                let task = insert_ready_task(&store, &run, task);
+                let dispatch = start(&store, &task, None, 2_000);
+                send_message(
+                    &store,
+                    &SendMessage {
+                        run_id: run.id.clone(),
+                        from: "agent:internal".to_string(),
+                        sender_dispatch_id: Some(dispatch.id.clone()),
+                        to: run_mailbox(&run.id),
+                        kind: *kind,
+                        subject: "mail".to_string(),
+                        body: (*body).to_string(),
+                        thread_id: None,
+                    },
+                    &SendOptions::default(),
+                    SafeU64::new(2_100),
+                )
+                .unwrap();
+            }
+            let batch =
+                mailbox::receive_batch(&store, &run_mailbox(&run.id), None, SafeU64::new(2_300))
+                    .unwrap()
+                    .expect("batch");
+            mailbox::ack_batch(&store, &batch.mailbox, &batch.batch_id, SafeU64::new(2_400))
+                .unwrap();
+            batch_activity_title(&store, &batch)
+        };
+        assert_eq!(
+            title_of(&[
+                ("Phần máy chủ", OrchMessageKind::Approval, "?"),
+                ("Nhập dữ liệu", OrchMessageKind::Stuck, "no progress"),
+                ("Khảo sát", OrchMessageKind::Status, "ok"),
+            ]),
+            ("Nhập dữ liệu đang kẹt và 2 thư khác".to_string(), false)
+        );
+        assert_eq!(
+            title_of(&[
+                ("Khảo sát", OrchMessageKind::Status, "ok"),
+                ("Chọn màu", OrchMessageKind::Question, "?"),
+            ]),
+            ("Chọn màu đang hỏi và 1 thư khác".to_string(), true)
+        );
     }
 
     #[test]

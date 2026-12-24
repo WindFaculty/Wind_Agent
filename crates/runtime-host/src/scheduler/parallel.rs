@@ -11,19 +11,19 @@ use windagent_protocol::v3::{
     OrchDispatch, OrchDispatchId, OrchIsolation, OrchMessageKind, SafeU64, SessionId, WorkspaceId,
 };
 
-use crate::state::HostState;
+use crate::scheduler::Schedules;
 
-impl HostState {
+impl Schedules {
     /// Runs the parallel pump promptly (materialize + global FIFO slot grant)
     /// outside the 15 s loop, e.g. after `schedule/run_now`, an approvals
     /// decision or `orch_start`.
     pub fn drive_scheduler_tick(self: &Arc<Self>) {
-        self.on_parallel_slot_freed();
+        self.wake_queues();
     }
 
     /// Schedules one coalesced parallel pump pass (PH10). Safe to call from
     /// sync code (slot release hook, tool handlers); no-op without a runtime.
-    pub fn on_parallel_slot_freed(self: &Arc<Self>) {
+    pub(crate) fn wake_queues(self: &Arc<Self>) {
         if self.parallel_pump_queued.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -34,7 +34,7 @@ impl HostState {
         };
         handle.spawn(async move {
             loop {
-                state.pump_parallel().await;
+                state.fill_parallel_slots().await;
                 if !state.parallel_pump_queued.swap(false, Ordering::SeqCst) {
                     break;
                 }
@@ -46,11 +46,11 @@ impl HostState {
     /// workers (PH10, chốt #3): both queues compete by enqueue time
     /// (background `queue_order_at_ms`, worker `dispatch.created_ms`; ties put
     /// the worker first) under the shared cap `effective_parallel_cap`.
-    pub async fn pump_parallel(self: &Arc<Self>) {
+    pub(crate) async fn fill_parallel_slots(self: &Arc<Self>) {
         let _guard = self.schedule_lock.lock().await;
         let settings = self.settings_snapshot();
         let slots = self.scheduler.slots();
-        slots.set_cap(crate::scheduler::effective_parallel_cap(&settings));
+        slots.set_cap(crate::runs::slots::effective_parallel_cap(&settings));
         let background_enabled = settings.background.clone().unwrap_or_default().enabled;
         let busy = |workspace_id: &WorkspaceId| {
             self.workspace(workspace_id)
@@ -97,7 +97,7 @@ impl HostState {
                 }
                 (Some((dispatch, holder)), Some(run_ms)) => {
                     let worker_ms = i64::try_from(dispatch.created_ms.get()).unwrap_or(i64::MAX);
-                    if crate::scheduler::fifo_worker_wins(worker_ms, run_ms) {
+                    if crate::runs::slots::fifo_worker_wins(worker_ms, run_ms) {
                         self.launch_worker_slot(dispatch, holder);
                     } else {
                         drop(holder);
@@ -312,9 +312,9 @@ impl HostState {
             self.orchestration_workers.release_scheduled(&dispatch_id);
             return;
         };
-        crate::scheduler::ParallelSlots::bind(
+        crate::runs::slots::ParallelSlots::bind(
             &mut guard,
-            crate::scheduler::SlotKey::Worker(dispatch_id.clone()),
+            crate::runs::slots::SlotKey::Worker(dispatch_id.clone()),
         );
         self.orchestration_workers.clear_disk_blocked(&dispatch_id);
         let state = Arc::clone(self);
@@ -341,9 +341,9 @@ impl HostState {
         match self.scheduler.claim_next(workspace_busy) {
             Ok(Some(claimed)) => {
                 let run_id = claimed.run.id.clone();
-                crate::scheduler::ParallelSlots::bind(
+                crate::runs::slots::ParallelSlots::bind(
                     &mut guard,
-                    crate::scheduler::SlotKey::Run(run_id),
+                    crate::runs::slots::SlotKey::Run(run_id),
                 );
                 self.scheduler.spawn_executor(claimed, Some(guard));
                 true

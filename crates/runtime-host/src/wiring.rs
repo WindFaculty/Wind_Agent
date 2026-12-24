@@ -6,11 +6,11 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
 use windagent_agent::Session;
-use windagent_protocol::v3::{ErrorCode, HostSettings, SessionId};
+use windagent_protocol::v3::{ErrorCode, HostSettings, SessionId, TurnId};
 use windagent_workspace::Workspace;
 
 use crate::sessions::{SessionActor, SessionHooks};
-use crate::state::HostState;
+use crate::state::{HostState, spawn_turn};
 use crate::vm::activity;
 
 /// Holds the host weakly: the host owns the sessions layer that owns this.
@@ -76,6 +76,18 @@ impl SessionHooks for HostWiring {
     fn session_closing(&self, id: &SessionId) {
         if let Some(state) = self.0.upgrade() {
             state.memory_extractor.cancel_pending(id);
+        }
+    }
+
+    fn turn_starting(&self, id: &SessionId) {
+        if let Some(state) = self.0.upgrade() {
+            state.memory_extractor.cancel_pending(id);
+        }
+    }
+
+    fn run_turn(&self, actor: &Arc<SessionActor>, turn_id: &TurnId) {
+        if let Some(state) = self.0.upgrade() {
+            spawn_turn(state, Arc::clone(actor), turn_id.clone());
         }
     }
 }

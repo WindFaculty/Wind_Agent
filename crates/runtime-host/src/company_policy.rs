@@ -16,10 +16,9 @@ use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_blo
 use windagent_protocol::v3::{AutonomyLevel, PendingApproval, PermissionCategory};
 use windagent_store::{AuditKind, AuditRecord};
 
+use crate::asks::{ApprovalScope, approval_scope, pending_for_action};
 use crate::base::Base;
-use crate::orchestration::approvals::{ApprovalScope, approval_scope};
 use crate::safety::describe;
-use crate::scheduler::executor::pending_for_action;
 
 /// How employee autonomy resolves one pending approval ask.
 pub(crate) enum AutonomyRoute {

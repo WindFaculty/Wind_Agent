@@ -12,7 +12,7 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::registry::Workspace;
 
-use crate::scheduler::company_orch::profile::CompanyWorkerProfile;
+use super::super::company::CompanyWorkerProfile;
 use crate::sessions::SessionActor;
 use crate::work::company_runs::CompanyTaskMeta;
 
