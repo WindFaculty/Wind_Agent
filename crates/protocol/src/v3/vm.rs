@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::common::*;
 pub use windagent_vm_api::{
-    SessionExecution, VmConflictChoice, VmDisplayLeaseHolder, VmDisplayState, VmExecInfo,
-    VmExecState, VmFeature, VmFeatureName, VmFileChange, VmFileChangeKind, VmGuiTemplateState,
-    VmNetworkPreset, VmOrphan, VmOrphanKind, VmProcess, VmSessionResourceUsage, VmSessionSummary,
-    VmSettings, VmState, VmStatusResult, VmSyncDirection, VmSyncEntry, VmSyncTrigger,
+    SessionExecution, VmConflictChoice, VmDiffResult, VmDisplayLeaseHolder, VmDisplayState,
+    VmExecInfo, VmExecOutputResult, VmExecState, VmFeature, VmFeatureName, VmFileChange,
+    VmFileChangeKind, VmGuiTemplateState, VmNetworkPreset, VmOrphan, VmOrphanKind, VmProcess,
+    VmSessionResourceUsage, VmSessionSummary, VmSettings, VmState, VmStatusResult, VmSyncDirection,
+    VmSyncEntry, VmSyncTrigger,
 };
 
 pub const VM_STATUS: &str = "vm/status";
@@ -451,30 +452,6 @@ pub struct VmDiffParams {
     pub path: String,
 }
 
-/// Nội dung hai phía để UI dựng diff. Văn bản > 1 MiB hoặc nhị phân thì
-/// không gửi nội dung.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct VmDiffResult {
-    pub path: String,
-    /// Bản trong workspace thật; vắng khi tệp không có ở host.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub host_text: Option<String>,
-    /// Bản trong `work\`; vắng khi tệp đã bị xóa trong guest.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub guest_text: Option<String>,
-    pub binary: bool,
-    pub too_large: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VmSyncLogParams {
@@ -757,22 +734,6 @@ pub struct VmExecOutputParams {
         deserialize_with = "optional::deserialize"
     )]
     pub max_bytes: Option<SafeU64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct VmExecOutputResult {
-    /// Đuôi output (stdout + stderr theo thứ tự tới, giải mã UTF-8 thay thế).
-    pub text: String,
-    /// Output dài hơn `max_bytes` nên chỉ trả phần cuối.
-    pub truncated: bool,
-    pub state: VmExecState,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub exit_code: Option<i32>,
 }
 
 /// Bỏ một lệnh đã kết thúc khỏi sổ của guestd.

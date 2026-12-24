@@ -4,7 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
-pub use windagent_memory_api::{MemoryAction, MemoryEntry, MemoryScope, MemorySource};
+pub use windagent_memory_api::{
+    MemoryAction, MemoryEntry, MemoryScope, MemorySource, MemoryUndoParams, MemoryUndoResult,
+};
 
 pub const MEMORY_LIST: &str = "memory/list";
 pub const MEMORY_UPDATE: &str = "memory/update";
@@ -70,23 +72,3 @@ pub struct MemoryDeleteParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryDeleteResult {}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryUndoParams {
-    pub scope: MemoryScope,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub workspace_id: Option<WorkspaceId>,
-    pub batch_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryUndoResult {
-    pub undone: bool,
-    pub conflicts: Vec<String>,
-}

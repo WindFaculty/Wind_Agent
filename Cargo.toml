@@ -18,6 +18,7 @@ members = [
     "crates/domains/schedule/api",
     "crates/domains/scm/api",
     "crates/domains/session/api",
+    "crates/domains/setting/api",
     "crates/domains/voice/core",
     "crates/domains/workspace/api",
     "crates/edge/api-macros",
