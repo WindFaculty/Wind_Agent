@@ -5,28 +5,38 @@ mod index;
 mod observed;
 mod type_check;
 
-use crate::supervisor::ProcessSupervisor;
-use futures_util::future::BoxFuture;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
-use windagent_workspace::Workspace;
 
+use tokio::sync::{Semaphore, mpsc};
+use windagent_code_api::GraphSemanticState;
+use windagent_platform::supervisor::ProcessSupervisor;
+use windagent_types::WorkspaceId;
+
+use crate::host::{CodeEvent, CodeHost, WorkspaceRef};
 pub(crate) use index::is_excluded;
 pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
-use tokio::sync::{Semaphore, mpsc};
-use windagent_code_api::GraphSemanticState;
-use windagent_types::{SafeU64, WorkspaceId};
-use windagent_workspace_api::WorkspaceUpdate;
 
+/// What the graph needs from the host of one workspace.
+pub trait GraphOwner: Send + Sync + 'static {
+    fn workspace(&self) -> WorkspaceRef;
+    fn host(&self) -> Arc<dyn CodeHost>;
+    fn supervisor(&self) -> Arc<ProcessSupervisor>;
+}
+
+#[derive(Clone, Default)]
 pub struct CodegraphService {
+    inner: Arc<CodegraphInner>,
+}
+
+struct CodegraphInner {
     indexes: Mutex<HashMap<WorkspaceId, Arc<WorkspaceIndex>>>,
     /// One type check at a time on this machine.
     type_check: Arc<Semaphore>,
 }
 
-impl Default for CodegraphService {
+impl Default for CodegraphInner {
     fn default() -> Self {
         Self {
             indexes: Mutex::default(),
@@ -35,46 +45,40 @@ impl Default for CodegraphService {
     }
 }
 
-/// What the graph needs from the open workspace it belongs to.
-pub trait GraphOwner: Send + Sync + 'static {
-    fn workspace(&self) -> &Arc<Workspace>;
-    /// Folder of the profile, where the graph keeps its cache.
-    fn cache_root(&self) -> &Path;
-    fn supervisor(&self) -> &Arc<ProcessSupervisor>;
-    fn publish(&self, update: WorkspaceUpdate) -> BoxFuture<'_, ()>;
-}
-
 impl CodegraphService {
     /// The index of the workspace, started on the first call.
     pub fn index(&self, owner: &Arc<impl GraphOwner>) -> Arc<WorkspaceIndex> {
-        let id = owner.workspace().id().clone();
         let mut indexes = self
+            .inner
             .indexes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let workspace = owner.workspace();
+        let id = workspace.id.clone();
         if let Some(index) = indexes.get(&id)
-            && Arc::ptr_eq(index.workspace(), owner.workspace())
+            && index.workspace().opening == workspace.opening
         {
             return Arc::clone(index);
         }
+        let host = owner.host();
         let (changes, mut published) = mpsc::unbounded_channel::<Change>();
-        let notify = Arc::downgrade(owner);
+        let events = Arc::clone(&host);
+        let event_workspace = id.clone();
         tokio::spawn(async move {
             while let Some(change) = published.recv().await {
-                let Some(owner) = notify.upgrade() else { break };
-                owner
-                    .publish(WorkspaceUpdate::CodegraphChanged {
-                        snapshot: SafeU64::saturating(change.snapshot),
-                        state: change.state,
-                        semantic: change.semantic,
-                        changed_files: change.changed_files,
-                    })
-                    .await;
+                events.publish(CodeEvent::CodegraphChanged {
+                    workspace_id: event_workspace.clone(),
+                    snapshot: change.snapshot,
+                    state: change.state,
+                    semantic: change.semantic,
+                    changed_files: change.changed_files,
+                });
             }
         });
-        let cache_dir = owner.cache_root().join("codegraph").join(id.as_str());
+        let cache_dir = host.profile_root().join("codegraph").join(id.as_str());
         let index = WorkspaceIndex::open(
-            Arc::clone(owner.workspace()),
+            host,
+            workspace,
             cache_dir,
             Pipeline::default(),
             Limits::default(),
@@ -87,6 +91,7 @@ impl CodegraphService {
     /// Stops the index and frees its memory.
     pub fn close(&self, id: &WorkspaceId) {
         let removed = self
+            .inner
             .indexes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -107,12 +112,13 @@ impl CodegraphService {
             index.set_semantic(state, None, Some(message.to_string()));
             state
         };
-        let Ok(permit) = Arc::clone(&self.type_check).try_acquire_owned() else {
+        let Ok(permit) = Arc::clone(&self.inner.type_check).try_acquire_owned() else {
             let view = index.view();
             return refuse(view.semantic, "another type check is running");
         };
-        let supervisor = Arc::clone(owner.supervisor());
-        let program = match crate::lsp::rust_analyzer(owner.workspace(), &supervisor).await {
+        let workspace = owner.workspace();
+        let supervisor = owner.supervisor();
+        let program = match crate::lsp::rust_analyzer(&workspace, &supervisor).await {
             Ok(Some(program)) => program,
             Ok(None) => {
                 return refuse(

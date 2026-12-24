@@ -9,9 +9,11 @@ use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
 use windagent_code_api::{LspArtifact, LspArtifactKind, LspCatalogEntry, LspLanguage};
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
-use windagent_types::ErrorCode;
+
+use crate::host::CodeHost;
 
 use super::discover::{artifacts, executable_on_path, installed_entry, installed_root, version};
 
@@ -30,16 +32,24 @@ pub(super) fn catalog(language: LspLanguage) -> Option<&'static LspCatalogEntry>
         .find(|entry| entry.language == language)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallErrorCode {
+    Internal,
+    NotFound,
+    DownloadFailed,
+    HashMismatch,
+}
+
 #[derive(Debug)]
-pub(crate) struct InstallError {
-    pub code: Box<ErrorCode>,
+pub struct InstallError {
+    pub code: InstallErrorCode,
     pub message: String,
 }
 
 impl InstallError {
-    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn new(code: InstallErrorCode, message: impl Into<String>) -> Self {
         Self {
-            code: Box::new(code),
+            code,
             message: message.into(),
         }
     }
@@ -48,7 +58,7 @@ impl InstallError {
 impl From<io::Error> for InstallError {
     fn from(error: io::Error) -> Self {
         Self::new(
-            ErrorCode::Internal,
+            InstallErrorCode::Internal,
             format!("Cannot stage language server: {error}"),
         )
     }
@@ -64,7 +74,7 @@ pub(super) fn verified_install(root: &Path, entry: &LspCatalogEntry) -> bool {
 pub(super) async fn install(
     profile: &Path,
     entry: &'static LspCatalogEntry,
-    audit: &AuditLog,
+    host: &Arc<dyn CodeHost>,
 ) -> Result<(), InstallError> {
     check_node(entry, executable_on_path("node").as_deref())?;
     let client = reqwest::Client::builder()
@@ -84,14 +94,11 @@ pub(super) async fn install(
         let downloaded = bytes
             .as_ref()
             .is_ok_and(|bytes| verify(bytes, &artifact.sha256));
-        let _ = audit.append(AuditRecord::new(
-            AuditKind::Process,
-            json!({
-                "kind": "lsp", "operation": "download", "server_id": entry.server_id,
-                "server_version": version(entry), "artifact": artifact.name,
-                "version": artifact.version, "sha256": artifact.sha256, "verified": downloaded,
-            }),
-        ));
+        host.record_process(json!({
+            "kind": "lsp", "operation": "download", "server_id": entry.server_id,
+            "server_version": version(entry), "artifact": artifact.name,
+            "version": artifact.version, "sha256": artifact.sha256, "verified": downloaded,
+        }));
         downloads.push(bytes?);
         if !downloaded {
             return Err(hash_error(&artifact.name));
@@ -100,13 +107,13 @@ pub(super) async fn install(
     let profile = profile.to_path_buf();
     tokio::task::spawn_blocking(move || stage(&profile, entry, downloads))
         .await
-        .map_err(|error| InstallError::new(ErrorCode::Internal, error.to_string()))?
+        .map_err(|error| InstallError::new(InstallErrorCode::Internal, error.to_string()))?
 }
 
 fn check_node(entry: &LspCatalogEntry, node: Option<&Path>) -> Result<(), InstallError> {
     if entry.requires_node && node.is_none() {
         return Err(InstallError::new(
-            ErrorCode::NotFound,
+            InstallErrorCode::NotFound,
             "Node.js is required on PATH to install this language server",
         ));
     }
@@ -134,14 +141,14 @@ async fn fetch(client: &reqwest::Client, url: reqwest::Url) -> Result<Vec<u8>, I
 
 fn download_error(error: impl std::fmt::Display) -> InstallError {
     InstallError::new(
-        ErrorCode::DownloadFailed,
+        InstallErrorCode::DownloadFailed,
         format!("Language server download failed: {error}"),
     )
 }
 
 fn hash_error(name: &str) -> InstallError {
     InstallError::new(
-        ErrorCode::HashMismatch,
+        InstallErrorCode::HashMismatch,
         format!("Pinned SHA-256 mismatch for {name}"),
     )
 }
@@ -157,7 +164,7 @@ fn stage(
 ) -> Result<(), InstallError> {
     if downloads.len() != entry.artifacts.len() {
         return Err(InstallError::new(
-            ErrorCode::DownloadFailed,
+            InstallErrorCode::DownloadFailed,
             "Incomplete language server download",
         ));
     }
@@ -450,7 +457,7 @@ mod tests {
         let mut entry = fixture(&bytes);
         entry.artifacts[0].sha256 = "0".repeat(64);
         let error = stage(dir.path(), &entry, vec![bytes]).unwrap_err();
-        assert_eq!(*error.code, ErrorCode::HashMismatch);
+        assert_eq!(error.code, InstallErrorCode::HashMismatch);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
@@ -482,7 +489,7 @@ mod tests {
     #[test]
     fn node_is_required_before_download() {
         let error = check_node(catalog(LspLanguage::Python).unwrap(), None).unwrap_err();
-        assert_eq!(*error.code, ErrorCode::NotFound);
+        assert_eq!(error.code, InstallErrorCode::NotFound);
         assert!(error.message.contains("Node.js") && error.message.contains("PATH"));
     }
 

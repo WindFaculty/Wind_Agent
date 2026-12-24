@@ -6,13 +6,12 @@ use std::time::Duration;
 
 use tokio::sync::OwnedSemaphorePermit;
 use windagent_code_api::GraphSemanticState;
-
-use super::WorkspaceIndex;
-use super::cache::{self, TypeCheck};
-use crate::supervisor::{
+use windagent_platform::supervisor::{
     ManagedEnv, ProcessKey, ProcessSupervisor, ShortLivedSpec, ShortLivedStatus,
 };
 
+use super::WorkspaceIndex;
+use super::cache::{self, TypeCheck};
 const TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// A check of this repository peaked at 5.2 GB.
 pub(super) const MIN_FREE_MEMORY_BYTES: u64 = 8 * 1024 * 1024 * 1024;
@@ -51,9 +50,9 @@ pub(super) fn start(
         let directory = index.cache_dir().to_path_buf();
         let build_dir = directory.join("target");
         let output = directory.join("index.scip");
-        let root = index.workspace().display_root().to_path_buf();
+        let root = index.workspace().display_root.clone();
         let key = ProcessKey::Lsp {
-            workspace_id: index.workspace().id().as_str().to_string(),
+            workspace_id: index.workspace().id.as_str().to_string(),
             language: "codegraph-scip".to_string(),
         };
         let spec = ShortLivedSpec::lsp_probe(

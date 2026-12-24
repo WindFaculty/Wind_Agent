@@ -25,7 +25,7 @@ impl SessionHooks for HostWiring {
         settings: &HostSettings,
     ) -> Result<(), ErrorCode> {
         let state = self.0.upgrade().ok_or(ErrorCode::Internal)?;
-        crate::code_graph_agent::install(session, &state, workspace, settings);
+        crate::ports::code::install(session, &state, workspace, settings);
         session
             .set_subagent_service(crate::subagents::HostSubagents::new(&state))
             .map_err(|error| error.code())?;
