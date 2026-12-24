@@ -185,6 +185,40 @@ pub(crate) fn cleanup_worker_target(state: &Base, dispatch_id: &str) {
     }
 }
 
+/// A limit that stopped a worker, kept structured so both its internal
+/// summary and the Vietnamese line shown to the owner come from the same data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkerFailure {
+    Timeout(u64),
+    TurnCap(u64),
+    TokenCap(u64),
+    BudgetExhausted(String),
+}
+
+impl WorkerFailure {
+    /// Internal summary kept on the dispatch row and its mail.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Timeout(secs) => format!("timeout: per-run timeout {secs}s exceeded"),
+            Self::TurnCap(turns) => format!("turn cap: per-run turn cap {turns} exceeded"),
+            Self::TokenCap(tokens) => format!("token cap: per-run token cap {tokens} exceeded"),
+            Self::BudgetExhausted(message) => format!("budget_exhausted: {message}"),
+        }
+    }
+
+    /// Line shown as the worker activity and log entry.
+    #[must_use]
+    pub fn display(&self) -> String {
+        match self {
+            Self::Timeout(secs) => format!("Dừng vì quá thời gian ({secs} giây)"),
+            Self::TurnCap(turns) => format!("Dừng vì đã chạy đủ {turns} lượt"),
+            Self::TokenCap(tokens) => format!("Dừng vì đã dùng hết {tokens} token"),
+            Self::BudgetExhausted(_) => "Dừng vì đã hết ngân sách".to_string(),
+        }
+    }
+}
+
 /// Maps a worker turn result to the cap/budget failure reason (PH10):
 /// wall-clock timeout, turn cap, token cap or gateway background budget.
 /// Returns `None` for ordinary turn results (handled by the PH08 paths).
@@ -195,11 +229,9 @@ pub fn classify_worker_failure(
     cap_turns: u64,
     cap_tokens: u64,
     cap_timeout_secs: u64,
-) -> Option<String> {
+) -> Option<WorkerFailure> {
     if timed_out {
-        return Some(format!(
-            "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-        ));
+        return Some(WorkerFailure::Timeout(cap_timeout_secs));
     }
     let Ok(turn) = outcome else {
         return None;
@@ -208,14 +240,12 @@ pub fn classify_worker_failure(
     if error.contains(BACKGROUND_TURN_CAP_MARKER)
         || turn.stop_reason.contains(BACKGROUND_TURN_CAP_MARKER)
     {
-        return Some(format!("turn cap: per-run turn cap {cap_turns} exceeded"));
+        return Some(WorkerFailure::TurnCap(cap_turns));
     }
     if error.contains(BACKGROUND_TOKEN_CAP_MARKER)
         || turn.stop_reason.contains(BACKGROUND_TOKEN_CAP_MARKER)
     {
-        return Some(format!(
-            "token cap: per-run token cap {cap_tokens} exceeded"
-        ));
+        return Some(WorkerFailure::TokenCap(cap_tokens));
     }
     if turn.stop_reason == "budget_exhausted" {
         let message = if error.trim().is_empty() {
@@ -223,7 +253,7 @@ pub fn classify_worker_failure(
         } else {
             error
         };
-        return Some(format!("budget_exhausted: {message}"));
+        return Some(WorkerFailure::BudgetExhausted(message));
     }
     None
 }
@@ -352,7 +382,9 @@ mod tests {
         let ok = Ok(turn(TurnState::Completed, "end_turn", None));
         assert_eq!(classify_worker_failure(&ok, false, 10, 100, 30), None);
         assert_eq!(
-            classify_worker_failure(&ok, true, 10, 100, 30).as_deref(),
+            classify_worker_failure(&ok, true, 10, 100, 30)
+                .map(|failure| failure.summary())
+                .as_deref(),
             Some("timeout: per-run timeout 30s exceeded")
         );
         let turn_cap = Ok(turn(
@@ -361,7 +393,9 @@ mod tests {
             Some("per-run turn cap exceeded (10)"),
         ));
         assert_eq!(
-            classify_worker_failure(&turn_cap, false, 10, 100, 30).as_deref(),
+            classify_worker_failure(&turn_cap, false, 10, 100, 30)
+                .map(|failure| failure.summary())
+                .as_deref(),
             Some("turn cap: per-run turn cap 10 exceeded")
         );
         let token_cap = Ok(turn(
@@ -370,7 +404,9 @@ mod tests {
             Some("per-run token cap exceeded (100)"),
         ));
         assert_eq!(
-            classify_worker_failure(&token_cap, false, 10, 100, 30).as_deref(),
+            classify_worker_failure(&token_cap, false, 10, 100, 30)
+                .map(|failure| failure.summary())
+                .as_deref(),
             Some("token cap: per-run token cap 100 exceeded")
         );
         let budget = Ok(turn(
@@ -379,12 +415,22 @@ mod tests {
             Some("Ngân sách nền đã hết"),
         ));
         assert_eq!(
-            classify_worker_failure(&budget, false, 10, 100, 30).as_deref(),
+            classify_worker_failure(&budget, false, 10, 100, 30)
+                .map(|failure| failure.summary())
+                .as_deref(),
             Some("budget_exhausted: Ngân sách nền đã hết")
         );
         let other = Ok(turn(TurnState::Failed, "error", Some("provider 500")));
         assert_eq!(classify_worker_failure(&other, false, 10, 100, 30), None);
         let err: Result<windagent_agent::TurnOutcome, String> = Err("boom".to_string());
         assert_eq!(classify_worker_failure(&err, false, 10, 100, 30), None);
+        assert_eq!(
+            WorkerFailure::TurnCap(60).display(),
+            "Dừng vì đã chạy đủ 60 lượt"
+        );
+        assert_eq!(
+            WorkerFailure::TurnCap(60).summary(),
+            "turn cap: per-run turn cap 60 exceeded"
+        );
     }
 }

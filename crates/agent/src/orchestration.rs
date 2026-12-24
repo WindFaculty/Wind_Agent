@@ -51,6 +51,7 @@ pub fn is_worker_orchestration_tool(name: &str) -> bool {
 pub struct OrchestrationWorkerContext {
     pub run_id: OrchRunId,
     pub task_id: OrchTaskId,
+    pub task_title: String,
     pub dispatch_id: OrchDispatchId,
     pub parent_dispatch_id: Option<OrchDispatchId>,
     pub depth: u32,

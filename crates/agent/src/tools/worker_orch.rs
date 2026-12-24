@@ -349,6 +349,7 @@ mod tests {
         OrchestrationWorkerContext {
             run_id: OrchRunId::from("run_1"),
             task_id: OrchTaskId::from("task_1"),
+            task_title: "Task 1".to_string(),
             dispatch_id: windagent_protocol::v3::OrchDispatchId::from("disp_1"),
             parent_dispatch_id: None,
             depth,

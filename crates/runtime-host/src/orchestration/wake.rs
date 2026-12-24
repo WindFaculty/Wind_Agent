@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use serde_json::json;
 use tokio::sync::Notify;
 use windagent_protocol::v3::{
-    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchRun, OrchRunId, SafeU64, SessionId,
+    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchMessageKind, OrchRun, OrchRunId,
+    SafeU64, SessionId,
 };
 use windagent_store::eventlog::now_ms;
 
@@ -284,12 +285,13 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
     // starts so the desktop shows the batch as delivered.
     flush_orch_updates(state).await;
     let content = format_batch_for_coordinator(store, &run, &batch);
+    let title = batch_activity_title(store, &batch);
     let _guard = state
         .orchestration_wake
         .enter_in_flight(coordinator_id.clone());
     match actor
         .session
-        .prompt(vec![ContentBlock::Text { text: content }], None)
+        .prompt_activity(vec![ContentBlock::Text { text: content }], title)
         .await
     {
         Ok(turn_id) => {
@@ -449,6 +451,44 @@ fn format_batch(store: &SchedulerStore, batch: &DeliveryBatch, header: &str) -> 
         out.push('\n');
     }
     out
+}
+
+/// Readable title of a coordinator wake batch, built from the mail kind and
+/// the task title (e.g. "Khảo sát đã xong", "Phần giao diện đang hỏi").
+fn batch_activity_title(store: &SchedulerStore, batch: &DeliveryBatch) -> String {
+    let titles: Vec<String> = batch
+        .messages
+        .iter()
+        .map(|message| {
+            let task_title = message.dispatch_id.as_ref().and_then(|dispatch_id| {
+                let dispatch = store.get_orch_dispatch(dispatch_id).ok().flatten()?;
+                store
+                    .get_orch_task(&dispatch.task_id)
+                    .ok()
+                    .flatten()
+                    .map(|task| task.title)
+            });
+            let action = match message.kind {
+                OrchMessageKind::WorkerDone => "đã xong",
+                OrchMessageKind::Question => "đang hỏi",
+                OrchMessageKind::Approval => "đang chờ duyệt",
+                OrchMessageKind::Escalation => "gặp lỗi",
+                OrchMessageKind::Stuck => "đang kẹt",
+                OrchMessageKind::Status => "có tin mới",
+                OrchMessageKind::Gate => "cần bạn quyết",
+                OrchMessageKind::Answer => "đã trả lời",
+            };
+            match task_title.map(|title| title.trim().to_string()) {
+                Some(title) if !title.is_empty() => format!("{title} {action}"),
+                _ => "Có thư mới cho agent chính".to_string(),
+            }
+        })
+        .collect();
+    match titles.as_slice() {
+        [single] => single.clone(),
+        [first, rest @ ..] => format!("{first} và {} thư khác", rest.len()),
+        [] => "Có thư mới cho agent chính".to_string(),
+    }
 }
 
 /// Formats one coordinator wake batch (DES-ORCH-007): header, then every

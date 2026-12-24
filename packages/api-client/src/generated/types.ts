@@ -2,7 +2,7 @@
 
 export type AcpInstallMethod = "binary" | "npx" | "uvx";
 export type AcpSource = "preset" | "registry" | "user";
-export type ActivityKind = "hook" | "skill" | "memory";
+export type ActivityKind = ("hook" | "skill" | "memory") | "orchestration";
 export type AgentSource = "preset" | "registry" | "user";
 export type AgentInstallMethod = "binary" | "npx" | "uvx";
 /**

@@ -53,7 +53,8 @@ use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
 use super::store::{
-    bare, fetch_orch_dispatch, mark_worker_started_clock, set_worker_activity, to_i64,
+    StopCause, bare, fetch_orch_dispatch, fetch_worker_stop_cause, mark_worker_started_clock,
+    set_worker_activity, to_i64,
 };
 use super::tokens;
 use super::worker_log::{
@@ -64,9 +65,18 @@ use crate::base::Base;
 
 /// What a running worker is doing, shown as one line in Vietnamese.
 const ACTIVITY_WORKING: &str = "Đang làm việc";
-const ACTIVITY_WAITING_ANSWER: &str = "Chờ bạn trả lời";
+const ACTIVITY_WAITING_ANSWER: &str = "Chờ agent chính trả lời";
 const ACTIVITY_WAITING_HELPERS: &str = "Chờ worker phụ";
 const ACTIVITY_WAITING_APPROVAL: &str = "Chờ bạn duyệt";
+
+/// Vietnamese line for a worker that failed without a readable reason from a limit.
+fn failure_display(failure: &Option<limits::WorkerFailure>, wake_error: &Option<String>) -> String {
+    match (failure, wake_error) {
+        (Some(failure), _) => failure.display(),
+        (None, Some(_)) => "Dừng vì lỗi khi đánh thức worker".to_string(),
+        (None, None) => "Dừng vì worker kết thúc mà chưa báo kết quả".to_string(),
+    }
+}
 
 mod acp;
 use crate::scheduler::executor::discard_worktree_by_id;
@@ -1015,6 +1025,26 @@ pub(crate) fn complete_worker_dispatch(
 /// (hashed by `with_receipt`). The MCP `done` path uses the raw client
 /// `OrchDoneParams` so a revoked-token replay in the bridge can recompute the
 /// same payload hash without knowing the effective merged worktree result.
+pub(crate) fn complete_worker_dispatch_with_display(
+    store: &SchedulerStore,
+    request: &CompleteDispatchRequest,
+    worker_done: &SendMessage,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    display: Option<&str>,
+) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
+    let payload = lifecycle::completion_payload(request);
+    complete_worker_dispatch_with_payload_and_display(
+        store,
+        request,
+        &payload,
+        worker_done,
+        breaker_threshold,
+        now_ms,
+        display,
+    )
+}
+
 pub(crate) fn complete_worker_dispatch_with_payload(
     store: &SchedulerStore,
     request: &CompleteDispatchRequest,
@@ -1022,6 +1052,26 @@ pub(crate) fn complete_worker_dispatch_with_payload(
     worker_done: &SendMessage,
     breaker_threshold: u32,
     now_ms: SafeU64,
+) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
+    complete_worker_dispatch_with_payload_and_display(
+        store,
+        request,
+        payload,
+        worker_done,
+        breaker_threshold,
+        now_ms,
+        None,
+    )
+}
+
+fn complete_worker_dispatch_with_payload_and_display(
+    store: &SchedulerStore,
+    request: &CompleteDispatchRequest,
+    payload: &serde_json::Value,
+    worker_done: &SendMessage,
+    breaker_threshold: u32,
+    now_ms: SafeU64,
+    display: Option<&str>,
 ) -> Result<ReceiptOutcome<WorkerCompletion>, LifecycleError> {
     store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
@@ -1041,10 +1091,13 @@ pub(crate) fn complete_worker_dispatch_with_payload(
             |tx| {
                 let completion =
                     lifecycle::apply_complete_dispatch(tx, request, breaker_threshold, now_ms)?;
-                let (activity, text) = completion_lines(
-                    completion.dispatch.outcome.as_ref(),
-                    completion.dispatch.summary.as_deref(),
-                );
+                let (activity, text) = match display {
+                    Some(line) => (line.to_string(), line.to_string()),
+                    None => completion_lines(
+                        completion.dispatch.outcome.as_ref(),
+                        completion.dispatch.summary.as_deref(),
+                    ),
+                };
                 finish_worker_tx(
                     tx,
                     &completion.dispatch.id,
@@ -1143,6 +1196,7 @@ pub(crate) struct WorkerStopSettlement {
     pub(crate) summary: String,
     pub(crate) files_modified: Vec<String>,
     pub(crate) changeset_id: Option<ChangeSetId>,
+    pub(crate) cause: StopCause,
 }
 
 /// Confirms a stop: worker `stopping -> stopped`, dispatch `dispatched ->
@@ -1314,19 +1368,16 @@ fn settle_worker_stopped_tx(
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
-    let reassigned = settlement
-        .summary
-        .starts_with(super::control::REASSIGN_SUMMARY);
-    let (activity, text) = if reassigned {
-        (
+    let (activity, text) = match settlement.cause {
+        StopCause::Reassign => (
             "Đã giao lại cho worker khác".to_string(),
             settlement.summary.clone(),
-        )
-    } else {
-        (
-            "Đã dừng".to_string(),
-            format!("Đã dừng: {}", settlement.summary),
-        )
+        ),
+        StopCause::User | StopCause::Coordinator => {
+            let line = settlement.cause.stop_text().to_string();
+            (line.clone(), line)
+        }
+        StopCause::Other => ("Đã dừng".to_string(), "Đã dừng".to_string()),
     };
     finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(WorkerSettlement {
@@ -1580,8 +1631,8 @@ fn fail_worker_launch_tx(
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
     crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
-    let text = format!("Lỗi khởi động: {reason}");
-    let activity = format!("Lỗi khởi động: {}", truncate_chars(reason, 120));
+    let text = "Không khởi động được worker".to_string();
+    let activity = "Không khởi động được worker".to_string();
     finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
     Ok(Some(WorkerSettlement {
         dispatch,
@@ -1907,6 +1958,23 @@ pub(crate) async fn ask_binding(
     Ok(outcome)
 }
 
+/// Human line shown for an `orch_note`: the card-status prefix stays internal.
+fn note_activity(note: &str) -> String {
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        return "Đã xoá ghi chú".to_string();
+    }
+    let body = trimmed
+        .strip_prefix("[status:")
+        .and_then(|rest| rest.split_once(']'))
+        .map_or(trimmed, |(_, rest)| rest.trim());
+    if body.is_empty() {
+        "Đã cập nhật ghi chú".to_string()
+    } else {
+        body.to_string()
+    }
+}
+
 /// `note` core shared by the internal `orch_note` tool and the MCP bridge:
 /// passive task note (≤500 chars, empty clears), no mail and no wake-up.
 /// Wrapped in an `orch_note` receipt keyed by `request_id`.
@@ -1932,8 +2000,19 @@ pub(crate) async fn note_binding(
                 &payload,
                 now,
                 |tx| {
-                    mailbox::set_task_note_tx(tx, &binding.task.id, &params.note, now)
-                        .map_err(LifecycleError::from)
+                    let task = mailbox::set_task_note_tx(tx, &binding.task.id, &params.note, now)
+                        .map_err(LifecycleError::from)?;
+                    let activity = note_activity(&params.note);
+                    if set_worker_activity(tx, &binding.dispatch.id, &activity)? {
+                        append_worker_log_tx(
+                            tx,
+                            &binding.dispatch.id,
+                            &binding.run.id,
+                            &activity,
+                            now,
+                        )?;
+                    }
+                    Ok(task)
                 },
             );
             match outcome {
@@ -2445,11 +2524,12 @@ fn transition_child_stopping(
     dispatch_id: &OrchDispatchId,
     now: SafeU64,
     threshold: u32,
+    cause: StopCause,
 ) {
     let store = state.scheduler.store();
     let result = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, threshold, now);
+        let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, threshold, now, cause);
         if outcome.is_ok() {
             tx.commit()?;
         }
@@ -2482,6 +2562,7 @@ pub(crate) async fn stop_tree_and_wait(
     dispatch_id: &OrchDispatchId,
     now: SafeU64,
     threshold: u32,
+    cause: StopCause,
 ) -> Result<(), LifecycleError> {
     let children = state.orchestration_workers.children_of(dispatch_id);
     for child in children {
@@ -2498,9 +2579,9 @@ pub(crate) async fn stop_tree_and_wait(
             )
             && dispatch.worker.state != OrchWorkerState::Stopping
         {
-            transition_child_stopping(state, &child_id, now, threshold);
+            transition_child_stopping(state, &child_id, now, threshold, cause);
         }
-        Box::pin(stop_tree_and_wait(state, &child_id, now, threshold)).await?;
+        Box::pin(stop_tree_and_wait(state, &child_id, now, threshold, cause)).await?;
     }
     if let Some(executor) = state.orchestration_workers.lookup_dispatch(dispatch_id) {
         executor.set_phase(ExecutorPhase::Stopping);
@@ -2527,6 +2608,7 @@ pub(crate) async fn finish_stop(
     initial: OrchDispatch,
     now: SafeU64,
     threshold: u32,
+    cause: StopCause,
 ) -> Result<OrchDispatch, LifecycleError> {
     let store = state.scheduler.store();
     let current = store
@@ -2549,6 +2631,7 @@ pub(crate) async fn finish_stop(
                 summary: "stopped by coordinator".to_string(),
                 files_modified: Vec::new(),
                 changeset_id: None,
+                cause,
             };
             if let Ok(settled) = settle_worker_stopped(
                 store,
@@ -2569,7 +2652,7 @@ pub(crate) async fn finish_stop(
         return Ok(current);
     }
     if current.state == OrchDispatchState::Dispatched {
-        stop_tree_and_wait(state, &current.id, now, threshold).await?;
+        stop_tree_and_wait(state, &current.id, now, threshold, cause).await?;
         let updated = store
             .get_orch_dispatch(&current.id)
             .map_err(LifecycleError::from)?
@@ -2629,7 +2712,7 @@ pub(crate) async fn stop_dispatch_rpc(
                 &dispatch.run_id,
                 &payload,
                 now,
-                |tx| commands::stop_dispatch_tx(tx, dispatch_id, threshold, now),
+                |tx| commands::stop_dispatch_tx(tx, dispatch_id, threshold, now, StopCause::User),
             );
             match outcome {
                 Ok(receipt) => {
@@ -2643,7 +2726,7 @@ pub(crate) async fn stop_dispatch_rpc(
     let initial = outcome.result;
     let _ = lifecycle::detect_stuck(store, &initial.run_id, now);
     flush_orch_updates(state).await;
-    let result = finish_stop(state, initial, now, threshold).await;
+    let result = finish_stop(state, initial, now, threshold, StopCause::User).await;
     flush_orch_updates(state).await;
     result
 }
@@ -3088,10 +3171,20 @@ async fn finalize_stopped(
         }
         (merged.paths, merged.changeset_id)
     };
+    let cause = if keep_worktree {
+        StopCause::Reassign
+    } else {
+        state
+            .scheduler
+            .store()
+            .with_conn(|conn| fetch_worker_stop_cause(conn, &dispatch.id))
+            .unwrap_or_default()
+    };
     let settlement = WorkerStopSettlement {
         summary,
         files_modified,
         changeset_id,
+        cause,
     };
     if let Ok(settlement) = settle_worker_stopped(
         state.scheduler.store(),
@@ -3616,6 +3709,7 @@ async fn run_worker_inner(
     let worker_context = OrchestrationWorkerContext {
         run_id: dispatch.run_id.clone(),
         task_id: task.id.clone(),
+        task_title: task.title.clone(),
         dispatch_id: dispatch.id.clone(),
         parent_dispatch_id: executor.parent_dispatch_id.clone(),
         depth,
@@ -3797,7 +3891,7 @@ async fn run_worker_inner(
     let mut outcome: Result<windagent_agent::TurnOutcome, String> =
         Ok(windagent_agent::TurnOutcome::cancelled(turn.clone()));
     let mut wake_prompt_error: Option<String> = None;
-    let mut forced_failure: Option<String> = None;
+    let mut forced_failure: Option<limits::WorkerFailure> = None;
 
     #[derive(Clone)]
     enum WaitingKind {
@@ -3859,9 +3953,7 @@ async fn run_worker_inner(
                     }
                 }
                 SharedLockOutcome::TimedOut => {
-                    forced_failure = Some(format!(
-                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                    ));
+                    forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                     break 'worker;
                 }
             }
@@ -4090,9 +4182,7 @@ async fn run_worker_inner(
                 continue 'wait;
             }
             if tokio::time::Instant::now() >= deadline {
-                forced_failure = Some(format!(
-                    "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                ));
+                forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                 break 'worker;
             }
             let deadline_sleep = tokio::time::sleep_until(deadline);
@@ -4109,15 +4199,11 @@ async fn run_worker_inner(
                 () = executor.cancel.cancelled() => continue 'wait,
                 () = &mut pause_wait => continue 'wait,
                 () = &mut deadline_sleep => {
-                    forced_failure = Some(format!(
-                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                    ));
+                    forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                     break 'worker;
                 }
                 () = &mut debug_timeout => {
-                    forced_failure = Some(format!(
-                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                    ));
+                    forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                     break 'worker;
                 }
                 maybe = wake_rx.recv() => maybe,
@@ -4182,10 +4268,10 @@ async fn run_worker_inner(
     // here because the company review gate owns the merge.
     if company_meta.is_some() {
         let now = now_safe();
-        let cancel_reason = if forced_failure
-            .as_deref()
-            .is_some_and(|reason| reason.starts_with("timeout:"))
-        {
+        let cancel_reason = if matches!(
+            forced_failure.as_ref(),
+            Some(limits::WorkerFailure::Timeout(_))
+        ) {
             "worker timeout"
         } else {
             "worker finished"
@@ -4206,7 +4292,7 @@ async fn run_worker_inner(
             format!("turn completed: {}", exit_reason(&outcome, &actor))
         } else {
             match (&forced_failure, &wake_prompt_error) {
-                (Some(reason), _) => reason.clone(),
+                (Some(failure), _) => failure.summary(),
                 (None, Some(error)) => error.clone(),
                 (None, None) => format!("worker ended: {}", exit_reason(&outcome, &actor)),
             }
@@ -4235,7 +4321,19 @@ async fn run_worker_inner(
             None,
             &[],
         );
-        match complete_worker_dispatch(store, &request, &draft, threshold, now) {
+        let display = if succeeded {
+            None
+        } else {
+            Some(failure_display(&forced_failure, &wake_prompt_error))
+        };
+        match complete_worker_dispatch_with_display(
+            store,
+            &request,
+            &draft,
+            threshold,
+            now,
+            display.as_deref(),
+        ) {
             Ok(completion) => {
                 if !succeeded {
                     record_worker_error(store, &dispatch.id, &summary);
@@ -4278,10 +4376,10 @@ async fn run_worker_inner(
     // Exit without orch_done: merge the worktree (if any), fail the dispatch
     // and report a host worker_done in one receipted transaction.
     let now = now_safe();
-    let cancel_reason = if forced_failure
-        .as_deref()
-        .is_some_and(|reason| reason.starts_with("timeout:"))
-    {
+    let cancel_reason = if matches!(
+        forced_failure.as_ref(),
+        Some(limits::WorkerFailure::Timeout(_))
+    ) {
         "worker timeout"
     } else {
         "worker finished"
@@ -4308,7 +4406,7 @@ async fn run_worker_inner(
         (merged.paths, merged.changeset_id)
     };
     let mut summary = match (&forced_failure, &wake_prompt_error) {
-        (Some(reason), _) => reason.clone(),
+        (Some(failure), _) => failure.summary(),
         (None, Some(error)) => error.clone(),
         (None, None) => format!(
             "worker ended turn without orch_done: {}",
@@ -4338,7 +4436,15 @@ async fn run_worker_inner(
         changeset_id.as_ref(),
         &files_modified,
     );
-    match complete_worker_dispatch(store, &request, &draft, threshold, now) {
+    let display = failure_display(&forced_failure, &wake_prompt_error);
+    match complete_worker_dispatch_with_display(
+        store,
+        &request,
+        &draft,
+        threshold,
+        now,
+        Some(&display),
+    ) {
         Ok(outcome) => {
             record_worker_error(store, &dispatch.id, &summary);
             notify_completion_messages(state, &outcome.result);
@@ -4479,7 +4585,8 @@ mod tests {
         let outcome = store
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, 3, now);
+                let outcome =
+                    commands::stop_dispatch_tx(&tx, dispatch_id, 3, now, StopCause::Coordinator);
                 if outcome.is_ok() {
                     tx.commit()?;
                 }
@@ -4940,6 +5047,7 @@ mod tests {
             summary: "stopped by coordinator".to_string(),
             files_modified: Vec::new(),
             changeset_id: None,
+            cause: StopCause::Coordinator,
         };
         let settled = settle_worker_stopped(
             &store,
@@ -5087,6 +5195,7 @@ mod tests {
         let depth_two = OrchestrationWorkerContext {
             run_id: plan.run_id.clone(),
             task_id: plan.tasks[0].id.clone(),
+            task_title: "Task parent".to_string(),
             dispatch_id: OrchDispatchId::from("disp_parent"),
             parent_dispatch_id: None,
             depth: 2,

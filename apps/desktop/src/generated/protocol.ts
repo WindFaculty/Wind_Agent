@@ -796,6 +796,11 @@ export type SessionUpdate =
       type: "turn_started";
     }
   | {
+      /**
+       * Readable title when the host started the turn itself; API v4
+       * shows such a prompt as an activity rather than a user message.
+       */
+      activity_title?: string;
       content: ContentBlock[];
       item_id: string;
       system?: boolean;

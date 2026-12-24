@@ -269,6 +269,25 @@ fn background_id(entry: &v3::ApprovalEntry) -> String {
     )
 }
 
+/// First sentence of a policy reason, for the short approval summary.
+fn short_sentence(reason: &str) -> String {
+    let trimmed = reason.trim();
+    match trimmed.find(". ") {
+        Some(at) => trimmed[..=at].to_string(),
+        None => trimmed.to_string(),
+    }
+}
+
+/// Command lines of a shell approval: the executor appends one detail of the
+/// shape `Git Bash (job_only) · cwd = .\n<command>`; the header is internal.
+fn shell_command(details: &str) -> Option<String> {
+    const MARKER: &str = "Git Bash (job_only) · cwd = ";
+    let lines: Vec<&str> = details.lines().collect();
+    let at = lines.iter().rposition(|line| line.starts_with(MARKER))?;
+    let command = lines[at + 1..].join("\n").trim().to_string();
+    (!command.is_empty()).then_some(command)
+}
+
 fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
     let category = if entry.review_of.is_some() {
         ApprovalCategory::Merge
@@ -276,11 +295,30 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
         self::category(entry.category)
     };
     let details = Some(entry.details).filter(|details| !details.trim().is_empty());
+    let shell = details.as_deref().and_then(shell_command);
+    let short = short_sentence(&entry.reason);
     let (summary, command) = match (category, details) {
-        (ApprovalCategory::Command, command) => (entry.reason, command),
+        (ApprovalCategory::Command | ApprovalCategory::GitRemoteOrReset, details) => {
+            (short, shell.or(details))
+        }
+        (_, _) if shell.is_some() => (short, shell),
         (_, Some(details)) => (format!("{}\n{details}", entry.reason), None),
         (_, None) => (entry.reason, None),
     };
+    let worker = entry.dispatch_id.as_ref().map(|dispatch_id| {
+        let store = bridge.state.scheduler.store();
+        let run = store
+            .get_orch_run(&v3::OrchRunId::from(entry.run_id.as_str()))
+            .ok()
+            .flatten();
+        let label = store
+            .get_orch_dispatch(dispatch_id)
+            .ok()
+            .flatten()
+            .and_then(|dispatch| store.get_orch_task(&dispatch.task_id).ok().flatten())
+            .map(|task| task.title);
+        (run.map(|run| run.coordinator_session_id), label)
+    });
     let actor = entry
         .session_id
         .as_ref()
@@ -293,6 +331,15 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
     if let Some(dispatch_id) = &entry.dispatch_id {
         source.orchestration_run_id = Some(entry.run_id.as_str().into());
         source.worker_id = Some(dispatch_id.as_str().into());
+        if let Some((coordinator, label)) = worker {
+            source.label = label;
+            if let Some(coordinator) = coordinator {
+                if let Some(actor) = bridge.state.session(&coordinator) {
+                    source.workspace_id = Some(actor.workspace_id.as_str().into());
+                }
+                source.session_id = Some(coordinator.0.into());
+            }
+        }
     } else {
         source.run_id = Some(entry.run_id.as_str().into());
     }

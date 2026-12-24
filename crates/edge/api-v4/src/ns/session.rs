@@ -448,6 +448,8 @@ pub enum ActivityKind {
     Hook,
     Skill,
     Memory,
+    /// Host-written turns such as an orchestration wake mail batch.
+    Orchestration,
 }
 
 #[dto]

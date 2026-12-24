@@ -1016,7 +1016,7 @@ fn gateway_with_user_models(
     )
     .expect("write catalog");
     let gateway = crate::Gateway::new(
-        GatewayConfig::new(&path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(&path, Profile::Dev),
         Arc::new(crate::MemoryCredentials::new()),
         Arc::new(crate::NoopUsageSink),
     )
@@ -1078,12 +1078,12 @@ async fn an_openrouter_decision_model_is_not_off_for_not_chatting() {
         ]),
     );
     gateway.configure_model_selection(&[], &[]);
-    let free = windagent_protocol::v3::DecisionBackendRef {
-        backend: windagent_protocol::v3::DecisionBackend::Openrouter,
+    let free = DecisionBackendRef {
+        backend: DecisionBackend::Openrouter,
         model: "llama-guard:free".to_string(),
     };
-    let paid = windagent_protocol::v3::DecisionBackendRef {
-        backend: windagent_protocol::v3::DecisionBackend::Openrouter,
+    let paid = DecisionBackendRef {
+        backend: DecisionBackend::Openrouter,
         model: "paid-judge".to_string(),
     };
     assert!(
@@ -1094,9 +1094,9 @@ async fn an_openrouter_decision_model_is_not_off_for_not_chatting() {
         gateway.inner.decision_disabled(&paid),
         "a paid decision model is off until opted in"
     );
-    let paid_ref = windagent_protocol::v3::ModelRef {
-        provider_id: windagent_protocol::v3::ProviderId::from("openrouter"),
-        model_id: windagent_protocol::v3::ModelId::from("paid-judge"),
+    let paid_ref = ModelRef {
+        provider_id: ProviderId::from("openrouter"),
+        model_id: ModelId::from("paid-judge"),
     };
     gateway.configure_model_selection(&[], std::slice::from_ref(&paid_ref));
     assert!(!gateway.inner.decision_disabled(&paid));

@@ -444,7 +444,7 @@ export const orchestrationHandlers = {
   "orchestration.worker.stop": ({ worker_id }, { host }) => {
     const { record, worker } = host.orchestration.worker(worker_id);
     requireState(worker, OPEN);
-    host.orchestration.end(record, worker, "stopped", "Đã dừng theo yêu cầu của bạn");
+    host.orchestration.end(record, worker, "stopped", "Bạn đã dừng");
     host.orchestration.commit(record);
     return worker;
   },

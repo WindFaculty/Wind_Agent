@@ -237,6 +237,22 @@ fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
     }
 }
 
+/// `true` when the provider has what it needs to be called: a key-less
+/// provider always does, one that requires a key only when it is saved.
+fn has_credential(auth: v3::AuthKind, saved: bool) -> bool {
+    auth == v3::AuthKind::None || saved
+}
+
+/// Whether a provider view counts as healthy: a key-requiring provider
+/// without its key is not healthy, even while its state is unknown.
+pub(super) fn provider_is_healthy(provider: &Provider) -> bool {
+    (provider.auth == AuthKind::None || provider.credential_saved)
+        && !matches!(
+            provider.health.state,
+            HealthState::Open | HealthState::Degraded
+        )
+}
+
 /// Providers from the gateway's current list, with latency and quota from the
 /// latest probe and the model rate limits.
 pub(super) fn provider_views(state: &Models, models: &[Model]) -> Vec<Provider> {
@@ -283,7 +299,7 @@ fn provider_view(
 ) -> Provider {
     let v3_id = v3::ProviderId::from(base.id.as_str());
     let enabled = state.gateway.provider_enabled(&v3_id);
-    let credential_saved = base.auth == v3::AuthKind::None || state.credentials.exists(&v3_id);
+    let credential_saved = has_credential(base.auth, state.credentials.exists(&v3_id));
     let probe = state.provider_probe(&v3_id);
     let health = provider_health(diagnostics, &base.id, probe.as_ref());
     let quota = provider_quota(models, &base.id);

@@ -3,6 +3,7 @@ import type { Clock } from "./clock";
 import type { EventBus } from "./events";
 import { dayStart, tokensBetween } from "./ns/usage";
 import { machinesOf } from "./ns/vm";
+import { providerIsHealthy, providersOf } from "./ns/model";
 import type { Store } from "./state";
 
 const INTERVAL_MS = 1000;
@@ -12,9 +13,9 @@ const USD_PER_TOKEN = 0.000003;
 /** Everything here follows from what the store holds. */
 export function overviewOf(store: Store): Overview {
   const running = [...store.sessions.values()]
-    .filter(({ session }) => session.active_turn_id)
+    .filter(({ session }) => session.active_turn_id && !session.parent_session_id)
     .map(({ session }) => session.session_id);
-  const enabled = [...store.providers.values()].filter((provider) => provider.enabled);
+  const enabled = providersOf(store).filter((provider) => provider.enabled);
   const today = dayStart(store.now());
   const tokensToday = tokensBetween(store.usageCalls, today, today + 86_400_000);
   return {
@@ -60,7 +61,7 @@ export function overviewOf(store: Store): Overview {
         }),
     ],
     providers_enabled: enabled.length,
-    providers_healthy: enabled.filter((provider) => provider.healthy).length,
+    providers_healthy: enabled.filter(providerIsHealthy).length,
     tokens_today: tokensToday,
     cost_today_usd: (tokensToday * USD_PER_TOKEN).toFixed(2),
   };

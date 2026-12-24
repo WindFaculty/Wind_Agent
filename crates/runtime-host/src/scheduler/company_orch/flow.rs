@@ -1735,8 +1735,14 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
         let initial: Result<OrchDispatch, String> = store
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
-                let result = commands::stop_dispatch_tx(&tx, &dispatch_id, threshold, now)
-                    .map_err(|error| error.to_string());
+                let result = commands::stop_dispatch_tx(
+                    &tx,
+                    &dispatch_id,
+                    threshold,
+                    now,
+                    crate::orchestration::store::StopCause::Other,
+                )
+                .map_err(|error| error.to_string());
                 match result {
                     Ok(dispatch) => {
                         tx.commit()?;
@@ -1756,7 +1762,14 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
                 continue;
             }
         };
-        let _ = workers::finish_stop(state, initial, now, threshold).await;
+        let _ = workers::finish_stop(
+            state,
+            initial,
+            now,
+            threshold,
+            crate::orchestration::store::StopCause::Other,
+        )
+        .await;
         sync_meta_after_settlement(state, &dispatch_id);
         stopped = stopped.saturating_add(1);
     }

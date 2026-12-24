@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS orch_tasks (
     state TEXT NOT NULL CHECK (state IN ('pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked')),
     result TEXT,
     note TEXT,
+    plan_order INTEGER NOT NULL DEFAULT 0,
     attempt INTEGER NOT NULL DEFAULT 0,
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
@@ -283,12 +284,69 @@ fn ensure_orch_worker_columns(conn: &Connection) -> StoreResult<()> {
         ("started_ms", "started_ms INTEGER"),
         ("finished_ms", "finished_ms INTEGER"),
         ("activity", "activity TEXT"),
+        ("stop_cause", "stop_cause TEXT"),
     ] {
         if !existing.iter().any(|column| column == name) {
             conn.execute(&format!("ALTER TABLE orch_workers ADD COLUMN {ddl}"), [])?;
         }
     }
     Ok(())
+}
+
+/// Why a worker was stopped, kept structured so display text never depends on
+/// parsing an English summary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum StopCause {
+    User,
+    Coordinator,
+    Reassign,
+    #[default]
+    Other,
+}
+
+impl StopCause {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Coordinator => "coordinator",
+            Self::Reassign => "reassign",
+            Self::Other => "other",
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Self {
+        match raw {
+            "user" => Self::User,
+            "coordinator" => Self::Coordinator,
+            "reassign" => Self::Reassign,
+            _ => Self::Other,
+        }
+    }
+
+    /// Short line shown as the worker's activity and log line.
+    pub(crate) fn stop_text(self) -> &'static str {
+        match self {
+            Self::User => "Bạn đã dừng",
+            Self::Coordinator => "Agent chính đã dừng",
+            Self::Reassign => "Đã giao lại cho worker khác",
+            Self::Other => "Đã dừng",
+        }
+    }
+}
+
+pub(crate) fn fetch_worker_stop_cause(
+    conn: &Connection,
+    dispatch_id: &OrchDispatchId,
+) -> StoreResult<StopCause> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT stop_cause FROM orch_workers WHERE dispatch_id=?1",
+            params![dispatch_id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(raw.as_deref().map(StopCause::parse).unwrap_or_default())
 }
 
 /// Durable facts of a worker row that the v3 `OrchWorker` DTO does not carry.
@@ -559,6 +617,7 @@ fn ensure_orch_approvals_v2(conn: &Connection) -> StoreResult<()> {
 const ORCH_TASK_EXTRA_COLUMNS: &[(&str, &str)] = &[
     ("note", "note TEXT"),
     ("kind", "kind TEXT NOT NULL DEFAULT 'work'"),
+    ("plan_order", "plan_order INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
@@ -567,10 +626,14 @@ fn ensure_orch_columns(conn: &Connection) -> StoreResult<()> {
         .query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
+    let had_plan_order = existing.iter().any(|column| column == "plan_order");
     for (name, ddl) in ORCH_TASK_EXTRA_COLUMNS {
         if !existing.iter().any(|column| column == name) {
             conn.execute(&format!("ALTER TABLE orch_tasks ADD COLUMN {ddl}"), [])?;
         }
+    }
+    if !had_plan_order {
+        conn.execute("UPDATE orch_tasks SET plan_order = rowid", [])?;
     }
     let has_kind = conn
         .prepare("SELECT 1 FROM pragma_table_info('orch_workers') WHERE name='kind'")?
@@ -844,10 +907,15 @@ pub(crate) fn fetch_orch_run(conn: &Connection, id: &OrchRunId) -> StoreResult<O
 }
 
 pub(crate) fn insert_orch_task_row(conn: &Connection, task: &OrchTask) -> StoreResult<()> {
+    let plan_order: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(plan_order), 0) + 1 FROM orch_tasks WHERE run_id=?1",
+        params![task.run_id.as_str()],
+        |row| row.get(0),
+    )?;
     conn.execute(
         "INSERT INTO orch_tasks (id, run_id, parent_id, kind, title, spec, deps_json, \
-         state, result, note, attempt, created_ms, updated_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         state, result, note, plan_order, attempt, created_ms, updated_ms) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             task.id.as_str(),
             task.run_id.as_str(),
@@ -859,6 +927,7 @@ pub(crate) fn insert_orch_task_row(conn: &Connection, task: &OrchTask) -> StoreR
             bare(&task.state),
             task.result.as_deref(),
             task.note.as_deref(),
+            plan_order,
             to_i64(task.attempt),
             to_i64(task.created_ms),
             to_i64(task.updated_ms),
@@ -884,7 +953,7 @@ pub(crate) fn fetch_orch_tasks(
     let state_text = state.map(|value| bare(&value));
     let mut stmt = conn.prepare(&format!(
         "SELECT {TASK_COLUMNS} FROM orch_tasks \
-         WHERE run_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY created_ms, id"
+         WHERE run_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY plan_order, rowid"
     ))?;
     let rows = stmt.query_map(params![run_id.as_str(), state_text], task_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -2481,7 +2550,13 @@ mod tests {
                 Ok(rows)
             })
             .unwrap();
-        for column in ["paused_ms", "started_ms", "finished_ms", "activity"] {
+        for column in [
+            "paused_ms",
+            "started_ms",
+            "finished_ms",
+            "activity",
+            "stop_cause",
+        ] {
             assert!(
                 columns.iter().any(|name| name == column),
                 "missing column {column}"
@@ -2681,6 +2756,49 @@ mod tests {
             store.insert_orch_gate(&gate).unwrap();
             assert_eq!(store.get_orch_gate(&gate.id).unwrap().unwrap().state, state);
         }
+    }
+
+    #[test]
+    fn pre_plan_order_tasks_gain_schema_order_from_insertion_order() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("scheduler.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE orch_runs (
+                    id TEXT PRIMARY KEY, objective TEXT NOT NULL,
+                    coordinator_session_id TEXT NOT NULL, created_ms INTEGER NOT NULL,
+                    updated_ms INTEGER NOT NULL
+                );
+                INSERT INTO orch_runs VALUES ('run_old', 'old', 'sess', 1, 1);
+                CREATE TABLE orch_tasks (
+                    id TEXT PRIMARY KEY, run_id TEXT NOT NULL, parent_id TEXT,
+                    title TEXT NOT NULL, spec TEXT NOT NULL,
+                    deps_json TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL,
+                    result TEXT, note TEXT, attempt INTEGER NOT NULL DEFAULT 0,
+                    created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+                );
+                INSERT INTO orch_tasks (id, run_id, title, spec, state, created_ms, updated_ms)
+                VALUES ('task_z', 'run_old', 'Z', 'z', 'ready', 5, 5),
+                       ('task_a', 'run_old', 'A', 'a', 'ready', 5, 5);",
+            )
+            .unwrap();
+        }
+        let store = SchedulerStore::open(&path).unwrap();
+        let ids = |store: &SchedulerStore| -> Vec<String> {
+            store
+                .list_orch_tasks(&OrchRunId::from("run_old"), None)
+                .unwrap()
+                .into_iter()
+                .map(|task| task.id.as_str().to_string())
+                .collect()
+        };
+        assert_eq!(ids(&store), vec!["task_z", "task_a"]);
+        let mut later = sample_task();
+        later.id = OrchTaskId::from("task_m");
+        later.run_id = OrchRunId::from("run_old");
+        store.insert_orch_task(&later).unwrap();
+        assert_eq!(ids(&store), vec!["task_z", "task_a", "task_m"]);
     }
 
     #[test]

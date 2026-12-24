@@ -69,6 +69,14 @@ pub enum SessionUpdate {
             deserialize_with = "optional::deserialize"
         )]
         system: Option<bool>,
+        /// Readable title when the host started the turn itself; API v4
+        /// shows such a prompt as an activity rather than a user message.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "optional::deserialize"
+        )]
+        activity_title: Option<String>,
     },
     AgentMessageChunk {
         item_id: ItemId,

@@ -148,7 +148,8 @@ async fn snapshot(bridge: &Bridge) -> Result<Overview> {
     })
 }
 
-/// Sessions with a turn that is queued or running right now.
+/// Original conversations with a turn that is queued or running right now;
+/// worker, sub-agent and background sessions are left out.
 fn running_sessions(state: &HostState) -> Vec<SessionId> {
     let sessions = state
         .sessions
@@ -158,11 +159,15 @@ fn running_sessions(state: &HostState) -> Vec<SessionId> {
     let mut running: Vec<SessionId> = sessions
         .into_iter()
         .filter(|actor| {
-            actor.session.turns().is_ok_and(|turns| {
-                turns.iter().any(|turn| {
-                    matches!(turn.state, v3::TurnState::Queued | v3::TurnState::Running)
+            let original = actor.session.parent_session_id().ok().flatten().is_none()
+                && !actor.session.is_background()
+                && actor.session.kind().ok() == Some(windagent_store::SessionKind::Main);
+            original
+                && actor.session.turns().is_ok_and(|turns| {
+                    turns.iter().any(|turn| {
+                        matches!(turn.state, v3::TurnState::Queued | v3::TurnState::Running)
+                    })
                 })
-            })
         })
         .map(|actor| SessionId::from(actor.session.id().as_str()))
         .collect();
