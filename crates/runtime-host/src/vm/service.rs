@@ -49,17 +49,17 @@ use windagent_vm::{
 };
 
 use crate::base::Base;
-use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::sessions::SessionActor;
-use crate::state::HostState;
+use crate::vm::Machines;
 #[cfg(test)]
-use crate::vm_autoscale::AUTOSCALE_COOLDOWN;
-use crate::vm_autoscale::{
+use crate::vm::autoscale::AUTOSCALE_COOLDOWN;
+use crate::vm::autoscale::{
     AUTOSCALE_SAMPLE_INTERVAL, AgentVmAutoscaleOps, AgentVmAutoscaleSnapshot, AutoscaleState,
     MemoryAutoscaleState, agent_vm_autoscale_loop, autoscale_step, memory_autoscale_step,
 };
-use crate::vm_display::DisplayHub;
-use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
+use crate::vm::display::DisplayHub;
+use crate::vm::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
+use crate::vm::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
 /// Địa chỉ gateway nhìn từ guest (lưới 10.0.0.2/24, gateway là .1; cổng được
 /// mở duy nhất qua host-loopback outbound + `--gw-except-ports`, P8 T3).
@@ -990,7 +990,7 @@ struct TerminalSlot {
 
 /// Chờ terminal hết hạn/đóng: đọc event của guestd vào bộ đệm vòng.
 async fn terminal_reader(
-    mut handle: crate::guestd::ExecHandle,
+    mut handle: crate::vm::guestd::ExecHandle,
     buffer: Arc<StdMutex<TerminalBuffer>>,
 ) {
     while let Some(event) = handle.next_event().await {
@@ -1228,7 +1228,7 @@ pub struct VmService {
     scan_seq: AtomicU64,
     /// Máy ảo dùng chung nhiều agent (G7, ADR-G7-004): độc lập với VM theo
     /// phiên của G6 nhưng dùng chung một `root` dữ liệu.
-    agent_vm: Arc<crate::agent_vm::AgentVmService>,
+    agent_vm: Arc<crate::vm::agent::AgentVmService>,
     /// Tiêm hàm probe WHP chỉ dùng cho kiểm thử (không dùng trong bản phát hành).
     #[cfg(test)]
     probe_override: StdMutex<Option<ProbeOverride>>,
@@ -1544,7 +1544,7 @@ impl VmService {
         } else {
             GuiTemplateState::Missing
         };
-        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::new(root.clone()));
+        let agent_vm = Arc::new(crate::vm::agent::AgentVmService::new(root.clone()));
         Self {
             manager: Arc::new(VmManager::new(root)),
             agent_vm,
@@ -1747,7 +1747,7 @@ impl VmService {
             Some(runtime_root) => VmRoot::with_runtime_root(data_root, runtime_root),
             None => VmRoot::new(data_root),
         };
-        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::from_settings(
+        let agent_vm = Arc::new(crate::vm::agent::AgentVmService::from_settings(
             &root,
             settings.agent_vm.as_ref(),
         ));
@@ -1763,7 +1763,7 @@ impl VmService {
 
     /// Dịch vụ máy ảo dùng chung nhiều agent (G7, ADR-G7-004).
     #[must_use]
-    pub fn agent_vm(&self) -> &Arc<crate::agent_vm::AgentVmService> {
+    pub fn agent_vm(&self) -> &Arc<crate::vm::agent::AgentVmService> {
         &self.agent_vm
     }
 
@@ -1803,7 +1803,7 @@ impl VmService {
             GuiSessionState::Off
         };
         let (guestd, guestd_limitation) = self.guestd_feature_state(session_id, &spec);
-        let inputs = crate::vm_features::FeatureInputs {
+        let inputs = crate::vm::features::FeatureInputs {
             state: status.state,
             root: status.root,
             processors: spec.processors,
@@ -1817,7 +1817,7 @@ impl VmService {
             guestd_limitation,
             network: status.preset,
         };
-        crate::vm_features::vm_features(&inputs)
+        crate::vm::features::vm_features(&inputs)
     }
 
     /// Trạng thái phiên GUI hiện tại của phiên (`Off` nếu chưa khởi động).
@@ -2806,7 +2806,7 @@ impl VmService {
             let ops = ServiceGuiOps {
                 service: Arc::clone(&service),
             };
-            let state = crate::vm_gui::run_gui_session(
+            let state = crate::vm::gui::run_gui_session(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,
@@ -2934,7 +2934,7 @@ impl VmService {
     /// boot VM diễn ra lười ở lần exec đầu tiên.
     pub async fn attach_session(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &Arc<Machines>,
         actor: &Arc<SessionActor>,
         session_vm: Option<&VmSettings>,
         model_ref: &ModelRef,
@@ -3106,7 +3106,7 @@ impl VmService {
     /// ghi máy ảo thì gắn lại backend (máy ảo đang sống không bị boot lại).
     pub async fn attach_loaded_session(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &Arc<Machines>,
         actor: &Arc<SessionActor>,
     ) {
         let sid = actor.session.id().as_str().to_string();
@@ -5132,7 +5132,7 @@ impl VmService {
         self: &Arc<Self>,
         session_id: &str,
         limit_mib: u64,
-        host: std::sync::Weak<HostState>,
+        host: std::sync::Weak<Machines>,
     ) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
@@ -5832,9 +5832,9 @@ impl VmService {
                 eprintln!("windagent-runtime-host: đọc diff guest dùng chung lỗi: {error}");
                 ErrorCode::Internal
             })? {
-            crate::agent_vm::SessionFileContent::Missing => DiffSide::Missing,
-            crate::agent_vm::SessionFileContent::TooLarge => DiffSide::TooLarge,
-            crate::agent_vm::SessionFileContent::Data(bytes) => {
+            crate::vm::agent::SessionFileContent::Missing => DiffSide::Missing,
+            crate::vm::agent::SessionFileContent::TooLarge => DiffSide::TooLarge,
+            crate::vm::agent::SessionFileContent::Data(bytes) => {
                 if bytes.contains(&0) {
                     DiffSide::Binary
                 } else {
@@ -6896,7 +6896,7 @@ fn safe_relative_path(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guestd::tests::{WAIT, handshake_ok};
+    use crate::vm::guestd::tests::{WAIT, handshake_ok};
     use windagent_guestd_proto::{Event, ExitInfo, Frame, Op, Reply};
 
     #[tokio::test]
@@ -9282,7 +9282,7 @@ mod tests {
             };
             let (state, _) = service.guestd_feature_state("s1", &spec);
             assert_eq!(state, None);
-            let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+            let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
                 state: VmState::Running,
                 root: true,
                 processors: 2,
@@ -9312,7 +9312,7 @@ mod tests {
             missing_binary.contains("Không tìm thấy binary"),
             "{missing_binary}"
         );
-        let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+        let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
             state: VmState::Running,
             root: true,
             processors: 2,
@@ -10676,7 +10676,7 @@ mod tests {
         service.display().open("s1").await.expect("open");
         service
             .display()
-            .set_lease("s1", crate::vm_display::DisplayLeaseHolder::Human)
+            .set_lease("s1", crate::vm::display::DisplayLeaseHolder::Human)
             .await
             .expect("lease human");
         assert!(service.display().is_open("s1"));
@@ -10684,7 +10684,7 @@ mod tests {
         assert!(!service.display().is_open("s1"));
         assert_eq!(
             service.display().lease("s1"),
-            crate::vm_display::DisplayLeaseHolder::Agent
+            crate::vm::display::DisplayLeaseHolder::Agent
         );
     }
 

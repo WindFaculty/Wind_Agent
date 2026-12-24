@@ -14,12 +14,12 @@ use windagent_protocol::v3::{
 use windagent_vm::AgentVmSpec;
 
 use super::{HostContext, parse, safe, to_value};
-use crate::agent_vm::{
+use crate::rpc::Router;
+use crate::vm::agent::{
     AGENT_VM_CLEANUP_DEFAULT_SECS, AgentTemplateInfo, AgentTemplateState, AgentVmService,
     AgentVmStatus,
 };
-use crate::rpc::Router;
-use crate::vm::protocol_state;
+use crate::vm::service::protocol_state;
 
 pub(crate) fn register(router: &mut Router) {
     router.register_detailed(AGENT_VM_STATUS, "vm", |ctx, params| {
@@ -256,17 +256,17 @@ mod tests {
                 size_bytes: None,
                 message: None,
             },
-            disk: Some(crate::agent_vm::AgentVmDiskUsage {
+            disk: Some(crate::vm::agent::AgentVmDiskUsage {
                 total_bytes: 1000,
                 free_bytes: 800,
-                sessions: vec![crate::agent_vm::AgentVmSessionUsage {
+                sessions: vec![crate::vm::agent::AgentVmSessionUsage {
                     session_id: "s1".to_string(),
                     used_bytes: 200,
                 }],
             }),
             mem_total_mib: Some(4096),
             mem_available_mib: Some(2048),
-            sessions: vec![crate::agent_vm::AgentVmSessionUsage {
+            sessions: vec![crate::vm::agent::AgentVmSessionUsage {
                 session_id: "s1".to_string(),
                 used_bytes: 200,
             }],

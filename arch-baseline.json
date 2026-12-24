@@ -64,14 +64,9 @@
     "workflow -> verification"
   ],
   "windagent-runtime-host": [
-    "agent_vm -> scheduler",
-    "agent_vm -> state",
-    "agent_vm -> vm",
-    "agent_vm -> vm_session",
     "assistant -> state",
     "company_policy -> orchestration",
     "company_policy -> scheduler",
-    "maintenance -> state",
     "orchestration -> assistant",
     "orchestration -> company_policy",
     "orchestration -> scheduler",
@@ -80,17 +75,9 @@
     "scheduler -> orchestration",
     "scheduler -> state",
     "state -> assistant",
-    "state -> maintenance",
     "state -> orchestration",
     "state -> scheduler",
-    "state -> vm",
-    "state -> vm_session",
     "state -> worktree_cleanup",
-    "vm -> agent_vm",
-    "vm -> state",
-    "vm_session -> agent_vm",
-    "vm_session -> state",
-    "vm_session -> vm",
     "worktree_cleanup -> scheduler",
     "worktree_cleanup -> state"
   ]

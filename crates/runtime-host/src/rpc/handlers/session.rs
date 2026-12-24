@@ -167,7 +167,7 @@ async fn create_session_for_request(
             windagent_vm::runtime::ProbeResult::Unavailable(reason) => Some(reason),
             windagent_vm::runtime::ProbeResult::Available => {
                 let use_shared =
-                    crate::vm_session::VmSessionManager::shared_sessions_enabled(&settings);
+                    crate::vm::session::VmSessionManager::shared_sessions_enabled(&settings);
                 if use_shared {
                     state
                         .vm_sessions
@@ -266,7 +266,7 @@ async fn list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             .map(|turn| parse_turn_state(&turn.state))
             .unwrap_or(None);
         let is_shared_vm =
-            crate::vm_session::has_proxy_metadata(std::path::Path::new(&row.log_path));
+            crate::vm::session::has_proxy_metadata(std::path::Path::new(&row.log_path));
         sessions.push(SessionSummary {
             session_id: row.id,
             workspace_id: row.workspace_id,
@@ -307,7 +307,7 @@ async fn load(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .session
         .snapshot_page(after, before, limit)
         .map_err(|error| error.code())?;
-    let is_shared_vm = crate::vm_session::has_proxy_metadata(actor.session.log_path());
+    let is_shared_vm = crate::vm::session::has_proxy_metadata(actor.session.log_path());
     to_value(SessionLoadResult {
         items: page.items,
         next_after_seq: page.next_after_seq.map(safe),
@@ -334,7 +334,7 @@ async fn prompt(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 .set_model(state, &params.session_id, model)
                 .await?;
         }
-        let (prompt_text, attachments) = crate::vm_session::split_prompt_content(params.content);
+        let (prompt_text, attachments) = crate::vm::session::split_prompt_content(params.content);
         let turn_id = proxy
             .turn_start(prompt_text, attachments)
             .await
@@ -392,7 +392,7 @@ async fn steer(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         if let Some(accepted) = actor.remembered_steer(client_request_id.as_str()) {
             return to_value(SessionSteerResult { accepted });
         }
-        let (text, _) = crate::vm_session::split_prompt_content(content);
+        let (text, _) = crate::vm::session::split_prompt_content(content);
         let accepted = proxy.turn_steer(&turn_id, text).await.map_err(|error| {
             eprintln!(
                 "windagent-runtime-host: turn/steer trên máy ảo dùng chung {} lỗi: {error}",
@@ -520,7 +520,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let session_id = actor.session.id().clone();
     state.unregister_session(&session_id);
     if state.vm_sessions.is_loaded(&session_id).await
-        || crate::vm_session::has_proxy_metadata(actor.session.log_path())
+        || crate::vm::session::has_proxy_metadata(actor.session.log_path())
     {
         // G7 P5: shutdown{graceful} -> detach_session (giữ thư mục để cleanup_finished
         // dọn sau theo Q-G7-18) -> thu hồi lease.
@@ -948,7 +948,7 @@ mod tests {
     use crate::memory::HostPaths;
     use crate::sessions::WorkspaceActor;
     use crate::state::HostState;
-    use crate::vm_session::{
+    use crate::vm::session::{
         GuestConnection, GuestRuntimeTransport, GuestStreamWriter, TransportEvent,
     };
 

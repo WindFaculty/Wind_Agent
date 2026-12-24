@@ -14,7 +14,7 @@ use std::{
 };
 use windagent_protocol::v3::TurnId;
 
-use crate::sessions::Sessions;
+use crate::vm::Machines;
 use crate::{base::notify::Notifier, memory_service::MemoryExtractor, sessions::SessionActor};
 
 /// Current recovery progress reported by `host/status`.
@@ -37,7 +37,7 @@ impl Default for RecoveryView {
 
 /// The host side of one v3 connection.
 pub struct HostState {
-    pub(crate) layer: Arc<Sessions>,
+    pub(crate) layer: Arc<Machines>,
     /// Serializes attempt finalization with manager rollback and cancellation.
     pub(crate) run_mutation_lock: tokio::sync::Mutex<()>,
     pub scheduler: Arc<crate::scheduler::Scheduler>,
@@ -74,24 +74,18 @@ pub struct HostState {
     pub(crate) journals_ready: tokio::sync::watch::Sender<bool>,
     pub(crate) recovery: RwLock<RecoveryView>,
     pub(crate) recovery_started: AtomicBool,
-    /// Nhật ký hoạt động của máy chủ và các máy ảo trong hồ sơ này.
-    pub vm_activities: Arc<windagent_vm_activity::ActivityStore>,
-    /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
-    pub vm: Arc<crate::vm::VmService>,
-    /// Proxy phía host cho các phiên chạy trong máy ảo dùng chung (G7 P5).
-    pub vm_sessions: Arc<crate::vm_session::VmSessionManager>,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<crate::assistant::AssistantService>,
     /// Quyền đọc/thao tác ứng dụng Windows cho worker orchestration (FW6).
     pub worker_desktop: Arc<crate::assistant::worker_desktop::WorkerDesktop>,
 }
 
-// The target is the `Arc`, so a function that keeps the layer (`&Arc<Sessions>`)
+// The target is the `Arc`, so a function that keeps the layer (`&Arc<Machines>`)
 // also takes a `&Arc<HostState>` as is.
 impl Deref for HostState {
-    type Target = Arc<Sessions>;
+    type Target = Arc<Machines>;
 
-    fn deref(&self) -> &Arc<Sessions> {
+    fn deref(&self) -> &Arc<Machines> {
         &self.layer
     }
 }

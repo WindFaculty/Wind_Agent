@@ -648,7 +648,7 @@ mod tests {
     };
     use windagent_store::ProfileRoot;
 
-    use crate::scheduler::SystemClock;
+    use crate::base::clock::SystemClock;
 
     fn department(id: &str, parent: Option<&str>) -> Department {
         Department {

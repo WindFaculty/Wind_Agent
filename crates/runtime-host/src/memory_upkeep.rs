@@ -22,17 +22,17 @@ use windagent_protocol::v3::{
 };
 
 use crate::maintenance::{
-    clip_chars, extract_json_array, last_run_ms, now_ms_i64, record_run, resolve_maintenance_model,
-    run_tool_free_prompt, safe_ts, slot_due, take_due_slot,
+    MaintenanceService, clip_chars, extract_json_array, last_run_ms, now_ms_i64, record_run,
+    resolve_maintenance_model, run_tool_free_prompt, safe_ts, slot_due, take_due_slot,
 };
-use crate::state::HostState;
+use crate::vm::Machines;
 
 pub const UPKEEP_KIND: &str = "memory_upkeep";
 const MAX_REPORTS: usize = 50;
 const MAX_PROMPT_MEMORY_BYTES: usize = 12 * 1024;
 
 /// Entry point from the 15 s tick (`maintenance::MaintenanceService::tick`).
-pub(crate) async fn tick(state: &Arc<HostState>) {
+pub(crate) async fn tick(state: &Arc<Machines>, maintenance: &Arc<MaintenanceService>) {
     let settings = state.settings_snapshot();
     let memory_enabled = settings.memory.clone().unwrap_or_default().enabled;
     let cfg = settings.effective_memory_upkeep();
@@ -51,7 +51,7 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
     ) {
         return;
     }
-    if !state.maintenance.try_lock_upkeep() {
+    if !maintenance.try_lock_upkeep() {
         return;
     }
     if !take_due_slot(
@@ -61,10 +61,11 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
         cfg.timezone.as_deref(),
         now,
     ) {
-        state.maintenance.unlock_upkeep();
+        maintenance.unlock_upkeep();
         return;
     }
     let state = Arc::clone(state);
+    let maintenance = Arc::clone(maintenance);
     let started_ms = now;
     tokio::spawn(async move {
         let result = run_scheduled(&state, &cfg).await;
@@ -75,13 +76,14 @@ pub(crate) async fn tick(state: &Arc<HostState>) {
         // Record the start time so memory changed while the model was running
         // still counts as changed for the next `only_when_changed` check.
         record_run(&state, UPKEEP_KIND, ok, error.as_deref(), started_ms);
-        state.maintenance.unlock_upkeep();
+        maintenance.unlock_upkeep();
     });
 }
 
 /// RPC `memory/upkeep/run`: synchronous manual run for one scope.
 pub(crate) async fn run_manual(
-    state: &Arc<HostState>,
+    state: &Arc<Machines>,
+    maintenance: &MaintenanceService,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
 ) -> Result<MemoryUpkeepReport, ErrorCode> {
@@ -92,11 +94,11 @@ pub(crate) async fn run_manual(
         return Err(ErrorCode::PolicyDenied);
     }
     let dir = crate::memory_service::resolve_scope_dir(state, scope, workspace_id)?;
-    if !state.maintenance.try_lock_upkeep() {
+    if !maintenance.try_lock_upkeep() {
         return Err(ErrorCode::LifecycleConflict);
     }
     let result = run_target(state, scope, workspace_id, &dir, &cfg, "manual").await;
-    state.maintenance.unlock_upkeep();
+    maintenance.unlock_upkeep();
     result
 }
 
@@ -367,7 +369,10 @@ fn collect_targets(state: &crate::sessions::Sessions) -> Vec<(Option<WorkspaceId
     targets
 }
 
-async fn run_scheduled(state: &Arc<HostState>, cfg: &MemoryUpkeepSettings) -> Result<(), String> {
+async fn run_scheduled(
+    state: &crate::vm::Machines,
+    cfg: &MemoryUpkeepSettings,
+) -> Result<(), String> {
     let targets = collect_targets(state);
     let last = last_run_ms(state, UPKEEP_KIND);
     if cfg.only_when_changed && !targets_changed(&targets, last) {
@@ -538,7 +543,7 @@ fn parse_ops(items: Vec<Value>) -> (Vec<windagent_agent::memory::MemoryUpkeepOp>
 }
 
 async fn run_target(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     scope: MemoryScope,
     workspace_id: Option<&WorkspaceId>,
     dir: &Path,

@@ -58,20 +58,17 @@ use windagent_protocol::v3::{
 use windagent_vm::VmRoot;
 use windagent_workspace::Workspace;
 
-use crate::agent_vm::AgentVmService;
 use crate::guest_io::{
     GuestExportData, GuestImportOrigin, GuestImportReport, PackManifest, PackOptions,
     import_guest_changes_with_origin, pack_workspace_for_guest,
 };
-use crate::guestd::ExecEvent;
 use crate::models::Models;
+use crate::models::{context_window_of, protocol_of};
 use crate::sessions::{SessionActor, WorkspaceActor};
-use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
-use crate::vm_display::DisplayLeaseHolder;
-use crate::{
-    models::{context_window_of, protocol_of},
-    state::HostState,
-};
+use crate::vm::agent::AgentVmService;
+use crate::vm::display::DisplayLeaseHolder;
+use crate::vm::guestd::ExecEvent;
+use crate::vm::service::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";
@@ -155,7 +152,7 @@ pub(crate) fn resolve_shared_vm(
 
 /// Tên AgentVm dùng chung của phiên (nếu phiên thuộc đường dùng chung), dò
 /// proxy đang nạp trước rồi tới metadata bền cạnh event log.
-pub async fn shared_vm_name(state: &Arc<HostState>, actor: &SessionActor) -> Option<String> {
+pub async fn shared_vm_name(state: &crate::vm::Machines, actor: &SessionActor) -> Option<String> {
     let proxy_vm = state
         .vm_sessions
         .get(actor.session.id())
@@ -175,7 +172,7 @@ pub async fn shared_vm_name(state: &Arc<HostState>, actor: &SessionActor) -> Opt
 /// Như [`shared_vm_name`] nhưng theo mã phiên (vd. phiên gốc sau khi đi
 /// ngược chuỗi sub-agent).
 pub async fn shared_vm_name_for_session(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     session_id: &SessionId,
 ) -> Option<String> {
     if let Some(proxy) = state.vm_sessions.get(session_id).await {
@@ -451,7 +448,7 @@ impl AgentVmTransport {
     fn wrap_handle(
         agent_vm: Arc<AgentVmService>,
         vm_name: String,
-        mut handle: crate::guestd::ExecHandle,
+        mut handle: crate::vm::guestd::ExecHandle,
         existing: bool,
     ) -> GuestConnection {
         let exec_id = handle.exec_id.clone();
@@ -1758,7 +1755,7 @@ impl VmSessionManager {
     /// Trả lỗi tiếng Việt chi tiết để `session/new` có thể rơi về host auto kèm lý do.
     pub async fn create_session(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
         session_vm: Option<&VmSettings>,
@@ -1979,7 +1976,7 @@ impl VmSessionManager {
     /// Gắn lại phiên máy ảo dùng chung sau khi host khởi động lại (`ensure_session`).
     pub async fn reattach_session(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
     ) -> Result<Option<Arc<VmSessionProxy>>, String> {
         let session_id = actor.session.id().clone();
@@ -2059,7 +2056,7 @@ impl VmSessionManager {
     /// model mới rồi xoay gateway + gọi `session/set_model` trong guest.
     pub async fn set_model(
         &self,
-        state: &Arc<HostState>,
+        state: &crate::vm::Machines,
         session_id: &SessionId,
         requested_model: &ModelRef,
     ) -> Result<ModelRef, ErrorCode> {
@@ -2343,6 +2340,7 @@ pub fn split_prompt_content(content: Vec<ContentBlock>) -> (String, Vec<ContentB
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::HostState;
     use std::process::Stdio;
     use std::sync::atomic::AtomicUsize;
 

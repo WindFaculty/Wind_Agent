@@ -22,7 +22,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex, RwLock},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use windagent_protocol::v3::{
@@ -32,46 +32,11 @@ use windagent_protocol::v3::{
     SessionId, WorkspaceId,
 };
 
+use crate::base::clock::Clock;
 use crate::work::WorkStore;
 use crate::work::runs::{DecideOutcome, InsertRunOutcome, RunRow, SettleFields};
 use crate::work::schedules::{MaterializeOutcome, ScheduleRow};
 use crate::work::worktrees::WorktreeRow;
-
-/// Injectable clock: wall time decides due rows, monotonic time decides
-/// leases. Tests drive a fake clock and never sleep.
-pub trait SchedulerClock: Send + Sync + 'static {
-    fn wall_ms(&self) -> i64;
-    fn mono_ms(&self) -> i64;
-}
-
-/// Production clock: system wall time plus a process-local monotonic base.
-pub struct SystemClock {
-    started: Instant,
-}
-
-impl SystemClock {
-    pub fn new() -> Self {
-        Self {
-            started: Instant::now(),
-        }
-    }
-}
-
-impl Default for SystemClock {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SchedulerClock for SystemClock {
-    fn wall_ms(&self) -> i64 {
-        windagent_store::now_ms()
-    }
-
-    fn mono_ms(&self) -> i64 {
-        i64::try_from(self.started.elapsed().as_millis()).unwrap_or(i64::MAX)
-    }
-}
 
 /// One claimed attempt handed to the executor.
 #[derive(Debug, Clone)]
@@ -480,7 +445,7 @@ pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
 
 pub struct Scheduler {
     store: Arc<WorkStore>,
-    clock: Arc<dyn SchedulerClock>,
+    clock: Arc<dyn Clock>,
     /// run_id -> claim_token for attempts executing in this process.
     live: Mutex<HashMap<RunId, String>>,
     /// run_id -> (claim_token, monotonic lease deadline). Kept after the
@@ -510,10 +475,7 @@ impl Drop for LiveGuard {
 impl Scheduler {
     /// Opens the store and runs crash recovery: rows left `running` by a
     /// previous host become `interrupted`; `queued` rows stay queued.
-    pub fn open(
-        store: Arc<WorkStore>,
-        clock: Arc<dyn SchedulerClock>,
-    ) -> Result<Arc<Self>, SchedulerError> {
+    pub fn open(store: Arc<WorkStore>, clock: Arc<dyn Clock>) -> Result<Arc<Self>, SchedulerError> {
         let scheduler = Arc::new(Self {
             store,
             clock,
@@ -1413,7 +1375,7 @@ mod tests {
         }
     }
 
-    impl SchedulerClock for FakeClock {
+    impl Clock for FakeClock {
         fn wall_ms(&self) -> i64 {
             self.wall.load(AtomicOrdering::SeqCst)
         }

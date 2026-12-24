@@ -3048,7 +3048,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(crate::scheduler::SystemClock::new()),
+            Arc::new(crate::base::clock::SystemClock::new()),
         )
         .unwrap();
         let base = ConnectorAccount {
@@ -3100,7 +3100,7 @@ mod tests {
                 Arc::new(
                     crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap(),
                 ),
-                Arc::new(crate::scheduler::SystemClock::new()),
+                Arc::new(crate::base::clock::SystemClock::new()),
             )
             .unwrap(),
         );
@@ -3132,7 +3132,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(crate::scheduler::SystemClock::new()),
+            Arc::new(crate::base::clock::SystemClock::new()),
         )
         .unwrap();
         let mut enabled = demo_employees(0)[1].clone();

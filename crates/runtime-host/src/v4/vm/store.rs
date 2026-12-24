@@ -1,5 +1,5 @@
 //! Kho bền của máy ảo đứng riêng và nguồn đo số liệu cho
-//! `windagent-vm-metrics`; kho nhật ký hoạt động nằm ở `crate::vm_activity`.
+//! `windagent-vm-metrics`; kho nhật ký hoạt động nằm ở `crate::vm::activity`.
 
 use std::io;
 use std::path::{Path, PathBuf};

@@ -3254,7 +3254,7 @@ async fn try_pause_worker_now(
 /// on the worker's own workspace (the worktree checkout or the main
 /// workspace for shared isolation).
 async fn load_resumed_worker_session(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     worker_workspace: &Arc<windagent_workspace::Workspace>,
     main_workspace_id: &windagent_protocol::v3::WorkspaceId,
     session_id: &SessionId,

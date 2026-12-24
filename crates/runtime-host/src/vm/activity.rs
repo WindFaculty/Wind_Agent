@@ -10,12 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
-use windagent_protocol::v3::SessionId;
 use windagent_redaction::redact_secrets;
 use windagent_store::{AuditKind, AuditRecord, AuditSink, ObjectStore, Sha256Hex};
 use windagent_vm_activity::{ActivityStore, FrameStore, Kind, NewActivity};
-
-use crate::state::HostState;
 
 /// `vm_id` của máy đang chạy host.
 pub const HOST_VM_ID: &str = "host";
@@ -143,44 +140,9 @@ pub fn sink(store: Arc<ActivityStore>, worker: WorkerResolver) -> AuditSink {
     })
 }
 
-/// Ghi mọi lệnh agent chạy trên máy này vào nhật ký hoạt động của host.
-pub fn record_host_commands(state: &Arc<HostState>) {
-    let host = Arc::downgrade(state);
-    let worker: WorkerResolver = Arc::new(move |session_id, session_title| {
-        host.upgrade()
-            .and_then(|state| worker_name(&state, session_id, session_title))
-    });
-    state
-        .audit
-        .add_sink(sink(Arc::clone(&state.vm_activities), worker));
-}
-
-/// Tên việc ghi kèm hoạt động của một lệnh host: tên task của worker điều
-/// phối, nếu không có thì tên phiên.
-fn worker_name(state: &HostState, session_id: &str, session_title: Option<&str>) -> Option<String> {
-    let sid: SessionId = session_id.to_owned().into();
-    if let Some(executor) = state.orchestration_workers.lookup_session(&sid) {
-        let store = &state.work;
-        if let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id)
-            && let Ok(Some(task)) = store.get_orch_task(&dispatch.task_id)
-        {
-            let title = task.title.trim();
-            if !title.is_empty() {
-                return Some(redact_secrets(title).0);
-            }
-        }
-    }
-    let title = state
-        .session(&sid)
-        .and_then(|actor| actor.session.title().ok())
-        .or_else(|| session_title.map(str::to_owned))?;
-    let title = strip_worker_prefix(title.trim());
-    (!title.is_empty()).then(|| redact_secrets(title).0)
-}
-
 /// Tên phiên worker điều phối có dạng `Worker disp_…: <tên việc>`; chỉ lấy
 /// phần tên việc.
-fn strip_worker_prefix(title: &str) -> &str {
+pub(crate) fn strip_worker_prefix(title: &str) -> &str {
     if let Some(rest) = title.strip_prefix("Worker disp_")
         && let Some((_, task)) = rest.split_once(": ")
     {

@@ -22,6 +22,7 @@ use windagent_workspace::WorkspaceRegistry;
 
 use crate::sessions::Sessions;
 use crate::state::{HostState, RecoveryView};
+use crate::vm::Machines;
 use crate::{
     base::{
         Base,
@@ -198,7 +199,7 @@ impl HostState {
             settings.lsp.clone().unwrap_or_default(),
             lsp_tx,
         );
-        let vm_service = Arc::new(crate::vm::VmService::from_settings(
+        let vm_service = Arc::new(crate::vm::service::VmService::from_settings(
             &settings,
             profile_root.root(),
         ));
@@ -232,7 +233,7 @@ impl HostState {
         ));
         let scheduler = crate::scheduler::Scheduler::open(
             Arc::clone(&base.work),
-            Arc::new(crate::scheduler::SystemClock::new()),
+            Arc::new(crate::base::clock::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;
         // A host crash mid-decision leaves company review rows in `deciding`;
@@ -328,8 +329,8 @@ impl HostState {
         );
         let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
         let vm_activities =
-            crate::vm_activity::open(models.profile_root.root(), models.objects.clone())?;
-        let layer = Arc::new(Sessions {
+            crate::vm::activity::open(models.profile_root.root(), models.objects.clone())?;
+        let sessions = Arc::new(Sessions {
             models,
             registry,
             registry_records: RwLock::new(records),
@@ -349,8 +350,14 @@ impl HostState {
             mcp,
             hooks: std::sync::OnceLock::new(),
         });
+        let machines = Arc::new(Machines {
+            layer: sessions,
+            vm_activities,
+            vm: vm_service,
+            vm_sessions: Arc::new(crate::vm::session::VmSessionManager::new()),
+        });
         let state = Arc::new(Self {
-            layer,
+            layer: machines,
             run_mutation_lock: tokio::sync::Mutex::new(()),
             scheduler: Arc::clone(&scheduler),
             orchestration_events,
@@ -371,9 +378,6 @@ impl HostState {
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
             recovery_started: AtomicBool::new(false),
-            vm_activities,
-            vm: vm_service,
-            vm_sessions: Arc::new(crate::vm_session::VmSessionManager::new()),
             assistant: Arc::new(crate::assistant::AssistantService::new()),
             worker_desktop: crate::assistant::worker_desktop::WorkerDesktop::new(Arc::new(
                 crate::assistant::worker_desktop::WindowsDesktop,
@@ -394,7 +398,7 @@ impl HostState {
         {
             let sweep_state = Arc::clone(&state);
             tokio::spawn(async move {
-                let live = crate::vm::live_session_ids(&sweep_state).await;
+                let live = crate::vm::service::live_session_ids(&sweep_state).await;
                 sweep_state.vm.sweep_orphans_dry_run(&live).await;
             });
         }
@@ -590,8 +594,8 @@ impl HostState {
                     _ = interval.tick() => {
                         tick_state.pump_parallel().await;
                         if !tick_state.shutdown.is_cancelled() {
-                            crate::look_around::tick(&tick_state).await;
-                            crate::memory_upkeep::tick(&tick_state).await;
+                            crate::look_around::tick(&tick_state, &tick_state.maintenance).await;
+                            crate::memory_upkeep::tick(&tick_state, &tick_state.maintenance).await;
                         }
                     }
                 }
@@ -602,8 +606,8 @@ impl HostState {
         // hoặc sớm hơn khi đĩa còn trống < 20%). Không bao giờ boot AgentVm.
         let cleanup_state = Arc::clone(&state);
         tokio::spawn(async move {
-            let clock = crate::scheduler::SystemClock::new();
-            let mut interval = tokio::time::interval(crate::agent_vm::AGENT_VM_CLEANUP_INTERVAL);
+            let clock = crate::base::clock::SystemClock::new();
+            let mut interval = tokio::time::interval(crate::vm::agent::AGENT_VM_CLEANUP_INTERVAL);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // Bỏ nhịp đầu ngay lúc khởi động để tránh ảnh hưởng tốc độ mở app/test.
             interval.tick().await;
@@ -612,7 +616,7 @@ impl HostState {
                     () = cleanup_state.shutdown.cancelled() => break,
                     _ = interval.tick() => {
                         if let Err(error) =
-                            crate::agent_vm::run_host_cleanup_pass(&cleanup_state, &clock).await
+                            crate::vm::agent::run_host_cleanup_pass(&cleanup_state, &clock).await
                         {
                             cleanup_state.log.log(
                                 "agent_vm_cleanup_failed",
@@ -627,7 +631,7 @@ impl HostState {
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
         );
-        crate::vm_activity::record_host_commands(&state);
+        crate::wiring::record_host_commands(&state);
         Ok(state)
     }
 

@@ -2670,7 +2670,7 @@ pub(crate) async fn discard_run_worktree(
 /// Restores the shared workspace to the attempt's start checkpoint before a
 /// fresh attempt re-runs the prompt (DES-G5-306).
 pub(crate) async fn restore_shared_checkpoint(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     run: &RunRow,
 ) -> Result<(), String> {
     let checkpoint_id = run

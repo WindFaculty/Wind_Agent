@@ -16,7 +16,6 @@ use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, error};
 use crate::base::notify::HostEvent;
-use crate::state::HostState;
 
 const MAX_BLOB_BYTES: u64 = 512 * 1024;
 /// Time for the reply of `system.shutdown` to reach the client.
@@ -62,7 +61,7 @@ pub fn build_id() -> String {
     .clone()
 }
 
-pub fn services(state: &HostState) -> Vec<ServiceStatus> {
+pub fn services(state: &crate::vm::Machines) -> Vec<ServiceStatus> {
     let ready = |name| ServiceStatus {
         name,
         state: ServiceState::Ready,

@@ -21,7 +21,6 @@ use windagent_workspace::Workspace;
 use crate::cron::next_due_ms;
 use crate::git::ai::{CatalogChoice, select_default_git_model};
 use crate::models::Models;
-use crate::state::HostState;
 
 /// Locks for the two automatic jobs + the shared employee docs helper state.
 #[derive(Default)]
@@ -263,7 +262,7 @@ pub(crate) async fn resolve_maintenance_model(
 /// `ReadOnly` (six read tools only) or `None` (empty registry, zero tools).
 /// It never wires MCP, subagents, orchestration services, safety or hooks.
 pub(crate) async fn create_maintenance_session(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     workspace: Arc<Workspace>,
     model: ModelRef,
     profile: ToolProfile,
@@ -321,7 +320,7 @@ pub(crate) async fn create_maintenance_session(
 /// Runs one prompt in a host-owned maintenance session and returns the final
 /// assistant text. Tool calls outside the forced profile fail at the host.
 pub(crate) async fn run_maintenance_prompt(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     workspace: Arc<Workspace>,
     model: ModelRef,
     profile: ToolProfile,
@@ -355,7 +354,7 @@ pub(crate) async fn run_maintenance_prompt(
 /// Runs a tool-free model call by opening a throwaway maintenance session; the
 /// provider request has no tools. Used by memory upkeep (F21/U21).
 pub(crate) async fn run_tool_free_prompt(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     name: &str,
     title: &str,
     model: ModelRef,
