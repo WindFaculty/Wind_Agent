@@ -7,11 +7,12 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use windagent_types::{ErrorCode, Failure, ModelRef};
 
-use crate::exec::{self, truncate_middle};
+use crate::exec;
 use crate::host::{CatalogChoice, ModelCall, ScmConfig, ScmHost};
 use crate::service::{internal, invalid};
 use crate::template::{linked_issue_from_branch, render_template};
 use crate::types::{GeneratedCommit, GeneratedPr};
+use windagent_text::truncate_middle;
 
 pub const GENERATE_PATCH_LIMIT: usize = 256 * 1024;
 pub const GENERATE_SUMMARY_LIMIT: usize = 16 * 1024;

@@ -20,6 +20,7 @@ windagent-skill.workspace = true
 windagent-orchestration.workspace = true
 windagent-run.workspace = true
 windagent-schedule.workspace = true
+windagent-trigger.workspace = true
 windagent-text.workspace = true
 axum = { workspace = true, features = ["ws"] }
 async-tungstenite.workspace = true

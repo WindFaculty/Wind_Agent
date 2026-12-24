@@ -224,11 +224,21 @@ impl HostState {
             acp: Arc::new(crate::acp::AcpService::new(profile_root.clone())),
             company: OnceLock::new(),
         });
-        let schedules = Arc::new(Schedules {
+        let trigger_store =
+            windagent_trigger::TriggerStore::open(Arc::clone(orchestrator.work.db()))
+                .map_err(io::Error::other)?;
+        let schedules = Arc::new_cyclic(|host| Schedules {
+            triggers: Arc::new(windagent_trigger::TriggerService::new(
+                trigger_store,
+                Arc::new(crate::scheduler::trigger::TriggerPort(host.clone())),
+                Arc::clone(&orchestrator.log),
+                orchestrator.profile,
+                profile_root.root().to_path_buf(),
+                orchestrator.shutdown.clone(),
+            )),
             layer: orchestrator,
             scheduler: Arc::clone(&scheduler),
             background_executor: Arc::clone(&background_executor),
-            triggers: Arc::new(crate::scheduler::trigger::TriggerService::new()),
             run_mutation_lock: tokio::sync::Mutex::new(()),
             schedule_lock: tokio::sync::Mutex::new(()),
             parallel_pump_queued: AtomicBool::new(false),
@@ -269,7 +279,7 @@ impl HostState {
             .orchestration_wake
             .attach(Arc::downgrade(&schedules.layer));
         // PH20: GitHub poll loop + local loopback webhook listener.
-        state.triggers.start(Arc::clone(&schedules));
+        state.triggers.start();
         scheduler.set_executor(Some(background_executor));
 
         let sessions: &Arc<Sessions> = &state;

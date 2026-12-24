@@ -23,11 +23,12 @@ use tokio_util::sync::CancellationToken;
 use windagent_schedule_api::{OrchTrigger, WebhookConfig};
 use windagent_types::{TriggerId, WorkspaceId};
 
-use super::hmac;
-use super::run;
-use super::template::{self, RawEvent};
-use crate::scheduler::Schedules;
-use crate::work::triggers;
+use crate::claim::{ClaimOutcome, ci_fix_dedup_key};
+use crate::core::Core;
+use crate::hmac;
+use crate::payload::{contains_mention, failed_conclusion, id_string, nested_string, string_field};
+use crate::store;
+use crate::template::{self, RawEvent};
 
 pub(crate) const WEBHOOK_MAX_BODY_BYTES: usize = 1024 * 1024;
 pub(crate) const WEBHOOK_INVALID_RATE_LIMIT_PER_MIN: u64 = 120;
@@ -108,19 +109,12 @@ impl WebhookServer {
     }
 }
 
-#[derive(Clone)]
-struct WebhookState {
-    host: Arc<Schedules>,
-    limiter: Arc<WebhookRateLimiter>,
-}
-
 /// Starts the loopback webhook listener on `bind:port`.
 pub(crate) async fn start_webhook_server(
-    host: Arc<Schedules>,
+    core: Arc<Core>,
+    limiter: Arc<WebhookRateLimiter>,
     bind: IpAddr,
     port: u16,
-    limiter: Arc<WebhookRateLimiter>,
-    parent: &CancellationToken,
 ) -> Result<WebhookServer, String> {
     if !windagent_net::is_loopback_address(bind) {
         return Err("webhook bind must be loopback".to_string());
@@ -131,12 +125,12 @@ pub(crate) async fn start_webhook_server(
     let addr = listener
         .local_addr()
         .map_err(|error| format!("webhook local_addr: {error}"))?;
-    let cancel = parent.child_token();
+    let cancel = core.shutdown.child_token();
     let shutdown = cancel.clone();
     let app = Router::new()
         .route("/webhook/{trigger_id}", post(webhook_handler))
         .layer(DefaultBodyLimit::max(WEBHOOK_MAX_BODY_BYTES))
-        .with_state(WebhookState { host, limiter });
+        .with_state((core, limiter));
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app)
             .with_graceful_shutdown(shutdown.cancelled_owned())
@@ -168,7 +162,7 @@ fn content_type_is_json(headers: &HeaderMap) -> bool {
 }
 
 async fn webhook_handler(
-    State(state): State<WebhookState>,
+    State((core, limiter)): State<(Arc<Core>, Arc<WebhookRateLimiter>)>,
     Path(trigger_raw): Path<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -177,13 +171,13 @@ async fn webhook_handler(
         return error_response(StatusCode::NOT_FOUND, "unknown trigger").into_response();
     }
     let trigger_id = TriggerId::from(trigger_raw);
-    let settings = state.host.settings_snapshot();
-    if !settings.effective_triggers_enabled() {
+    let config = core.host.config();
+    if !config.enabled {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "triggers disabled")
             .into_response();
     }
     let invalid_limit = WEBHOOK_INVALID_RATE_LIMIT_PER_MIN;
-    if !state.limiter.invalid_allowed(invalid_limit) {
+    if !limiter.invalid_allowed(invalid_limit) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [(header::RETRY_AFTER, "60")],
@@ -191,10 +185,9 @@ async fn webhook_handler(
         )
             .into_response();
     }
-    let trigger = match state
-        .host
-        .work
-        .with_conn(|conn| triggers::get_trigger(conn, &trigger_id))
+    let trigger = match core
+        .store
+        .with_conn(|conn| store::get_trigger(conn, &trigger_id))
     {
         Ok(Some(trigger)) => trigger,
         Ok(None) => {
@@ -223,13 +216,13 @@ async fn webhook_handler(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string)
     else {
-        state.limiter.record_invalid();
+        limiter.record_invalid();
         return error_response(StatusCode::UNAUTHORIZED, "invalid signature").into_response();
     };
-    let secret = match run::read_trigger_secret(&state.host, &trigger_id) {
+    let secret = match core.read_secret(&trigger_id) {
         Ok(Some(secret)) => secret,
         Ok(None) => {
-            state.host.log.log(
+            core.log.log(
                 "trigger_webhook_secret_missing",
                 json!({ "trigger_id": trigger_id.as_str() }),
             );
@@ -242,18 +235,15 @@ async fn webhook_handler(
         }
     };
     if !hmac::verify_github_signature(&secret, &body, &signature) {
-        state.limiter.record_invalid();
-        state.host.log.log(
+        limiter.record_invalid();
+        core.log.log(
             "trigger_webhook_auth_failed",
             json!({ "trigger_id": trigger_id.as_str() }),
         );
         return error_response(StatusCode::UNAUTHORIZED, "invalid signature").into_response();
     }
-    let limit = settings
-        .effective_trigger_settings()
-        .webhook_rate_limit_per_min
-        .get();
-    if !state.limiter.allow_valid(trigger_id.as_str(), limit) {
+    let limit = config.settings.webhook_rate_limit_per_min.get();
+    if !limiter.allow_valid(trigger_id.as_str(), limit) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [(header::RETRY_AFTER, "60")],
@@ -267,19 +257,6 @@ async fn webhook_handler(
             return error_response(StatusCode::BAD_REQUEST, "invalid JSON body").into_response();
         }
     };
-    let workspace_id: Option<WorkspaceId> = state
-        .host
-        .work
-        .with_conn(|conn| triggers::get_trigger_workspace(conn, &trigger_id))
-        .ok()
-        .flatten();
-    let Some(workspace_id) = workspace_id else {
-        return error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "trigger workspace missing",
-        )
-        .into_response();
-    };
     let event_header = headers
         .get("x-github-event")
         .and_then(|value| value.to_str().ok())
@@ -287,7 +264,7 @@ async fn webhook_handler(
     let raw = match parse_webhook_event(
         &trigger,
         &webhook_config,
-        &workspace_id,
+        &trigger.workspace_id,
         event_header,
         &payload,
     ) {
@@ -300,43 +277,35 @@ async fn webhook_handler(
             return error_response(StatusCode::BAD_REQUEST, &message).into_response();
         }
     };
-    match run::claim_event(&state.host, &trigger, &raw) {
-        Ok(run::ClaimOutcome::Duplicate) => {
+    match core.claim_event(&trigger, &raw) {
+        Ok(ClaimOutcome::Duplicate) => {
             return json_response(
                 StatusCode::ACCEPTED,
                 json!({ "ok": true, "duplicate": true }),
             )
             .into_response();
         }
-        Ok(run::ClaimOutcome::Denied) => {
+        Ok(ClaimOutcome::Denied) => {
             return json_response(
                 StatusCode::ACCEPTED,
                 json!({ "ok": true, "ignored": "actor_not_allowed" }),
             )
             .into_response();
         }
-        Ok(run::ClaimOutcome::RateLimited) => {
+        Ok(ClaimOutcome::RateLimited) => {
             return json_response(
                 StatusCode::ACCEPTED,
                 json!({ "ok": true, "ignored": "rate_limited" }),
             )
             .into_response();
         }
-        Ok(run::ClaimOutcome::Claimed) => {}
+        Ok(ClaimOutcome::Claimed) => {}
         Err(_) => {
             return error_response(StatusCode::INTERNAL_SERVER_ERROR, "claim failed")
                 .into_response();
         }
     }
-    let details = if raw.event_type == "check_failed" {
-        match &raw.ci_run_id {
-            Some(run_id) => run::fetch_ci_log(&state.host, &workspace_id, run_id).await,
-            None => raw.details.clone(),
-        }
-    } else {
-        raw.details.clone()
-    };
-    match run::create_run_for_claimed(&state.host, &trigger, &raw.event_id, &raw, details).await {
+    match core.start_run(&trigger, &raw).await {
         Ok(run_id) => json_response(
             StatusCode::ACCEPTED,
             json!({ "ok": true, "run_id": run_id.as_str() }),
@@ -344,68 +313,6 @@ async fn webhook_handler(
         .into_response(),
         Err(_) => {
             error_response(StatusCode::INTERNAL_SERVER_ERROR, "run creation failed").into_response()
-        }
-    }
-}
-
-fn string_field(value: &Value, key: &str) -> Option<String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_string)
-}
-
-fn nested_string(value: &Value, outer: &str, inner: &str) -> Option<String> {
-    value
-        .get(outer)
-        .and_then(|nested| string_field(nested, inner))
-}
-
-fn id_string(value: &Value, key: &str) -> Option<String> {
-    match value.get(key) {
-        Some(Value::String(text)) if !text.trim().is_empty() => Some(text.trim().to_string()),
-        Some(Value::Number(number)) => Some(number.to_string()),
-        _ => None,
-    }
-}
-
-fn failed_conclusion(conclusion: &str) -> bool {
-    matches!(
-        conclusion.to_ascii_lowercase().as_str(),
-        "failure" | "cancelled" | "timed_out" | "startup_failure"
-    )
-}
-
-fn mention_matches(text: &str, login: Option<&str>) -> bool {
-    let lower = text.to_ascii_lowercase();
-    match login {
-        Some(login) => {
-            let needle = format!("@{}", login.to_ascii_lowercase());
-            let mut from = 0usize;
-            while let Some(index) = lower[from..].find(&needle) {
-                let start = from + index;
-                let after = start + needle.len();
-                let boundary_ok = lower[after..]
-                    .chars()
-                    .next()
-                    .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_');
-                if boundary_ok {
-                    return true;
-                }
-                from = start + 1;
-            }
-            false
-        }
-        None => {
-            let bytes = lower.as_bytes();
-            bytes.iter().enumerate().any(|(index, byte)| {
-                *byte == b'@'
-                    && bytes
-                        .get(index + 1)
-                        .is_some_and(|next| next.is_ascii_alphanumeric())
-            })
         }
     }
 }
@@ -482,7 +389,7 @@ pub(crate) fn parse_webhook_event(
             let title = string_field(&pr, "title").unwrap_or_default();
             let url = string_field(&pr, "html_url").unwrap_or_default();
             let body = string_field(&pr, "body").unwrap_or_default();
-            if mention_matches(&body, config.mention_login.as_deref()) {
+            if contains_mention(&body, config.mention_login.as_deref()) {
                 let author = nested_string(&pr, "user", "login").unwrap_or_else(|| sender.clone());
                 let updated_at = string_field(&pr, "updated_at").unwrap_or_default();
                 return Ok(Some(body_mention_event(
@@ -505,7 +412,7 @@ pub(crate) fn parse_webhook_event(
         "issues" if action == "opened" || action == "edited" => {
             let issue = payload.get("issue").cloned().unwrap_or(Value::Null);
             let text = string_field(&issue, "body").unwrap_or_default();
-            if !mention_matches(&text, config.mention_login.as_deref()) {
+            if !contains_mention(&text, config.mention_login.as_deref()) {
                 return Ok(None);
             }
             let Some(number) = id_string(&issue, "number") else {
@@ -530,7 +437,7 @@ pub(crate) fn parse_webhook_event(
         "pull_request" if action == "edited" => {
             let pr = payload.get("pull_request").cloned().unwrap_or(Value::Null);
             let text = string_field(&pr, "body").unwrap_or_default();
-            if !mention_matches(&text, config.mention_login.as_deref()) {
+            if !contains_mention(&text, config.mention_login.as_deref()) {
                 return Ok(None);
             }
             let number = id_string(&pr, "number").or_else(|| id_string(payload, "number"));
@@ -586,7 +493,7 @@ pub(crate) fn parse_webhook_event(
                     "Workflow run {run_id} ({name}) branch {branch} conclusion {conclusion} url {url}"
                 ),
                 details: String::new(),
-                dedup_key: Some(run::ci_fix_dedup_key(workspace_id, &run_id)),
+                dedup_key: Some(ci_fix_dedup_key(workspace_id, &run_id)),
                 ci_run_id: Some(run_id),
             })
         }
@@ -631,7 +538,7 @@ pub(crate) fn parse_webhook_event(
         "issue_comment" | "pull_request_review_comment" if action == "created" => {
             let comment = payload.get("comment").cloned().unwrap_or(Value::Null);
             let text = string_field(&comment, "body").unwrap_or_default();
-            if !mention_matches(&text, config.mention_login.as_deref()) {
+            if !contains_mention(&text, config.mention_login.as_deref()) {
                 return Ok(None);
             }
             let Some(comment_id) = id_string(&comment, "id") else {

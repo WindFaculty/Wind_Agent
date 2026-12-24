@@ -13,7 +13,7 @@ pub struct Schedules {
     pub scheduler: Arc<super::Scheduler>,
     pub background_executor: Arc<super::executor::BackgroundExecutor>,
     /// GitHub poll loop and local loopback webhook listener (PH20).
-    pub triggers: Arc<super::trigger::TriggerService>,
+    pub triggers: Arc<windagent_trigger::TriggerService>,
     /// Serializes attempt finalization with manager rollback and cancellation.
     pub(crate) run_mutation_lock: tokio::sync::Mutex<()>,
     /// Serializes the global parallel-slot arbiter (PH10).

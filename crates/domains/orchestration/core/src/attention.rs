@@ -14,7 +14,7 @@ use windagent_orchestration_api::{OrchDispatch, OrchDispatchState, OrchOutcome};
 use windagent_schedule_api::{OrchAttentionItem, OrchAttentionKind, OrchTrigger, TriggerKind};
 use windagent_types::{ChangeSetId, ErrorCode, OrchRunId, SafeU64, TriggerId, WorkspaceId};
 
-use crate::store::{OrchStore, to_i64, to_u64};
+use crate::store::{OrchStore, to_i64};
 use crate::{StoreError, StoreResult};
 
 pub const MAX_ATTENTION_ITEMS: usize = 50;
@@ -60,16 +60,6 @@ pub fn is_trigger_run(conn: &Connection, run_id: &OrchRunId) -> StoreResult<bool
     Ok(conn
         .prepare("SELECT 1 FROM orch_trigger_runs WHERE run_id=?1")?
         .exists([run_id.as_str()])?)
-}
-
-/// How many Runs a trigger started.
-pub fn count_trigger_runs(conn: &Connection, trigger_id: &TriggerId) -> StoreResult<u64> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM orch_trigger_runs WHERE trigger_id=?1",
-        [trigger_id.as_str()],
-        |row| row.get(0),
-    )?;
-    Ok(to_u64(count))
 }
 
 fn now_safe() -> SafeU64 {

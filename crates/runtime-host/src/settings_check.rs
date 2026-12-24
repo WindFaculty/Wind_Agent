@@ -2,7 +2,6 @@
 //! use them.
 
 use std::collections::HashSet;
-use std::net::IpAddr;
 
 use windagent_setting_api::HostSettings;
 
@@ -20,18 +19,6 @@ pub const UI_LAYOUT_LIMIT_BYTES: usize = 64 * 1024;
 const AUTO_MODEL_DEADLINE_MS_RANGE: std::ops::RangeInclusive<u64> = 50..=5000;
 
 const BROWSER_MAX_STEPS_RANGE: std::ops::RangeInclusive<u64> = 1..=200;
-
-/// Validates the configured webhook bind address: only `127.0.0.1` or `::1`.
-pub(crate) fn parse_webhook_bind(bind: &str) -> Result<IpAddr, String> {
-    let ip: IpAddr = bind
-        .trim()
-        .parse()
-        .map_err(|_| "webhook_bind phải là IP loopback 127.0.0.1 hoặc ::1".to_string())?;
-    if !windagent_net::is_loopback_address(ip) {
-        return Err("webhook_bind chỉ được là 127.0.0.1 hoặc ::1".to_string());
-    }
-    Ok(ip)
-}
 
 pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
     if let Some(judge) = &settings.safety_judge {
@@ -114,7 +101,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
     }
     if let Some(orchestration) = &settings.orchestration {
         let triggers = &orchestration.triggers;
-        parse_webhook_bind(&triggers.webhook_bind)?;
+        windagent_trigger::parse_webhook_bind(&triggers.webhook_bind)?;
         if triggers.webhook_port.get() > 65535 {
             return Err("webhook_port phải từ 0 đến 65535".to_string());
         }
@@ -465,14 +452,5 @@ mod tests {
         assert!(validate_settings(&settings).is_ok());
         settings.orchestration.as_mut().unwrap().min_free_disk_gb = SafeU64::new(1_000_001);
         assert!(validate_settings(&settings).is_err());
-    }
-
-    #[test]
-    fn webhook_bind_accepts_only_loopback_literals() {
-        assert!(parse_webhook_bind("127.0.0.1").is_ok());
-        assert!(parse_webhook_bind("::1").is_ok());
-        for bad in ["0.0.0.0", "::", "192.168.1.5", "8.8.8.8", "localhost", ""] {
-            assert!(parse_webhook_bind(bad).is_err(), "{bad}");
-        }
     }
 }

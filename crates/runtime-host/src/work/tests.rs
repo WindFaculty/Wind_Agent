@@ -1111,10 +1111,7 @@ fn pre_ph03_database_gains_orch_tables_and_keeps_old_rows() {
             "orch_receipts",
             "orch_runs",
             "orch_tasks",
-            "orch_trigger_events",
             "orch_trigger_runs",
-            "orch_trigger_state",
-            "orch_triggers",
             "orch_worker_logs",
             "orch_worker_tokens",
             "orch_workers",
@@ -1150,8 +1147,8 @@ fn pre_ph03_database_gains_orch_tables_and_keeps_old_rows() {
             .is_some()
     );
     // Thirteen orch_* tables from PH01–PH11 (the original nine,
-    // orch_changes, orch_worker_tokens and orch_approvals) plus the four
-    // PH20 trigger tables, orch_attention_items, the PH22 company mapping
-    // tables and orch_worker_logs.
-    assert_eq!(table_names(&reopened).len(), 20);
+    // orch_changes, orch_worker_tokens and orch_approvals) plus
+    // orch_trigger_runs, orch_attention_items, the PH22 company mapping
+    // tables and orch_worker_logs. The trigger domain opens its own tables.
+    assert_eq!(table_names(&reopened).len(), 17);
 }

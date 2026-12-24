@@ -10,7 +10,6 @@ pub mod company;
 pub(crate) mod company_runs;
 pub mod evals;
 pub mod maintenance;
-pub(crate) mod triggers;
 
 use std::ops::Deref;
 use std::path::Path;
@@ -75,7 +74,6 @@ impl WorkStore {
         catalog::ensure_schema(&conn)?;
         evals::ensure_schema(&conn)?;
         maintenance::ensure_schema(&conn)?;
-        triggers::ensure_schema(&conn)?;
         company_runs::ensure_schema(&conn)?;
         crate::session_config::ensure_schema(&conn)?;
         drop(conn);
@@ -85,6 +83,11 @@ impl WorkStore {
             runs,
             schedules,
         })
+    }
+
+    /// For a domain that opens its own tables next to these.
+    pub fn db(&self) -> &Arc<Db> {
+        &self.db
     }
 
     pub fn runs(&self) -> &Arc<RunLedger> {

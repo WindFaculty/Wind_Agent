@@ -176,7 +176,7 @@ pub(crate) async fn apply_settings(
     // PH10: apply a new parallel cap / disk threshold right away.
     state.on_parallel_slot_freed();
     // PH20: apply the trigger kill switch / webhook bind+port immediately.
-    state.triggers.reconfigure(state).await;
+    state.triggers.reconfigure().await;
     if wants_company_core
         && let Err(error) = crate::scheduler::company_orch::ensure_company_coordinators(state).await
     {

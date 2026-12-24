@@ -1250,6 +1250,7 @@ pub(crate) async fn remove_worktree(
     workspace_id: &WorkspaceId,
 ) -> Result<(), String> {
     state.lsp.close_workspace(workspace_id).await;
+    state.codegraph.close(workspace_id);
     state.supervisor.stop_workspace(workspace_id.as_str());
     let host: &Base = state;
     let result =

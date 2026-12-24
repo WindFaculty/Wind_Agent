@@ -6,7 +6,7 @@ use windagent_schedule_api::{
     GithubPollConfig, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
 };
 
-use windagent_scm::exec::truncate_middle;
+use windagent_text::truncate_middle;
 
 pub(crate) const MAX_SUMMARY_CHARS: usize = 16 * 1024;
 pub(crate) const MAX_DETAILS_CHARS: usize = 64 * 1024;
@@ -154,14 +154,12 @@ fn validate_template_variables(
         let after = &rest[start + 1..];
         let Some(end) = after.find('}') else {
             return Err(format!(
-                "invalid_params: {field} có dấu '{{' không đóng (không hỗ trợ ngoặc nhọn literal)"
+                "{field} có dấu '{{' không đóng (không hỗ trợ ngoặc nhọn literal)"
             ));
         };
         let name = &after[..end];
         if !allowed.contains(&name) {
-            return Err(format!(
-                "invalid_params: {field} dùng biến không hỗ trợ {{{name}}}"
-            ));
+            return Err(format!("{field} dùng biến không hỗ trợ {{{name}}}"));
         }
         rest = &after[end + 1..];
     }
@@ -172,12 +170,12 @@ fn validate_template_variables(
 pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(), String> {
     input.name = input.name.trim().to_string();
     if input.name.is_empty() || input.name.chars().count() > 200 {
-        return Err("invalid_params: trigger name phải từ 1 đến 200 ký tự".to_string());
+        return Err("trigger name phải từ 1 đến 200 ký tự".to_string());
     }
     if let Some(id) = &input.id
         && !valid_trigger_id(id.as_str())
     {
-        return Err("invalid_params: trigger id phải khớp [a-z0-9][a-z0-9_-]{0,47}".to_string());
+        return Err("trigger id phải khớp [a-z0-9][a-z0-9_-]{0,47}".to_string());
     }
 
     let mut actors: Vec<String> = Vec::new();
@@ -185,7 +183,7 @@ pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(),
         let login = raw.trim().to_ascii_lowercase();
         if !valid_login(&login) {
             return Err(format!(
-                "invalid_params: allowed_actors có login GitHub không hợp lệ: {raw:?}"
+                "allowed_actors có login GitHub không hợp lệ: {raw:?}"
             ));
         }
         if !actors.contains(&login) {
@@ -193,38 +191,29 @@ pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(),
         }
     }
     if actors.is_empty() {
-        return Err(
-            "invalid_params: allowed_actors không được rỗng (danh sách cho phép bắt buộc)"
-                .to_string(),
-        );
+        return Err("allowed_actors không được rỗng (danh sách cho phép bắt buộc)".to_string());
     }
     if actors.len() > 100 {
-        return Err("invalid_params: allowed_actors tối đa 100 mục".to_string());
+        return Err("allowed_actors tối đa 100 mục".to_string());
     }
     input.allowed_actors = actors;
 
     match input.kind {
         TriggerKind::GithubPoll => {
             if input.webhook.is_some() {
-                return Err(
-                    "invalid_params: trigger github_poll không nhận webhook config".to_string(),
-                );
+                return Err("trigger github_poll không nhận webhook config".to_string());
             }
             let Some(config) = input.github_poll.as_mut() else {
-                return Err(
-                    "invalid_params: trigger github_poll cần github_poll config".to_string()
-                );
+                return Err("trigger github_poll cần github_poll config".to_string());
             };
             validate_github_poll_config(config)?;
         }
         TriggerKind::Webhook => {
             if input.github_poll.is_some() {
-                return Err(
-                    "invalid_params: trigger webhook không nhận github_poll config".to_string(),
-                );
+                return Err("trigger webhook không nhận github_poll config".to_string());
             }
             let Some(config) = input.webhook.as_mut() else {
-                return Err("invalid_params: trigger webhook cần webhook config".to_string());
+                return Err("trigger webhook cần webhook config".to_string());
             };
             for key in &config.event_filter {
                 if key.is_empty()
@@ -233,13 +222,11 @@ pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(),
                         b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.')
                     })
                 {
-                    return Err(format!(
-                        "invalid_params: event_filter không hợp lệ: {key:?}"
-                    ));
+                    return Err(format!("event_filter không hợp lệ: {key:?}"));
                 }
                 if !SUPPORTED_WEBHOOK_EVENTS.contains(&key.as_str()) {
                     return Err(format!(
-                        "invalid_params: event_filter chưa hỗ trợ: {key} (hỗ trợ: {})",
+                        "event_filter chưa hỗ trợ: {key} (hỗ trợ: {})",
                         SUPPORTED_WEBHOOK_EVENTS.join(", ")
                     ));
                 }
@@ -247,9 +234,7 @@ pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(),
             if let Some(login) = &config.mention_login
                 && !valid_login(login.trim())
             {
-                return Err(
-                    "invalid_params: mention_login không phải login GitHub hợp lệ".to_string(),
-                );
+                return Err("mention_login không phải login GitHub hợp lệ".to_string());
             }
             if let Some(login) = config.mention_login.as_mut() {
                 *login = login.trim().to_ascii_lowercase();
@@ -263,24 +248,24 @@ pub(crate) fn validate_trigger_input(input: &mut OrchTriggerInput) -> Result<(),
 
 fn validate_github_poll_config(config: &mut GithubPollConfig) -> Result<(), String> {
     if !valid_repo_slug(&config.repo) {
-        return Err("invalid_params: github_poll.repo phải có dạng owner/name hợp lệ".to_string());
+        return Err("github_poll.repo phải có dạng owner/name hợp lệ".to_string());
     }
     if config.events.is_empty() {
-        return Err("invalid_params: github_poll.events không được rỗng".to_string());
+        return Err("github_poll.events không được rỗng".to_string());
     }
     if let Some(branch) = &config.branch
         && !valid_branch(branch)
     {
-        return Err("invalid_params: github_poll.branch không hợp lệ".to_string());
+        return Err("github_poll.branch không hợp lệ".to_string());
     }
     let interval = config.poll_interval_secs.get();
     if interval != 0 && !(1..=3600).contains(&interval) {
-        return Err("invalid_params: poll_interval_secs phải là 0 hoặc 1..=3600".to_string());
+        return Err("poll_interval_secs phải là 0 hoặc 1..=3600".to_string());
     }
     if let Some(login) = &config.mention_login
         && !valid_login(login.trim())
     {
-        return Err("invalid_params: mention_login không phải login GitHub hợp lệ".to_string());
+        return Err("mention_login không phải login GitHub hợp lệ".to_string());
     }
     if let Some(login) = config.mention_login.as_mut() {
         *login = login.trim().to_ascii_lowercase();
@@ -301,30 +286,30 @@ fn validate_template(template: &mut TriggerTemplate) -> Result<(), String> {
     template.agent = template.agent.trim().to_string();
     if !valid_trigger_agent(&template.agent) {
         return Err(format!(
-            "invalid_params: agent {:?} không hỗ trợ; dùng internal, codex, claude_code hoặc acp:<name>",
+            "agent {:?} không hỗ trợ; dùng internal, codex, claude_code hoặc acp:<name>",
             template.agent
         ));
     }
     if template.agent != "internal" && template.isolation != OrchIsolation::Worktree {
         return Err(format!(
-            "invalid_params: agent {:?} chỉ chạy với isolation=worktree",
+            "agent {:?} chỉ chạy với isolation=worktree",
             template.agent
         ));
     }
     if template.objective_template.trim().is_empty()
         || template.objective_template.chars().count() > 1000
     {
-        return Err("invalid_params: objective_template phải từ 1 đến 1000 ký tự".to_string());
+        return Err("objective_template phải từ 1 đến 1000 ký tự".to_string());
     }
     if template.task_title_template.trim().is_empty()
         || template.task_title_template.chars().count() > 300
     {
-        return Err("invalid_params: task_title_template phải từ 1 đến 300 ký tự".to_string());
+        return Err("task_title_template phải từ 1 đến 300 ký tự".to_string());
     }
     if template.task_spec_template.trim().is_empty()
         || template.task_spec_template.len() > 64 * 1024
     {
-        return Err("invalid_params: task_spec_template phải từ 1 đến 64 KiB".to_string());
+        return Err("task_spec_template phải từ 1 đến 64 KiB".to_string());
     }
     validate_template_variables(
         &template.objective_template,
@@ -343,15 +328,14 @@ fn validate_template(template: &mut TriggerTemplate) -> Result<(), String> {
     )?;
     if !template.task_spec_template.contains("{untrusted_content}") {
         return Err(
-            "invalid_params: task_spec_template phải chứa {untrusted_content} để bọc nội dung sự kiện"
-                .to_string(),
+            "task_spec_template phải chứa {untrusted_content} để bọc nội dung sự kiện".to_string(),
         );
     }
     if template.max_runs_per_hour.get() > 1000 {
-        return Err("invalid_params: max_runs_per_hour tối đa 1000".to_string());
+        return Err("max_runs_per_hour tối đa 1000".to_string());
     }
     if template.cooldown_secs.get() > 86_400 {
-        return Err("invalid_params: cooldown_secs tối đa 86400".to_string());
+        return Err("cooldown_secs tối đa 86400".to_string());
     }
     Ok(())
 }
@@ -385,7 +369,7 @@ fn render_template(template: &str, values: &[(&str, String)]) -> String {
 
 /// Removes control characters (except newline/tab), collapses a value onto
 /// one line and truncates it to `max` characters.
-pub(crate) fn sanitize_line(value: &str, max: usize) -> String {
+pub fn sanitize_line(value: &str, max: usize) -> String {
     let mut out = String::with_capacity(value.len().min(max * 2));
     let mut last_space = false;
     for ch in value.chars() {

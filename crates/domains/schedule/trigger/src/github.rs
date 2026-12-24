@@ -2,25 +2,23 @@
 //!
 //! One poll pass fetches the configured endpoints with `gh api -i` and
 //! `If-None-Match`, stores per-endpoint ETag/cursor, turns new events into
-//! Runs through [`super::run`], and applies backoff/auth handling.
+//! runs through [`Core::start_run`], and applies backoff/auth handling.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use serde_json::Value;
 use windagent_schedule_api::{
-    GithubPollConfig, GithubPollEvent, OrchTrigger, OrchTriggerPollResult,
+    GithubPollConfig, GithubPollEvent, OrchTriggerPollResult, TriggerSettings,
 };
-use windagent_store::eventlog::now_ms;
 use windagent_types::TriggerId;
 
-use super::run;
-use super::template::{self, RawEvent};
-use crate::base::Base;
-use crate::scheduler::Schedules;
-use crate::work::triggers::{self, TriggerStateRow};
-use windagent_scm::exec;
+use crate::claim::{ClaimOutcome, ci_fix_dedup_key};
+use crate::core::Core;
+use crate::host::TriggerHost;
+use crate::payload::{contains_mention, failed_conclusion, id_string, nested_string, string_field};
+use crate::store::{self, TriggerStateRow};
+use crate::template::{self, RawEvent};
 
 const GH_ACCEPT: &str = "application/vnd.github+json";
 const AUTH_REQUIRED_BACKOFF_MS: i64 = 5 * 60 * 1000;
@@ -77,11 +75,11 @@ pub(crate) fn parse_gh_http_response(output: &str) -> Result<GhHttpResponse, Str
 }
 
 async fn run_gh_api(
+    host: &dyn TriggerHost,
     root: &Path,
     args: &[String],
-    timeout_s: u64,
 ) -> Result<GhHttpResponse, String> {
-    let output = exec::run_program(root, "gh", args, timeout_s).await?;
+    let output = host.gh(root, args).await?;
     match parse_gh_http_response(&output.output) {
         Ok(http) => Ok(http),
         Err(parse_error) => {
@@ -173,45 +171,12 @@ fn gh_api_args(endpoint: &str, etag: Option<&str>, fields: &[(String, String)]) 
     args
 }
 
-fn workspace_root(
-    state: &crate::sessions::Sessions,
-    trigger_workspace: &windagent_types::WorkspaceId,
-) -> std::path::PathBuf {
-    state
-        .record(trigger_workspace)
-        .map(|record| std::path::PathBuf::from(record.root))
-        .unwrap_or_else(|| state.profile_root.root().to_path_buf())
-}
-
 fn parse_etag_map(raw: &str) -> BTreeMap<String, String> {
     serde_json::from_str(raw).unwrap_or_default()
 }
 
 fn parse_cursor_map(raw: &str) -> BTreeMap<String, String> {
     serde_json::from_str(raw).unwrap_or_default()
-}
-
-fn string_field(value: &Value, key: &str) -> Option<String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_string)
-}
-
-fn nested_string(value: &Value, outer: &str, inner: &str) -> Option<String> {
-    value
-        .get(outer)
-        .and_then(|nested| string_field(nested, inner))
-}
-
-fn id_string(value: &Value, key: &str) -> Option<String> {
-    match value.get(key) {
-        Some(Value::String(text)) if !text.trim().is_empty() => Some(text.trim().to_string()),
-        Some(Value::Number(number)) => Some(number.to_string()),
-        _ => None,
-    }
 }
 
 fn max_timestamp(items: &[Value]) -> Option<String> {
@@ -298,10 +263,7 @@ fn parse_actions_runs(
         let conclusion = string_field(item, "conclusion")
             .unwrap_or_default()
             .to_ascii_lowercase();
-        if !matches!(
-            conclusion.as_str(),
-            "failure" | "cancelled" | "timed_out" | "startup_failure"
-        ) {
+        if !failed_conclusion(&conclusion) {
             continue;
         }
         let Some(run_id) = id_string(item, "id").or_else(|| id_string(item, "databaseId")) else {
@@ -337,48 +299,11 @@ fn parse_actions_runs(
             url,
             summary,
             details: String::new(),
-            dedup_key: Some(run::ci_fix_dedup_key(workspace_id, &run_id)),
+            dedup_key: Some(ci_fix_dedup_key(workspace_id, &run_id)),
             ci_run_id: Some(run_id),
         });
     }
     Ok((events, max_timestamp(items)))
-}
-
-fn contains_mention(text: &str, login: Option<&str>) -> bool {
-    let lower = text.to_ascii_lowercase();
-    match login {
-        Some(login) => {
-            let needle = format!("@{}", login.to_ascii_lowercase());
-            let mut search_from = 0usize;
-            while let Some(index) = lower[search_from..].find(&needle) {
-                let start = search_from + index;
-                let after = start + needle.len();
-                let boundary_ok = lower[after..]
-                    .chars()
-                    .next()
-                    .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_');
-                if boundary_ok {
-                    return true;
-                }
-                search_from = start + 1;
-            }
-            false
-        }
-        None => {
-            let bytes = lower.as_bytes();
-            let mut index = 0;
-            while index < bytes.len() {
-                if bytes[index] == b'@' {
-                    let next = bytes.get(index + 1).copied();
-                    if next.is_some_and(|b| b.is_ascii_alphanumeric()) {
-                        return true;
-                    }
-                }
-                index += 1;
-            }
-            false
-        }
-    }
 }
 
 fn parse_comments(
@@ -488,11 +413,10 @@ fn parse_issue_bodies(
 }
 
 async fn fetch_account_login(
-    state: &Base,
+    host: &dyn TriggerHost,
     config: &GithubPollConfig,
     state_row: &TriggerStateRow,
     root: &Path,
-    timeout_s: u64,
 ) -> Result<String, String> {
     if let Some(login) = &config.mention_login {
         return Ok(login.clone());
@@ -500,18 +424,8 @@ async fn fetch_account_login(
     if let Some(login) = &state_row.account_login {
         return Ok(login.clone());
     }
-    let output = exec::run_program(
-        root,
-        "gh",
-        &[
-            "api".to_string(),
-            "user".to_string(),
-            "--jq".to_string(),
-            ".login".to_string(),
-        ],
-        timeout_s,
-    )
-    .await?;
+    let args = ["api", "user", "--jq", ".login"].map(str::to_string);
+    let output = host.gh(root, &args).await?;
     if !output.ok {
         return Err(output.output);
     }
@@ -519,7 +433,6 @@ async fn fetch_account_login(
     if !template::valid_login(&login) {
         return Err(format!("gh api user trả login không hợp lệ: {login:?}"));
     }
-    let _ = state;
     Ok(login)
 }
 
@@ -549,20 +462,20 @@ struct EndpointOutcome {
 /// Polls one `github_poll` trigger now (manual) or when due (loop). Returns
 /// the RPC-shaped result and persists the poll state.
 pub(crate) async fn poll_trigger(
-    state: &Arc<Schedules>,
+    core: &Core,
     trigger_id: &TriggerId,
     manual: bool,
 ) -> OrchTriggerPollResult {
-    let store_ref = &state.work;
-    let trigger = match store_ref.with_conn(|conn| triggers::get_trigger(conn, trigger_id)) {
+    let tables = &core.store;
+    let trigger = match tables.with_conn(|conn| store::get_trigger(conn, trigger_id)) {
         Ok(Some(trigger)) => trigger,
         Ok(None) => {
             return poll_error("not_found", format!("trigger {trigger_id} not found"));
         }
         Err(error) => return poll_error("error", format!("internal: {error}")),
     };
-    let settings = state.settings_snapshot();
-    if !settings.effective_triggers_enabled() || !trigger.enabled {
+    let host = core.host.config();
+    if !host.enabled || !trigger.enabled {
         return OrchTriggerPollResult {
             status: "disabled".to_string(),
             events: 0,
@@ -573,16 +486,9 @@ pub(crate) async fn poll_trigger(
     let Some(config) = trigger.github_poll.clone() else {
         return poll_error("error", "trigger is not github_poll".to_string());
     };
-    let Some(workspace_id) = store_ref
-        .with_conn(|conn| triggers::get_trigger_workspace(conn, trigger_id))
-        .ok()
-        .flatten()
-    else {
-        return poll_error("error", "trigger workspace missing".to_string());
-    };
-    let now = now_ms().max(0);
+    let now = windagent_clock::now_ms();
     let mut state_row =
-        match store_ref.with_conn(|conn| triggers::load_state_or_default(conn, trigger_id, now)) {
+        match tables.with_conn(|conn| store::load_state_or_default(conn, trigger_id, now)) {
             Ok(row) => row,
             Err(error) => return poll_error("error", format!("internal: {error}")),
         };
@@ -600,18 +506,8 @@ pub(crate) async fn poll_trigger(
             };
         }
     }
-    let interval_secs = if config.poll_interval_secs.get() > 0 {
-        config.poll_interval_secs.get()
-    } else {
-        settings
-            .effective_trigger_settings()
-            .default_poll_interval_secs
-            .get()
-    }
-    .clamp(1, 3600);
-    let interval_ms = i64::try_from(interval_secs.saturating_mul(1000)).unwrap_or(1_000);
-    let timeout_s = crate::ports::scm::git_timeout_s(state);
-    let root = workspace_root(state, &workspace_id);
+    let interval_ms = interval_ms(&config, &host.settings);
+    let root = core.workspace_root(&trigger.workspace_id);
     let mut etags = parse_etag_map(&state_row.etag_json);
     let mut cursors = parse_cursor_map(&state_row.cursor_json);
     let old_auth = state_row.auth_required;
@@ -720,22 +616,22 @@ pub(crate) async fn poll_trigger(
             break;
         }
         if event_kind == Some(GithubPollEvent::Mention) && mention_login.is_none() {
-            match fetch_account_login(state, &config, &state_row, &root, timeout_s).await {
+            match fetch_account_login(core.host.as_ref(), &config, &state_row, &root).await {
                 Ok(login) => {
                     mention_login = Some(login.clone());
                     state_row.account_login = Some(login);
                 }
                 Err(error_text) => {
-                    handle_failure(state, &trigger, &mut outcome, &error_text, interval_ms, now);
+                    handle_failure(&mut outcome, &error_text, interval_ms, now);
                     break;
                 }
             }
         }
         let args = gh_api_args(&endpoint, etags.get(&key).map(String::as_str), &fields);
-        let http = match run_gh_api(&root, &args, timeout_s).await {
+        let http = match run_gh_api(core.host.as_ref(), &root, &args).await {
             Ok(http) => http,
             Err(error_text) => {
-                handle_failure(state, &trigger, &mut outcome, &error_text, interval_ms, now);
+                handle_failure(&mut outcome, &error_text, interval_ms, now);
                 break;
             }
         };
@@ -764,7 +660,7 @@ pub(crate) async fn poll_trigger(
                 http.status,
                 template::sanitize_line(&http.body, 300)
             );
-            handle_failure(state, &trigger, &mut outcome, &message, interval_ms, now);
+            handle_failure(&mut outcome, &message, interval_ms, now);
             break;
         }
         if let Some(etag) = http.headers.get("etag").filter(|value| !value.is_empty()) {
@@ -773,9 +669,12 @@ pub(crate) async fn poll_trigger(
         outcome.any_polled = true;
         let parsed = match key.as_str() {
             "pulls" => parse_pulls(&http.body, &repo, config.branch.as_deref()),
-            "runs" => {
-                parse_actions_runs(&http.body, &repo, &workspace_id, config.branch.as_deref())
-            }
+            "runs" => parse_actions_runs(
+                &http.body,
+                &repo,
+                &trigger.workspace_id,
+                config.branch.as_deref(),
+            ),
             "issue_comments" | "pull_comments" => {
                 parse_comments(&http.body, &repo, mention_login.as_deref())
             }
@@ -785,7 +684,7 @@ pub(crate) async fn poll_trigger(
         let (events, cursor) = match parsed {
             Ok(parsed) => parsed,
             Err(error_text) => {
-                handle_failure(state, &trigger, &mut outcome, &error_text, interval_ms, now);
+                handle_failure(&mut outcome, &error_text, interval_ms, now);
                 break;
             }
         };
@@ -793,35 +692,24 @@ pub(crate) async fn poll_trigger(
             cursors.insert(key.clone(), cursor);
         }
         for raw in events {
-            match run::claim_event(state, &trigger, &raw) {
-                Ok(run::ClaimOutcome::Duplicate) => {}
-                Ok(run::ClaimOutcome::Denied) | Ok(run::ClaimOutcome::RateLimited) => {
+            match core.claim_event(&trigger, &raw) {
+                Ok(ClaimOutcome::Duplicate) => {}
+                Ok(ClaimOutcome::Denied) | Ok(ClaimOutcome::RateLimited) => {
                     outcome.events = outcome.events.saturating_add(1);
                 }
-                Ok(run::ClaimOutcome::Claimed) => {
+                Ok(ClaimOutcome::Claimed) => {
                     outcome.events = outcome.events.saturating_add(1);
-                    let details = if raw.event_type == "check_failed" {
-                        match &raw.ci_run_id {
-                            Some(run_id) => run::fetch_ci_log(state, &workspace_id, run_id).await,
-                            None => raw.details.clone(),
-                        }
-                    } else {
-                        raw.details.clone()
-                    };
-                    if run::create_run_for_claimed(state, &trigger, &raw.event_id, &raw, details)
-                        .await
-                        .is_ok()
-                    {
+                    if core.start_run(&trigger, &raw).await.is_ok() {
                         outcome.runs_created = outcome.runs_created.saturating_add(1);
                     }
                 }
                 Err(error) => {
-                    state.log.log(
+                    core.log.log(
                         "trigger_event_claim_failed",
                         serde_json::json!({
                             "trigger_id": trigger.id.as_str(),
                             "event_id": raw.event_id,
-                            "error": error,
+                            "error": error.to_string(),
                         }),
                     );
                 }
@@ -832,13 +720,13 @@ pub(crate) async fn poll_trigger(
 
     // Log state transitions (never per-tick spam).
     if outcome.auth_required && !old_auth {
-        state.log.log(
+        core.log.log(
             "trigger_gh_auth_required",
             serde_json::json!({ "trigger_id": trigger.id.as_str() }),
         );
     }
     if outcome.rate_limited && outcome.backoff_logged {
-        state.log.log(
+        core.log.log(
             "trigger_poll_backoff",
             serde_json::json!({
                 "trigger_id": trigger.id.as_str(),
@@ -850,7 +738,7 @@ pub(crate) async fn poll_trigger(
         && (old_failures == 0 || old_error != outcome.last_error)
         && !outcome.failure_logged
     {
-        state.log.log(
+        core.log.log(
             "trigger_poll_failed",
             serde_json::json!({
                 "trigger_id": trigger.id.as_str(),
@@ -863,7 +751,7 @@ pub(crate) async fn poll_trigger(
         && outcome.last_error.is_none()
         && (old_auth || old_failures > 0)
     {
-        state.log.log(
+        core.log.log(
             "trigger_poll_recovered",
             serde_json::json!({ "trigger_id": trigger.id.as_str() }),
         );
@@ -879,8 +767,8 @@ pub(crate) async fn poll_trigger(
     state_row.last_error = outcome.last_error.clone();
     state_row.auth_required = outcome.auth_required;
     state_row.updated_ms = now;
-    if let Err(error) = store_ref.with_conn(|conn| triggers::save_state(conn, &state_row)) {
-        state.log.log(
+    if let Err(error) = tables.with_conn(|conn| store::save_state(conn, &state_row)) {
+        core.log.log(
             "trigger_state_save_failed",
             serde_json::json!({
                 "trigger_id": trigger.id.as_str(),
@@ -906,6 +794,15 @@ pub(crate) async fn poll_trigger(
     }
 }
 
+/// Time between two polls: that of the trigger, or the default for `0`.
+pub(crate) fn interval_ms(config: &GithubPollConfig, settings: &TriggerSettings) -> i64 {
+    let secs = match config.poll_interval_secs.get() {
+        0 => settings.default_poll_interval_secs.get(),
+        secs => secs,
+    };
+    i64::try_from(secs.clamp(1, 3600) * 1000).unwrap_or(3_600_000)
+}
+
 fn poll_error(status: &str, error: String) -> OrchTriggerPollResult {
     OrchTriggerPollResult {
         status: status.to_string(),
@@ -915,14 +812,7 @@ fn poll_error(status: &str, error: String) -> OrchTriggerPollResult {
     }
 }
 
-fn handle_failure(
-    state: &Base,
-    trigger: &OrchTrigger,
-    outcome: &mut EndpointOutcome,
-    error_text: &str,
-    interval_ms: i64,
-    now: i64,
-) {
+fn handle_failure(outcome: &mut EndpointOutcome, error_text: &str, interval_ms: i64, now: i64) {
     if is_auth_error(error_text) {
         outcome.auth_required = true;
         outcome.last_error = Some("gh chưa đăng nhập — chạy gh auth login".to_string());
@@ -949,7 +839,6 @@ fn handle_failure(
     let backoff = interval_ms.saturating_mul(multiplier).min(MAX_BACKOFF_MS);
     outcome.backoff_ms = Some(now.saturating_add(backoff));
     outcome.last_error = Some(template::sanitize_line(error_text, 300));
-    let _ = (state, trigger);
 }
 
 #[cfg(test)]
@@ -1013,8 +902,6 @@ mod tests {
         );
         assert_eq!(events[0].actor, "carol");
         assert_eq!(cursor.as_deref(), Some("2026-01-03T00:00:00Z"));
-        assert!(contains_mention("ping @alice.", Some("alice")));
-        assert!(!contains_mention("ping @alicex", Some("alice")));
     }
 
     #[test]

@@ -6702,6 +6702,7 @@ dependencies = [
  "windagent-store",
  "windagent-testkit",
  "windagent-text",
+ "windagent-trigger",
  "windagent-types",
  "windagent-vm",
  "windagent-vm-activity",
@@ -6763,6 +6764,7 @@ dependencies = [
  "windagent-platform",
  "windagent-scm-api",
  "windagent-testkit",
+ "windagent-text",
  "windagent-types",
 ]
 
@@ -6865,6 +6867,32 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "windagent-trigger"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-clock",
+ "windagent-db",
+ "windagent-log",
+ "windagent-net",
+ "windagent-orchestration-api",
+ "windagent-platform",
+ "windagent-redaction",
+ "windagent-schedule-api",
+ "windagent-text",
+ "windagent-types",
 ]
 
 [[package]]

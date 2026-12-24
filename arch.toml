@@ -98,6 +98,7 @@ windagent-runtime-host = [
   "windagent-scm",
   "windagent-skill",
   "windagent-store",
+  "windagent-trigger",
   "windagent-vm",
   "windagent-vm-service",
   "windagent-vm-activity",
