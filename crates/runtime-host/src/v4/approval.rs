@@ -12,13 +12,13 @@ use windagent_api_v4::ns::approval::{
     ApprovalState, ApprovalTopic,
 };
 use windagent_api_v4::value::{Cursor, Empty};
+use windagent_events::AnyEvent;
 use windagent_protocol::v3::{
     self, PermissionCategory, PermissionDecision, PermissionResolvedBy, SessionUpdate,
 };
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, notification, session, turn};
-use crate::base::notify::HostEvent;
 
 /// Answered approvals that stay in the list. They are not kept over a restart.
 const MAX_ANSWERED: usize = 500;
@@ -57,60 +57,55 @@ pub fn register(router: &mut Router<Bridge>) {
     );
 }
 
-pub async fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
-    match event {
-        HostEvent::Session(notification) => {
-            let session_id = notification.session_id.as_str();
-            match &notification.update {
-                SessionUpdate::PermissionRequested { .. } => {
-                    ask(bridge, session_id, &notification.update).await;
-                }
-                SessionUpdate::PermissionResolved {
-                    request_id,
-                    decision,
-                    by,
-                } => {
-                    let state = match (by, decision) {
-                        (PermissionResolvedBy::Cancel, _) => ApprovalState::Cancelled,
-                        (_, PermissionDecision::AllowOnce) => ApprovalState::Allowed,
-                        (_, PermissionDecision::Deny) => ApprovalState::Denied,
-                    };
-                    bridge
-                        .approvals
-                        .lock()
-                        .resolve(bridge, state, |id, _| id == request_id.as_str());
-                }
-                SessionUpdate::TurnCompleted { turn_id, .. } => {
-                    bridge.approvals.lock().resolve(
-                        bridge,
-                        ApprovalState::Cancelled,
-                        |_, entry| {
-                            let source = &entry.approval.source;
-                            matches!(entry.asker, Asker::Turn { .. })
-                                && source
-                                    .session_id
-                                    .as_ref()
-                                    .is_some_and(|id| id.as_str() == session_id)
-                                && source
-                                    .turn_id
-                                    .as_ref()
-                                    .is_some_and(|id| id.as_str() == turn_id.as_str())
-                        },
-                    );
-                }
-                _ => {}
+pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
+    if let Some(notification) = event.get::<v3::SessionUpdateNotification>() {
+        let session_id = notification.session_id.as_str();
+        match &notification.update {
+            SessionUpdate::PermissionRequested { .. } => {
+                ask(bridge, session_id, &notification.update).await;
             }
+            SessionUpdate::PermissionResolved {
+                request_id,
+                decision,
+                by,
+            } => {
+                let state = match (by, decision) {
+                    (PermissionResolvedBy::Cancel, _) => ApprovalState::Cancelled,
+                    (_, PermissionDecision::AllowOnce) => ApprovalState::Allowed,
+                    (_, PermissionDecision::Deny) => ApprovalState::Denied,
+                };
+                bridge
+                    .approvals
+                    .lock()
+                    .resolve(bridge, state, |id, _| id == request_id.as_str());
+            }
+            SessionUpdate::TurnCompleted { turn_id, .. } => {
+                bridge
+                    .approvals
+                    .lock()
+                    .resolve(bridge, ApprovalState::Cancelled, |_, entry| {
+                        let source = &entry.approval.source;
+                        matches!(entry.asker, Asker::Turn { .. })
+                            && source
+                                .session_id
+                                .as_ref()
+                                .is_some_and(|id| id.as_str() == session_id)
+                            && source
+                                .turn_id
+                                .as_ref()
+                                .is_some_and(|id| id.as_str() == turn_id.as_str())
+                    });
+            }
+            _ => {}
         }
-        HostEvent::Approvals => {
-            // Not here: an answer in progress would hold up every event.
-            let bridge = Arc::clone(bridge);
-            tokio::spawn(async move {
-                if let Err(error) = refresh(&bridge).await {
-                    eprintln!("windagent-runtime-host: api v4: {}", error.message);
-                }
-            });
-        }
-        _ => {}
+    } else if event.get::<v3::ApprovalsChangedNotification>().is_some() {
+        // Not here: an answer in progress would hold up every event.
+        let bridge = Arc::clone(bridge);
+        tokio::spawn(async move {
+            if let Err(error) = refresh(&bridge).await {
+                eprintln!("windagent-runtime-host: api v4: {}", error.message);
+            }
+        });
     }
 }
 

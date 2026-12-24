@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::{EmployeeId, SafeU64, optional};
+use windagent_types::{EmployeeId, Event, SafeU64, WorkspaceId, optional};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,3 +70,12 @@ pub struct SkillBinding {
     #[serde(default)]
     pub override_reason: String,
 }
+
+/// Host-to-UI notification emitted when the skill store changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillsChangedNotification {
+    pub workspace_id: WorkspaceId,
+}
+
+impl Event for SkillsChangedNotification {}

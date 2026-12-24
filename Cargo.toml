@@ -28,6 +28,7 @@ members = [
     "crates/foundation/clock",
     "crates/foundation/db",
     "crates/foundation/disk",
+    "crates/foundation/events",
     "crates/foundation/ipc",
     "crates/foundation/redaction",
     "crates/foundation/testkit",
@@ -115,6 +116,7 @@ windagent-codegraph = { path = "crates/services/code/codegraph" }
 windagent-db = { path = "crates/foundation/db" }
 windagent-disk = { path = "crates/foundation/disk" }
 windagent-desktop-control = { path = "crates/desktop-control" }
+windagent-events = { path = "crates/foundation/events" }
 windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
 windagent-memory = { path = "crates/domains/memory/core" }

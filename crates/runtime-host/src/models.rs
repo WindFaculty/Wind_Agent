@@ -20,8 +20,7 @@ use windagent_gateway::{
     scheduler::UsageSink,
     search::{BrowserSearchBackend, SearchClient, SearchClientConfig},
 };
-use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, ProvidersTestResult};
-use windagent_protocol::v3::HostUpdate;
+use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, CatalogChanged, ProvidersTestResult};
 use windagent_redaction::register_secret;
 use windagent_setting_api::HostSettings;
 use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
@@ -100,9 +99,7 @@ impl Models {
                 let _ = models.gateway.codex_signed_in().await;
             }
             models.catalog_probe_running.store(false, Ordering::SeqCst);
-            if let Some(notifier) = models.notifier() {
-                notifier.notify_host(HostUpdate::CatalogChanged).await;
-            }
+            models.events.emit(CatalogChanged).await;
         });
     }
 

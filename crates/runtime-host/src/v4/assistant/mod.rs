@@ -14,16 +14,16 @@ use serde_json::json;
 use tokio::sync::Notify;
 use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
+use windagent_events::AnyEvent;
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 
 pub use self::voice::Voice;
 
-pub fn voice_project(bridge: &Arc<Bridge>, event: &HostEvent) {
+pub fn voice_project(bridge: &Arc<Bridge>, event: &AnyEvent) {
     voice::project(bridge, event);
 }
 
@@ -448,8 +448,8 @@ fn publish_status(bridge: &Bridge, clear_pending: bool) {
 }
 
 /// Dịch thông báo v3 của trợ lý thành sự kiện v4.
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    let HostEvent::Assistant(update) = event else {
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    let Some(update) = event.get::<p::AssistantUpdate>() else {
         return;
     };
     match update {

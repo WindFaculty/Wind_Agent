@@ -32,7 +32,6 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
-use crate::base::notify::HostEvent;
 
 pub(super) use self::convert::not_session;
 use self::store::{
@@ -418,8 +417,6 @@ pub fn register(router: &mut Router<Bridge>) {
     display::register(router);
     shared::register(router);
 }
-
-pub fn project(_bridge: &Bridge, _event: &HostEvent) {}
 
 /// One machine as the overview shows it: the user's computer first, then the
 /// machines that are switched on.

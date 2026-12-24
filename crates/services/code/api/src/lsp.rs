@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use windagent_types::{Event, WorkspaceId, optional};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -62,3 +63,32 @@ pub struct LspInstallResult {
     pub downloaded: bool,
     pub artifacts: Vec<LspArtifact>,
 }
+
+/// Host-to-UI notification emitted when a language server changes state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LspStatusNotification {
+    pub workspace_id: WorkspaceId,
+    pub language: LspLanguage,
+    pub state: LspServerState,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub server_path: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub version: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error: Option<String>,
+}
+
+impl Event for LspStatusNotification {}

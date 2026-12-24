@@ -367,25 +367,23 @@ impl AssistantService {
             status.state = new_state;
             status.detail = detail.clone();
         }
-        if let Some(notifier) = state.notifier() {
-            notifier
-                .notify_assistant(AssistantUpdate::PlannerState {
-                    state: new_state,
-                    detail,
-                })
-                .await;
-        }
+        state
+            .events
+            .emit(AssistantUpdate::PlannerState {
+                state: new_state,
+                detail,
+            })
+            .await;
     }
 
     pub async fn set_mode(&self, state: &Base, mode: AssistantMode) -> AssistantMode {
         if let Ok(mut slot) = self.mode.write() {
             *slot = mode;
         }
-        if let Some(notifier) = state.notifier() {
-            notifier
-                .notify_assistant(AssistantUpdate::ModeChanged { mode })
-                .await;
-        }
+        state
+            .events
+            .emit(AssistantUpdate::ModeChanged { mode })
+            .await;
         mode
     }
 
@@ -474,13 +472,12 @@ impl AssistantService {
 
         let title = truncate_chars(&text, 140);
         let task = self.task_add(title, true);
-        if let Some(notifier) = state.notifier() {
-            notifier
-                .notify_assistant(AssistantUpdate::TaskList {
-                    tasks: self.tasks_snapshot(),
-                })
-                .await;
-        }
+        state
+            .events
+            .emit(AssistantUpdate::TaskList {
+                tasks: self.tasks_snapshot(),
+            })
+            .await;
         self.set_planner_status(
             &state,
             AssistantPlannerState::Planning,
@@ -618,9 +615,8 @@ impl AssistantService {
             let cap = resolved.clone();
             if let Ok(Ok(img)) = tokio::task::spawn_blocking(move || capture_raw(&cap)).await
                 && let Some(preview) = encode_preview_frame(&img)
-                && let Some(notifier) = state.notifier()
             {
-                notifier.notify_assistant(preview).await;
+                state.events.emit(preview).await;
             }
         }
 
@@ -892,19 +888,18 @@ impl AssistantService {
 
     async fn emit_state(&self, state: &Base) {
         let snap = self.read_snapshot();
-        if let Some(notifier) = state.notifier() {
-            notifier
-                .notify_assistant(AssistantUpdate::StateChanged {
-                    state: snap.state,
-                    model_id: snap.model_id,
-                    voice_name: snap.voice_name,
-                    capture_mode: snap.capture.mode,
-                    capture_target_id: snap.capture.target_id,
-                    capture_target_title: snap.capture.target_title,
-                    error: snap.error,
-                })
-                .await;
-        }
+        state
+            .events
+            .emit(AssistantUpdate::StateChanged {
+                state: snap.state,
+                model_id: snap.model_id,
+                voice_name: snap.voice_name,
+                capture_mode: snap.capture.mode,
+                capture_target_id: snap.capture.target_id,
+                capture_target_title: snap.capture.target_title,
+                error: snap.error,
+            })
+            .await;
     }
 }
 
@@ -1117,11 +1112,8 @@ async fn run_capture_loop(
             data_base64: gemini_b64,
         });
 
-        if changed
-            && let Some(preview_update) = preview
-            && let Some(notifier) = state.notifier()
-        {
-            notifier.notify_assistant(preview_update).await;
+        if changed && let Some(preview_update) = preview {
+            state.events.emit(preview_update).await;
         }
     }
 }
@@ -1263,17 +1255,13 @@ async fn run_live_websocket(
                 "assistant_google_search_disabled",
                 json!({ "model": model_id, "reason": failure }),
             );
-            if let Some(notifier) = state.notifier() {
-                notifier
-                    .notify_assistant(AssistantUpdate::ToolActivity {
+            state.events.emit(AssistantUpdate::ToolActivity {
                         call_id: "setup-google-search".to_string(),
                         name: "google_search".to_string(),
                         status: AssistantToolStatus::Failed,
                         summary: "Google Search không khả dụng với API key này (hết quota); trợ lý chạy không có tra cứu web."
                             .to_string(),
-                    })
-                    .await;
-            }
+                    }).await;
             continue 'attempt;
         }
         return Err(failure);
@@ -1421,10 +1409,8 @@ async fn run_live_websocket(
                 }
 
                 let parsed = parse_server_frame(&value, &mut saw_output_transcription);
-                if let Some(notifier) = state.notifier() {
-                    for update in parsed.updates {
-                        notifier.notify_assistant(update).await;
-                    }
+                for update in parsed.updates {
+                    state.events.emit(update).await;
                 }
                 for call in parsed.tool_calls {
                     pending_tool_calls.insert(call.id.clone());
@@ -1758,16 +1744,15 @@ async fn execute_assistant_tool(
     call: IncomingToolCall,
 ) {
     let summary = tool_running_summary(&call.name, &call.args);
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_assistant(AssistantUpdate::ToolActivity {
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                status: AssistantToolStatus::Running,
-                summary,
-            })
-            .await;
-    }
+    state
+        .events
+        .emit(AssistantUpdate::ToolActivity {
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+            status: AssistantToolStatus::Running,
+            summary,
+        })
+        .await;
 
     let outcome = run_tool(&service, &state, &cmd_tx, &call).await;
     let (status, done_summary, response_value) = match outcome {
@@ -1779,16 +1764,15 @@ async fn execute_assistant_tool(
         ),
     };
 
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_assistant(AssistantUpdate::ToolActivity {
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                status,
-                summary: done_summary,
-            })
-            .await;
-    }
+    state
+        .events
+        .emit(AssistantUpdate::ToolActivity {
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+            status,
+            summary: done_summary,
+        })
+        .await;
 
     let _ = cmd_tx
         .send(LiveCommand::SendToolResponse {
@@ -2106,10 +2090,8 @@ async fn run_tool(
                     data_base64: gemini_b64,
                 })
                 .await;
-            if let Some(prev) = preview
-                && let Some(notifier) = state.notifier()
-            {
-                notifier.notify_assistant(prev).await;
+            if let Some(prev) = preview {
+                state.events.emit(prev).await;
             }
             Ok((
                 format!("Đã chụp khung hình từ {title}."),

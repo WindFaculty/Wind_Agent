@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::{ContentRef, SessionId, optional};
+use windagent_types::{ContentRef, Event, SessionId, optional};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -61,3 +61,5 @@ pub struct BrowserStatusResult {
     pub running: bool,
     pub runs: Vec<BrowserRunInfo>,
 }
+
+impl Event for BrowserUpdate {}

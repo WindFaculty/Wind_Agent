@@ -13,12 +13,14 @@ use std::{
 
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
+use windagent_agent::session::UNTITLED;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
-use windagent_session_api::{SessionMode, SessionUpdate, SessionUpdateNotification};
+use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, SessionUpdateNotification};
 use windagent_store::{
     eventlog::{SessionKind, read_log},
     index::SessionRow,
 };
+use windagent_text::clip_chars;
 use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::Workspace;
 
@@ -64,6 +66,9 @@ fn temperature_for(kind: SessionKind, mode: Option<SessionMode>) -> Option<f32> 
     }
 }
 
+/// Longest title taken from a message.
+const MAX_FIRST_TITLE: usize = 60;
+
 /// Protocol sink for one session. Writes nothing to disk itself: the agent
 /// session owns the log, this only forwards notifications and wakes the
 /// projection.
@@ -79,9 +84,7 @@ impl UpdateSink for HostUpdateSink {
             {
                 calls.insert(call_id.clone(), notification.session_id.clone());
             }
-            if let Some(notifier) = self.state.notifier() {
-                notifier.notify_session(notification.clone()).await;
-            }
+            self.state.events.emit(notification.clone()).await;
             if let Some(actor) = self.state.session(&notification.session_id) {
                 actor.notify_index();
             }
@@ -408,6 +411,29 @@ impl SessionActor {
         Ok(actor)
     }
 
+    /// A session that nobody has named takes the start of its first message.
+    pub async fn name_after(&self, message: &[ContentBlock]) -> Result<(), ErrorCode> {
+        let unnamed = self
+            .session
+            .title()
+            .is_ok_and(|title| title.is_empty() || title == UNTITLED);
+        let words: Vec<&str> = message
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::Text { text } => Some(text.split_whitespace()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        if !unnamed || words.is_empty() {
+            return Ok(());
+        }
+        self.session
+            .rename(&clip_chars(&words.join(" "), MAX_FIRST_TITLE))
+            .await
+            .map_err(|error| error.code())
+    }
+
     /// Saves the given fields, then applies them; the others stay. A running
     /// turn meets the new permission at its next tool call.
     pub fn configure(&self, change: SessionConfig) -> Result<(), ErrorCode> {
@@ -681,10 +707,10 @@ async fn wire(
     if state
         .skills
         .check_workspace_changed(workspace.id(), workspace.display_root())
-        && let Some(notifier) = state.notifier()
     {
-        notifier
-            .notify_skills_changed(windagent_protocol::v3::SkillsChangedNotification {
+        state
+            .events
+            .emit(windagent_extension_api::SkillsChangedNotification {
                 workspace_id: workspace.id().clone(),
             })
             .await;

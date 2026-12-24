@@ -304,6 +304,13 @@ cargo test -p windagent-goal</code></pre>
             <p>Mỗi bảng có đúng một miền ghi. Miền mở tệp SQLite riêng trong thư mục profile bằng <code>windagent-db</code>; xem <code>memory/core/src/reports.rs</code>. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở tệp đó.</p>
           </section>
 
+          <section id="su-kien">
+            <h2>Báo việc đã xảy ra</h2>
+            <p>Miền khai báo sự kiện là một <code>struct</code> trong crate <code>api</code>, thêm <code>impl Event for ReportStored {}</code>, rồi phát bằng <code>events.emit(ReportStored { … }).await</code>. <code>Events</code> nằm ở crate <code>windagent-events</code>; host đưa cho miền một bản sao khi mở miền.</p>
+            <p>Nơi nghe hỏi sự kiện theo kiểu: <code>event.get::&lt;ReportStored&gt;()</code>. Thêm một loại sự kiện không phải sửa enum hay crate chung nào. Các sự kiện tới nơi nghe đúng thứ tự phát.</p>
+            <p>Sự kiện chỉ kể việc đã xong. Cần câu trả lời, hoặc cần việc đó chạy thì miền mới đúng, thì gọi một hàm của <code>XHost</code>.</p>
+          </section>
+
           <section id="loi-hay-gap">
             <h2>Lỗi hay gặp khi tách</h2>
             <ul>

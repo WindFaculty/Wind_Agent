@@ -5,7 +5,6 @@ use std::sync::{Arc, Weak, atomic::AtomicBool};
 
 use futures_util::future::BoxFuture;
 
-use crate::base::notify::Notifier;
 use crate::orchestration::Orchestrator;
 use crate::runs::SlotPump;
 
@@ -50,11 +49,6 @@ impl Schedules {
                 state.wake_queues();
             }
         }));
-    }
-
-    pub fn attach_notifier(&self, notifier: Notifier) {
-        self.scheduler.attach_notifier(notifier.clone());
-        self.set_notifier(notifier);
     }
 }
 

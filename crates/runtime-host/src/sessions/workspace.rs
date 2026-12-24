@@ -175,15 +175,14 @@ impl WorkspaceActor {
     pub async fn emit(&self, update: WorkspaceUpdate) {
         let _order = self.send_order.lock().await;
         let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(notifier) = self.state.notifier() {
-            notifier
-                .notify_workspace(WorkspaceUpdateNotification {
-                    workspace_id: self.workspace.id().clone(),
-                    seq: windagent_types::SafeU64::saturating(seq),
-                    update,
-                })
-                .await;
-        }
+        self.state
+            .events
+            .emit(WorkspaceUpdateNotification {
+                workspace_id: self.workspace.id().clone(),
+                seq: windagent_types::SafeU64::saturating(seq),
+                update,
+            })
+            .await;
     }
 
     /// Marks a turn as running in this workspace. The edit lock is reported as

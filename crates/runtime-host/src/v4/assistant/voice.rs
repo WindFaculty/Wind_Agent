@@ -12,12 +12,12 @@ use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::ns::session as sq;
 use windagent_api_v4::ns::vm::StreamTicket;
 use windagent_api_v4::value::{Empty, SafeU64};
+use windagent_events::AnyEvent;
 use windagent_rpc::Router;
 use windagent_voice_call::{Action, Call, CallMachine, Outcome, State, Target};
 
 use super::super::convert;
 use super::super::{Bridge, Result, error};
-use crate::base::notify::HostEvent;
 use crate::rpc::handlers::decode_base64;
 
 use super::voice_audio::{AudioServer, TICKET_TTL};
@@ -595,12 +595,12 @@ async fn auto_end(bridge: Arc<Bridge>, reason: String) {
 
 /// Theo dõi trạng thái trợ lý: đổi pha cuộc gọi, kết thúc khi trợ lý tắt,
 /// và đẩy khung âm thanh 24 kHz ra kênh của cuộc gọi đang nói.
-pub fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
-    if let HostEvent::Session(update) = event {
+pub fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
+    if let Some(update) = event.get::<windagent_protocol::v3::SessionUpdateNotification>() {
         bridge.voice.route_session_update(update);
         return;
     }
-    let HostEvent::Assistant(update) = event else {
+    let Some(update) = event.get::<windagent_protocol::v3::AssistantUpdate>() else {
         return;
     };
     match update {
