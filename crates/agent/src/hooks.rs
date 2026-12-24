@@ -10,7 +10,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::v3::{SessionId, ToolCallId, ToolKind, TurnId, TurnState};
 
-use crate::tools::ToolOutcome;
+use crate::tool_api::ToolOutcome;
 
 /// Context handed to the before-tool (`PreToolUse`) hook call site.
 #[derive(Debug, Clone)]

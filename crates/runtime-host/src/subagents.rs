@@ -17,7 +17,7 @@ use windagent_agent::review::packet::{
     DiffData, FileDiff, collect_review_input, diff_cap_from_env, render_packet,
 };
 use windagent_agent::review::prompt::render_reviewer_task;
-use windagent_agent::subagent::ReviewSpawn;
+use windagent_agent::tool_api::subagent::ReviewSpawn;
 use windagent_agent::tools::ToolProfile;
 use windagent_agent::{
     AgentTarget, ExternalContext, ExternalLoopback, Isolation, RunSpec, RunStatus, Session, Shell,
@@ -149,7 +149,10 @@ impl HostSubagents {
             );
         }
         let state = self.state()?;
-        let parent = Arc::clone(&request.parent);
+        let parent_actor = state
+            .session(&request.parent)
+            .ok_or_else(|| "Phiên trò chuyện không còn.".to_string())?;
+        let parent = Arc::clone(&parent_actor.session);
         let parent_turn = request.parent_turn_id.clone();
         let depth = session_depth(&state, &parent);
         let (version_label, external_settings) = match &request.target {
@@ -1548,7 +1551,10 @@ async fn merge_worktree(
     };
     // The merge is a parent-level action, so its `changeset_applied` event is
     // on the parent turn; the ChangeSet still carries the child session id.
-    let _ = request.parent.record_changeset(&changeset).await;
+    let parent = state
+        .session(&request.parent)
+        .ok_or_else(|| "Phiên trò chuyện không còn.".to_string())?;
+    let _ = parent.session.record_changeset(&changeset).await;
     Ok(format!(
         "Đã gộp worktree thành ChangeSet {} ({} tệp): {}{}",
         changeset.id,

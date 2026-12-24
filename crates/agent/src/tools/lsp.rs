@@ -23,7 +23,7 @@ use super::{
     params_schema,
 };
 use crate::lsp::{LspRequest, file_uri, language_id, uri_path};
-use crate::session::ApproveOutcome;
+use crate::tool_api::ApproveOutcome;
 
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -50,7 +50,7 @@ struct ReadParams {
     query: Option<String>,
 }
 
-pub(super) struct Lsp;
+pub(crate) struct Lsp;
 
 impl Tool for Lsp {
     fn manifest(&self) -> &ToolManifest {
@@ -226,7 +226,7 @@ struct RenameParams {
     new_name: String,
 }
 
-pub(super) struct Rename;
+pub(crate) struct Rename;
 
 impl Tool for Rename {
     fn manifest(&self) -> &ToolManifest {

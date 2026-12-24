@@ -1033,7 +1033,7 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
     let reg = session.tool_registry().expect("reg");
     let write_tool = reg.get("mcp__pol-srv__write_note").expect("write_note");
     let dummy_ctx = ToolContext {
-        session: Arc::clone(&session),
+        session: session.clone(),
         workspace: Arc::clone(session.workspace()),
         turn_id: windagent_protocol::v3::TurnId::from("t-check"),
         tool_call_id: windagent_protocol::v3::ToolCallId::from("c-check"),
@@ -1857,7 +1857,7 @@ async fn nfr_m3a_006_echo_call_overhead_under_5ms() {
         .expect("bench echo tool registered");
 
     let ctx = ToolContext {
-        session: Arc::clone(&session),
+        session: session.clone(),
         workspace: Arc::clone(session.workspace()),
         turn_id: windagent_protocol::v3::TurnId::from("bench-turn"),
         tool_call_id: windagent_protocol::v3::ToolCallId::from("bench-call"),
@@ -2113,7 +2113,7 @@ async fn call_session_tool(
     let registry = session.tool_registry().expect("tool registry");
     let tool = registry.get(tool_name).expect("registered tool");
     let ctx = ToolContext {
-        session: Arc::clone(session),
+        session: session.clone(),
         workspace: Arc::clone(session.workspace()),
         turn_id: windagent_protocol::v3::TurnId::from("scoped-turn"),
         tool_call_id: windagent_protocol::v3::ToolCallId::from("scoped-call"),

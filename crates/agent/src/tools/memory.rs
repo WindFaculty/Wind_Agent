@@ -10,11 +10,12 @@ use windagent_protocol::v3::{
     ContentBlock, ErrorCode, MemoryAction, MemoryScope, MemorySource, SessionUpdate, ToolKind,
 };
 
+use crate::item::Item;
 use crate::memory::{
     add_entry, delete_entry, find_entry_scope, list_memories, list_scope_entries, scope_memory_dir,
     update_entry,
 };
-use crate::session::{Item, Session};
+use crate::tool_api::ToolSession;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -131,7 +132,7 @@ impl Tool for MemoryTool {
                     let text = params.text.as_deref().map(str::trim).unwrap_or("");
                     let scope = params.scope.unwrap_or(MemoryScope::Workspace);
                     let dir = scope_memory_dir(&ctx.workspace, scope);
-                    let evidence = latest_user_message_text(&ctx.session);
+                    let evidence = latest_user_message_text(ctx.session.as_ref());
                     match add_entry(
                         &dir,
                         scope,
@@ -256,7 +257,7 @@ fn resolve_target_scope(
     find_entry_scope(&ws_dir, &user_dir, memory_id).unwrap_or(MemoryScope::Workspace)
 }
 
-fn latest_user_message_text(session: &Session) -> Option<String> {
+fn latest_user_message_text(session: &dyn ToolSession) -> Option<String> {
     let items = session.items().ok()?;
     items.iter().rev().find_map(|(_, item)| match item {
         Item::UserMessage {

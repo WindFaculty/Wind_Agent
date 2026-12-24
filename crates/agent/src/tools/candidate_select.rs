@@ -36,11 +36,11 @@ use windagent_policy::Action;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 use windagent_store::Sha256Hex;
 
+use crate::item::Item;
 use crate::selection::{
     PatchSize, ProbeOutcomeKind, ProbeRow, Ranking, RegressionResult, eval_from_shared_matrix,
     rank_candidates,
 };
-use crate::session::Item;
 use crate::tools::exec_tool::RunCommand;
 use crate::tools::probe_tool::validate_probe_command;
 use crate::tools::{
@@ -1280,7 +1280,8 @@ mod tests {
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
-    use crate::session::{PersistedToolCall, Session, SessionParams};
+    use crate::item::PersistedToolCall;
+    use crate::session::{Session, SessionParams};
     use crate::tools::ToolRegistry;
 
     const HEAD_SHA: &str = "1111111111111111111111111111111111111111";

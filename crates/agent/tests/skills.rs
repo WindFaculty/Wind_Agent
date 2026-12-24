@@ -15,9 +15,10 @@ use std::sync::Arc;
 use common::*;
 use serde_json::{Value, json};
 use windagent_agent::bundled_skills::BUNDLED_SKILLS;
+use windagent_agent::skill_types::{SkillDiscovery, SkillEntry};
 use windagent_agent::skills::{
-    MAX_CATALOG_TOKENS, SKILL_CHUNK_BYTES, SkillDiscovery, SkillEntry, build_skills_catalog,
-    catalog_budget_tokens, discover_skills, parse_skill_markdown, render_skill_markdown,
+    MAX_CATALOG_TOKENS, SKILL_CHUNK_BYTES, build_skills_catalog, catalog_budget_tokens,
+    discover_skills, parse_skill_markdown, render_skill_markdown,
 };
 use windagent_agent::{Session, SessionParams};
 use windagent_protocol::v3::{

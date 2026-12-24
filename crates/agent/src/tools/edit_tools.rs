@@ -456,8 +456,7 @@ pub(super) async fn commit_edit(
     }
     let for_record = changeset.clone();
     ctx.workspace.commit(changeset).await?;
-    ctx.session
-        .forget_versions(paths.iter().map(String::as_str));
+    ctx.session.forget_versions(paths);
     let (new_errors, ()) = tokio::join!(
         super::lsp_diagnostics::after_commit(ctx, diagnostics, Some(proposed_errors)),
         ctx.record_changeset(&for_record),
