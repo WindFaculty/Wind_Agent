@@ -1,6 +1,6 @@
 import type { Job } from "../../generated/types";
 import type { CancelTimer, Clock } from "../clock";
-import { apiError, fail } from "../fail";
+import { MockError, apiError, fail } from "../fail";
 import { newestFirst } from "../page";
 import type { Handlers } from "../server";
 import type { Store } from "../state";
@@ -37,8 +37,17 @@ export class Jobs {
             step(done + 1);
             return;
           }
-          job.result = finish();
           job.progress = { done: STEPS, total: STEPS, label: title };
+          try {
+            job.result = finish();
+          } catch (error) {
+            job.error =
+              error instanceof MockError
+                ? error.data
+                : apiError("internal", error instanceof Error ? error.message : String(error));
+            this.end(job, "failed");
+            return;
+          }
           this.end(job, "succeeded");
         }),
       );

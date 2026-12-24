@@ -483,3 +483,57 @@ fn agents_are_listed_and_an_unknown_external_agent_is_refused() {
     assert_eq!(missing["code"], "not_found", "{missing}");
     client.close();
 }
+
+#[test]
+fn skill_install_reports_bad_address_and_unreachable_source_in_plain_words() {
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_owned(), 1)]);
+    let (mut client, _) = Client::open(&profile);
+
+    let bad = client.error(
+        "skill.install.start",
+        json!({ "source_url": "http://example.com/skill.git" }),
+    );
+    assert_eq!(bad["code"], "invalid_params", "{bad}");
+    assert_eq!(bad["details"]["field"], "source_url", "{bad}");
+    assert!(
+        bad["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("https://") && text.contains("Git")),
+        "the message must say which address form is needed: {bad}"
+    );
+    assert!(
+        !bad["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bản ghim"),
+        "{bad}"
+    );
+
+    let started = client.call(
+        "skill.install.start",
+        json!({ "source_url": "https://127.0.0.1:1/skill.git" }),
+    );
+    let job_id = started["job_id"].clone();
+    assert!(job_id.is_string(), "{started}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let job = loop {
+        let job = client.call("job.get", json!({ "job_id": job_id }));
+        let state = job["state"].as_str().unwrap_or_default();
+        if state != "running" && state != "queued" {
+            break job;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "job still running: {job}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(job["error"]["code"], "download_failed", "{job}");
+    assert_eq!(
+        job["error"]["message"], "Không tải được skill từ địa chỉ này.",
+        "{job}"
+    );
+    client.close();
+}

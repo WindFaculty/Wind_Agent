@@ -45,7 +45,8 @@ use crate::budget::{
 };
 use crate::catalog::{
     CatalogError, CatalogModel, ModelCatalog, ModelCatalogEntry, ResolvedModel,
-    fetch_remote_models_for_protocol, is_free_model_hint, remote_from_ollama,
+    fetch_remote_models_for_protocol, is_free_model_hint, is_non_chat_model_name,
+    ollama_model_kind, remote_from_ollama,
 };
 use crate::codex::{self, CODEX_PROVIDER_ID};
 use crate::credentials::{CredentialSource, PlatformCredentials};
@@ -98,6 +99,9 @@ struct Inner {
     codex_home: PathBuf,
     codex_change: tokio::sync::Mutex<()>,
     codex_status: tokio::sync::Mutex<Option<(Instant, bool)>>,
+    /// Last known Codex sign-in result, also while a fresh check holds
+    /// `codex_status`; `None` until the first check.
+    codex_connected: RwLock<Option<bool>>,
     clients: Mutex<HashMap<ProviderId, reqwest::Client>>,
     credentials: Arc<dyn CredentialSource>,
     usage: Arc<dyn UsageSink>,
@@ -229,6 +233,7 @@ impl Gateway {
                 codex_home,
                 codex_change: tokio::sync::Mutex::new(()),
                 codex_status: tokio::sync::Mutex::new(None),
+                codex_connected: RwLock::new(None),
                 clients: Mutex::new(HashMap::new()),
                 credentials,
                 usage,
@@ -292,6 +297,7 @@ impl Gateway {
                 codex_home: PathBuf::new(),
                 codex_change: tokio::sync::Mutex::new(()),
                 codex_status: tokio::sync::Mutex::new(None),
+                codex_connected: RwLock::new(None),
                 clients: Mutex::new(HashMap::new()),
                 credentials,
                 usage,
@@ -505,44 +511,43 @@ impl Gateway {
         if self.inner.provider_disabled(provider_id) {
             return false;
         }
-        let (display_name, protocol, catalog_price) = {
-            let catalog = self
-                .inner
-                .catalog
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match catalog.resolve(&ModelRef {
-                provider_id: provider_id.clone(),
-                model_id: model_id.clone(),
-            }) {
-                Ok(resolved) => (
-                    resolved.model.display_name,
-                    Some(resolved.provider.protocol),
-                    resolved.model.price,
-                ),
-                Err(_) => (
-                    String::new(),
-                    catalog
-                        .provider(provider_id)
-                        .map(|provider| provider.protocol),
-                    None,
-                ),
-            }
+        let reference = ModelRef {
+            provider_id: provider_id.clone(),
+            model_id: model_id.clone(),
         };
+        let lookup = self.inner.lookup_model(&reference);
+        let display_name = lookup
+            .resolved
+            .as_ref()
+            .map(|resolved| resolved.model.display_name.clone())
+            .unwrap_or_default();
+        let catalog_price = lookup
+            .resolved
+            .as_ref()
+            .and_then(|resolved| resolved.model.price.clone());
         let (_price, free, local) = self.price_flags(
             provider_id,
             model_id,
             &display_name,
-            protocol,
+            lookup.protocol,
             catalog_price.as_ref(),
         );
-        !self.inner.disabled(
-            &ModelRef {
+        let auto_enabled =
+            lookup.chat && (free || local || provider_id.as_str() == CODEX_PROVIDER_ID);
+        !self.inner.disabled(&reference, auto_enabled)
+    }
+
+    /// Whether the model is used for conversation rather than embeddings,
+    /// moderation, rerank, image/video or voice. Unknown models follow the
+    /// name fallback.
+    #[must_use]
+    pub fn is_chat_model(&self, provider_id: &ProviderId, model_id: &ModelId) -> bool {
+        self.inner
+            .lookup_model(&ModelRef {
                 provider_id: provider_id.clone(),
                 model_id: model_id.clone(),
-            },
-            free || local || provider_id.as_str() == CODEX_PROVIDER_ID,
-        )
+            })
+            .chat
     }
 
     /// Registers an Ollama model name as a decision model so it is unloaded
@@ -667,6 +672,35 @@ impl Gateway {
         entries
     }
 
+    /// Catalogue from cached data only: never waits on Ollama discovery or a
+    /// Codex sign-in check. Codex rows appear only when the cached check says
+    /// the account is signed in.
+    #[must_use]
+    pub fn list_now(&self) -> Vec<ModelCatalogEntry> {
+        let mut entries = self.list();
+        if self.codex_status_cached() != Some(true) {
+            entries.retain(|entry| entry.provider_id.as_str() != CODEX_PROVIDER_ID);
+        }
+        entries
+    }
+
+    /// Last known Codex sign-in result; `None` when it was not checked yet.
+    /// Stays on the previous answer while a fresh check is in flight.
+    #[must_use]
+    pub fn codex_status_cached(&self) -> Option<bool> {
+        *self
+            .inner
+            .codex_connected
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `true` when the Ollama discovery cache is empty or older than its TTL.
+    #[must_use]
+    pub fn ollama_discovery_stale(&self) -> bool {
+        !self.inner.ollama_cache.is_fresh(Instant::now())
+    }
+
     pub async fn codex_signed_in(&self) -> bool {
         // Multiple panels request credentials/status and models/list together.
         // Share one short-lived UI snapshot. Inference always rechecks the CLI.
@@ -678,6 +712,11 @@ impl Gateway {
         }
         let connected = codex::signed_in(&self.inner.codex_home).await;
         *status = Some((Instant::now(), connected));
+        *self
+            .inner
+            .codex_connected
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(connected);
         connected
     }
 
@@ -692,6 +731,11 @@ impl Gateway {
             .map_err(|_| "codex_busy")?;
         codex::login(&self.inner.codex_home, open).await?;
         *self.inner.codex_status.lock().await = Some((Instant::now(), true));
+        *self
+            .inner
+            .codex_connected
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(true);
         self.clear_provider_quarantine(&ProviderId::from(CODEX_PROVIDER_ID));
         // A newly selected account must never inherit the previous catalog.
         self.replace_codex(vec![]).map_err(|_| "codex_catalog")?;
@@ -711,6 +755,11 @@ impl Gateway {
             .await
             .map_err(CatalogError::Provider)?;
         *self.inner.codex_status.lock().await = Some((Instant::now(), false));
+        *self
+            .inner
+            .codex_connected
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(false);
         self.clear_provider_quarantine(&ProviderId::from(CODEX_PROVIDER_ID));
         self.replace_codex(vec![])?;
         Ok(())

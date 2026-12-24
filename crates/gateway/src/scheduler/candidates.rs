@@ -3,6 +3,13 @@
 use super::usage::*;
 use super::*;
 
+/// Result of [`Inner::lookup_model`].
+pub(super) struct ModelLookup {
+    pub(super) resolved: Option<ResolvedModel>,
+    pub(super) protocol: Option<Protocol>,
+    pub(super) chat: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct Candidate {
     pub(super) reference: ModelRef,
@@ -162,6 +169,89 @@ impl Inner {
             })
     }
 
+    /// What is known about one model: the resolved catalogue entry (with
+    /// discovered Ollama metadata folded in), its effective protocol and
+    /// whether it chats. The single place `is_model_enabled`, `is_chat_model`
+    /// and decision checks agree on.
+    pub(super) fn lookup_model(&self, reference: &ModelRef) -> ModelLookup {
+        let catalog = self
+            .catalog
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let discovered = |is_ollama: bool| {
+            is_ollama
+                .then(|| {
+                    self.ollama_cache
+                        .snapshot()
+                        .into_iter()
+                        .find(|model| same_ollama_model(&model.name, reference.model_id.as_str()))
+                })
+                .flatten()
+        };
+        match catalog.resolve(reference) {
+            Ok(mut resolved) => {
+                if let Some(model) = discovered(resolved.provider.protocol == Protocol::Ollama) {
+                    if resolved.model.context_window.is_none() {
+                        resolved.model.context_window = model.context_length;
+                    }
+                    resolved.model.supports_tools |= model.supports_tools;
+                    resolved.model.supports_reasoning |= model.supports_thinking;
+                    resolved.model.kind = Some(ollama_model_kind(&model));
+                }
+                let protocol = resolved.model.effective_protocol(&resolved.provider);
+                let chat = resolved.model.is_chat(protocol);
+                ModelLookup {
+                    resolved: Some(resolved),
+                    protocol: Some(protocol),
+                    chat,
+                }
+            }
+            Err(_) => {
+                let Some(provider) = catalog.provider(&reference.provider_id).cloned() else {
+                    let chat = !is_non_chat_model_name(reference.model_id.as_str(), "");
+                    return ModelLookup {
+                        resolved: None,
+                        protocol: None,
+                        chat,
+                    };
+                };
+                if provider.protocol == Protocol::Ollama
+                    && let Some(model) = discovered(true)
+                {
+                    let kind = ollama_model_kind(&model);
+                    let entry = CatalogModel {
+                        provider_id: reference.provider_id.clone(),
+                        model_id: reference.model_id.clone(),
+                        display_name: model.name.clone(),
+                        context_window: model.context_length,
+                        max_output_tokens: None,
+                        supports_tools: model.supports_tools,
+                        supports_reasoning: model.supports_thinking,
+                        protocol: Some(Protocol::Ollama),
+                        price: None,
+                        kind: Some(kind),
+                    };
+                    return ModelLookup {
+                        resolved: Some(ResolvedModel {
+                            provider,
+                            model: entry,
+                        }),
+                        protocol: Some(Protocol::Ollama),
+                        chat: kind.is_chat(),
+                    };
+                }
+                let protocol = provider.protocol;
+                let chat = !matches!(protocol, Protocol::GeminiLive | Protocol::GeminiDecisions)
+                    && !is_non_chat_model_name(reference.model_id.as_str(), "");
+                ModelLookup {
+                    resolved: None,
+                    protocol: Some(protocol),
+                    chat,
+                }
+            }
+        }
+    }
+
     pub(super) fn decision_disabled(&self, decision: &DecisionBackendRef) -> bool {
         let provider = match decision.backend {
             DecisionBackend::Ollama => "ollama",
@@ -177,7 +267,23 @@ impl Inner {
         }
         // Gemini is a separate decision backend outside the model catalog.
         if provider == "openrouter" {
-            return self.candidate(&reference).is_err();
+            // A decision model does not chat; it is off only when the user
+            // switched it off or a paid one was never opted in.
+            let lookup = self.lookup_model(&reference);
+            let Some(resolved) = lookup.resolved else {
+                return true;
+            };
+            let (_, free, local) = self.price_flags(
+                &reference.provider_id,
+                &reference.model_id,
+                &resolved.model.display_name,
+                lookup.protocol,
+                resolved.model.price.as_ref(),
+            );
+            return self.disabled(
+                &reference,
+                free || local || reference.provider_id.as_str() == CODEX_PROVIDER_ID,
+            );
         }
         self.disabled(&reference, true)
     }
@@ -213,6 +319,7 @@ impl Inner {
                             resolved.model.supports_tools || discovered.supports_tools;
                         resolved.model.supports_reasoning =
                             resolved.model.supports_reasoning || discovered.supports_thinking;
+                        resolved.model.kind = Some(ollama_model_kind(&discovered));
                     }
                     // Never spend a subscription implicitly via Auto or another
                     // provider's fallback chain. Direct calls check account/read.
@@ -237,6 +344,7 @@ impl Inner {
                     let resolved = ResolvedModel {
                         provider,
                         model: CatalogModel {
+                            kind: Some(ollama_model_kind(&discovered)),
                             provider_id: reference.provider_id.clone(),
                             model_id: reference.model_id.clone(),
                             display_name: discovered.name,
@@ -259,10 +367,10 @@ impl Inner {
             Some(resolved.provider.protocol),
             resolved.model.price.as_ref(),
         );
-        if self.disabled(
-            reference,
-            free || local || reference.provider_id.as_str() == CODEX_PROVIDER_ID,
-        ) {
+        let protocol = resolved.model.effective_protocol(&resolved.provider);
+        let auto_enabled = resolved.model.is_chat(protocol)
+            && (free || local || reference.provider_id.as_str() == CODEX_PROVIDER_ID);
+        if self.disabled(reference, auto_enabled) {
             return Err(GatewayError::Client {
                 status: 403,
                 body: "Model đã tắt. Hãy chọn model khác hoặc bật lại trong trang Model."

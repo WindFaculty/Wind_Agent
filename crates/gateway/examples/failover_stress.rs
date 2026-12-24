@@ -445,6 +445,7 @@ fn register_catalog(gateway: &Gateway, providers: &ProvidersInput) -> Result<(),
             output_usd_per_mtok: "0".to_string(),
         });
         let model = CatalogModel {
+            kind: None,
             provider_id,
             model_id,
             display_name: input.model.clone(),

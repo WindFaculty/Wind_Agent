@@ -16,7 +16,7 @@ import type {
   SkillSource,
   SkillVersion,
 } from "../../generated/types";
-import { fail, invalid } from "../fail";
+import { MockError, apiError, fail, invalid } from "../fail";
 import type { Handlers, MockHost } from "../server";
 import { MOCK_WORKSPACE_ID } from "../state";
 import { digest } from "./file";
@@ -28,6 +28,35 @@ const PRECEDENCE: readonly SkillSource[] = [
   "profile",
   "bundled",
 ];
+
+/** Same wording as the real host for an unusable skill address. */
+const SKILL_URL_HINT =
+  "Địa chỉ skill phải là liên kết https:// trỏ tới kho Git (ví dụ https://github.com/to-chuc/skill.git).";
+const SKILL_DOWNLOAD_FAILED = "Không tải được skill từ địa chỉ này.";
+
+/** Mirrors the host's `validate_source_url(url, false)`. */
+function skillSourceUrlValid(raw: string): boolean {
+  if (!raw || raw.startsWith("-") || /[\u0000-\u001f\u007f-\u009f\s]/.test(raw)) return false;
+  if (!raw.startsWith("https://")) return false;
+  const rest = raw.slice("https://".length);
+  return rest.length > 0 && !rest.startsWith("/");
+}
+
+/** Addresses the mock host pretends cannot be downloaded from. */
+function skillSourceUnreachable(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      host.endsWith(".invalid")
+    );
+  } catch {
+    return false;
+  }
+}
 
 interface Staged {
   name: string;
@@ -332,10 +361,13 @@ export const extensionHandlers = {
     return {};
   },
   "skill.install.start": ({ source_url }, { host }) => {
-    if (!source_url.startsWith("https://")) {
-      invalid("source_url", "Địa chỉ phải bắt đầu bằng https://.");
+    if (!skillSourceUrlValid(source_url)) {
+      invalid("source_url", SKILL_URL_HINT);
     }
     const job_id = host.jobs.start("skill.install.start", "Tải skill", () => {
+      if (skillSourceUnreachable(source_url)) {
+        throw new MockError(apiError("download_failed", SKILL_DOWNLOAD_FAILED));
+      }
       const name = source_url.split("/").filter(Boolean).at(-1)?.replace(/\.(zip|git)$/, "") ?? "skill";
       const staging_id = host.store.id("stg");
       const description = "Skill tải về từ địa chỉ đã nhập.";

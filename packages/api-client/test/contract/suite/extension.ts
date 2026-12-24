@@ -428,8 +428,34 @@ const agentsScenario: Scenario = {
   },
 };
 
+const skillInstallErrorsScenario: Scenario = {
+  name: "tiện ích: skill.install.start báo địa chỉ sai dạng và không tải được",
+  needs: ["skill.install.start", "job.get"],
+  async run(context) {
+    const { api } = context;
+    let bad: unknown;
+    try {
+      await api.skill.install.start({ source_url: "http://example.com/skill.git" });
+    } catch (error) {
+      bad = error;
+    }
+    expect(isApiError(bad, "invalid_params")).toBe(true);
+    const job = await api.skill.install.start({
+      source_url: "https://127.0.0.1:1/skill.git",
+    });
+    let failed: unknown;
+    try {
+      await job.wait();
+    } catch (error) {
+      failed = error;
+    }
+    expect(isApiError(failed, "download_failed")).toBe(true);
+  },
+};
+
 export const extensionScenarios: Scenario[] = [
   skillsScenario,
+  skillInstallErrorsScenario,
   mcpScenario,
   hooksScenario,
   agentsScenario,

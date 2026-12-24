@@ -1001,3 +1001,109 @@ fn opencode_session_id_format_is_stable_and_prefixed() {
     assert_ne!(id1, id3);
     assert!(!id1.is_empty());
 }
+
+fn gateway_with_user_models(
+    tag: &str,
+    models: serde_json::Value,
+) -> (crate::Gateway, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("windagent-gateway-{tag}-{}", std::process::id()));
+    let catalog_dir = dir.join("catalog");
+    std::fs::create_dir_all(&catalog_dir).expect("catalog dir");
+    let path = catalog_dir.join("models.user.json");
+    std::fs::write(
+        &path,
+        serde_json::json!({ "providers": [], "models": models }).to_string(),
+    )
+    .expect("write catalog");
+    let gateway = crate::Gateway::new(
+        GatewayConfig::new(&path, windagent_protocol::Profile::Dev),
+        Arc::new(crate::MemoryCredentials::new()),
+        Arc::new(crate::NoopUsageSink),
+    )
+    .expect("gateway");
+    (gateway, dir)
+}
+
+#[tokio::test]
+async fn list_now_keeps_codex_rows_while_a_sign_in_check_is_running() {
+    let (gateway, dir) = gateway_with_user_models(
+        "codex-cache",
+        serde_json::json!([{
+            "provider_id": "openai-codex",
+            "model_id": "codex-test",
+            "display_name": "Codex Test",
+        }]),
+    );
+    *gateway.inner.codex_connected.write().expect("codex cache") = Some(true);
+    // A fresh check holds the status lock for as long as the CLI answers.
+    let guard = gateway.inner.codex_status.lock().await;
+    assert_eq!(gateway.codex_status_cached(), Some(true));
+    assert!(
+        gateway
+            .list_now()
+            .iter()
+            .any(|entry| entry.provider_id.as_str() == "openai-codex"
+                && entry.model_id.as_str() == "codex-test"),
+        "cached Codex rows stay while the check is in flight"
+    );
+    drop(guard);
+    *gateway.inner.codex_connected.write().expect("codex cache") = Some(false);
+    assert!(
+        !gateway
+            .list_now()
+            .iter()
+            .any(|entry| entry.provider_id.as_str() == "openai-codex"),
+        "a signed-out answer hides Codex rows at once"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_openrouter_decision_model_is_not_off_for_not_chatting() {
+    let (gateway, dir) = gateway_with_user_models(
+        "decision-kind",
+        serde_json::json!([
+            {
+                "provider_id": "openrouter",
+                "model_id": "llama-guard:free",
+                "display_name": "Llama Guard",
+                "supports_tools": false,
+            },
+            {
+                "provider_id": "openrouter",
+                "model_id": "paid-judge",
+                "display_name": "Paid Judge",
+                "price": { "input_usd_per_mtok": "1", "output_usd_per_mtok": "2" },
+            },
+        ]),
+    );
+    gateway.configure_model_selection(&[], &[]);
+    let free = windagent_protocol::v3::DecisionBackendRef {
+        backend: windagent_protocol::v3::DecisionBackend::Openrouter,
+        model: "llama-guard:free".to_string(),
+    };
+    let paid = windagent_protocol::v3::DecisionBackendRef {
+        backend: windagent_protocol::v3::DecisionBackend::Openrouter,
+        model: "paid-judge".to_string(),
+    };
+    assert!(
+        !gateway.inner.decision_disabled(&free),
+        "a free non-chat decision model chosen by the owner stays on"
+    );
+    assert!(
+        gateway.inner.decision_disabled(&paid),
+        "a paid decision model is off until opted in"
+    );
+    let paid_ref = windagent_protocol::v3::ModelRef {
+        provider_id: windagent_protocol::v3::ProviderId::from("openrouter"),
+        model_id: windagent_protocol::v3::ModelId::from("paid-judge"),
+    };
+    gateway.configure_model_selection(&[], std::slice::from_ref(&paid_ref));
+    assert!(!gateway.inner.decision_disabled(&paid));
+    gateway.configure_model_selection(std::slice::from_ref(&paid_ref), &[]);
+    assert!(
+        gateway.inner.decision_disabled(&paid),
+        "switched off by hand"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

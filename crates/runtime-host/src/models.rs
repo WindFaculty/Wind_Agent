@@ -5,6 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::Deref;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,8 +19,8 @@ use windagent_gateway::{
     search::{BrowserSearchBackend, SearchClient, SearchClientConfig},
 };
 use windagent_protocol::v3::{
-    ApiCallLogEntry, ApiCallSource, CallId, ErrorCode, HostSettings, ModelRef, ProviderId,
-    ProvidersTestResult, SafeU64, SessionId,
+    ApiCallLogEntry, ApiCallSource, CallId, ErrorCode, HostSettings, HostUpdate, ModelRef,
+    ProviderId, ProvidersTestResult, SafeU64, SessionId,
 };
 use windagent_redaction::register_secret;
 use windagent_store::eventlog::{ModelCallAttempt, ModelCallCaller};
@@ -62,6 +63,8 @@ pub struct Models {
     /// Opt-in per-step stream retry budget for agent sessions
     /// (`WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS`).
     pub agent_stream_retry_budget: Option<Duration>,
+    /// One background catalogue probe (Ollama discovery, Codex sign-in) runs at a time.
+    catalog_probe_running: AtomicBool,
 }
 
 impl Deref for Models {
@@ -73,6 +76,34 @@ impl Deref for Models {
 }
 
 impl Models {
+    /// Starts one background catalogue probe when cached data is stale
+    /// (Ollama discovery, Codex sign-in check). When it finishes the host
+    /// reports `CatalogChanged`, so `model.list` can answer from cache at once
+    /// and clients still learn the new models through topic `model`.
+    pub fn kick_catalog_probe(self: &Arc<Self>) {
+        let ollama_stale = self.gateway.ollama_discovery_stale();
+        let codex_unknown = self.gateway.codex_status_cached().is_none();
+        if !ollama_stale && !codex_unknown {
+            return;
+        }
+        if self.catalog_probe_running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let models = Arc::clone(self);
+        tokio::spawn(async move {
+            if ollama_stale {
+                let _ = models.gateway.discover_ollama(false).await;
+            }
+            if codex_unknown {
+                let _ = models.gateway.codex_signed_in().await;
+            }
+            models.catalog_probe_running.store(false, Ordering::SeqCst);
+            if let Some(notifier) = models.notifier() {
+                notifier.notify_host(HostUpdate::CatalogChanged).await;
+            }
+        });
+    }
+
     /// The layer below, for what must hold on to it.
     pub fn base(&self) -> &Arc<Base> {
         &self.base
@@ -193,6 +224,7 @@ impl Models {
             recent_api_calls: Mutex::new(VecDeque::new()),
             provider_probes,
             agent_stream_retry_budget,
+            catalog_probe_running: AtomicBool::new(false),
         }))
     }
 

@@ -19,6 +19,11 @@ use super::super::{Bridge, Result, convert, error};
 use super::{known_workspaces, publish, workspace_root};
 use crate::state::HostState;
 
+/// Shown when `source_url` is not an https Git address.
+const SOURCE_URL_HINT: &str = "Địa chỉ skill phải là liên kết https:// trỏ tới kho Git (ví dụ https://github.com/to-chuc/skill.git).";
+/// Network or 404 failure while fetching the skill.
+const DOWNLOAD_FAILED_MESSAGE: &str = "Không tải được skill từ địa chỉ này.";
+
 pub(super) fn register(router: &mut Router<Bridge>) {
     router.handle::<SkillList, _, _>(|b, p| async move { list(&b, p).await });
     router.handle::<SkillInstallStart, _, _>(|b, p| async move { install_start(b, p) });
@@ -162,6 +167,9 @@ fn install_start(
     bridge: std::sync::Arc<Bridge>,
     params: SkillInstallStartParams,
 ) -> Result<JobAccepted> {
+    if crate::skills::SkillManager::validate_source_url(&params.source_url, false).is_err() {
+        return Err(error::invalid("source_url", SOURCE_URL_HINT));
+    }
     let host = std::sync::Arc::clone(&bridge);
     Ok(bridge
         .jobs
@@ -169,7 +177,15 @@ fn install_start(
             let request = v3::SkillsInstallParams {
                 source_url: params.source_url.clone(),
             };
-            let preview: v3::SkillInstallPreview = host.v3("skills/install", &request).await?;
+            let preview = host
+                .v3::<_, v3::SkillInstallPreview>("skills/install", &request)
+                .await
+                .map_err(|failure| match failure.code {
+                    ErrorCode::DownloadFailed | ErrorCode::Timeout => {
+                        ApiError::new(failure.code, DOWNLOAD_FAILED_MESSAGE)
+                    }
+                    _ => failure,
+                })?;
             Ok(preview_view(preview))
         }))
 }

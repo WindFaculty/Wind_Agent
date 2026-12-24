@@ -42,25 +42,6 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn from_v3(entry: v3::ModelCatalogEntry) -> Self {
-        Self {
-            provider_id: entry.provider_id,
-            model_id: entry.model_id,
-            display_name: entry.display_name,
-            protocol: entry.protocol,
-            context_window: entry.context_window.map(v3::SafeU64::get),
-            max_output_tokens: entry.max_output_tokens.map(v3::SafeU64::get),
-            supports_tools: entry.supports_tools,
-            supports_reasoning: entry.supports_reasoning,
-            free: entry.free,
-            local: entry.local,
-            price: entry.price,
-            health: entry.health,
-            vram_mib: entry.vram_mib.map(v3::SafeU64::get),
-            rate_limit: entry.rate_limit,
-        }
-    }
-
     pub(super) fn from_gateway(entry: windagent_gateway::ModelCatalogEntry) -> Self {
         Self {
             provider_id: entry.provider_id,
@@ -175,22 +156,20 @@ pub(super) fn snapshot(state: &Models) -> Snapshot {
     }
 }
 
-pub(super) fn model_views(state: &Models, entries: Vec<v3::ModelCatalogEntry>) -> Vec<Model> {
+/// Views of catalogue entries read from the gateway cache.
+pub(super) fn gateway_model_views(
+    state: &Models,
+    entries: Vec<windagent_gateway::ModelCatalogEntry>,
+) -> Vec<Model> {
     let lookup = TierLookup::of(state);
     entries
         .into_iter()
-        .map(|entry| model_view(state, &lookup, Entry::from_v3(entry)))
+        .map(|entry| model_view(state, &lookup, Entry::from_gateway(entry)))
         .collect()
 }
 
 pub(super) fn models_from_gateway(state: &Models) -> Vec<Model> {
-    let lookup = TierLookup::of(state);
-    state
-        .gateway
-        .list()
-        .into_iter()
-        .map(|entry| model_view(state, &lookup, Entry::from_gateway(entry)))
-        .collect()
+    gateway_model_views(state, state.gateway.list_now())
 }
 
 fn model_view(state: &Models, lookup: &TierLookup, entry: Entry) -> Model {

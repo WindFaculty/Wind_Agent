@@ -320,6 +320,7 @@ async fn open_host(
     state
         .gateway
         .upsert_model(CatalogModel {
+            kind: None,
             provider_id: provider_id.clone(),
             model_id,
             display_name: "Mock G7 P5".to_string(),
