@@ -11,6 +11,7 @@ use windagent_policy_api::PermissionCategory;
 use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, Shell};
 use crate::command::{
     CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
+    plain_read_statements,
 };
 use crate::git_guard::GitGuard;
 use crate::net::{IpClass, classify_ip};
@@ -214,6 +215,7 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
             workspace_root,
             secret_dirs,
             network,
+            checked_read,
         } => {
             let classification = classify(
                 command_line,
@@ -255,6 +257,14 @@ pub fn evaluate(action: &Action, rules: &Rules) -> Decision {
                 };
                 (chosen.category, reason)
             } else if *shell == Shell::Bash {
+                let context = CommandContext {
+                    workspace_root,
+                    secret_dirs,
+                };
+                if *checked_read && plain_read_statements(command_line, *shell, &context).is_some()
+                {
+                    return Decision::Allow;
+                }
                 (PermissionCategory::BashJobOnly, REASON_BASH)
             } else {
                 return Decision::Allow;
@@ -754,6 +764,7 @@ mod tests {
                 workspace_root: root.clone(),
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             },
             &Rules::default(),
         );
@@ -773,6 +784,7 @@ mod tests {
                 workspace_root: root.clone(),
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             },
             &Rules::default(),
         );
@@ -793,6 +805,7 @@ mod tests {
                 workspace_root: root,
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             },
             &Rules::default(),
         );
@@ -832,6 +845,7 @@ mod tests {
                     workspace_root: root,
                     secret_dirs: Vec::new(),
                     network: false,
+                    checked_read: false,
                 },
                 &rules
             ),
@@ -850,7 +864,7 @@ mod tests {
     }
 
     #[test]
-    fn bash_always_requires_approval_and_respects_deny_and_risk_categories() {
+    fn bash_asks_unless_it_only_reads_and_respects_deny_and_risk_categories() {
         let decision = |line: &str| {
             evaluate(
                 &Action::RunCommand {
@@ -860,6 +874,7 @@ mod tests {
                     workspace_root: CanonicalPath::new(r"C:\workspace"),
                     secret_dirs: Vec::new(),
                     network: false,
+                    checked_read: true,
                 },
                 &Rules {
                     deny_command_prefixes: vec!["npm publish".to_string()],
@@ -868,7 +883,7 @@ mod tests {
             )
         };
         for (line, expected) in [
-            ("git status", PermissionCategory::BashJobOnly),
+            ("cargo test", PermissionCategory::BashJobOnly),
             ("rm demo.txt", PermissionCategory::Delete),
             ("cat .env", PermissionCategory::SecretFile),
             ("git push", PermissionCategory::GitRemoteOrReset),
@@ -893,6 +908,8 @@ mod tests {
             assert_eq!(category, expected, "{line}");
             assert!(reason.contains("Git Bash") && reason.contains("ngoài thư mục dự án"));
         }
+        // Lệnh chỉ đọc trong dự án chạy ngay (chủ dự án quyết 2026-12-24).
+        assert_eq!(decision("git status --short"), Decision::Allow);
         assert!(matches!(
             decision("git status && CI=1 rtk proxy npm 'publish'"),
             Decision::Deny { .. }
@@ -959,6 +976,7 @@ mod tests {
                     workspace_root: CanonicalPath::new(r"C:\workspace"),
                     secret_dirs: Vec::new(),
                     network: false,
+                    checked_read: false,
                 },
                 &rules,
             )
@@ -986,6 +1004,7 @@ mod tests {
                 workspace_root: CanonicalPath::new(r"C:\workspace"),
                 secret_dirs: Vec::new(),
                 network: true,
+                checked_read: false,
             },
             &Rules::default(),
         );
@@ -1057,6 +1076,7 @@ mod tests {
                 workspace_root: root,
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             },
             &Rules::default(),
         );

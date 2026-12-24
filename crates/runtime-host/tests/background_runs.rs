@@ -369,7 +369,7 @@ fn non_auto_allowed_classes_stop_at_needs_approval() {
         (
             tool(
                 "run_command",
-                json!({ "command": "cat README.md", "shell": "bash" }),
+                json!({ "command": "sed -n 1p README.md", "shell": "bash" }),
             ),
             "bash job_only",
             "bash_job_only",
@@ -399,7 +399,7 @@ fn non_auto_allowed_classes_stop_at_needs_approval() {
                 pending["details"]
                     .as_str()
                     .unwrap()
-                    .contains("cat README.md")
+                    .contains("sed -n 1p README.md")
             );
         }
         let action_key = pending["action_key"].as_str().expect("action key");

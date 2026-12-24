@@ -390,17 +390,21 @@ async fn headless_edge_lifecycle_snapshot_actions_stale_ref_settle_job_and_busy_
         .expect("force kill job");
     assert!(!killed_pids.is_empty());
     // Windows ends the killed processes asynchronously, slower under load; one
-    // that escaped the Job is still alive at the deadline.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while killed_pids.iter().any(|pid| is_process_alive(*pid)) && Instant::now() < deadline {
+    // that escaped the Job is still alive at the deadline. A process seen dead
+    // stays dead: a busy machine gives its pid to another program at once.
+    // Edge's identity_helper.exe runs under a package identity, which Windows
+    // keeps out of the Job; it leaves by itself once the browser is gone.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut alive = killed_pids.clone();
+    alive.retain(|pid| is_process_alive(*pid));
+    while !alive.is_empty() && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
+        alive.retain(|pid| is_process_alive(*pid));
     }
-    for pid in &killed_pids {
-        assert!(
-            !is_process_alive(*pid),
-            "process pid={pid} survived Job Object close"
-        );
-    }
+    assert!(
+        alive.is_empty(),
+        "processes survived Job Object close: {alive:?}"
+    );
 
     // Profile is immediately reusable after Job Object kill.
     let reuse_manager = Arc::clone(&second_manager);

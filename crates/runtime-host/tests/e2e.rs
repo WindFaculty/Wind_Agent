@@ -406,6 +406,76 @@ fn git_bash_default_asks_before_each_command_and_deny_blocks_execution() {
 }
 
 #[test]
+fn a_listed_read_runs_without_asking_until_the_repository_can_start_a_program() {
+    let read = "git status --short && cat 'src/two words.txt'";
+    let call = || {
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({"command": read, "shell": "bash"}),
+        )])
+    };
+    let mock = MockProvider::start(vec![
+        call(),
+        MockStep::Text("Đã xem.".to_string()),
+        call(),
+        MockStep::Text("Đã dừng.".to_string()),
+    ]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("src/two words.txt", "hai tiếng\n")]);
+    let created = std::os::windows::process::CommandExt::creation_flags(
+        &mut std::process::Command::new("git"),
+        0x0800_0000,
+    )
+    .args(["init", "-q"])
+    .current_dir(workspace.path())
+    .status()
+    .expect("git init");
+    assert!(created.success());
+    std::fs::write(workspace.path().join("new.txt"), "mới").expect("untracked file");
+    let mut host = HostProcess::spawn(&profile);
+    host.initialize();
+    let workspace_id = host.open_workspace(workspace.path());
+    let session_id = host.new_session(&workspace_id, "mock");
+    host.request(
+        "debug/set_test_credential",
+        json!({ "provider_id": "mock", "value": "wa-test-key-123456" }),
+    );
+
+    // An unanswered question would keep the turn open until this times out.
+    host.prompt(&session_id, "Xem trạng thái.");
+    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert_eq!(completed["params"]["update"]["state"], "completed");
+    let output = mock.requests()[1]["messages"].to_string();
+    for expected in ["?? new.txt", "?? src/", "hai tiếng", "exit code: 0"] {
+        assert!(output.contains(expected), "missing {expected}: {output}");
+    }
+
+    let config = workspace.path().join(".git/config");
+    let mut text = std::fs::read_to_string(&config).expect("git config");
+    text.push_str("[core]\n\tfsmonitor = echo\n");
+    std::fs::write(&config, text).expect("git config");
+    host.prompt(&session_id, "Xem lại.");
+    let request = host
+        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
+            update["type"] == "permission_requested" && update["command"] == read
+        })
+        .expect("a repository that can start a program is asked about");
+    let update = &request["params"]["update"];
+    let response = host.request(
+        "permission/respond",
+        json!({
+            "request_id": update["request_id"],
+            "approval_token": update["approval_token"],
+            "decision": "deny",
+        }),
+    );
+    assert!(response.get("error").is_none(), "{response}");
+    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
+    assert_eq!(host.shutdown().code(), Some(0));
+}
+
+#[test]
 fn tc_m1_005_permission_is_single_use() {
     let mock = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(

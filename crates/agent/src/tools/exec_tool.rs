@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, PathFacts, SandboxBackend as PolicySandboxBackend,
-    Shell, is_protected_path,
+    Shell, is_protected_path, plain_read_statements,
 };
 use windagent_protocol::v3::{ContentRef, HostSettings, SandboxMode, ToolKind, ToolStatus};
 use windagent_store::ObjectStore;
@@ -18,7 +18,7 @@ use crate::exec::{
 };
 use crate::tools::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolProfile, ToolSummary,
-    host_description, params_schema,
+    host_description, params_schema, plain_read,
 };
 use crate::vm_exec::{VmExec, VmExecRequest};
 
@@ -177,6 +177,7 @@ impl Tool for RunCommand {
                 workspace_root: CanonicalPath::new(&root),
                 secret_dirs: ctx.secret_dirs(),
                 network: params.network,
+                checked_read: false,
             }]);
         }
         if shell == Shell::Bash {
@@ -201,6 +202,11 @@ impl Tool for RunCommand {
             .into_owned();
         let root = ctx.workspace.display_root().to_string_lossy().into_owned();
         let canonical_cwd = cwd.to_string_lossy().into_owned();
+        let checked_read = shell == Shell::Bash
+            && cwd_inside
+            && read_only_statements(ctx, &params.command, shell).is_some_and(|statements| {
+                plain_read::verify(&statements, &cwd, ctx.workspace.display_root())
+            });
         Ok(vec![Action::RunCommand {
             command_line: params.command,
             shell,
@@ -212,6 +218,7 @@ impl Tool for RunCommand {
             workspace_root: CanonicalPath::new(&root),
             secret_dirs: ctx.secret_dirs(),
             network: params.network,
+            checked_read,
         }])
     }
 
@@ -311,6 +318,13 @@ impl RunCommand {
         let command_line = params.command.clone();
         let mut spec = RunSpec::new(params.command, shell, cwd);
         spec.extra_env = ctx.session.command_env();
+        if shell == Shell::Bash && read_only_statements(ctx, &command_line, shell).is_some() {
+            spec.extra_env.extend(
+                plain_read::GIT_ENV
+                    .iter()
+                    .map(|(key, value)| ((*key).to_string(), (*value).to_string())),
+            );
+        }
         if let Some(prefix) = path_prefix {
             let path = std::env::var_os("PATH").unwrap_or_default();
             let dirs = std::iter::once(prefix.to_path_buf()).chain(std::env::split_paths(&path));
@@ -863,6 +877,19 @@ fn cwd_facts(ctx: &ToolContext, cwd: Option<&str>) -> Result<(std::path::PathBuf
             Err(error) => Err(error.to_string()),
         },
     }
+}
+
+/// Words of each statement when the policy lists the whole line as a plain read.
+fn read_only_statements(ctx: &ToolContext, line: &str, shell: Shell) -> Option<Vec<Vec<String>>> {
+    let workspace_root = CanonicalPath::new(&ctx.workspace.display_root().to_string_lossy());
+    plain_read_statements(
+        line,
+        shell,
+        &CommandContext {
+            workspace_root: &workspace_root,
+            secret_dirs: &ctx.secret_dirs(),
+        },
+    )
 }
 
 fn resolve_cwd(ctx: &ToolContext, cwd: Option<&str>) -> Result<std::path::PathBuf, WorkspaceError> {

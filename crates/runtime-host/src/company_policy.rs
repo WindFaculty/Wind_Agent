@@ -421,6 +421,7 @@ mod tests {
             workspace_root: CanonicalPath::new("/ws"),
             secret_dirs: Vec::new(),
             network: false,
+            checked_read: false,
         }
     }
 

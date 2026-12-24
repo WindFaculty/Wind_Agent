@@ -148,6 +148,7 @@ fn blocks_dangerous_statements_across_shells() {
                 workspace_root: CanonicalPath::new("D:/project"),
                 secret_dirs: vec![],
                 network: false,
+                checked_read: false,
             };
             assert_eq!(auto_mode_block(&action), Some(category), "{line}");
         }
@@ -300,6 +301,7 @@ fn extra_command_edges_and_non_matches() {
             workspace_root: CanonicalPath::new("D:/project"),
             secret_dirs: vec![],
             network: false,
+            checked_read: false,
         };
         assert_eq!(auto_mode_block(&action), Some(category), "{shell:?} {line}");
     }
@@ -334,6 +336,7 @@ fn extra_command_edges_and_non_matches() {
             workspace_root: CanonicalPath::new("D:/project"),
             secret_dirs: vec![],
             network: false,
+            checked_read: false,
         };
         assert_eq!(auto_mode_block(&action), None, "{shell:?} {line}");
     }

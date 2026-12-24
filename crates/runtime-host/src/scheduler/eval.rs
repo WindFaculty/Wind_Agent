@@ -815,6 +815,7 @@ async fn run_case_command(
         workspace_root: CanonicalPath::new(&root_string),
         secret_dirs: secret_dirs.clone(),
         network: false,
+        checked_read: false,
     };
     let decision = evaluate(&action, rules);
     let args = json!({ "command": command, "cwd": "." });

@@ -394,6 +394,7 @@ mod tests {
                 workspace_root: CanonicalPath::new(r"C:\workspace"),
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             }],
             &ws,
         ));

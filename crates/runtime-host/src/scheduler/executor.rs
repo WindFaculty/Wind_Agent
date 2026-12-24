@@ -475,6 +475,7 @@ pub(crate) fn evaluate_background(
             workspace_root,
             secret_dirs,
             network,
+            checked_read,
         } if category == PermissionCategory::Delete && cwd.inside_workspace && !network => {
             let classified = classify(
                 command_line,
@@ -2908,6 +2909,7 @@ mod tests {
             workspace_root: CanonicalPath::new(r"C:\ws"),
             secret_dirs: Vec::new(),
             network,
+            checked_read: false,
         }
     }
 
