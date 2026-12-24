@@ -51,6 +51,10 @@
   align-items: center;
 }
 
+.head svg {
+  flex: none;
+}
+
 .head span,
 .job > span:not(:last-child) {
   color: var(--muted);
