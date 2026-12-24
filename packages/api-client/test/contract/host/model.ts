@@ -2,7 +2,7 @@
  * A model server on loopback that speaks OpenAI Chat Completions with
  * streaming and reacts to the prompts of the contract suite.
  */
-import { PROMPTS } from "../suite";
+import { PROMPTS, WORKER_FAIL_PROMPT } from "../suite";
 
 export const PROVIDER_ID = "mock";
 export const MODEL_IDS = ["mock", "other-model"] as const;
@@ -87,20 +87,26 @@ function toolCall(name: string, args: unknown): Chunk[] {
 
 /** Planner and starter for the orchestration contract scenarios. */
 function coordinatorSetup(messages: ChatMessage[]): Reply | undefined {
-  const start = messages.findIndex(
-    (message) => message.role === "user" && textOf(message).includes(ORCH_SETUP_PROMPT),
+  const prompt = [ORCH_SETUP_PROMPT, WORKER_FAIL_PROMPT].find((candidate) =>
+    messages.some((message) => message.role === "user" && textOf(message).includes(candidate)),
   );
-  if (start < 0) return undefined;
+  if (!prompt) return undefined;
+  const single = prompt === WORKER_FAIL_PROMPT;
+  const start = messages.findIndex(
+    (message) => message.role === "user" && textOf(message).includes(prompt),
+  );
   const after = messages.slice(start + 1);
   const asked = after.filter((message) => message.role === "assistant");
   if (asked.length === 0) {
     return {
       chunks: toolCall("orch_plan", {
-        objective: "Hai worker cho màn Quản lý",
-        tasks: [
-          { key: "a", title: "Việc A", spec: "Làm việc A" },
-          { key: "b", title: "Việc B", spec: "Làm việc B" },
-        ],
+        objective: single ? "Nhập dữ liệu" : "Hai worker cho màn Quản lý",
+        tasks: single
+          ? [{ key: "d", title: "Nhập dữ liệu", spec: "Nhập dữ liệu từ tệp nguồn." }]
+          : [
+              { key: "a", title: "Việc A", spec: "Làm việc A" },
+              { key: "b", title: "Việc B", spec: "Làm việc B" },
+            ],
       }),
       gapMs: 10,
     };
@@ -108,6 +114,19 @@ function coordinatorSetup(messages: ChatMessage[]): Reply | undefined {
   if (asked.length === 1) {
     const results = after.filter((message) => message.role === "tool").map(textOf).join("\n");
     const ids = [...results.matchAll(/"id"\s*:\s*"(task_[^"]+)"/g)].map((match) => match[1]);
+    if (single) {
+      const task_id = ids[0];
+      if (!task_id) return { chunks: text(["Không thấy tác vụ vừa tạo."]) };
+      return {
+        chunks: toolCall("orch_start", {
+          task_id,
+          agent: "internal",
+          model_ref: `${PROVIDER_ID}/${MODEL_IDS[0]}`,
+          isolation: "shared",
+        }),
+        gapMs: 10,
+      };
+    }
     const tasks = ids.length >= 2 ? ids.slice(0, 2) : ids;
     if (tasks.length < 2) return { chunks: text(["Không thấy tác vụ vừa tạo."]) };
     return {
@@ -135,12 +154,29 @@ function coordinatorSetup(messages: ChatMessage[]): Reply | undefined {
       gapMs: 10,
     };
   }
-  return { chunks: text(["Đã giao việc cho hai worker."]) };
+  return {
+    chunks: text([single ? "Đã giao việc nhập dữ liệu." : "Đã giao việc cho hai worker."]),
+  };
 }
 
 /** Workers keep reporting a note so they stay running and make progress. */
 function workerNote(): Reply {
   return { chunks: toolCall("orch_note", { note: "Đang làm việc" }), gapMs: 120 };
+}
+
+/** A worker whose task is about the data import reports it failed. */
+function workerFailedImport(messages: ChatMessage[]): Reply | undefined {
+  if (!messages.some((message) => textOf(message).includes("Nhập dữ liệu từ tệp nguồn"))) {
+    return undefined;
+  }
+  return {
+    chunks: toolCall("orch_done", {
+      outcome: "failed",
+      summary: "Không đọc được tệp nguồn.",
+      files_modified: [],
+    }),
+    gapMs: 10,
+  };
 }
 
 export function replyTo({ messages, tools }: ChatRequest): Reply {
@@ -153,7 +189,7 @@ export function replyTo({ messages, tools }: ChatRequest): Reply {
   }
   const names = toolNames(tools);
   if (names.includes("orch_done")) {
-    return workerNote();
+    return workerFailedImport(messages) ?? workerNote();
   }
   if (names.includes("orch_plan")) {
     const setup = coordinatorSetup(messages);

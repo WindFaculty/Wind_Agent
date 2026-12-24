@@ -3831,13 +3831,15 @@ impl Session {
 
     /// Starts a turn whose prompt was written by the host (an orchestration
     /// wake batch): the model still receives `content`, while API v4 shows
-    /// the turn as an activity with the readable `activity_title`.
+    /// the turn as an activity with the readable `activity_title` and its
+    /// outcome `activity_ok`.
     pub async fn prompt_activity(
         self: &Arc<Self>,
         content: Vec<ContentBlock>,
         activity_title: String,
+        activity_ok: bool,
     ) -> Result<TurnId, SessionError> {
-        self.start_turn(content, None, None, Some(activity_title))
+        self.start_turn(content, None, None, Some((activity_title, activity_ok)))
             .await
     }
 
@@ -3846,7 +3848,7 @@ impl Session {
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
         parent_turn_id: Option<TurnId>,
-        activity_title: Option<String>,
+        activity: Option<(String, bool)>,
     ) -> Result<TurnId, SessionError> {
         let existing = self.active_turn()?;
         if let Some(turn_id) = existing {
@@ -3911,9 +3913,9 @@ impl Session {
             });
         }
         self.start_turn_checkpoint(&turn_id, &cancel);
-        match activity_title {
-            Some(title) => {
-                self.persist_activity_message(new_item_id(), &turn_id, content, title)
+        match activity {
+            Some((title, ok)) => {
+                self.persist_activity_message(new_item_id(), &turn_id, content, title, ok)
                     .await?;
             }
             None => {
@@ -4547,6 +4549,19 @@ impl Session {
         Ok(seq)
     }
 
+    /// Appends an owner's note to the session history without starting a
+    /// model call; used for the message sent with a run approval decision.
+    pub async fn append_owner_comment(&self, text: String) -> Result<ItemId, SessionError> {
+        let item_id = new_item_id();
+        self.persist_user_message(
+            item_id.clone(),
+            &TurnId::from("approval"),
+            vec![ContentBlock::Text { text }],
+        )
+        .await?;
+        Ok(item_id)
+    }
+
     /// Persists a user prompt item.
     pub(crate) async fn persist_user_message(
         &self,
@@ -4564,9 +4579,16 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
         activity_title: String,
+        activity_ok: bool,
     ) -> Result<u64, SessionError> {
-        self.persist_user_item(item_id, turn_id, content, false, Some(activity_title))
-            .await
+        self.persist_user_item(
+            item_id,
+            turn_id,
+            content,
+            false,
+            Some((activity_title, activity_ok)),
+        )
+        .await
     }
 
     /// Persists a loop-generated user-role continue nudge so replay rebuilds
@@ -4592,9 +4614,13 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
         system: bool,
-        activity_title: Option<String>,
+        activity: Option<(String, bool)>,
     ) -> Result<u64, SessionError> {
-        let system = system || activity_title.is_some();
+        let system = system || activity.is_some();
+        let (activity_title, activity_ok) = match activity {
+            Some((title, ok)) => (Some(title), Some(ok)),
+            None => (None, None),
+        };
         let preview = preview_of(&content);
         let item = Item::UserMessage {
             item_id: item_id.clone(),
@@ -4615,6 +4641,7 @@ impl Session {
                     content: content.clone(),
                     system: system.then_some(true),
                     activity_title: activity_title.clone(),
+                    activity_ok,
                 }),
                 Some(turn_id),
             )
@@ -4631,6 +4658,7 @@ impl Session {
                 content,
                 system: system.then_some(true),
                 activity_title,
+                activity_ok,
             },
         )
         .await;
@@ -5611,12 +5639,14 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             content,
             system,
             activity_title,
+            activity_ok,
         } => StoredEvent::UserMessage(UserMessage {
             item_id: item_id.clone(),
             text_preview: preview_of(content),
             content: content.clone(),
             system: *system,
             activity_title: activity_title.clone(),
+            activity_ok: *activity_ok,
         }),
         SessionUpdate::AgentMessageChunk { item_id, text } => {
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
@@ -5748,6 +5778,7 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             cache_write_tokens: None,
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
+            error_code: None,
             source: None,
             caller: None,
             task_kind: None,
@@ -6045,6 +6076,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
             },
             system: payload.system.filter(|value| *value),
             activity_title: payload.activity_title.clone(),
+            activity_ok: payload.activity_ok,
         }),
         StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
             Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
@@ -6562,6 +6594,7 @@ impl Session {
             cache_write_tokens: usage.and_then(|usage| usage.cache_write),
             stop_reason: Some(snapshot.stop_reason.clone()),
             error: snapshot.error.clone(),
+            error_code: snapshot.error_code.clone(),
             source: Some("internal".to_string()),
             caller,
             task_kind: snapshot.task_kind.clone(),
@@ -6635,6 +6668,7 @@ impl Session {
             cache_write_tokens: record.cache_write_tokens,
             stop_reason: Some(stop_reason.clone()),
             error: error.clone(),
+            error_code: record.error.as_ref().map(|code| code.as_str().to_string()),
             source: Some(record.source.as_str().to_string()),
             caller: None,
             task_kind: None,

@@ -15,14 +15,14 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use serde_json::json;
 use tokio::sync::Notify;
 use windagent_protocol::v3::{
-    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchMessageKind, OrchRun, OrchRunId,
-    SafeU64, SessionId,
+    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchRun, OrchRunId, SafeU64, SessionId,
 };
 use windagent_store::eventlog::now_ms;
 
 use super::events::flush_orch_updates;
 use super::lifecycle::{self, LifecycleError};
 use super::mailbox::{self, DeliveryBatch, dispatch_mailbox, run_mailbox};
+use super::outcome;
 use super::workers::{ExecutorPhase, WorkerPool};
 use crate::state::HostState;
 use crate::work::WorkStore;
@@ -280,13 +280,13 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
     // starts so the desktop shows the batch as delivered.
     flush_orch_updates(state).await;
     let content = format_batch_for_coordinator(store, &run, &batch);
-    let title = batch_activity_title(store, &batch);
+    let (title, ok) = batch_activity_title(store, &batch);
     let _guard = state
         .orchestration_wake
         .enter_in_flight(coordinator_id.clone());
     match actor
         .session
-        .prompt_activity(vec![ContentBlock::Text { text: content }], title)
+        .prompt_activity(vec![ContentBlock::Text { text: content }], title, ok)
         .await
     {
         Ok(turn_id) => {
@@ -443,41 +443,40 @@ fn format_batch(store: &WorkStore, batch: &DeliveryBatch, header: &str) -> Strin
     out
 }
 
-/// Readable title of a coordinator wake batch, built from the mail kind and
-/// the task title (e.g. "Khảo sát đã xong", "Phần giao diện đang hỏi").
-fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> String {
-    let titles: Vec<String> = batch
+/// Readable title and success flag of a coordinator wake batch, built from
+/// the real outcome of each worker report and the task title (e.g.
+/// "Khảo sát đã xong", "Nhập dữ liệu bị lỗi", "Phần giao diện đang hỏi").
+fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> (String, bool) {
+    let pieces: Vec<(String, bool)> = batch
         .messages
         .iter()
         .map(|message| {
-            let task_title = message.dispatch_id.as_ref().and_then(|dispatch_id| {
-                let dispatch = store.get_orch_dispatch(dispatch_id).ok().flatten()?;
+            let dispatch = message
+                .dispatch_id
+                .as_ref()
+                .and_then(|dispatch_id| store.get_orch_dispatch(dispatch_id).ok().flatten());
+            let task_title = dispatch.as_ref().and_then(|dispatch| {
                 store
                     .get_orch_task(&dispatch.task_id)
                     .ok()
                     .flatten()
                     .map(|task| task.title)
             });
-            let action = match message.kind {
-                OrchMessageKind::WorkerDone => "đã xong",
-                OrchMessageKind::Question => "đang hỏi",
-                OrchMessageKind::Approval => "đang chờ duyệt",
-                OrchMessageKind::Escalation => "gặp lỗi",
-                OrchMessageKind::Stuck => "đang kẹt",
-                OrchMessageKind::Status => "có tin mới",
-                OrchMessageKind::Gate => "cần bạn quyết",
-                OrchMessageKind::Answer => "đã trả lời",
-            };
+            let (action, ok) =
+                outcome::message_activity(dispatch.as_ref(), message.kind, &message.body);
             match task_title.map(|title| title.trim().to_string()) {
-                Some(title) if !title.is_empty() => format!("{title} {action}"),
-                _ => "Có thư mới cho agent chính".to_string(),
+                Some(title) if !title.is_empty() => (format!("{title} {action}"), ok),
+                _ => ("Có thư mới cho agent chính".to_string(), ok),
             }
         })
         .collect();
-    match titles.as_slice() {
-        [single] => single.clone(),
-        [first, rest @ ..] => format!("{first} và {} thư khác", rest.len()),
-        [] => "Có thư mới cho agent chính".to_string(),
+    match pieces.as_slice() {
+        [(title, ok)] => (title.clone(), *ok),
+        [(first, _), rest @ ..] => (
+            format!("{first} và {} thư khác", rest.len()),
+            pieces.iter().all(|(_, ok)| *ok),
+        ),
+        [] => ("Có thư mới cho agent chính".to_string(), true),
     }
 }
 

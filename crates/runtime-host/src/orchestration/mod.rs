@@ -12,6 +12,7 @@ pub mod limits;
 pub mod mailbox;
 pub mod mcp_server;
 pub mod orch_view;
+pub(crate) mod outcome;
 pub mod service;
 pub mod tokens;
 pub mod wake;

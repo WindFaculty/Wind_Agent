@@ -761,6 +761,10 @@
         "action_key": {
           "type": "string"
         },
+        "comment": {
+          "description": "Optional message for the run, stored in its log like a session steer.",
+          "type": "string"
+        },
         "decision": {
           "$ref": "#/$defs/RunApprovalDecision"
         },
@@ -12803,6 +12807,10 @@
         {
           "additionalProperties": false,
           "properties": {
+            "activity_ok": {
+              "description": "Whether that host-written activity ended well; API v4 shows a\nfailed activity when this is `Some(false)`.",
+              "type": "boolean"
+            },
             "activity_title": {
               "description": "Readable title when the host started the turn itself; API v4\nshows such a prompt as an activity rather than a user message.",
               "type": "string"

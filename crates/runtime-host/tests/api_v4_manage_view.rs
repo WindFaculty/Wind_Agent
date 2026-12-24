@@ -189,6 +189,7 @@ fn wake_mail_is_an_activity_item_not_a_user_message() {
         .find(|item| item["body"]["type"] == "activity")
         .expect("activity item");
     assert_eq!(activity["body"]["title"], "Khảo sát đã xong", "{activity}");
+    assert_eq!(activity["body"]["ok"], true, "activity ok: {activity}");
     assert_eq!(
         activity["body"]["kind"], "orchestration",
         "activity kind: {activity}"

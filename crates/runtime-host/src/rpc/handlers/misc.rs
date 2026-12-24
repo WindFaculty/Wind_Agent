@@ -1005,7 +1005,7 @@ async fn usage_calls(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             cache_tokens: cache_total,
             cost_usd,
             ok,
-            error_code: None,
+            error_code: row.error_code.clone(),
             error,
         };
         by_id.insert(row.call_id, entry);
@@ -1026,9 +1026,6 @@ async fn usage_calls(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             continue;
         }
         if let Some(existing) = by_id.get_mut(&key) {
-            if existing.error_code.is_none() && recent.error_code.is_some() {
-                existing.error_code = recent.error_code;
-            }
             if let Some(detail) = recent.error {
                 existing.error = Some(detail);
                 existing.ok = false;

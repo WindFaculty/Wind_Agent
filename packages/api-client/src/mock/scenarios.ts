@@ -16,7 +16,10 @@ import { seedUsage } from "./ns/usage";
 import { seedMachines } from "./ns/vm";
 import { seedWorkspaces } from "./ns/workspace";
 import { DEFAULT_MODEL, FALLBACK_MODEL, MOCK_WORKSPACE_ID, type Store } from "./state";
-import type { Script, Step, TurnRun } from "./turns";
+import { textOf, type Script, type Step, type TurnRun } from "./turns";
+
+/** Prompt the contract suite uses for a worker that reports a failed task. */
+const WORKER_FAIL_PROMPT = "Giao việc nhập dữ liệu";
 
 export type ScenarioName =
   | "chat"
@@ -567,7 +570,25 @@ function* finalAnswer(run: TurnRun, text: string): Step {
   });
 }
 
+function* workerFailureReport(run: TurnRun): Step {
+  run.modelCall("running");
+  yield* run.reasoning("Worker báo nhiệm vụ nhập dữ liệu không xong.");
+  run.store.addItem(
+    run.record,
+    { type: "activity", kind: "orchestration", title: "Nhập dữ liệu bị lỗi", ok: false },
+    true,
+    run.turn.turn_id,
+  );
+  yield* finalAnswer(run, "Nhập dữ liệu bị lỗi. Mình sẽ xem lại tệp nguồn.");
+}
+
 function* chat(run: TurnRun): Step {
+  const last = run.record.items.at(-1);
+  const prompt = last?.body.type === "user_message" ? textOf(last.body.content) : "";
+  if (prompt === WORKER_FAIL_PROMPT) {
+    yield* workerFailureReport(run);
+    return;
+  }
   run.modelCall("running");
   yield* run.reasoning("Người dùng muốn kiểm tra phần đăng nhập. Mình đọc mã rồi chạy test.");
   yield* run.tool(READ);

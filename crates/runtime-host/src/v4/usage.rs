@@ -261,27 +261,15 @@ pub(super) async fn recorded(bridge: &Bridge, call_id: &v3::CallId) {
         .await
         .ok()
         .flatten();
-    // The live ring has the error code of the call; the ledger row keeps only
-    // the error text.
-    let live = bridge
-        .state
-        .recent_api_calls_snapshot()
-        .into_iter()
-        .find(|entry| entry.call_id == *call_id);
-    let live_code = live
-        .as_ref()
-        .and_then(|entry| entry.error_code.as_deref())
-        .and_then(error_code);
-    let event = match (row, live) {
-        (Some(row), _) => {
-            let mut call = call(usage_ledger::call_from_row(&bridge.state, &row));
-            if call.error_code.is_none() {
-                call.error_code = live_code;
-            }
-            Some(call)
-        }
-        (None, Some(entry)) => Some(entry_call(&entry)),
-        (None, None) => None,
+    let event = match row {
+        Some(row) => Some(call(usage_ledger::call_from_row(&bridge.state, &row))),
+        None => bridge
+            .state
+            .recent_api_calls_snapshot()
+            .into_iter()
+            .find(|entry| entry.call_id == *call_id)
+            .as_ref()
+            .map(entry_call),
     };
     if let Some(event) = event {
         bridge

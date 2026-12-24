@@ -663,7 +663,8 @@ fn f11_4_human_decide_wins_and_late_coordinator_gets_answer_conflict() {
             "run_id": entry["run_id"],
             "action_key": entry["action_key"],
             "dispatch_id": entry["dispatch_id"],
-            "decision": "allow"
+            "decision": "allow",
+            "comment": "hãy xóa cẩn thận"
         }),
     );
     assert!(decided.get("error").is_none(), "{decided}");
@@ -677,6 +678,12 @@ fn f11_4_human_decide_wins_and_late_coordinator_gets_answer_conflict() {
         .collect();
     assert_eq!(answers.len(), 1, "{answers:?}");
     assert_eq!(answers[0]["from"], "human");
+    assert!(
+        answers[0]["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("hãy xóa cẩn thận")),
+        "{answers:?}"
+    );
 
     // Late coordinator allow on the already-decided approval: answer_conflict.
     coordinator_reply(&mut host, &coord, &mock_coord, &message_id, "allow", "late");
@@ -701,6 +708,7 @@ fn f11_4_human_decide_wins_and_late_coordinator_gets_answer_conflict() {
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "allow");
+    assert_eq!(audits[0]["data"]["reason"], "hãy xóa cẩn thận");
     assert!(audits[0]["data"].get("judge").is_none(), "{:?}", audits[0]);
     assert_eq!(host.shutdown().code(), Some(0));
 }

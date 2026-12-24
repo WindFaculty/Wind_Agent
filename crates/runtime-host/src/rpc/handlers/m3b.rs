@@ -500,6 +500,25 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
             state: row.state,
         }));
     }
+    let comment = params
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string);
+    let record_decision = |host: &Arc<crate::state::HostState>, decision: &str| {
+        if let Some(comment) = &comment {
+            host.log.log(
+                "run_approval_decided",
+                serde_json::json!({
+                    "run_id": params.run_id.as_str(),
+                    "action_key": params.action_key,
+                    "decision": decision,
+                    "comment": comment,
+                }),
+            );
+        }
+    };
     match params.decision {
         RunApprovalDecision::Deny => {
             let state = host
@@ -508,6 +527,10 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                 .map_err(|error| RpcError::from_code(scheduler_error(error)))?;
             if row.isolation == RunIsolation::Worktree {
                 let _ = crate::scheduler::executor::discard_run_worktree(host, &row).await;
+            }
+            if let (Some(comment), Some(session_id)) = (&comment, &row.session_id) {
+                append_run_comment(host, session_id, comment).await;
+                record_decision(host, "deny");
             }
             crate::scheduler::executor::emit_approvals_changed(host).await;
             to_value(ApprovalsDecideResult {
@@ -529,6 +552,10 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                 .map_err(|error| RpcError::from_code(scheduler_error(error)))?
             {
                 crate::work::runs::DecideOutcome::Approved => {
+                    if let (Some(comment), Some(session_id)) = (&comment, &row.session_id) {
+                        append_run_comment(host, session_id, comment).await;
+                        record_decision(host, "allow");
+                    }
                     crate::scheduler::executor::emit_approvals_changed(host).await;
                     host.drive_scheduler_tick();
                     to_value(ApprovalsDecideResult {
@@ -562,7 +589,14 @@ async fn decide_company_approval_unified(
     entry: &ApprovalEntry,
 ) -> Result<Value, ErrorCode> {
     let allow = matches!(params.decision, RunApprovalDecision::Allow);
-    match crate::scheduler::company_orch::decide_company_approval_core(host, entry, allow).await {
+    let comment = params
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    match crate::scheduler::company_orch::decide_company_approval_core(host, entry, allow, comment)
+        .await
+    {
         Ok(state) => to_value(ApprovalsDecideResult {
             run_id: params.run_id.clone(),
             state,
@@ -592,6 +626,28 @@ async fn decide_company_approval_unified(
         Err(crate::scheduler::company_orch::CompanyApprovalError::Internal(_)) => {
             Err(ErrorCode::Internal)
         }
+    }
+}
+
+/// Appends an approval comment to the run's session history, like a session
+/// steer, without starting a model call. Older runs may have no session yet.
+async fn append_run_comment(
+    host: &Arc<crate::state::HostState>,
+    session_id: &windagent_protocol::v3::SessionId,
+    comment: &str,
+) {
+    let loaded = host.session(session_id).is_some();
+    let Ok(actor) = host.ensure_session(session_id).await else {
+        return;
+    };
+    let _ = actor
+        .session
+        .append_owner_comment(comment.to_string())
+        .await;
+    let _ = actor.index_now().await;
+    if !loaded {
+        actor.close_aborted().await;
+        host.unregister_session(session_id);
     }
 }
 
@@ -674,6 +730,14 @@ async fn decide_company_approval_legacy(
                     ))
                 })?;
             crate::scheduler::executor::emit_approvals_changed(host).await;
+            host.log.log(
+                "company_approval_decided",
+                serde_json::json!({
+                    "action_key": params.action_key,
+                    "decision": "allowed",
+                    "comment": params.comment.as_deref().map(str::trim).filter(|text| !text.is_empty()),
+                }),
+            );
             to_value(ApprovalsDecideResult {
                 run_id: params.run_id.clone(),
                 state: RunState::Done,
@@ -701,6 +765,14 @@ async fn decide_company_approval_legacy(
                     ))
                 })?;
             crate::scheduler::executor::emit_approvals_changed(host).await;
+            host.log.log(
+                "company_approval_decided",
+                serde_json::json!({
+                    "action_key": params.action_key,
+                    "decision": "denied",
+                    "comment": params.comment.as_deref().map(str::trim).filter(|text| !text.is_empty()),
+                }),
+            );
             to_value(ApprovalsDecideResult {
                 run_id: params.run_id.clone(),
                 state: RunState::Failed,

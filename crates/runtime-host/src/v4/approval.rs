@@ -362,6 +362,7 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
             action_key: entry.action_key,
             decision: v3::RunApprovalDecision::Deny,
             dispatch_id: entry.dispatch_id,
+            comment: None,
         }),
     }
 }
@@ -492,20 +493,16 @@ async fn decide(bridge: &Bridge, params: ApprovalDecideParams) -> Result<Empty> 
             bridge.settled().await;
         }
         Asker::Run(mut answer) => {
-            if comment.is_some() {
-                return Err(error::unsupported(
-                    "comment",
-                    "Việc chạy nền chưa nhận lời nhắn kèm câu trả lời.",
-                ));
-            }
             let (decision, state) = if allow {
                 (v3::RunApprovalDecision::Allow, ApprovalState::Allowed)
             } else {
                 (v3::RunApprovalDecision::Deny, ApprovalState::Denied)
             };
             answer.decision = decision;
+            answer.comment = comment;
             let _background = bridge.approvals.background.lock().await;
             bridge.v3::<_, Value>("approvals/decide", &answer).await?;
+            bridge.settled().await;
             bridge
                 .approvals
                 .lock()

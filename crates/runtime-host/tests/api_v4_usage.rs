@@ -268,6 +268,7 @@ fn a_provider_test_is_recorded_as_a_system_call_and_warns() {
         .expect("probe call");
     assert_eq!(item["caller"], json!({ "kind": "system" }), "{page}");
     assert_eq!(item["ok"], false, "{page}");
+    assert_eq!(item["error_code"], "provider_auth", "{page}");
     assert_eq!(item["model_id"], "", "{page}");
     client.close();
 
@@ -277,11 +278,77 @@ fn a_provider_test_is_recorded_as_a_system_call_and_warns() {
         "usage.call.list",
         json!({ "from_ms": 0, "to_ms": now_ms() + 60_000, "provider_id": "mock" }),
     );
-    assert!(
-        kept["items"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|item| item["call_id"] == call_id)),
-        "{kept}"
+    let kept_item = kept["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["call_id"] == call_id))
+        .unwrap_or_else(|| panic!("probe call missing after restart: {kept}"));
+    assert_eq!(kept_item["error_code"], "provider_auth", "{kept}");
+    client.close();
+}
+
+#[test]
+fn a_failed_provider_call_keeps_its_error_code_in_the_ledger() {
+    let mock = MockProvider::start(vec![MockStep::Error("provider down".to_owned())]);
+    let profile = profile_with_provider(&mock, "none");
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let workspace_id = open_workspace_v3(&profile, &workspace);
+    let (mut client, _) = Client::open(&profile);
+    let created = client.call(
+        "session.create",
+        json!({
+            "workspace_id": workspace_id,
+            "model_ref": { "provider_id": "mock", "model_id": "mock" },
+            "execution": "host",
+            "permission": "auto",
+        }),
     );
+    let session_id = created["session"]["session_id"].clone();
+    let _ = client.reply(
+        "turn.start",
+        json!({ "session_id": session_id, "content": [{ "type": "text", "text": "hỏng" }] }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let item = loop {
+        let page = client.call(
+            "usage.call.list",
+            json!({
+                "from_ms": 0,
+                "to_ms": now_ms() + 60_000,
+                "session_id": session_id,
+                "ok": false,
+            }),
+        );
+        if let Some(item) = page["items"].as_array().and_then(|items| {
+            items
+                .iter()
+                .find(|item| !item["ok"].as_bool().unwrap_or(true))
+        }) {
+            break item.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "failed call not in ledger: {page}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(item["error_code"], "provider_error", "{item}");
+    assert!(
+        item["error"].as_str().is_some_and(|text| !text.is_empty()),
+        "{item}"
+    );
+    client.close();
+
+    // The code is stored in the ledger, not only in the live ring.
+    let (mut client, _) = Client::open(&profile);
+    let kept = client.call(
+        "usage.call.list",
+        json!({
+            "from_ms": 0,
+            "to_ms": now_ms() + 60_000,
+            "session_id": session_id,
+            "ok": false,
+        }),
+    );
+    assert_eq!(kept["items"][0]["error_code"], "provider_error", "{kept}");
     client.close();
 }

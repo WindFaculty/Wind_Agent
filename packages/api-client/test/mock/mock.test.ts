@@ -278,6 +278,31 @@ describe("contract", () => {
     }
   });
 
+  test("an approval answer comment joins the session history", async () => {
+    const host = await connect({ scenario: "approval" });
+    const session = host.newSession();
+    host.startTurn(session);
+    host.advance(10_000);
+    const approval = host.send("approval.list", { session_id: session }).items[0] as Approval;
+    host.send("approval.decide", {
+      approval_id: approval.approval_id,
+      decision: "allow",
+      comment: "Kiểm tra lại thư mục đích nhé",
+    });
+    host.advance(10_000);
+    const snapshot = host.send("session.get", { session_id: session });
+    expect(
+      snapshot.items.some(
+        (item) =>
+          item.body.type === "user_message" &&
+          item.body.content.some(
+            (block) => block.type === "text" && block.text === "Kiểm tra lại thư mục đích nhé",
+          ),
+      ),
+    ).toBe(true);
+    expect(snapshot.turns[0]?.state).toBe("completed");
+  });
+
   test("a snapshot taken during a turn plus the later events gives the final history", async () => {
     for (const at of [1, 700, 2500, 4500, 7000]) {
       const host = await connect({ scenario: "long_task" });

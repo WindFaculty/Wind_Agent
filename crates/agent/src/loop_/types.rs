@@ -16,6 +16,8 @@ pub struct ModelCallReport {
     pub usage: Option<Usage>,
     pub stop_reason: String,
     pub error: Option<String>,
+    /// Stable error name of a failed call, kept in the usage ledger.
+    pub error_code: Option<String>,
     pub started: i64,
     pub ended: i64,
     pub first_byte_ms: Option<u64>,

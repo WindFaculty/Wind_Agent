@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use windagent_api_v4::ns::extension::{ExtensionEvent, ExtensionTopic, Skill};
+use windagent_api_v4::ns::extension::{
+    Agent, ExtensionEvent, ExtensionTopic, Hook, HookSource, Skill,
+};
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
@@ -22,6 +24,11 @@ use crate::state::HostState;
 #[derive(Default)]
 pub struct Extensions {
     skills: Mutex<HashMap<String, Vec<Skill>>>,
+    /// Hooks last read per scope: the profile or one workspace. A later read
+    /// that differs publishes the changed or removed hooks.
+    hooks: Mutex<HashMap<String, Vec<Hook>>>,
+    /// Agents last read from `agent.list`; a later read publishes updates.
+    agents: Mutex<Option<Vec<Agent>>>,
     /// Held from reading a server or a hook until its event is sent, so an
     /// older view never follows a newer one.
     sending: tokio::sync::Mutex<()>,
@@ -35,6 +42,14 @@ impl Extensions {
 
     fn skills(&self) -> MutexGuard<'_, HashMap<String, Vec<Skill>>> {
         self.skills.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hooks(&self) -> MutexGuard<'_, HashMap<String, Vec<Hook>>> {
+        self.hooks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn agents(&self) -> MutexGuard<'_, Option<Vec<Agent>>> {
+        self.agents.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -60,6 +75,28 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
 
 pub(super) fn publish(bridge: &Bridge, event: &ExtensionEvent) {
     bridge.hub.publish::<ExtensionTopic>(None, event);
+}
+
+/// Key of the profile hook list; workspace lists use the workspace id.
+pub(super) const PROFILE_SCOPE: &str = "profile";
+
+/// Keeps the hook snapshot in step with a hook changed by an RPC, so the next
+/// list does not announce the same change again.
+pub(super) fn record_hook(bridge: &Bridge, workspace_id: Option<&v3::WorkspaceId>, hook: &Hook) {
+    let key = if hook.source == HookSource::Profile {
+        PROFILE_SCOPE.to_string()
+    } else {
+        match workspace_id {
+            Some(id) => id.as_str().to_string(),
+            None => return,
+        }
+    };
+    let mut map = bridge.extensions.hooks();
+    if let Some(list) = map.get_mut(&key)
+        && let Some(old) = list.iter_mut().find(|old| old.hook_id == hook.hook_id)
+    {
+        *old = hook.clone();
+    }
 }
 
 /// Folder of a workspace on disk: the open actor first, then the registry record.

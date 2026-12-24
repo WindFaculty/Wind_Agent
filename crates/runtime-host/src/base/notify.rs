@@ -109,6 +109,14 @@ impl FrameSender {
     }
 }
 
+/// Severity of a notice meant for the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostNoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
 /// One notification, handed to API v4 instead of a v3 client.
 #[derive(Debug, Clone)]
 pub enum HostEvent {
@@ -129,6 +137,11 @@ pub enum HostEvent {
     WorkerLog(WorkerLogNotice),
     /// The approvals of background work changed.
     Approvals,
+    /// A host incident the user should know about.
+    Notice {
+        level: HostNoticeLevel,
+        message: String,
+    },
     /// Not from the host: tells the sender that everything before it is read.
     Barrier(Arc<tokio::sync::Notify>),
 }
@@ -249,6 +262,15 @@ impl Notifier {
     pub async fn notify_orch_update(&self, notification: OrchUpdateNotification) {
         self.send(ORCH_UPDATE, notification, HostEvent::Orchestration)
             .await;
+    }
+
+    pub fn notify_notice(&self, level: HostNoticeLevel, message: impl Into<String>) {
+        if let Output::Events(events) = &self.output {
+            let _ = events.send(HostEvent::Notice {
+                level,
+                message: message.into(),
+            });
+        }
     }
 
     /// Hands a new worker log line to API v4; a v3 client reads the durable
