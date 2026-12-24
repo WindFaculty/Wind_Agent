@@ -26,6 +26,7 @@ use windagent_gateway::{
     ToolKindIr, ToolSpec,
 };
 use windagent_gateway_api::{BreakerSettings, Budget, BudgetPeriod, BudgetScope, RoutingSettings};
+use windagent_testkit::TestServer as Server;
 use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 const PROVIDERS: [&str; 4] = ["chaos-a", "chaos-b", "chaos-c", "chaos-d"];
@@ -195,29 +196,8 @@ struct PaidMockState {
     codex: Arc<AtomicUsize>,
 }
 
-struct Server {
-    base_url: String,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn spawn_router(app: Router) -> Server {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind mock");
-    let address = listener.local_addr().expect("mock address");
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    Server {
-        base_url: format!("http://{address}"),
-        task,
-    }
+async fn spawn_router(app: Router) -> windagent_testkit::TestServer {
+    windagent_testkit::TestServer::start(app).await
 }
 
 fn sse(value: &Value) -> String {

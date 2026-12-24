@@ -181,29 +181,6 @@ fn host_commands_are_recorded_with_identity_outcome_code_and_redaction() {
     client.close();
 }
 
-fn git_repo() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    std::fs::write(dir.path().join("README.md"), "demo\n").expect("write README");
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
-        command
-            .args(args)
-            .current_dir(dir.path())
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let output = command.output().expect("run git");
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-    };
-    run(&["init", "-q"]);
-    run(&["add", "-A"]);
-    run(&["commit", "-q", "-m", "init"]);
-    dir
-}
-
 fn orchestration_profile(coord_port: u16, worker_port: u16) -> ProfileFixture {
     let profile = ProfileFixture::new();
     let provider = |id: &str, port: u16| {
@@ -273,7 +250,7 @@ fn an_orchestration_worker_command_shows_its_task_name() {
         MockStep::WaitFor(Arc::clone(&release), "xong".to_string()),
     ]);
     let profile = orchestration_profile(mock_coord.port, mock_worker.port);
-    let workspace = git_repo();
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
     let (mut client, _) = Client::open(&profile);
     let opened = client.call(
         "workspace.open",

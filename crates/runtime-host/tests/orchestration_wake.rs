@@ -5,7 +5,6 @@
 mod common;
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +22,8 @@ use windagent_runtime_host::orchestration::mailbox::{
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::orchestration::{new_orch_run_id, new_orch_task_id};
 use windagent_store::ProfileRoot;
+use windagent_testkit::git_repo;
+use windagent_testkit::wait_until;
 
 fn f09_iterations() -> usize {
     std::env::var("WINDAGENT_F09_ITERATIONS")
@@ -94,35 +95,6 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     mock.set_steps(all);
 }
 
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
-
 fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, String, String) {
     let mut host = HostProcess::spawn(profile);
     host.initialize();
@@ -144,17 +116,6 @@ fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, 
         .expect("coordinator session id")
         .to_string();
     (host, session_id, workspace_id)
-}
-
-fn wait_until(timeout: Duration, mut predicate: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if predicate() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    predicate()
 }
 
 fn wait_for_run(

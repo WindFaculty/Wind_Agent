@@ -88,29 +88,9 @@ pub fn profile_with_orchestration(
     profile
 }
 
-fn git_run(cwd: &Path, args: &[&str]) {
-    let mut command = std::process::Command::new("git");
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
-    command
-        .args(args)
-        .current_dir(cwd)
-        .env("GIT_AUTHOR_NAME", "Test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "Test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com");
-    let output = command.output().expect("run git");
-    assert!(output.status.success(), "git {args:?}: {output:?}");
-}
-
 /// A small git repository, needed by worktree-isolated workers.
 pub fn git_workspace() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("workspace temp");
-    fs::write(dir.path().join("README.md"), "demo\n").expect("write README");
-    git_run(dir.path(), &["init", "-q"]);
-    git_run(dir.path(), &["add", "-A"]);
-    git_run(dir.path(), &["commit", "-q", "-m", "init"]);
-    dir
+    windagent_testkit::git_repo(&[("README.md", "demo\n")])
 }
 
 /// A repository whose remote is a bare repository beside it, so a worker's
@@ -121,34 +101,27 @@ pub fn git_workspace_with_remote() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let workspace = root.path().join("workspace");
     fs::create_dir_all(&remote).expect("remote dir");
     fs::create_dir_all(&workspace).expect("workspace dir");
-    git_run(&remote, &["init", "--bare", "--quiet"]);
+    windagent_testkit::git::run(&remote, &["init", "--bare", "--quiet"]);
     fs::write(workspace.join("README.md"), "demo\n").expect("write README");
-    git_run(&workspace, &["init", "--quiet", "--initial-branch=main"]);
-    git_run(&workspace, &["add", "-A"]);
-    git_run(&workspace, &["commit", "--quiet", "-m", "init"]);
-    git_run(
+    windagent_testkit::git::run(&workspace, &["init", "--quiet", "--initial-branch=main"]);
+    windagent_testkit::git::run(&workspace, &["add", "-A"]);
+    windagent_testkit::git::run(&workspace, &["commit", "--quiet", "-m", "init"]);
+    windagent_testkit::git::run(
         &workspace,
         &["remote", "add", "origin", &remote.to_string_lossy()],
     );
-    git_run(&workspace, &["push", "--quiet", "-u", "origin", "main"]);
+    windagent_testkit::git::run(&workspace, &["push", "--quiet", "-u", "origin", "main"]);
     (root, workspace.clone(), remote)
 }
 
 pub fn remote_refs(remote: &Path) -> String {
-    let output = std::process::Command::new("git")
-        .args(["ls-remote", &remote.to_string_lossy()])
-        .output()
-        .expect("ls-remote");
+    let output = windagent_testkit::git::output(remote, &["ls-remote", &remote.to_string_lossy()]);
     assert!(output.status.success(), "git ls-remote: {output:?}");
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-pub fn wait_until(timeout: Duration, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + timeout;
-    while !check() {
-        assert!(Instant::now() < deadline, "timed out waiting for condition");
-        std::thread::sleep(Duration::from_millis(30));
-    }
+pub fn wait_until(timeout: Duration, check: impl FnMut() -> bool) {
+    windagent_testkit::wait_until_or_panic(timeout, Duration::from_millis(30), check);
 }
 
 pub fn prompt_turn(client: &mut Client, session_id: &str, text: &str) -> String {

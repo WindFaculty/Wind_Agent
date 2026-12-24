@@ -243,7 +243,7 @@ fn populate(directory: &Path, buckets: usize, files_per_bucket: usize) {
 
 #[test]
 fn restricted_child_writes_inside_the_grant_but_not_outside() {
-    let root = TempDir::new("sbx-write");
+    let root = TempDir::with_prefix("sbx-write");
     let workspace = root.path().join("ws");
     let outside = root.path().join("outside");
     let profile = root.path().join("profile");
@@ -298,7 +298,7 @@ fn restricted_child_writes_inside_the_grant_but_not_outside() {
 
 #[test]
 fn job_close_kills_the_grandchild_of_a_restricted_run() {
-    let root = TempDir::new("sbx-tree");
+    let root = TempDir::with_prefix("sbx-tree");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -350,7 +350,7 @@ fn job_close_kills_the_grandchild_of_a_restricted_run() {
 
 #[test]
 fn first_run_grants_and_warm_runs_only_verify() {
-    let root = TempDir::new("sbx-warm");
+    let root = TempDir::with_prefix("sbx-warm");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -393,7 +393,7 @@ fn first_run_grants_and_warm_runs_only_verify() {
 
 #[test]
 fn a_missing_ace_is_applied_again() {
-    let root = TempDir::new("sbx-heal");
+    let root = TempDir::with_prefix("sbx-heal");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -415,7 +415,7 @@ fn a_missing_ace_is_applied_again() {
 
 #[test]
 fn crashed_journal_entry_is_healed_on_the_next_run() {
-    let root = TempDir::new("sbx-crash");
+    let root = TempDir::with_prefix("sbx-crash");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -449,7 +449,7 @@ fn crashed_journal_entry_is_healed_on_the_next_run() {
 
 #[test]
 fn revoke_workspace_grant_restores_the_original_dacl() {
-    let root = TempDir::new("sbx-acl");
+    let root = TempDir::with_prefix("sbx-acl");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -478,7 +478,7 @@ fn revoke_workspace_grant_restores_the_original_dacl() {
 
 #[test]
 fn revoke_all_grants_removes_workspace_and_profile_aces() {
-    let root = TempDir::new("sbx-revoke-all");
+    let root = TempDir::with_prefix("sbx-revoke-all");
     let first = root.path().join("first");
     let second = root.path().join("second");
     let removed = root.path().join("removed");
@@ -525,7 +525,7 @@ fn revoke_all_grants_removes_workspace_and_profile_aces() {
 
 #[test]
 fn concurrent_runs_share_one_grant_and_keep_their_own_scratch() {
-    let root = TempDir::new("sbx-concurrent");
+    let root = TempDir::with_prefix("sbx-concurrent");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -576,7 +576,7 @@ fn concurrent_runs_share_one_grant_and_keep_their_own_scratch() {
 
 #[test]
 fn sweep_dangling_revokes_the_old_per_run_journal_only() {
-    let root = TempDir::new("sbx-sweep");
+    let root = TempDir::with_prefix("sbx-sweep");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -619,7 +619,7 @@ fn sweep_dangling_revokes_the_old_per_run_journal_only() {
 
 #[test]
 fn process_memory_limit_refuses_a_three_gib_allocation() {
-    let root = TempDir::new("sbx-mem");
+    let root = TempDir::with_prefix("sbx-mem");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -653,7 +653,7 @@ fn process_memory_limit_refuses_a_three_gib_allocation() {
 #[test]
 #[ignore = "measurement: run with --release --ignored --exact measure_restricted_spawn_and_setup"]
 fn measure_restricted_spawn_and_setup() {
-    let root = TempDir::new("sbx-measure");
+    let root = TempDir::with_prefix("sbx-measure");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -714,7 +714,7 @@ fn measure_restricted_spawn_and_setup() {
 
 #[test]
 fn prepare_read_only_blocks_workspace_write_and_persists_revoked_state() {
-    let root = TempDir::new("sbx-read-only");
+    let root = TempDir::with_prefix("sbx-read-only");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");
@@ -760,7 +760,7 @@ fn prepare_read_only_blocks_workspace_write_and_persists_revoked_state() {
 
 #[test]
 fn is_workspace_write_revoked_missing_journal_is_ok_corrupt_journal_is_err() {
-    let root = TempDir::new("sbx-revoked-check");
+    let root = TempDir::with_prefix("sbx-revoked-check");
     let workspace = root.path().join("ws");
     let profile = root.path().join("profile");
     std::fs::create_dir_all(&workspace).expect("workspace");

@@ -57,7 +57,7 @@ struct SecurityMock {
     base_url: String,
     captured: Arc<Mutex<Vec<Captured>>>,
     gate: watch::Sender<bool>,
-    task: tokio::task::JoinHandle<()>,
+    _server: windagent_testkit::TestServer,
 }
 
 impl SecurityMock {
@@ -74,12 +74,6 @@ impl SecurityMock {
     }
 }
 
-impl Drop for SecurityMock {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
 async fn start_security_mock(redirect_to: Option<String>) -> SecurityMock {
     let captured = Arc::new(Mutex::new(Vec::new()));
     let (gate, _) = watch::channel(false);
@@ -91,16 +85,12 @@ async fn start_security_mock(redirect_to: Option<String>) -> SecurityMock {
     let app = Router::new()
         .fallback(any(security_handler))
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
     SecurityMock {
-        base_url: format!("http://{address}"),
+        base_url: server.base_url.clone(),
         captured,
         gate,
-        task,
+        _server: server,
     }
 }
 

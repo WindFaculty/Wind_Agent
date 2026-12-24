@@ -14,6 +14,7 @@ use windagent_protocol::v3::{
     LookAroundSettings, ModelRef, OrchestrationSettings, SafeU64, SessionExecution, TriggerSettings,
 };
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_testkit::wait_until_or_panic;
 
 fn profile_with_mock(port: u16) -> ProfileFixture {
     profile_with_mock_and_webhook(port, 0)
@@ -78,37 +79,6 @@ fn profile_with_mock_and_webhook(port: u16, webhook_port: u16) -> ProfileFixture
     profile
 }
 
-fn git_workspace() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("workspace temp");
-    fs::write(dir.path().join("README.md"), "demo\n").expect("write README");
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
-        command
-            .args(args)
-            .current_dir(dir.path())
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let output = command.output().expect("run git");
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-    };
-    run(&["init", "-q"]);
-    run(&["add", "-A"]);
-    run(&["commit", "-q", "-m", "init"]);
-    dir
-}
-
-fn wait_until(timeout: Duration, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + timeout;
-    while !check() {
-        assert!(Instant::now() < deadline, "timed out waiting for condition");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
 fn wait_state(client: &mut Client, run_id: &str, wanted: &[&str]) -> Value {
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
@@ -159,7 +129,7 @@ fn template() -> Value {
 fn schedules_and_runs_over_v4() {
     let mock = MockProvider::start(vec![MockStep::Text("xong".to_string())]);
     let profile = profile_with_mock(mock.port);
-    let workspace = git_workspace();
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
     let (mut client, _) = Client::open(&profile);
     let opened = client.call(
         "workspace.open",
@@ -365,7 +335,7 @@ fn schedules_and_runs_over_v4() {
 fn triggers_attention_and_insights_over_v4() {
     let mock = MockProvider::start(vec![MockStep::Text("khong phai json".to_string())]);
     let profile = profile_with_mock(mock.port);
-    let workspace = git_workspace();
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
     let (mut client, _) = Client::open(&profile);
     let opened = client.call(
         "workspace.open",
@@ -571,7 +541,7 @@ fn triggers_attention_and_insights_over_v4() {
 }
 
 fn wait_insight_job(client: &mut Client, job_id: &str) -> Value {
-    wait_until(Duration::from_secs(45), || {
+    wait_until_or_panic(Duration::from_secs(45), Duration::from_millis(50), || {
         let job = client.call("job.get", json!({ "job_id": job_id }));
         job["state"] == "succeeded" || job["state"] == "failed"
     });
@@ -621,7 +591,7 @@ fn webhook_trigger_creates_attention_event_and_dismisses_it() {
     )])]);
     let port = free_loopback_port();
     let profile = profile_with_mock_and_webhook(mock.port, port);
-    let workspace = git_workspace();
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
     let (mut client, _) = Client::open(&profile);
     let opened = client.call(
         "workspace.open",

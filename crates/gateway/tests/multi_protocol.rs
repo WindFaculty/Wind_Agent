@@ -134,11 +134,8 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -263,7 +260,7 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
     assert_eq!(records[0].reasoning_tokens, Some(18));
     assert_eq!(records[0].cache_read_tokens, Some(10));
 
-    task.abort();
+    drop(server);
 }
 
 #[tokio::test]
@@ -334,11 +331,8 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -441,7 +435,7 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].protocol, Some(Protocol::AnthropicMessages));
 
-    task.abort();
+    drop(server);
 }
 
 /// (label, then three captured OpenCode header values).
@@ -618,11 +612,8 @@ async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers(
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -749,7 +740,7 @@ async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers(
     assert_eq!(hits[4].1.as_deref(), Some("oc_sk_test_go"));
     assert_eq!(hits[4].2.as_deref(), Some("wa-sess-oc-1"));
 
-    task.abort();
+    drop(server);
 }
 
 #[tokio::test]
@@ -824,11 +815,8 @@ async fn opencode_zen_infers_protocols_and_caches_runtime_fallback() {
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -939,7 +927,7 @@ async fn opencode_zen_infers_protocols_and_caches_runtime_fallback() {
         ]
     );
 
-    task.abort();
+    drop(server);
 }
 
 #[test]
@@ -1060,11 +1048,8 @@ async fn google_provider_falls_back_between_native_gemini_and_openai_compat_with
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -1163,7 +1148,7 @@ async fn google_provider_falls_back_between_native_gemini_and_openai_compat_with
     assert_eq!(records[0].protocol, Some(Protocol::OpenaiChat));
     assert_eq!(records[1].protocol, Some(Protocol::OpenaiChat));
 
-    task.abort();
+    drop(server);
 }
 
 #[derive(Clone, Default)]
@@ -1276,11 +1261,8 @@ async fn gemini_live_websocket_adapter_handles_setup_streaming_reasoning_tools_a
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -1407,7 +1389,7 @@ async fn gemini_live_websocket_adapter_handles_setup_streaming_reasoning_tools_a
     assert_eq!(records[0].output_tokens, Some(15));
     assert_eq!(records[0].reasoning_tokens, Some(7));
 
-    task.abort();
+    drop(server);
 }
 
 #[tokio::test]
@@ -1482,11 +1464,8 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
         )
         .with_state(capture.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -1649,7 +1628,7 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
     let records = usage.records();
     assert_eq!(records[0].protocol, Some(Protocol::GeminiDecisions));
 
-    task.abort();
+    drop(server);
 }
 
 #[tokio::test]
@@ -1769,11 +1748,8 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
             }),
         );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let catalog_path = temp.path.join("catalog").join("models.user.json");
@@ -1903,7 +1879,7 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
     assert_eq!(persisted_pro.rpd_limit.map(SafeU64::get), Some(20));
     assert!(persisted_pro.daily_exhausted);
 
-    task.abort();
+    drop(server);
 }
 
 #[tokio::test]
@@ -1958,11 +1934,8 @@ async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
             }),
         );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let catalog_path = temp.path.join("catalog").join("models.user.json");
@@ -2065,5 +2038,5 @@ async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
     assert_eq!(persisted.rpm_limit.map(SafeU64::get), Some(2));
     assert_eq!(persisted.source, Some(RateLimitSource::Observed));
 
-    task.abort();
+    drop(server);
 }

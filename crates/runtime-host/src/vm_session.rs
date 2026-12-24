@@ -2344,14 +2344,7 @@ pub fn split_prompt_content(content: Vec<ContentBlock>) -> (String, Vec<ContentB
 mod tests {
     use super::*;
     use std::process::Stdio;
-    use std::sync::atomic::AtomicUsize;
 
-    use axum::Router;
-    use axum::body::Body;
-    use axum::extract::State;
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::response::Response;
-    use axum::routing::post;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::{Child, Command};
     use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
@@ -2387,12 +2380,6 @@ mod tests {
                     .push(notification);
             })
         }
-    }
-
-    struct MockProviderState {
-        expected_token: Mutex<String>,
-        calls: AtomicUsize,
-        script: Vec<(Duration, String)>,
     }
 
     fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {
@@ -2451,59 +2438,6 @@ mod tests {
             }]
         });
         format!("data: {c1}\n\ndata: {c2}\n\ndata: [DONE]\n\n")
-    }
-
-    async fn handle_chat(
-        State(state): State<Arc<MockProviderState>>,
-        headers: HeaderMap,
-    ) -> Response {
-        let expected = state.expected_token.lock().await.clone();
-        let auth = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if auth != format!("Bearer {expected}") {
-            return Response::builder()
-                .status(StatusCode::UNAUTHORIZED)
-                .body(Body::from("invalid token"))
-                .expect("401");
-        }
-        let idx = state.calls.fetch_add(1, Ordering::SeqCst);
-        let (delay, sse) = state
-            .script
-            .get(idx)
-            .cloned()
-            .unwrap_or_else(|| (Duration::ZERO, sse_text_reply("Hoàn tất mặc định.")));
-        if !delay.is_zero() {
-            tokio::time::sleep(delay).await;
-        }
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/event-stream")
-            .body(Body::from(sse))
-            .expect("200")
-    }
-
-    async fn start_mock_provider(
-        token: &str,
-        script: Vec<(Duration, String)>,
-    ) -> (String, Arc<MockProviderState>, JoinHandle<()>) {
-        let state = Arc::new(MockProviderState {
-            expected_token: Mutex::new(token.to_string()),
-            calls: AtomicUsize::new(0),
-            script,
-        });
-        let app = Router::new()
-            .route("/v1/chat/completions", post(handle_chat))
-            .with_state(Arc::clone(&state));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let addr = listener.local_addr().expect("addr");
-        let task = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        (format!("http://{addr}/v1"), state, task)
     }
 
     /// Tìm binary `windagent-guest-runtime` biên dịch cục bộ trên Windows để test
@@ -2781,7 +2715,7 @@ mod tests {
         .expect("args");
         let token_v1 = "test-lease-v1";
         let token_v2 = "test-lease-v2";
-        let (base_url, mock_state, server_task) = start_mock_provider(
+        let (base_url, mock_state, server_task) = windagent_testkit::start_scripted_provider(
             token_v1,
             vec![
                 // Lượt 1: gọi write_file rồi trả lời.

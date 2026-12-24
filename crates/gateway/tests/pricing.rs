@@ -24,7 +24,7 @@ struct PricingMockState {
     fail: Arc<AtomicBool>,
 }
 
-async fn start_pricing_mock(state: PricingMockState) -> (String, tokio::task::JoinHandle<()>) {
+async fn start_pricing_mock(state: PricingMockState) -> (String, windagent_testkit::TestServer) {
     let app = Router::new()
         .route(
             "/api/v1/models",
@@ -64,12 +64,8 @@ async fn start_pricing_mock(state: PricingMockState) -> (String, tokio::task::Jo
             }),
         )
         .with_state(state);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handle = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    (format!("http://{addr}/api/v1/models"), handle)
+    let server = windagent_testkit::TestServer::start(app).await;
+    (format!("{}/api/v1/models", server.base_url), server)
 }
 
 #[test]
@@ -92,7 +88,7 @@ fn converts_openrouter_per_token_strings_to_micros_per_mtok_without_drift() {
 #[tokio::test]
 async fn openrouter_price_cache_fetches_once_per_24h_persists_and_preserves_cache_on_failure() {
     let state = PricingMockState::default();
-    let (url, handle) = start_pricing_mock(state.clone()).await;
+    let (url, _server) = start_pricing_mock(state.clone()).await;
     let temp = TempDir::new();
     let cache_path = temp.path.join("cache").join("openrouter-prices.json");
     let client = reqwest::Client::new();
@@ -156,14 +152,12 @@ async fn openrouter_price_cache_fetches_once_per_24h_persists_and_preserves_cach
             output_micros_per_mtok: 15_000_000,
         })
     );
-
-    handle.abort();
 }
 
 #[tokio::test]
 async fn gateway_uses_openrouter_cache_and_keeps_nvidia_and_free_models_free() {
     let state = PricingMockState::default();
-    let (url, handle) = start_pricing_mock(state).await;
+    let (url, _server) = start_pricing_mock(state).await;
     let temp = TempDir::new();
     let catalog_path = temp.path.join("catalog").join("models.user.json");
     let cache_path = temp.path.join("cache").join("openrouter-prices.json");
@@ -248,6 +242,4 @@ async fn gateway_uses_openrouter_cache_and_keeps_nvidia_and_free_models_free() {
         .find(|entry| entry.model_id.as_str().ends_with(":free"))
         .expect("free openrouter entry");
     assert!(free_or.free);
-
-    handle.abort();
 }

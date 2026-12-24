@@ -7,35 +7,11 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 const MAX_FRAME_BYTES: usize = 1_048_576;
 const OFFLINE_ACP_REGISTRY: &str = "http://127.0.0.1:9/registry.json";
 
-struct TempDirGuard(PathBuf);
-
-impl TempDirGuard {
-    fn new(prefix: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        for _ in 0..15 {
-            if fs::remove_dir_all(&self.0).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
+use windagent_testkit::TempDir as TempDirGuard;
 
 struct HostProcess {
     child: Child,
@@ -201,7 +177,7 @@ fn error_data_code(response: &Value) -> &str {
 
 #[test]
 fn initialize_negotiates_protocol_v3() {
-    let temp = TempDirGuard::new("windagent-v3-init");
+    let temp = TempDirGuard::with_prefix("windagent-v3-init");
     let mut host = HostProcess::spawn(temp.path());
 
     let response = host.initialize();
@@ -220,7 +196,7 @@ fn initialize_negotiates_protocol_v3() {
 
 #[test]
 fn method_before_initialize_is_rejected() {
-    let temp = TempDirGuard::new("windagent-v3-preinit");
+    let temp = TempDirGuard::with_prefix("windagent-v3-preinit");
     let mut host = HostProcess::spawn(temp.path());
 
     let rejected = host.request(1, "host/status", json!({}));
@@ -232,7 +208,7 @@ fn method_before_initialize_is_rejected() {
 
 #[test]
 fn capability_not_negotiated_and_unknown_method_are_reported() {
-    let temp = TempDirGuard::new("windagent-v3-capability");
+    let temp = TempDirGuard::with_prefix("windagent-v3-capability");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize();
 
@@ -253,7 +229,7 @@ fn capability_not_negotiated_and_unknown_method_are_reported() {
 
 #[test]
 fn unknown_params_field_is_invalid_params() {
-    let temp = TempDirGuard::new("windagent-v3-params");
+    let temp = TempDirGuard::with_prefix("windagent-v3-params");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize();
 
@@ -263,7 +239,7 @@ fn unknown_params_field_is_invalid_params() {
 
 #[test]
 fn oversize_frame_is_rejected_without_closing_the_connection() {
-    let temp = TempDirGuard::new("windagent-v3-oversize");
+    let temp = TempDirGuard::with_prefix("windagent-v3-oversize");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize();
 
@@ -297,7 +273,7 @@ fn oversize_frame_is_rejected_without_closing_the_connection() {
 
 #[test]
 fn concurrent_notifications_arrive_in_sequence_order_without_gaps() {
-    let temp = TempDirGuard::new("windagent-v3-notifications");
+    let temp = TempDirGuard::with_prefix("windagent-v3-notifications");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize();
 
@@ -335,7 +311,7 @@ fn concurrent_notifications_arrive_in_sequence_order_without_gaps() {
 
 #[test]
 fn shutdown_completes_within_deadline_and_exits_zero() {
-    let temp = TempDirGuard::new("windagent-v3-shutdown");
+    let temp = TempDirGuard::with_prefix("windagent-v3-shutdown");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize();
 
@@ -356,7 +332,7 @@ fn shutdown_completes_within_deadline_and_exits_zero() {
 
 #[test]
 fn m2_stub_methods_return_the_documented_defaults() {
-    let temp = TempDirGuard::new("windagent-v3-m2-stubs");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m2-stubs");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize_with(&["models", "usage", "browser"]);
 
@@ -450,7 +426,7 @@ fn m2_stub_methods_return_the_documented_defaults() {
 
 #[test]
 fn m2_settings_validation_rejects_out_of_range_values() {
-    let temp = TempDirGuard::new("windagent-v3-m2-settings");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m2-settings");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize_with(&["settings"]);
     let initial = host.request(2, "settings/get", json!({}));
@@ -524,7 +500,7 @@ fn m2_settings_validation_rejects_out_of_range_values() {
 
 #[test]
 fn m1_settings_file_on_disk_loads_with_defaults() {
-    let temp = TempDirGuard::new("windagent-v3-m1-settings");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m1-settings");
     let config = temp.path().join("config");
     fs::create_dir_all(&config).expect("create config dir");
     fs::write(
@@ -569,7 +545,7 @@ fn m1_settings_file_on_disk_loads_with_defaults() {
 
 #[test]
 fn credentials_status_includes_search_keys_and_needs_no_ollama_lookup() {
-    let temp = TempDirGuard::new("windagent-v3-credentials");
+    let temp = TempDirGuard::with_prefix("windagent-v3-credentials");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize_with(&["models", "credentials"]);
     let response = host.request(2, "credentials/status", json!({}));
@@ -589,7 +565,7 @@ fn credentials_status_includes_search_keys_and_needs_no_ollama_lookup() {
 
 #[test]
 fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
-    let temp = TempDirGuard::new("windagent-v3-m3a-router");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m3a-router");
     let mut host = HostProcess::spawn(temp.path());
     let init = host.initialize_with(&[
         "workspace",
@@ -939,7 +915,7 @@ fn m3a_rpc_methods_return_documented_defaults_and_reject_unknown_fields() {
 
 #[test]
 fn session_new_optional_mode_round_trips_and_defaults_to_normal() {
-    let temp = TempDirGuard::new("windagent-v3-session-mode");
+    let temp = TempDirGuard::with_prefix("windagent-v3-session-mode");
     let ws_dir = temp.path().join("mode-ws");
     fs::create_dir_all(&ws_dir).expect("create workspace dir");
     let auto_model = json!({ "provider_id": "auto", "model_id": "auto" });
@@ -1140,7 +1116,7 @@ fn session_new_optional_mode_round_trips_and_defaults_to_normal() {
 
 #[test]
 fn workspace_open_returns_before_slow_index_rebuild_while_session_callers_wait() {
-    let temp = TempDirGuard::new("windagent-v3-slow-index");
+    let temp = TempDirGuard::with_prefix("windagent-v3-slow-index");
     let ws_dir = temp.path().join("ws");
     fs::create_dir_all(&ws_dir).expect("create workspace dir");
     fs::write(ws_dir.join("hello.txt"), "hi\n").expect("write hello.txt");
@@ -1253,7 +1229,7 @@ fn workspace_open_returns_before_slow_index_rebuild_while_session_callers_wait()
 
 #[test]
 fn workspace_open_keeps_watcher_running_for_external_edits() {
-    let temp = TempDirGuard::new("windagent-v3-watcher");
+    let temp = TempDirGuard::with_prefix("windagent-v3-watcher");
     let ws_dir = temp.path().join("ws");
     fs::create_dir_all(&ws_dir).expect("create workspace dir");
     fs::write(ws_dir.join("watch.txt"), "v1\n").expect("write watch.txt");
@@ -1359,7 +1335,7 @@ fn workspace_ready_timing() {
 
     let mut cold = Vec::new();
     for _ in 0..5 {
-        let temp = TempDirGuard::new("windagent-ready-cold");
+        let temp = TempDirGuard::with_prefix("windagent-ready-cold");
         let mut host = HostProcess::spawn(temp.path());
         host.initialize_with(&["workspace", "fs", "session"]);
         cold.push(measure(&mut host));
@@ -1367,7 +1343,7 @@ fn workspace_ready_timing() {
         let _ = host.wait_for_exit(Duration::from_secs(10));
     }
 
-    let warm_profile = TempDirGuard::new("windagent-ready-warm");
+    let warm_profile = TempDirGuard::with_prefix("windagent-ready-warm");
     {
         let mut host = HostProcess::spawn(warm_profile.path());
         host.initialize_with(&["workspace", "fs", "session"]);
@@ -1391,7 +1367,7 @@ fn workspace_ready_timing() {
 
 #[test]
 fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
-    let temp = TempDirGuard::new("windagent-v3-m3b-router");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m3b-router");
     let local_only = temp.path().to_str().expect("UTF-8 test directory");
     let mut host = HostProcess::spawn_with_env(
         temp.path(),
@@ -1615,7 +1591,7 @@ fn m3b_rpc_methods_answer_stubs_under_capability_and_are_refused_without_it() {
 async fn acp_registry_fixture_is_exposed_in_registry_and_agent_list() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    let temp = TempDirGuard::new("windagent-v3-acp-registry");
+    let temp = TempDirGuard::with_prefix("windagent-v3-acp-registry");
     let bin = temp.path().join("bin");
     fs::create_dir(&bin).expect("create fixture PATH directory");
     fs::write(bin.join("fixture-local-acp.exe"), []).expect("local executable marker");
@@ -1733,7 +1709,7 @@ async fn acp_registry_fixture_is_exposed_in_registry_and_agent_list() {
 /// and real execution by the background_runs tests.
 #[test]
 fn m3b_schedule_rpc_round_trip_with_known_workspace() {
-    let temp = TempDirGuard::new("windagent-v3-m3b-schedule");
+    let temp = TempDirGuard::with_prefix("windagent-v3-m3b-schedule");
     let mut host = HostProcess::spawn(temp.path());
     host.initialize_with(&["workspace", "schedules", "runs", "settings"]);
 

@@ -1907,7 +1907,6 @@ mod tests {
 mod merge_tests {
     use super::*;
     use crate::state::HostState;
-    use std::os::windows::process::CommandExt;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x01binary-one\xff";
     const PNG_TWO: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x02binary-two\xfe";
@@ -1922,24 +1921,17 @@ mod merge_tests {
     }
 
     fn git(root: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .creation_flags(0x0800_0000)
-            .args([
+        windagent_testkit::git::run_with_config(
+            root,
+            &[
                 "-c",
                 "user.name=Test",
                 "-c",
                 "user.email=test@example.com",
                 "-c",
                 "core.autocrlf=false",
-            ])
-            .args(args)
-            .current_dir(root)
-            .output()
-            .expect("git");
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
+            ],
+            args,
         );
     }
 

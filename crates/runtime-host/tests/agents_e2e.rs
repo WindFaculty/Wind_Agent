@@ -130,28 +130,6 @@ exit /b 0
     write_script(directory, "codex.cmd", &body);
 }
 
-fn git_repo() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    std::fs::write(root.join("README.md"), "hello\n").expect("readme");
-    let run = |args: &[&str]| {
-        let status = std::process::Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
-            .expect("git");
-        assert!(status.success(), "git {:?} failed", args);
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
-
 fn set_check_command(host: &mut HostProcess, command: Option<&str>) {
     let current = host.request("settings/get", json!({}));
     let mut settings = current["result"]["settings"].clone();
@@ -462,7 +440,7 @@ fn unknown_external_agent_major_is_refused_without_running() {
 
 #[test]
 fn worktree_child_merges_and_cleans_up() {
-    let repo = git_repo();
+    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -515,7 +493,7 @@ fn worktree_child_merges_and_cleans_up() {
 
 #[test]
 fn worktree_child_session_reloads_after_a_host_restart() {
-    let repo = git_repo();
+    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -598,7 +576,7 @@ fn worktree_child_session_reloads_after_a_host_restart() {
 
 #[test]
 fn failing_worktree_check_rolls_the_merge_back() {
-    let repo = git_repo();
+    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -642,7 +620,7 @@ fn failing_worktree_check_rolls_the_merge_back() {
 
 #[test]
 fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
-    let repo = git_repo();
+    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![
             tool(
@@ -865,7 +843,7 @@ fn tc_m1_009_real_codex_creates_a_reviewable_changeset() {
         eprintln!("SKIP TC-M1-009: codex is not on PATH");
         return;
     }
-    let repo = git_repo();
+    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",

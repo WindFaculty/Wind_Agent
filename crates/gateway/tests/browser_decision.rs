@@ -32,13 +32,7 @@ struct MockOllamaState {
 struct MockOllamaServer {
     base_url: String,
     state: MockOllamaState,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for MockOllamaServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _server: windagent_testkit::TestServer,
 }
 
 async fn start_mock_ollama(has_nimble: bool, resident: Vec<&str>) -> MockOllamaServer {
@@ -58,15 +52,11 @@ async fn start_mock_ollama(has_nimble: bool, resident: Vec<&str>) -> MockOllamaS
         .route("/v1/systemone", post(handle_systemone))
         .with_state(state.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
     MockOllamaServer {
-        base_url: format!("http://{addr}"),
+        base_url: server.base_url.clone(),
         state,
-        task,
+        _server: server,
     }
 }
 

@@ -5,7 +5,6 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +25,7 @@ use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+pub use windagent_testkit::git_repo;
 
 pub const MOCK_A: &str = "mock-a";
 pub const MOCK_B: &str = "mock-b";
@@ -35,40 +35,6 @@ pub fn model_ref(provider: &str) -> ModelRef {
         provider_id: ProviderId::from(provider),
         model_id: ModelId::from(provider),
     }
-}
-
-pub fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let output = command.output().expect("run git");
-        assert!(
-            output.status.success(),
-            "git {args:?} failed: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    run(&["init", "-q"]);
-    run(&["add", "-A"]);
-    run(&["commit", "-q", "-m", "init"]);
-    dir
 }
 
 pub fn write_settings(root: &Path, providers: &[&str]) {

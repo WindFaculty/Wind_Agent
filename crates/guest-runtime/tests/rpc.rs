@@ -13,20 +13,11 @@
 
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use axum::Router;
-use axum::body::Body;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Response;
-use axum::routing::post;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::Mutex;
 use windagent_protocol::v3::guest_runtime::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestBaseFile, GuestChangeChunk,
     GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
@@ -42,13 +33,6 @@ use windagent_protocol::v3::{
     ModelId, ModelRef, ProviderId, SafeU64, SessionId, SessionMode, SessionUpdate, ToolStatus,
     TurnState,
 };
-
-struct MockProviderState {
-    expected_token: Mutex<String>,
-    calls: AtomicUsize,
-    script: Vec<String>,
-    received_bodies: Mutex<Vec<Value>>,
-}
 
 fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {
     let chunk1 = json!({
@@ -106,61 +90,6 @@ fn sse_text_reply(text: &str) -> String {
         }]
     });
     format!("data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n")
-}
-
-async fn handle_chat_completions(
-    State(state): State<Arc<MockProviderState>>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
-    let expected = state.expected_token.lock().await.clone();
-    let auth = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if auth != format!("Bearer {expected}") {
-        return Response::builder()
-            .status(StatusCode::UNAUTHORIZED)
-            .body(Body::from("invalid token"))
-            .expect("response");
-    }
-    if let Ok(parsed) = serde_json::from_slice::<Value>(&body) {
-        state.received_bodies.lock().await.push(parsed);
-    }
-    let idx = state.calls.fetch_add(1, Ordering::SeqCst);
-    let sse = state
-        .script
-        .get(idx)
-        .cloned()
-        .unwrap_or_else(|| sse_text_reply("Hoàn tất mặc định."));
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "text/event-stream")
-        .body(Body::from(sse))
-        .expect("sse response")
-}
-
-async fn start_mock_provider(
-    token: &str,
-    script: Vec<String>,
-) -> (String, Arc<MockProviderState>, tokio::task::JoinHandle<()>) {
-    let state = Arc::new(MockProviderState {
-        expected_token: Mutex::new(token.to_string()),
-        calls: AtomicUsize::new(0),
-        script,
-        received_bodies: Mutex::new(Vec::new()),
-    });
-    let app = Router::new()
-        .route("/v1/chat/completions", post(handle_chat_completions))
-        .with_state(Arc::clone(&state));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind mock provider");
-    let addr = listener.local_addr().expect("local addr");
-    let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    (format!("http://{addr}/v1"), state, handle)
 }
 
 struct RpcClient {
@@ -336,12 +265,21 @@ async fn rpc_serve_full_turn_write_file_and_events_since() {
         "content": "xin chao tu guest runtime\n",
     }))
     .expect("args json");
-    let (base_url, mock_state, server_task) = start_mock_provider(
+    let (base_url, mock_state, server_task) = windagent_testkit::start_scripted_provider(
         token_v1,
         vec![
-            sse_tool_call("call_write_1", "write_file", &write_args),
-            sse_text_reply("Da ghi tep hello.txt thanh cong."),
-            sse_text_reply("Luot thu hai sau khi rotate va resume thanh cong."),
+            (
+                Duration::ZERO,
+                sse_tool_call("call_write_1", "write_file", &write_args),
+            ),
+            (
+                Duration::ZERO,
+                sse_text_reply("Da ghi tep hello.txt thanh cong."),
+            ),
+            (
+                Duration::ZERO,
+                sse_text_reply("Luot thu hai sau khi rotate va resume thanh cong."),
+            ),
         ],
     )
     .await;
@@ -596,13 +534,25 @@ async fn rpc_gui_lease_human_rejects_gui_act_cua_driver_gia() {
         "y": 20,
     }))
     .expect("args");
-    let (base_url, _mock_state, server_task) = start_mock_provider(
+    let (base_url, _mock_state, server_task) = windagent_testkit::start_scripted_provider(
         token,
         vec![
-            sse_tool_call("call_gui_observe", "gui_observe", &observe_args),
-            sse_text_reply("gui_observe chạy với cua-driver giả."),
-            sse_tool_call("call_gui_blocked", "gui_act", &act_args),
-            sse_text_reply("gui_act bị từ chối khi người dùng giữ quyền điều khiển."),
+            (
+                Duration::ZERO,
+                sse_tool_call("call_gui_observe", "gui_observe", &observe_args),
+            ),
+            (
+                Duration::ZERO,
+                sse_text_reply("gui_observe chạy với cua-driver giả."),
+            ),
+            (
+                Duration::ZERO,
+                sse_tool_call("call_gui_blocked", "gui_act", &act_args),
+            ),
+            (
+                Duration::ZERO,
+                sse_text_reply("gui_act bị từ chối khi người dùng giữ quyền điều khiển."),
+            ),
         ],
     )
     .await;
@@ -865,12 +815,21 @@ async fn rpc_serve_runs_bash_and_rejects_pwsh_on_linux() {
     }))
     .expect("pwsh args");
 
-    let (base_url, mock_state, server_task) = start_mock_provider(
+    let (base_url, mock_state, server_task) = windagent_testkit::start_scripted_provider(
         token,
         vec![
-            sse_tool_call("call_bash", "run_command", &bash_args),
-            sse_tool_call("call_pwsh", "run_command", &pwsh_args),
-            sse_text_reply("Da chay bash va xac nhan pwsh bi tu choi."),
+            (
+                Duration::ZERO,
+                sse_tool_call("call_bash", "run_command", &bash_args),
+            ),
+            (
+                Duration::ZERO,
+                sse_tool_call("call_pwsh", "run_command", &pwsh_args),
+            ),
+            (
+                Duration::ZERO,
+                sse_text_reply("Da chay bash va xac nhan pwsh bi tu choi."),
+            ),
         ],
     )
     .await;

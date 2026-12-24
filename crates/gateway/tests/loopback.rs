@@ -5,8 +5,7 @@
 //! Exa search backend only.
 
 use std::convert::Infallible;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,35 +27,13 @@ use windagent_gateway::{
 };
 use windagent_gateway_api::{AutoModelSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers};
 use windagent_session_api::SearchBackend;
+use windagent_testkit::TempDir;
 use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, TurnId};
 
 // ---------------------------------------------------------------------------
 // Test harness & mock upstream / search servers
 // ---------------------------------------------------------------------------
-
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let path = std::env::temp_dir().join(format!(
-            "windagent-loopback-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&path).expect("temp dir");
-        Self { path }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
 
 #[derive(Default)]
 struct RecordingSink {

@@ -57,6 +57,7 @@ windagent-workspace.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+windagent-testkit.workspace = true
 # Enables the test-only directives (and the debug notification producer) for
 # this crate's own tests only; `cargo build`/release never activates it.
 windagent-guest-runtime = { path = "../guest-runtime" }
