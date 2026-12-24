@@ -76,7 +76,6 @@ windagent-guest-runtime = [
 ]
 windagent-guestd = ["windagent-guestd-proto"]
 windagent-guestd-proto = []
-windagent-platform = []
 windagent-policy = []
 windagent-protocol = []
 windagent-runtime-host = [

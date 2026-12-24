@@ -12,6 +12,7 @@ pub mod fs;
 pub mod job;
 pub mod sandbox;
 pub mod screen_capture;
+pub mod supervisor;
 pub mod time;
 pub mod trace;
 

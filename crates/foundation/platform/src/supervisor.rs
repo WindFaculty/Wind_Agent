@@ -22,16 +22,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde_json::json;
-use tokio::{sync::broadcast, task::JoinHandle};
-use tokio_util::sync::CancellationToken;
-use windagent_agent::exec::is_scrubbed_variable;
-use windagent_platform::{
+use crate::{
     job::{self, ChildPipes, CommandSpec, Job, JobLimits},
     sandbox::ACTIVE_PROCESS_LIMIT,
 };
-use windagent_protocol::redaction::{redact_secrets, register_secret};
-use windagent_store::{AuditKind, AuditLog, AuditRecord};
+use serde_json::json;
+use tokio::{sync::broadcast, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
+use windagent_redaction::{redact_secrets, register_secret};
 
 /// SEC-G5-002 / DES-G5-101 exact fixed core Windows environment whitelist.
 pub const CORE_ENV_WHITELIST: &[&str] = &[
@@ -68,6 +66,28 @@ pub const DEFAULT_STABLE_RESET: Duration = Duration::from_secs(60);
 const STATE_CHANNEL_CAPACITY: usize = 256;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Secret-like environment variable names rejected when declared as plain
+/// values (SEC-G5-002 / DES-G5-101).
+pub fn is_scrubbed_variable(name: &OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_uppercase();
+    name.starts_with("WINDAGENT")
+        || name.ends_with("_API_KEY")
+        || name.starts_with("OPENROUTER")
+        || name.starts_with("NVIDIA_API")
+        || name.starts_with("ANTHROPIC")
+        || name.starts_with("OPENAI")
+        || name.ends_with("_TOKEN")
+        || name.contains("_SECRET")
+        || name.contains("PASSWORD")
+        || name.ends_with("_PAT")
+        || name == "DATABASE_URL"
+        || name.starts_with("AWS_")
+        || name.starts_with("AZURE_")
+        || name.starts_with("GH_")
+        || name.starts_with("GITHUB_")
+        || name == "NPM_TOKEN"
+}
 
 /// Kind of child process managed by [`ProcessSupervisor`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -207,13 +227,18 @@ pub trait EnvCredentialResolver: Send + Sync {
     fn read_secret(&self, target: &str) -> Result<Option<String>, SupervisorError>;
 }
 
-/// Default credential resolver backed by `crates/platform/src/cred.rs`.
+/// Audit sink for supervisor process lifecycle records.
+pub trait SupervisorAudit: Send + Sync {
+    fn append_process(&self, data: serde_json::Value);
+}
+
+/// Default credential resolver backed by `crates/foundation/platform/src/cred.rs`.
 #[derive(Debug, Default)]
 pub struct PlatformEnvCredentialResolver;
 
 impl EnvCredentialResolver for PlatformEnvCredentialResolver {
     fn read_secret(&self, target: &str) -> Result<Option<String>, SupervisorError> {
-        windagent_platform::cred::read(target)
+        crate::cred::read(target)
             .map(|secret| secret.map(|value| value.as_str().to_owned()))
             .map_err(|error| SupervisorError::CredentialRead(error.to_string()))
     }
@@ -464,7 +489,7 @@ pub struct ShortLivedSpec {
 }
 
 impl ShortLivedSpec {
-    pub(crate) fn lsp_probe(
+    pub fn lsp_probe(
         key: ProcessKey,
         program: impl Into<String>,
         args: Vec<String>,
@@ -738,7 +763,7 @@ struct SupervisorInner {
     next_generation: AtomicU64,
     shutdown: CancellationToken,
     events: broadcast::Sender<ProcessStateEvent>,
-    audit: Option<Arc<AuditLog>>,
+    audit: Option<Arc<dyn SupervisorAudit>>,
     credentials: Arc<dyn EnvCredentialResolver>,
     /// Stop counter per owner scope; a spawn that races a scope stop sees the
     /// counter change and closes its own child (DES-G5-101, NFR-M3A-002).
@@ -775,7 +800,7 @@ impl SupervisorInner {
                 target.insert(k.clone(), v.clone());
             }
         }
-        let _ = audit.append(AuditRecord::new(AuditKind::Process, data));
+        audit.append_process(data);
     }
 
     fn resolve_environment(
@@ -893,7 +918,8 @@ impl ProcessSupervisor {
     }
 
     #[must_use]
-    pub fn with_audit(audit: Arc<AuditLog>) -> Self {
+    pub fn with_audit<A: SupervisorAudit + 'static>(audit: Arc<A>) -> Self {
+        let audit: Arc<dyn SupervisorAudit> = audit;
         Self::build(Some(audit), Arc::new(PlatformEnvCredentialResolver))
     }
 
@@ -913,7 +939,10 @@ impl ProcessSupervisor {
         self
     }
 
-    fn build(audit: Option<Arc<AuditLog>>, credentials: Arc<dyn EnvCredentialResolver>) -> Self {
+    fn build(
+        audit: Option<Arc<dyn SupervisorAudit>>,
+        credentials: Arc<dyn EnvCredentialResolver>,
+    ) -> Self {
         let (events, _) = broadcast::channel(STATE_CHANNEL_CAPACITY);
         Self {
             inner: Arc::new(SupervisorInner {

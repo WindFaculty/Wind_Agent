@@ -14,13 +14,50 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+use serde::{Deserialize, Serialize};
 use tokio::task::futures::TaskLocalFuture;
-use windagent_code_api::{GraphTraceSpan, GraphTraceSummary};
 use windagent_types::SafeU64;
 
 pub const MAX_TRACES: usize = 50;
 pub const MAX_SPANS_PER_TRACE: usize = 2_000;
 const MAX_NAME_CHARS: usize = 120;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceSummary {
+    pub trace_id: String,
+    /// Root span name, normally the RPC method or `turn`.
+    pub name: String,
+    pub started_ms: SafeU64,
+    pub duration_us: SafeU64,
+    pub spans: SafeU64,
+    pub dropped_spans: SafeU64,
+    pub error: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceSpan {
+    pub span_id: SafeU64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "windagent_types::optional::deserialize"
+    )]
+    pub parent_id: Option<SafeU64>,
+    pub name: String,
+    /// `rpc`, `turn`, `model`, `tool`, `index`.
+    pub category: String,
+    pub start_us: SafeU64,
+    /// Absent while the span is still open.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "windagent_types::optional::deserialize"
+    )]
+    pub duration_us: Option<SafeU64>,
+    pub error: bool,
+}
 
 #[derive(Clone, Copy)]
 pub struct Context {
@@ -177,11 +214,11 @@ impl Recorder {
     }
 
     /// Newest first.
-    pub fn summaries(&self) -> Vec<GraphTraceSummary> {
+    pub fn summaries(&self) -> Vec<TraceSummary> {
         self.lock().traces.iter().rev().map(summary).collect()
     }
 
-    pub fn trace(&self, trace_id: &str) -> Option<(GraphTraceSummary, Vec<GraphTraceSpan>)> {
+    pub fn trace(&self, trace_id: &str) -> Option<(TraceSummary, Vec<TraceSpan>)> {
         let id: u64 = trace_id.strip_prefix('t')?.parse().ok()?;
         let store = self.lock();
         let trace = store.traces.iter().find(|t| t.id == id)?;
@@ -189,7 +226,7 @@ impl Recorder {
             .spans
             .iter()
             .enumerate()
-            .map(|(index, span)| GraphTraceSpan {
+            .map(|(index, span)| TraceSpan {
                 span_id: SafeU64::saturating(index as u64 + 1),
                 parent_id: span
                     .parent
@@ -199,7 +236,6 @@ impl Recorder {
                 start_us: SafeU64::saturating(span.start_us),
                 duration_us: span.duration_us.map(SafeU64::saturating),
                 error: span.error,
-                node: None,
             })
             .collect();
         Some((summary(trace), spans))
@@ -213,7 +249,7 @@ impl Default for Recorder {
 }
 
 /// An open trace reports the time covered by what has been recorded so far.
-fn summary(trace: &Trace) -> GraphTraceSummary {
+fn summary(trace: &Trace) -> TraceSummary {
     let duration_us = trace
         .spans
         .first()
@@ -226,7 +262,7 @@ fn summary(trace: &Trace) -> GraphTraceSummary {
                 .max()
                 .unwrap_or(0)
         });
-    GraphTraceSummary {
+    TraceSummary {
         trace_id: format!("t{}", trace.id),
         name: trace
             .spans

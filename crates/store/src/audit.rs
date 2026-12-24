@@ -92,6 +92,12 @@ pub struct AuditLog {
     join: Option<tokio::task::JoinHandle<()>>,
 }
 
+impl windagent_platform::supervisor::SupervisorAudit for AuditLog {
+    fn append_process(&self, data: serde_json::Value) {
+        let _ = self.append(AuditRecord::new(AuditKind::Process, data));
+    }
+}
+
 impl AuditLog {
     pub fn open(root: ProfileRoot) -> Result<Self> {
         let handle = tokio::runtime::Handle::try_current().map_err(|_| {
