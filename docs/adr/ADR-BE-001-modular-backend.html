@@ -297,6 +297,7 @@
   <li><strong>Tiêu cực:</strong> gọi qua trait khó lần theo hơn gọi thẳng; thêm kiểu chuyển đổi ở biên; bộ cài có thêm binary.</li>
   <li><strong>Phải theo dõi:</strong> thời gian build toàn bộ khi số crate tăng, độ trễ qua gateway, tiến trình <code>vm</code> còn sót khi gỡ cài.</li>
   <li>Mã dùng trong máy ảo phải tiếp tục biên dịch được cho Linux, nên các miền đó không được phụ thuộc Win32.</li>
+  <li>Crate <code>api</code> được dùng kiểu của <code>api</code> khác, kể cả của service: tham chiếu model và provider nằm ở <code>services/gateway/api</code> nhưng nhiều miền cần tới. Crate <code>api</code> vẫn không được có mạng, cơ sở dữ liệu hay giao diện.</li>
 </ul>
 <h3 id="review">Điều kiện xem xét lại và quay lui</h3>
 <ul>
