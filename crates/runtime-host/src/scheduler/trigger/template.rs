@@ -6,7 +6,7 @@ use windagent_schedule_api::{
     GithubPollConfig, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
 };
 
-use crate::git::exec::truncate_middle;
+use windagent_scm::exec::truncate_middle;
 
 pub(crate) const MAX_SUMMARY_CHARS: usize = 16 * 1024;
 pub(crate) const MAX_DETAILS_CHARS: usize = 64 * 1024;

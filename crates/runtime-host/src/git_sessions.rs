@@ -8,20 +8,19 @@ use windagent_policy::GitGuard;
 use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
 
-use crate::git::ai::{git_guard_paths, require_git_ai_enabled, resolve_git_ai_model};
-use crate::git::ci::{ci_log, require_run_id};
-use crate::git::prompt::{
-    ConflictLine, FixCommitFailureInput, ResolveConflictsInput, StagedFileLine,
-    build_ci_fix_task_spec, build_fix_commit_failure_prompt, build_resolve_conflicts_prompt,
-};
-use crate::git::types::{AiSession, CiFixTask};
-use crate::git::{
-    GitError, conflict_kind_key, current_branch, git_timeout_s, operation_key, status,
-};
+use crate::ports::scm::{git_timeout_s, require_git_ai_enabled, resolve_git_ai_model};
 use crate::scheduler::trigger::run as trigger_run;
 use crate::scheduler::trigger::template::sanitize_line;
 use crate::sessions::{SessionActor, WorkspaceActor};
 use crate::state::{HostState, spawn_turn};
+use windagent_scm::ai::git_guard_paths;
+use windagent_scm::ci::{ci_log, require_run_id};
+use windagent_scm::prompt::{
+    ConflictLine, FixCommitFailureInput, ResolveConflictsInput, StagedFileLine,
+    build_ci_fix_task_spec, build_fix_commit_failure_prompt, build_resolve_conflicts_prompt,
+};
+use windagent_scm::types::{AiSession, CiFixTask};
+use windagent_scm::{GitError, conflict_kind_key, current_branch, operation_key, status};
 
 async fn open_ai_git_session(
     state: &Arc<HostState>,
@@ -40,11 +39,17 @@ async fn open_ai_git_session(
     )
     .await
     .map_err(|code| GitError::new(code, "Không tạo được phiên AI cho Git."))?;
-    let mut rules = actor.session.rules().map_err(GitError::from)?;
+    let mut rules = actor
+        .session
+        .rules()
+        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
     rules.git_guard = guard;
     rules.git_guard_paths =
         git_guard_paths(workspace.workspace.display_root(), git_timeout_s(state)).await;
-    actor.session.set_rules(rules).map_err(GitError::from)?;
+    actor
+        .session
+        .set_rules(rules)
+        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
     if let Ok(registry) = actor.session.tool_registry() {
         let restricted = registry.without("spawn_agent");
         let _ = actor.session.set_tools(restricted);

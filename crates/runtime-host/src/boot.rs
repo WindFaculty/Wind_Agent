@@ -337,6 +337,7 @@ impl HostState {
         let vm_activities =
             crate::vm::activity::open(models.profile_root.root(), models.objects.clone())?;
         let sessions = Arc::new(Sessions {
+            git: windagent_scm::Scm::open(Arc::clone(&models)),
             models,
             registry,
             registry_records: RwLock::new(records),
@@ -349,7 +350,6 @@ impl HostState {
             codegraph: Default::default(),
             skills,
             checkpoints,
-            git: Arc::new(crate::git::GitService::new()),
             supervisor,
             hook_approvals,
             mcp_credentials,

@@ -8,7 +8,7 @@ use windagent_types::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Status {
+pub struct Status {
     pub workspace_id: WorkspaceId,
     pub is_repo: bool,
     pub root: String,
@@ -27,7 +27,7 @@ pub(crate) struct Status {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Commit {
+pub struct Commit {
     pub ok: bool,
     pub commit_sha: Option<String>,
     pub message: String,
@@ -39,7 +39,7 @@ pub(crate) struct Commit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Push {
+pub struct Push {
     pub ok: bool,
     pub rejected: bool,
     pub mode: GitPushMode,
@@ -48,7 +48,7 @@ pub(crate) struct Push {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Continue {
+pub struct Continue {
     pub ok: bool,
     pub operation: Option<GitOperationKind>,
     pub completed: bool,
@@ -58,7 +58,7 @@ pub(crate) struct Continue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct GeneratedCommit {
+pub struct GeneratedCommit {
     pub message: String,
     pub prompt: String,
     pub model_ref: ModelRef,
@@ -66,7 +66,7 @@ pub(crate) struct GeneratedCommit {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct GeneratedPr {
+pub struct GeneratedPr {
     pub title: String,
     pub body: String,
     pub prompt: String,
@@ -75,7 +75,7 @@ pub(crate) struct GeneratedPr {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AiSession {
+pub struct AiSession {
     pub session_id: SessionId,
     pub turn_id: TurnId,
     pub prompt: String,
@@ -84,21 +84,21 @@ pub(crate) struct AiSession {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CiFailures {
+pub struct CiFailures {
     pub available: bool,
     pub error: Option<String>,
     pub runs: Vec<GitCiRun>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CiLog {
+pub struct CiLog {
     pub ok: bool,
     pub output: String,
     pub output_truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CiFixTask {
+pub struct CiFixTask {
     pub session_id: SessionId,
     pub run_id: OrchRunId,
     pub task_id: OrchTaskId,

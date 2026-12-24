@@ -6,3 +6,4 @@
 
 pub mod code;
 pub(crate) mod memory;
+pub(crate) mod scm;

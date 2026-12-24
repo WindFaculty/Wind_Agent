@@ -1252,10 +1252,10 @@ impl BackgroundExecutor {
             // (G7 judge fail-closed, human fallback) instead of host auto
             // mode, and carry the company GitGuard (same rule set as HookFix).
             actor.session.clear_safety_guard();
-            crate::git::ai::apply_git_guard(
+            crate::ports::scm::apply_git_guard(
                 &actor.session,
                 main_workspace.display_root(),
-                crate::git::git_timeout_s(&state),
+                crate::ports::scm::git_timeout_s(&state),
                 windagent_policy::GitGuard::CompanyWorker,
             )
             .await;
@@ -2468,8 +2468,8 @@ async fn git_worktree_inventory(
             continue;
         };
         let _worktree_lock =
-            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
-        let Ok(list) = crate::git::repo::run_git(
+            windagent_scm::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let Ok(list) = windagent_scm::repo::run_git(
             Path::new(&record.root),
             &["worktree", "list", "--porcelain", "-z"],
             state.shutdown.child_token(),

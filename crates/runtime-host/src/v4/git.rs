@@ -18,9 +18,10 @@ use windagent_protocol::v3::{self, RpcCode as _};
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::git::{GitError, ops};
 use crate::git_sessions;
+use crate::ports::scm::ops;
 use crate::sessions::WorkspaceActor;
+use windagent_scm::GitError;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<GitStatus, _, _>(|bridge, params| async move { status(&bridge, params).await });
@@ -95,7 +96,7 @@ fn conflict(entry: v3::GitConflictEntry) -> GitConflictEntry {
     }
 }
 
-fn ai_session(result: crate::git::types::AiSession) -> GitAiSessionResult {
+fn ai_session(result: windagent_scm::types::AiSession) -> GitAiSessionResult {
     GitAiSessionResult {
         session_id: result.session_id.as_str().into(),
         turn_id: result.turn_id.as_str().into(),
