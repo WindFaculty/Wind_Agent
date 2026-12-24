@@ -9,8 +9,8 @@ use common::FakeHost;
 use serde_json::json;
 use windagent_disk::ProfileRoot;
 use windagent_extension::ExtensionAudit;
-use windagent_extension::skills::render_skill_markdown;
 use windagent_extension_api::{SkillSource, SkillStateEntry};
+use windagent_skill::render_skill_markdown;
 use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
 fn write_skill(base: &Path, folder: &str, name: &str, description: &str, body: &str) {

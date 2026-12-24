@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_guestd_proto::{
     ExecRecord, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
 };
-use windagent_text::decode_base64;
+use windagent_text::{decode_base64, sha256_hex};
 use windagent_vm::manager::shell_quote;
 use windagent_vm::paths::valid_session_id;
 use windagent_vm::saved::GUEST_WORK_TARGET;
@@ -35,7 +35,7 @@ use crate::display::{DisplayHub, DisplayInlet};
 use crate::guestd::install::{
     GUESTD_CONNECT_TIMEOUT, GUESTD_REATTACH_TIMEOUT, MAX_GUESTD_INPUT_BYTES, guestd_binary_path,
     guestd_service_command, guestd_spawn_env, guestd_spawn_error, install_guestd_binary,
-    new_guestd_request_id, read_guestd_token, remove_guestd_token, sha256_hex, write_guestd_token,
+    new_guestd_request_id, read_guestd_token, remove_guestd_token, write_guestd_token,
 };
 use crate::guestd::{ExecEvent, ExecHandle, GuestdHub};
 use crate::gui::{GuiPoll, GuiSessionOps, GuiSessionState};

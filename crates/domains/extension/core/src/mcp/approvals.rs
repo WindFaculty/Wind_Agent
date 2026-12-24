@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use windagent_policy::McpApprovalKey;
+use windagent_extension_api::McpApprovalKey;
 
 const APPROVALS_FILE: &str = "mcp-approvals.json";
 

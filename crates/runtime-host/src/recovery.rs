@@ -461,7 +461,8 @@ impl HostState {
         .await;
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
         self.lsp.shutdown().await;
-        let _ = tokio::time::timeout(Duration::from_millis(500), self.mcp.shutdown()).await;
+        let _ =
+            tokio::time::timeout(Duration::from_millis(500), self.extension.mcp().shutdown()).await;
         let _ =
             tokio::time::timeout(Duration::from_millis(500), self.checkpoints.shutdown_all()).await;
         self.supervisor.shutdown();

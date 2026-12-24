@@ -20,12 +20,12 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use windagent_agent::CompanyContext;
 use windagent_company_api::ConnectorAccount;
+use windagent_extension::mcp::{
+    credentials::{connector_account_scope_prefix, scoped_connector_target},
+    naming::derive_var_credential_target,
+};
 use windagent_extension_api::{McpServerConfig, McpTimeouts, McpTransport, McpVarRef};
 use windagent_runtime_host::{
-    mcp::{
-        credentials::{connector_account_scope_prefix, scoped_connector_target},
-        naming::derive_var_credential_target,
-    },
     memory::HostPaths,
     scheduler::company::demo_employees,
     sessions::{SessionActor, WorkspaceActor},
@@ -129,11 +129,13 @@ async fn shared_company_session_uses_scoped_credential_on_first_mcp_connect() {
     let default_target =
         derive_var_credential_target(Profile::Dev, server_id, "Authorization").unwrap();
     state
-        .mcp_credentials
+        .extension
+        .credentials()
         .write(&default_target, "default-token")
         .expect("default credential");
     state
-        .mcp_credentials
+        .extension
+        .credentials()
         .write(
             &scoped_connector_target("emp-scope", server_id, "Authorization"),
             "alpha-token",
@@ -155,7 +157,7 @@ async fn shared_company_session_uses_scoped_credential_on_first_mcp_connect() {
             tool_ms: Some(SafeU64::new(5_000)),
         }),
     };
-    state.mcp.sync_configs(&[config]).await;
+    state.extension.mcp().sync_configs(&[config]).await;
 
     let ws_dir = temp.path().join("workspace");
     fs::create_dir_all(&ws_dir).expect("workspace dir");

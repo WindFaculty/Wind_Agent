@@ -10,12 +10,12 @@ use windagent_extension_api::{
 };
 use windagent_types::{EmployeeId, ErrorCode, Failure, WorkspaceId};
 
-use super::discovery::discover_skills;
-use super::format::{SKILL_FILE_NAME, validate_skill_name};
 use super::store::SkillRestoreOutcome;
 use crate::Extension;
-use crate::hash::sha256_hex;
 use crate::host::{ExtensionAudit, SkillSettingChange};
+use windagent_skill::discover_skills;
+use windagent_skill::{SKILL_FILE_NAME, validate_skill_name};
+use windagent_text::sha256_hex;
 
 impl Extension {
     /// A session is being wired to a workspace; tells listeners once when its
@@ -193,9 +193,7 @@ impl Extension {
         // profile skill shadowing a bundled one is removed normally.
         match self.skills.remove_profile_skill(name, &workspace_roots) {
             Ok(()) => {}
-            Err(ErrorCode::NotFound)
-                if crate::bundled_skills::bundled_skill_markdown(name).is_some() =>
-            {
+            Err(ErrorCode::NotFound) if windagent_skill::bundled_skill_markdown(name).is_some() => {
                 return Err(ErrorCode::InvalidParams);
             }
             Err(error) => return Err(error),

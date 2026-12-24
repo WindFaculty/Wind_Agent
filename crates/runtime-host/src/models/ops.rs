@@ -456,10 +456,11 @@ pub(crate) async fn prompt_credential(
     if provider_id.as_str() == CODEX_PROVIDER_ID {
         // Keep the headless test host free of GUI side effects. Only the
         // app-server's matched completion and account/read can attest sign-in.
-        let open: crate::mcp::oauth::UrlOpener = if models.test_credentials.is_some() {
+        let open: windagent_extension::mcp::oauth::UrlOpener = if models.test_credentials.is_some()
+        {
             Arc::new(|_| Ok(()))
         } else {
-            crate::mcp::oauth::default_url_opener()
+            windagent_extension::mcp::oauth::default_url_opener()
         };
         let result = tokio::select! {
             () = models.shutdown.cancelled() => return Err(ErrorCode::Cancelled),

@@ -128,7 +128,8 @@ pub(crate) async fn apply_settings(
         .configure(settings.lsp.clone().unwrap_or_default())
         .await;
     state
-        .mcp
+        .extension
+        .mcp()
         .sync_configs(settings.mcp_servers.as_deref().unwrap_or(&[]))
         .await;
     state.refresh_sessions_mcp().await;

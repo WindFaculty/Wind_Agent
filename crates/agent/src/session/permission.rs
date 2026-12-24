@@ -86,7 +86,8 @@ pub fn auto_route(action: &Action, decision: &Decision) -> AutoRoute {
 
 /// Chỉ bỏ qua Ask của Bash nếu lý do duy nhất là chạy job_only.
 fn requires_judge(action: &Action, decision: &Decision) -> bool {
-    use windagent_policy::{CommandContext, IpClass, classify_ip, is_read_only_command};
+    use windagent_net::{IpClass, classify_ip};
+    use windagent_policy::{CommandContext, is_read_only_command};
     use windagent_policy_api::PermissionCategory;
     match (action, decision) {
         (_, Decision::Deny { .. }) => false,

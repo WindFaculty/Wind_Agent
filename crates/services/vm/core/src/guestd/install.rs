@@ -4,11 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
 use windagent_guestd_proto::{
     ENV_ADDR, ENV_SESSION, ENV_TOKEN, ErrorCode as GuestdErrorCode, MAX_RUNNING_EXECS,
     SHARE_BINARY_REL,
 };
+use windagent_text::sha256_hex;
 use windagent_vm::saved::GUEST_WORK_TARGET;
 use windagent_vm::{GUEST_PATH, VmManager, VmRoot};
 
@@ -48,11 +48,6 @@ pub(crate) const GUESTD_KILL_DELAY: Duration = Duration::from_secs(2);
 
 /// Hạn an toàn chờ exit sau khi đã gửi SIGKILL cho lệnh guestd.
 pub(crate) const GUESTD_GIVE_UP: Duration = Duration::from_secs(5);
-
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 pub(crate) fn file_matches_sha256(path: &Path, expected: &str) -> bool {
     std::fs::read(path)

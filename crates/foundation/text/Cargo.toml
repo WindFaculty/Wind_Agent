@@ -8,3 +8,4 @@ description = "Size, clipping and JSON reading of text that goes to or comes fro
 
 [dependencies]
 serde_json.workspace = true
+sha2.workspace = true

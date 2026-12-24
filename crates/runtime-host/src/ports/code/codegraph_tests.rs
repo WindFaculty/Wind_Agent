@@ -223,9 +223,6 @@ async fn dropping_sessions_releases_the_host_bridge() {
         git: Arc::clone(&source.git),
         extension: Arc::clone(&source.extension),
         supervisor: Arc::clone(&source.supervisor),
-        hook_approvals: Arc::clone(&source.hook_approvals),
-        mcp_credentials: Arc::clone(&source.mcp_credentials),
-        mcp: Arc::clone(&source.mcp),
         hooks: Default::default(),
     });
     let weak = Arc::downgrade(&sessions);

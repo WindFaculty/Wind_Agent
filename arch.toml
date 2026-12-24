@@ -55,10 +55,10 @@ allow = ["crates/*/*", "crates/*/*/*"]
 windagent-agent = [
   "windagent-browser",
   "windagent-gateway",
-  "windagent-extension",
   "windagent-memory",
   "windagent-platform",
   "windagent-policy",
+  "windagent-skill",
   "windagent-store",
   "windagent-workspace",
 ]
@@ -74,7 +74,6 @@ windagent-guest-runtime = [
   "windagent-workspace",
 ]
 windagent-guestd = ["windagent-guestd-proto"]
-windagent-policy = []
 windagent-protocol = []
 windagent-runtime-host = [
   "windagent-agent",
@@ -97,6 +96,7 @@ windagent-runtime-host = [
   "windagent-rpc",
   "windagent-run",
   "windagent-scm",
+  "windagent-skill",
   "windagent-store",
   "windagent-vm",
   "windagent-vm-service",

@@ -9,7 +9,8 @@ publish.workspace = true
 windagent-clock = { path = "../foundation/clock" }
 windagent-disk = { path = "../foundation/disk" }
 windagent-memory.workspace = true
-windagent-extension.workspace = true
+windagent-net.workspace = true
+windagent-skill.workspace = true
 windagent-text.workspace = true
 windagent-gateway-api = { path = "../services/gateway/api" }
 futures-util.workspace = true

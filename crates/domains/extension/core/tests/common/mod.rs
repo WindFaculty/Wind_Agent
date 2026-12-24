@@ -11,13 +11,23 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use windagent_disk::ProfileRoot;
-use windagent_extension::{Extension, ExtensionAudit, ExtensionHost, SkillSettingChange};
-use windagent_extension_api::{SkillSource, SkillStateEntry, SkillsSettings};
-use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
+use windagent_extension::mcp::credentials::MemoryMcpCredentialStore;
+use windagent_extension::{
+    Extension, ExtensionAudit, ExtensionHost, ExtensionParts, McpServersChange, SkillManager,
+    SkillSettingChange,
+};
+use windagent_extension_api::{
+    HooksSettings, McpServerConfig, SkillSource, SkillStateEntry, SkillsSettings,
+};
+use windagent_platform::supervisor::ProcessSupervisor;
+use windagent_types::{EmployeeId, ErrorCode, Profile, WorkspaceId};
 
 pub struct FakeHost {
     pub profile_root: ProfileRoot,
     settings: Mutex<Option<SkillsSettings>>,
+    pub hooks: Mutex<HooksSettings>,
+    pub mcp: Mutex<Vec<McpServerConfig>>,
+    pub mcp_refreshes: AtomicUsize,
     workspaces: Mutex<HashMap<WorkspaceId, PathBuf>>,
     pub setting_changes: Mutex<Vec<SkillSettingChange>>,
     pub invalidations: AtomicUsize,
@@ -33,6 +43,9 @@ impl FakeHost {
         Arc::new(Self {
             profile_root,
             settings: Mutex::new(None),
+            hooks: Mutex::default(),
+            mcp: Mutex::default(),
+            mcp_refreshes: AtomicUsize::new(0),
             workspaces: Mutex::new(HashMap::new()),
             setting_changes: Mutex::new(Vec::new()),
             invalidations: AtomicUsize::new(0),
@@ -45,7 +58,16 @@ impl FakeHost {
     }
 
     pub fn open(self: &Arc<Self>) -> Arc<Extension> {
-        Extension::open(self.profile_root.clone(), self.clone()).expect("open extension")
+        Extension::open(ExtensionParts {
+            profile: Profile::Dev,
+            profile_root: self.profile_root.clone(),
+            host: self.clone(),
+            skills: SkillManager::new(self.profile_root.clone()),
+            supervisor: Arc::new(ProcessSupervisor::new()),
+            credentials: Arc::new(MemoryMcpCredentialStore::new()),
+            mcp_servers: self.mcp_servers(),
+        })
+        .expect("open extension")
     }
 
     pub fn add_workspace(&self, id: &str, root: PathBuf) -> WorkspaceId {
@@ -151,6 +173,46 @@ impl ExtensionHost for FakeHost {
         Box::pin(async move {
             self.notified.lock().unwrap().push(workspace_id.clone());
         })
+    }
+
+    fn open_workspace_roots(&self) -> Vec<PathBuf> {
+        self.known_workspace_roots()
+    }
+
+    fn hooks_settings(&self) -> Option<HooksSettings> {
+        Some(self.hooks.lock().unwrap().clone())
+    }
+
+    fn switch_hook(&self, key: String, enabled: bool) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        let mut hooks = self.hooks.lock().unwrap();
+        hooks.disabled.retain(|entry| entry != &key);
+        if !enabled {
+            hooks.disabled.push(key);
+        }
+        Box::pin(async { Ok(()) })
+    }
+
+    fn mcp_servers(&self) -> Vec<McpServerConfig> {
+        self.mcp.lock().unwrap().clone()
+    }
+
+    fn change_mcp_servers(&self, change: McpServersChange) -> BoxFuture<'_, Result<(), ErrorCode>> {
+        let mut servers = self.mcp.lock().unwrap();
+        match change {
+            McpServersChange::Put(changed) => {
+                for server in changed {
+                    servers.retain(|known| known.id != server.id);
+                    servers.push(server);
+                }
+            }
+            McpServersChange::Remove(id) => servers.retain(|known| known.id != id),
+        }
+        Box::pin(async { Ok(()) })
+    }
+
+    fn refresh_mcp_sessions(&self) -> BoxFuture<'_, ()> {
+        self.mcp_refreshes.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {})
     }
 
     fn audit(&self, kind: ExtensionAudit, data: Value) {

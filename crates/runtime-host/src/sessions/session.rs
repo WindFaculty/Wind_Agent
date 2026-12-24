@@ -708,10 +708,8 @@ async fn wire(
         .extension
         .workspace_skills_changed(workspace.id(), workspace.display_root())
         .await;
-    session.set_tool_hook_runner(Arc::new(crate::hooks::HostHookRunner::new(
-        Arc::clone(state.base()),
-        Arc::clone(&state.hook_approvals),
-        Arc::clone(&state.supervisor),
+    session.set_tool_hook_runner(Arc::new(super::hooks::SessionHookRunner::new(
+        Arc::clone(&state.extension),
         workspace.id().clone(),
         workspace.display_root().to_path_buf(),
         session,
@@ -721,7 +719,7 @@ async fn wire(
     }
     crate::safety::install(session, state.models());
     apply_user_rules(session, settings);
-    state.mcp.wire_session(session).await;
+    super::mcp::wire_session(state.extension.mcp(), session).await;
     Ok(())
 }
 

@@ -134,3 +134,11 @@ pub struct McpStatusNotification {
 }
 
 impl Event for McpStatusNotification {}
+
+/// Remembered "always allow" key for an MCP tool (DES-G5-107, SEC-G5-004).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct McpApprovalKey {
+    pub server: String,
+    pub tool: String,
+    pub schema_hash: String,
+}

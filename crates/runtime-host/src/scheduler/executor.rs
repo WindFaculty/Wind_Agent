@@ -24,9 +24,10 @@ use windagent_agent::{
 };
 use windagent_company_api::{CompanyTask, TaskKind, TaskState};
 use windagent_gateway_api::Budget;
+use windagent_net::{IpClass, classify_ip};
 use windagent_policy::{
-    Action, AgentKind, CanonicalPath, CommandContext, Decision, IpClass, Shell, classify,
-    classify_ip, is_protected_path, is_secret_path,
+    Action, AgentKind, CanonicalPath, CommandContext, Decision, Shell, classify, is_protected_path,
+    is_secret_path,
 };
 use windagent_policy_api::PermissionCategory;
 use windagent_redaction::redact_secrets;
