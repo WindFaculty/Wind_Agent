@@ -143,7 +143,7 @@ pub struct WorkerPreambleInput<'a> {
     pub task_spec: &'a str,
     pub depth: u32,
     pub max_depth: u32,
-    pub base_behind: Option<&'a crate::worktree::BaseBehind>,
+    pub base_behind: Option<&'a windagent_scm::worktree::base::BaseBehind>,
     pub tools: PreambleTools,
     /// Loại worker nội bộ; `None` với worker ngoài hoặc không đặt loại.
     pub kind: Option<WorkerKind>,
@@ -221,7 +221,7 @@ pub fn worker_preamble(input: &WorkerPreambleInput<'_>) -> String {
     }
     if let Some(info) = input.base_behind
         && info.behind > 0
-        && let Some(warning) = crate::worktree::base_behind_warning(info)
+        && let Some(warning) = windagent_scm::worktree::base::base_behind_warning(info)
     {
         sections.push(warning);
     }
@@ -3066,7 +3066,7 @@ async fn existing_worktree_to_reuse(
             workspace,
             before,
             base_head_sha: row.base_head_sha,
-            setup_state: crate::worktree::SetupState::NotApplicable,
+            setup_state: windagent_scm::worktree::SetupState::NotApplicable,
             setup_log_tail: None,
             config_warnings: Vec::new(),
         },

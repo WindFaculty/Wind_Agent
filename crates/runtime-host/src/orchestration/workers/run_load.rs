@@ -208,7 +208,7 @@ pub(super) async fn prepare_worktree(
         if executor.cancel.is_cancelled() {
             return Ok(WorkerStep::Finish);
         }
-        base_behind = crate::worktree::worktree_base_behind_configured(
+        base_behind = windagent_scm::worktree::base::worktree_base_behind_configured(
             main_workspace.display_root(),
             &worktree_path,
             &executor.cancel,

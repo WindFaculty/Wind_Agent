@@ -2159,7 +2159,7 @@ fn open_existing_worktree(
     }
     let workspace = state.registry.open(&path).ok()?;
     let before = load_before_snapshot(&path, before_task_id, &workspace);
-    let meta = crate::worktree::load_meta(&path);
+    let meta = windagent_scm::worktree::load_meta(&path);
     Some(Worktree {
         path,
         workspace_id: workspace.id().clone(),

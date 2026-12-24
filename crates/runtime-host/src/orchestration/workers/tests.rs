@@ -255,7 +255,7 @@ fn preamble_omits_helper_section_at_max_depth_and_varies_cap() {
 fn preamble_includes_base_behind_only_when_behind_is_positive() {
     let task_id = OrchTaskId::from("task_a");
     let dispatch_id = OrchDispatchId::from("disp_b");
-    let info = crate::worktree::BaseBehind {
+    let info = windagent_scm::worktree::base::BaseBehind {
         base: "main".to_string(),
         behind: 3,
         subjects: vec![
@@ -288,7 +288,7 @@ fn preamble_includes_base_behind_only_when_behind_is_positive() {
         "{text}"
     );
 
-    let zero = crate::worktree::BaseBehind {
+    let zero = windagent_scm::worktree::base::BaseBehind {
         base: "main".to_string(),
         behind: 0,
         subjects: Vec::new(),

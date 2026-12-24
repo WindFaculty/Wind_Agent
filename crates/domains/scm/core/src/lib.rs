@@ -10,6 +10,7 @@ pub mod repo;
 mod service;
 pub mod template;
 pub mod types;
+pub mod worktree;
 
 pub use host::{CatalogChoice, ModelCall, ScmConfig, ScmHost};
 pub use repo::{CommandResult, RunStatus};

@@ -6435,6 +6435,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
  "windagent-redaction",
@@ -6666,10 +6667,12 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "toml",
  "uuid",
  "windagent-clock",
  "windagent-platform",
  "windagent-scm-api",
+ "windagent-testkit",
  "windagent-types",
 ]
 
