@@ -104,6 +104,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const [problem, setProblem] = useState<string>();
   const [queue, setQueue] = useState<Queued[]>([]);
   const view = state.status === "ready" ? state.data : undefined;
+  const gone = state.status === "error" && state.error.code === "not_found";
   const turn = view && activeTurn(view);
   const voice = useCall(sessionId === undefined ? undefined : { kind: "session", session_id: sessionId });
 
@@ -180,8 +181,8 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <Empty>Nói điều bạn muốn làm. Agent chính lập kế hoạch rồi chia việc cho worker.</Empty>
       ) : state.status === "error" ? (
         <Empty>
-          {state.error.message}
-          {state.error.code === "not_found" ? (
+          {gone ? "Hội thoại này không còn." : state.error.message}
+          {gone ? (
             <Button onClick={() => openSession(undefined)}>Tạo hội thoại mới</Button>
           ) : (
             <Button onClick={state.retry}>Thử lại</Button>
@@ -195,14 +196,16 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
           {problem ?? voice.problem}
         </p>
       )}
-      <Composer
-        running={turn !== undefined}
-        call={voice.call && <CallBox voice={voice} call={voice.call} />}
-        onTalk={voice.available && !voice.call && !voice.busy ? () => void talk() : undefined}
-        onSend={send}
-        onStop={stop}
-        onError={setProblem}
-      />
+      {!gone && (
+        <Composer
+          running={turn !== undefined}
+          call={voice.call && <CallBox voice={voice} call={voice.call} />}
+          onTalk={voice.available && !voice.call && !voice.busy ? () => void talk() : undefined}
+          onSend={send}
+          onStop={stop}
+          onError={setProblem}
+        />
+      )}
     </Pane>
   );
 }
