@@ -36,6 +36,7 @@ import { modelHandlers } from "./ns/model";
 import { notificationHandlers } from "./ns/notification";
 import { Orchestration, orchestrationHandlers } from "./ns/orchestration";
 import { overviewHandlers } from "./ns/overview";
+import { interruptRuns, runHandlers } from "./ns/run";
 import { sessionHandlers } from "./ns/session";
 import { settingHandlers } from "./ns/setting";
 import { systemHandlers } from "./ns/system";
@@ -79,6 +80,7 @@ const HANDLERS: Handlers = {
   ...companyHandlers,
   ...extensionHandlers,
   ...orchestrationHandlers,
+  ...runHandlers,
   ...workspaceHandlers,
   ...fileHandlers,
   ...modelHandlers,
@@ -220,6 +222,7 @@ export class MockHost {
       this.commands.clear();
       this.bus.reset(this.epoch());
       this.orchestration.interruptAll();
+      interruptRuns(this.store);
     },
   };
 

@@ -138,6 +138,11 @@ function stateOf(store: Store): ModelState {
   return state;
 }
 
+/** Whether the catalogue holds this provider model. */
+export function modelExists(store: Store, ref: { provider_id: string; model_id: string }): boolean {
+  return stateOf(store).models.has(keyOf(ref.provider_id, ref.model_id));
+}
+
 export function providerIsHealthy(provider: Provider): boolean {
   const hasKey = provider.auth === "none" || provider.credential_saved;
   return (
