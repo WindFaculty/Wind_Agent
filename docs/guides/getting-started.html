@@ -306,7 +306,7 @@
               <pre><code>bun run dev</code></pre>
             </figure>
             <ol class="steps">
-              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime probe.</li>
+              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime host.</li>
               <li><strong>Cửa sổ WindAgent mở với profile Dev.</strong> Giữ PowerShell mở trong khi làm việc.</li>
               <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Khi nội dung hoặc danh sách tệp nguồn Rust, manifest hay cấu hình được theo dõi thay đổi, terminal ghi <code>[dev] Rebuilding after change to</code> kèm đường dẫn rồi công cụ build lại và mở lại cửa sổ. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
               <li><strong>Chat trong chính repo WindAgent.</strong> Khi lập bản đồ mã nguồn hoặc tạo checkpoint, Windows có thể cập nhật thời điểm truy cập tệp. Launcher bỏ qua các thông báo này và cả lần lưu có nội dung giống hệt. Sau khi sửa script launcher hay <code>tauri.dev.conf.json</code>, dừng <code>bun run dev</code> bằng <kbd>Ctrl</kbd> + <kbd>C</kbd> rồi chạy lại để nạp thay đổi.</li>
@@ -316,6 +316,10 @@
 
           <section id="openai-codex">
             <h2>Dùng hạn mức Codex bằng tài khoản ChatGPT</h2>
+            <div class="callout warning">
+              <strong>Tạm chưa có</strong>
+              <p>Giao diện mới chưa có chỗ đăng nhập ChatGPT, vì API v4 chưa có method cho việc này. Các bước dưới mô tả giao diện cũ. Theo dõi ở <a data-ref="DOC-UI-001" href="../roadmap/ui-rebuild.html#cau-hoi">kế hoạch giao diện</a>.</p>
+            </div>
             <p>WindAgent Desktop cần Codex CLI có App Server. Trên Windows, kiểm tra bằng <code>codex --version</code> và <code>codex app-server --help</code>. Nếu ứng dụng báo thiếu CLI, thêm thư mục chứa <code>codex.exe</code> vào <code>PATH</code> rồi mở lại WindAgent.</p>
             <ol class="steps">
               <li>Mở <strong>Provider → OpenAI · Codex → Đăng nhập ChatGPT</strong>. Đăng nhập trong trình duyệt mặc định và quay lại WindAgent. Mỗi profile Dev và Production có phiên riêng.</li>

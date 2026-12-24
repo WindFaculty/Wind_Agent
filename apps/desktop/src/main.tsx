@@ -1,14 +1,22 @@
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/lexend";
+import "@/shared/styles/tokens.css";
+import "@/shared/styles/base.css";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./app/App";
-import { AppErrorBoundary } from "./app/AppErrorBoundary";
-import "./styles/tokens.css";
-import "./style.css";
-import "./styles/shell.css";
-import "./styles/session.css";
-import "./styles/welcome.css";
-import "./styles/models.css";
-import "./styles/select.css";
+import { App } from "@/app/App";
+import { connect } from "@/app/connection";
 
-createRoot(document.getElementById("root")!).render(
-  <AppErrorBoundary><App /></AppErrorBoundary>,
-);
+const root = document.getElementById("root");
+if (!root) throw new Error("Thiếu phần tử #root");
+
+try {
+  const client = await connect();
+  createRoot(root).render(
+    <StrictMode>
+      <App client={client} />
+    </StrictMode>,
+  );
+} catch (error) {
+  root.textContent = `Không mở được Wind Agent: ${error instanceof Error ? error.message : String(error)}`;
+}

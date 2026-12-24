@@ -8,10 +8,8 @@ interface Contract {
   package: string;
   bin: string;
   schema: string;
-  generator: string;
-  /** Argument of the generator, and the files it writes there. */
-  output: string;
-  files: string[];
+  /** Script that turns the schema into TypeScript, with the files it writes to `output`. */
+  types?: { generator: string; output: string; files: string[] };
 }
 
 const contracts: Contract[] = [
@@ -19,17 +17,16 @@ const contracts: Contract[] = [
     package: "windagent-protocol",
     bin: "gen-schema",
     schema: "crates/protocol/schema/protocol.v3.schema.json",
-    generator: "scripts/gen-protocol.ts",
-    output: "apps/desktop/src/generated/protocol.ts",
-    files: [""],
   },
   {
     package: "windagent-api-v4",
     bin: "gen-api-v4",
     schema: "crates/edge/api-v4/schema/api.v4.json",
-    generator: "scripts/gen-api-v4.ts",
-    output: "packages/api-client/src/generated",
-    files: ["types.ts", "methods.ts"],
+    types: {
+      generator: "scripts/gen-api-v4.ts",
+      output: "packages/api-client/src/generated",
+      files: ["types.ts", "methods.ts"],
+    },
   },
 ];
 
@@ -76,20 +73,17 @@ try {
   let drifted = false;
   for (const contract of contracts) {
     const schema = join(tmp, `${contract.bin}.json`);
-    const output = join(tmp, contract.bin);
     await run(
       ["cargo", "run", "--quiet", "--locked", "--bin", contract.bin, "-p", contract.package, "--", schema],
       contract.bin,
     );
-    await run([process.execPath, contract.generator, schema, output], contract.generator);
-
-    const pairs: [string, string][] = [
-      [schema, contract.schema],
-      ...contract.files.map((file): [string, string] => [
-        join(output, file),
-        file === "" ? contract.output : `${contract.output}/${file}`,
-      ]),
-    ];
+    const pairs: [string, string][] = [[schema, contract.schema]];
+    if (contract.types) {
+      const { generator, output, files } = contract.types;
+      const made = join(tmp, contract.bin);
+      await run([process.execPath, generator, schema, made], generator);
+      for (const file of files) pairs.push([join(made, file), `${output}/${file}`]);
+    }
     for (const [generated, committed] of pairs) {
       if (!(await matches(generated, committed))) drifted = true;
     }

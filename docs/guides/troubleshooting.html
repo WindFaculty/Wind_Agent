@@ -256,23 +256,22 @@
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <p>Desktop báo trạng thái <span class="chip" data-state="fail">DEGRADED</span> kèm mã lỗi khi không giao tiếp được với runtime probe. Tra mã trong bảng dưới, sau đó tra correlation ID trong log của profile đang chạy (<a href="getting-started.html#profile">đường dẫn log</a>).</p>
+          <p>Khi Desktop không nối được với runtime host, màn hình hiện lý do bằng tiếng Việt. Tra câu báo trong bảng dưới, rồi xem log của profile đang chạy (<a href="getting-started.html#profile">đường dẫn log</a>).</p>
 
           <section id="ma-loi">
             <h2>Mã lỗi và cách xử lý</h2>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="loi-caption">
               <table>
-                <caption id="loi-caption">Mã lỗi runtime probe</caption>
-                <thead><tr><th scope="col">Mã</th><th scope="col">Nguyên nhân thường gặp</th><th scope="col">Cách xử lý</th></tr></thead>
+                <caption id="loi-caption">Câu báo khi không nối được host</caption>
+                <thead><tr><th scope="col">Câu báo</th><th scope="col">Nguyên nhân thường gặp</th><th scope="col">Cách xử lý</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>PROBE_MISSING</code></th><td>Không tìm thấy <code>windagent-runtime-host.exe</code></td><td>Kiểm tra probe nằm cạnh binary Desktop; build lại hoặc cài lại.</td></tr>
-                  <tr><th scope="row"><code>VERSION_MISMATCH</code></th><td>Desktop và probe build từ hai revision khác nhau</td><td>Build lại cả hai từ cùng checkout, hoặc cài lại cùng một installer.</td></tr>
-                  <tr><th scope="row"><code>PROBE_TIMEOUT</code></th><td>Handshake và health vượt 2 giây</td><td>Nhấn <strong>Check health</strong> để khởi động lại probe; tra correlation ID trong log.</td></tr>
-                  <tr><th scope="row"><code>PROBE_DISCONNECTED</code></th><td>Pipe stdio đóng giữa chừng</td><td>Như trên. Nếu lặp lại, đính kèm log khi báo lỗi.</td></tr>
+                  <tr><th scope="row">Không mở được Wind Agent: …</th><td>Host không chạy được lúc mở app. Phần sau dấu hai chấm là lý do</td><td>Kiểm tra <code>windagent-runtime-host.exe</code> nằm cạnh <code>windagent-desktop.exe</code>; build lại hoặc cài lại.</td></tr>
+                  <tr><th scope="row">Mất kết nối, đang nối lại</th><td>Host dừng giữa chừng</td><td>App tự nối lại. Nếu câu này còn mãi, thoát hẳn ở khay rồi mở lại.</td></tr>
+                  <tr><th scope="row">Đã ngắt kết nối</th><td>Giao diện và host build từ hai revision khác nhau</td><td>Build lại cả hai từ cùng checkout, hoặc cài lại cùng một installer.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Danh mục mã lỗi đầy đủ của G0 và G1 ở <a href="../G1/contracts-and-ipc.html">hợp đồng IPC</a>. Hành vi xử lý lỗi được kiểm bởi <a href="../G0/test-plan.html#TC-G0-005">TC-G0-005</a>.</p>
+            <p>Mỗi hồ sơ chỉ chạy một host. Host thứ hai trên cùng hồ sơ chờ 10 giây rồi dừng.</p>
           </section>
 
           <section id="log">

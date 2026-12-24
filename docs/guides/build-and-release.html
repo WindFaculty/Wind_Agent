@@ -314,7 +314,7 @@ bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
             </figure>
             <p>Installer NSIS x64 nằm trong <code>target/x86_64-pc-windows-msvc/release/bundle/nsis/</code>. Bản thử nghiệm cài theo người dùng hiện tại, chưa ký Authenticode và cần sẵn WebView2 Evergreen x64 (<a href="../adr/ADR-G0-004-packaging.html">ADR-G0-004</a>).</p>
             <ul>
-              <li>Mở <strong>WindAgent V2</strong> từ Start Menu hoặc chạy <code>windagent-desktop.exe</code> trong thư mục cài. Frontend và probe tự khởi động.</li>
+              <li>Mở <strong>WindAgent V2</strong> từ Start Menu hoặc chạy <code>windagent-desktop.exe</code> trong thư mục cài. Giao diện và host tự khởi động.</li>
               <li>Gỡ qua <strong>Settings → Apps → Installed apps</strong> hoặc <code>uninstall.exe</code>. Mặc định giữ lại dữ liệu profile.</li>
             </ul>
           </section>
@@ -323,14 +323,15 @@ bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
             <h2>Smoke test bản cài</h2>
             <div class="callout warning">
               <strong>Điều kiện</strong>
-              <p>Đóng phiên Dev trước. Chạy trong desktop session Windows tương tác, với tài khoản chưa cài WindAgent V2.</p>
+              <p>Thoát hẳn Wind Agent đang mở trước. Lệnh mở cửa sổ app thật nên cần phiên Windows tương tác. Khi thử bộ cài, dùng tài khoản chưa cài WindAgent V2.</p>
             </div>
             <figure class="code">
               <figcaption>PowerShell</figcaption>
               <pre><code>$installer = Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe
-          bun run smoke -Installer $installer.FullName</code></pre>
+          bun run smoke -Installer $installer.FullName
+bun run smoke                                   # chỉ thử bản vừa build, không cài</code></pre>
             </figure>
-            <p>Lệnh cài thử vào thư mục riêng, kiểm tra UI, vòng đời probe qua 10 vòng mở/đóng và một lần cold start, rồi gỡ bản thử nghiệm. Cách đọc kết quả xem <a href="../G0/test-report.html">kết quả kiểm thử G0</a>.</p>
+            <p>Mỗi vòng mở app với một hồ sơ tạm, chờ đủ năm trang hiện ra, kiểm chỉ có một host, đóng cửa sổ về khay, mở lại bằng lần chạy thứ hai rồi thoát hẳn từ khay. Nhật ký có cảnh báo hoặc lỗi thì vòng đó trượt. Mặc định chạy 3 vòng, đổi bằng <code>-Cycles</code>. Với <code>-Installer</code>, lệnh cài thử vào thư mục riêng trước và gỡ sau khi xong.</p>
           </section>
         </div>
         <!-- winddoc:sync pager -->

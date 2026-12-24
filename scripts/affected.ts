@@ -66,10 +66,7 @@ const apiClient = join(root, "packages", "api-client");
     case "check":
       await run([bun, "scripts/check-arch.ts"]);
       if (scripts) await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", "scripts", "tests"]);
-      if (frontend) {
-        await run([bun, "run", "typecheck"], desktop);
-        await run([bun, "run", "lint"], desktop);
-      }
+      if (frontend) await run([bun, "run", "check"], desktop);
       if (client) {
         await run([bun, "run", "typecheck"], apiClient);
         await run([bun, "x", "--no-install", "oxlint", "--deny-warnings", "packages/api-client/src", "packages/api-client/test", "packages/api-client/example"]);
@@ -82,7 +79,7 @@ const apiClient = join(root, "packages", "api-client");
       return;
     case "test":
       if (scripts) await run([bun, "test", "./tests"]);
-      if (frontend) await run([bun, "test", "apps/desktop/src"]);
+      if (frontend) await run([bun, "test", "apps/desktop/src", "apps/desktop/scripts"]);
       if (client) await run([bun, "test", "./packages/api-client"]);
       if (needsDist) await run([bun, "run", "build"], desktop);
       if (names.length > 0) await run(["cargo", "test", "--locked", ...packages]);
