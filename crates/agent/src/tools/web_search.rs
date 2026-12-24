@@ -19,7 +19,7 @@ use windagent_policy::Action;
 use windagent_protocol::redaction::redact_secrets;
 use windagent_protocol::v3::{SearchBackend, SessionId, ToolKind};
 
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const GEMINI_STATE_FILE: &str = "gemini_search.json";
 const DEFAULT_BROWSER_SEARCH_BASE: &str = "https://html.duckduckgo.com/html/";

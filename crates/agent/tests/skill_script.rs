@@ -9,7 +9,7 @@ use common::*;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::{RunSpec, Shell, run_command};
-use windagent_agent::tools::ToolRegistry;
+use windagent_agent::tool_api::ToolRegistry;
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_protocol::v3::ContentBlock;
 

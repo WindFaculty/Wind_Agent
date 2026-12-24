@@ -8,7 +8,7 @@ use serde_json::Value;
 use windagent_protocol::v3::{ReviewVerdict, ReviewedCriterion, SessionMode, ToolKind};
 
 use crate::company_review::SubmittedReview;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use crate::company_review::{CompanyReviewService, ReviewOutcome, SubmittedReview};
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolContext;
+    use crate::tool_api::ToolContext;
 
     struct FakeReviewService {
         captured: Arc<Mutex<Option<SubmittedReview>>>,

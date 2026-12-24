@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use windagent_protocol::v3::RpcCode;
 use windagent_protocol::v3::{
     AGENT_VM_BUILD_TEMPLATE, AGENT_VM_CLEANUP, AGENT_VM_RESIZE_DISK, AGENT_VM_SET_RESOURCES,
     AGENT_VM_START, AGENT_VM_STATUS, AGENT_VM_STOP, AgentVmBuildTemplateParams,

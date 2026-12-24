@@ -13,7 +13,7 @@ use serde_json::Value;
 use windagent_protocol::v3::ToolKind;
 
 use crate::item::MAX_SCRATCHPAD_CHARS;
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

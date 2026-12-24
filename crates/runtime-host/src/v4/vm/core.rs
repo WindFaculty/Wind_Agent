@@ -11,6 +11,7 @@ use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
 use windagent_protocol::v3 as p;
+use windagent_protocol::v3::RpcCode;
 use windagent_rpc::Router;
 use windagent_vm::VmStatus as HostVmStatus;
 use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};

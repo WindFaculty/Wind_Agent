@@ -10,7 +10,7 @@ use windagent_workspace::read::ReadResult;
 use windagent_workspace::search::{self, GrepOptions};
 use windagent_workspace::{MAX_TREE_DEPTH, read};
 
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,
     is_guest_absolute_path, no_vm_absolute_path_error, params_schema, run_vm_scratch_command,
     truncate_bytes, vm_invalid_absolute_path_error, vm_scratch_path, vm_scratch_read_command,
@@ -57,12 +57,12 @@ pub struct ReadFileParams {
 pub struct ReadFile;
 
 impl Tool for ReadFile {
-    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+    fn description_in(&self, profile: crate::tool_api::ToolProfile, vm: bool) -> String {
         let full = &self.manifest_for(profile).description;
         if vm {
             return full.clone();
         }
-        crate::tools::host_description(
+        crate::tool_api::host_description(
             full,
             &[
                 (" and costs no VM round-trip", ""),
@@ -1189,12 +1189,12 @@ pub struct GrepParams {
 pub struct GrepTool;
 
 impl Tool for GrepTool {
-    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+    fn description_in(&self, profile: crate::tool_api::ToolProfile, vm: bool) -> String {
         let full = &self.manifest_for(profile).description;
         if vm {
             return full.clone();
         }
-        crate::tools::host_description(
+        crate::tool_api::host_description(
             full,
             &[(", so in a VM session prefer it over shell `grep`/`rg`", "")],
         )
@@ -1385,7 +1385,7 @@ fn render_with_context(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
 
     fn descriptions() -> Vec<(&'static str, String)> {
         vec![

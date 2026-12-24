@@ -13,7 +13,7 @@ use tokio::io::AsyncReadExt;
 use windagent_policy::Action;
 use windagent_protocol::v3::ToolKind;
 
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema, truncate_bytes,
 };
 use crate::vm_exec::{VmExec, VmExecRequest};
@@ -1422,7 +1422,7 @@ mod tests {
     use super::*;
     use crate::session::{Session, SessionParams};
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
-    use crate::tools::Tool;
+    use crate::tool_api::Tool;
     use crate::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
     use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};

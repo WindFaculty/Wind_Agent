@@ -8,19 +8,7 @@ use windagent_types::{
     ScheduleId, SessionId, WorkspaceId, optional,
 };
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum RunState {
-    Queued,
-    Running,
-    NeedsApproval,
-    Done,
-    Failed,
-    Cancelled,
-    Interrupted,
-}
+pub use windagent_types::RunState;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

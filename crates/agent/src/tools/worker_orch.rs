@@ -1,7 +1,7 @@
 //! Worker-only orchestration tools (`orch_ask`, `orch_note`, `orch_done`,
 //! DOC-AUTO-005 · DES-ORCH-010, TASK-ORCH-008).
 //!
-//! These tools are never registered in [`crate::tools::ToolRegistry::m1`];
+//! These tools are never registered in [`crate::tool_api::ToolRegistry::m1`];
 //! the host adds them only to orchestration worker sessions
 //! (`register_worker_orch_tools`). The host fills the task/dispatch/run ids
 //! from the bound worker session — the model never supplies them — and the
@@ -19,7 +19,7 @@ use crate::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
     OrchWorkerDoneOutcome, OrchestrationWorkerService,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 const MAX_NOTE_CHARS: usize = 500;
 const MAX_SUMMARY_CHARS: usize = 4000;
@@ -580,7 +580,7 @@ mod tests {
     async fn worker_session_visibility_respects_worker_context_and_depth() {
         let (dir, workspace) = test_workspace();
         let build_registry = || {
-            let mut registry = crate::tools::ToolRegistry::m1();
+            let mut registry = crate::tool_api::ToolRegistry::m1();
             registry.register_worker_orch_tools();
             for name in [
                 "orch_plan",

@@ -15,7 +15,7 @@ use windagent_policy::Action;
 use windagent_protocol::v3::{SessionMode, ToolKind};
 use windagent_workspace::{RepoMapOptions, build_repo_map};
 
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary,
     file_action, params_schema,
 };
@@ -203,7 +203,7 @@ fn normalize_vm_path(ctx: &ToolContext, raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::{Tool, ToolRegistry};
+    use crate::tool_api::{Tool, ToolRegistry};
 
     #[test]
     fn manifest_schema_exposes_query_path_max_tokens() {
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn registry_offers_repo_map_only_to_autonomous_profile() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(

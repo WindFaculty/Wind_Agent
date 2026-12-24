@@ -26,10 +26,10 @@ use serde_json::{Value, json};
 use windagent_protocol::v3::{ContentRef, ToolKind};
 use windagent_store::Sha256Hex;
 
-use crate::tools::exec_tool::RunCommand;
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
 };
+use crate::tools::exec_tool::RunCommand;
 
 /// Thư mục pristine trong guest do setup snapshot tạo (P3.6).
 pub const GUEST_PRISTINE_DIR: &str = "/opt/windagent/pristine";
@@ -271,12 +271,12 @@ fn effective_timeout(params: &RunProbeParams) -> u64 {
 }
 
 impl Tool for RunProbe {
-    fn description_in(&self, profile: crate::tools::ToolProfile, vm: bool) -> String {
+    fn description_in(&self, profile: crate::tool_api::ToolProfile, vm: bool) -> String {
         let full = &self.manifest_for(profile).description;
         if vm {
             return full.clone();
         }
-        crate::tools::host_description(
+        crate::tool_api::host_description(
             full,
             &[
                 (
@@ -1319,7 +1319,7 @@ mod tests {
 
     use super::*;
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolRegistry;
+    use crate::tool_api::ToolRegistry;
     use crate::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
 
     /// Fake VM: marker pristine trả theo `pristine_present`, lệnh chứa
@@ -2016,7 +2016,7 @@ mod tests {
 
     #[test]
     fn run_probe_registered_for_autonomous_and_interactive_not_review() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(

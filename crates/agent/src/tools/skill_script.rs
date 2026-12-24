@@ -15,8 +15,8 @@ use windagent_policy::{Action, CanonicalPath, PathFacts, Shell};
 use windagent_protocol::v3::ToolKind;
 
 use crate::exec::{RunSpec, SandboxSpec};
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::exec_tool::{run_and_report, windows_shell_mode};
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 pub const SKILL_SCRIPT_TOOL_NAME: &str = "skill_script";
 

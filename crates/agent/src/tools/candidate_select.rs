@@ -41,11 +41,11 @@ use crate::selection::{
     PatchSize, ProbeOutcomeKind, ProbeRow, Ranking, RegressionResult, eval_from_shared_matrix,
     rank_candidates,
 };
-use crate::tools::exec_tool::RunCommand;
-use crate::tools::probe_tool::validate_probe_command;
-use crate::tools::{
+use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
 };
+use crate::tools::exec_tool::RunCommand;
+use crate::tools::probe_tool::validate_probe_command;
 use crate::verification::is_masked_command;
 use crate::workflow::{parse_failed_tests, verified_rows};
 
@@ -1282,7 +1282,7 @@ mod tests {
     use super::*;
     use crate::item::PersistedToolCall;
     use crate::session::{Session, SessionParams};
-    use crate::tools::ToolRegistry;
+    use crate::tool_api::ToolRegistry;
 
     const HEAD_SHA: &str = "1111111111111111111111111111111111111111";
 
@@ -1801,7 +1801,7 @@ mod tests {
 
     #[test]
     fn registered_for_autonomous_only_not_review() {
-        use crate::tools::ToolProfile;
+        use crate::tool_api::ToolProfile;
 
         let registry = ToolRegistry::m1();
         assert!(
