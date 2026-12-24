@@ -16,11 +16,11 @@ use windagent_gateway::{DecisionAnswer, DecisionClient, DecisionQuestion, Decisi
 use windagent_policy::Action;
 use windagent_protocol::v3::{DecisionBackend, ToolKind};
 
+use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::browser::{
     BrowserExecOutcome, StepInfo, click_checked, emit_step, open_checked, require_manager,
     type_checked,
 };
-use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
 pub const DECISION_SNAPSHOT_CHARS: usize = 6_000;
 pub const DEFAULT_BROWSER_MAX_STEPS: usize = 40;

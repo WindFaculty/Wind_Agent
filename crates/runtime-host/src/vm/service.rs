@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{Mutex, broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::{OutputPreview, PROGRESS_INTERVAL, TAIL_BYTES};
 use windagent_agent::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
@@ -49,17 +49,17 @@ use windagent_vm::{
 };
 
 use crate::base::Base;
-use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::sessions::SessionActor;
-use crate::state::HostState;
+use crate::vm::Machines;
 #[cfg(test)]
-use crate::vm_autoscale::AUTOSCALE_COOLDOWN;
-use crate::vm_autoscale::{
+use crate::vm::autoscale::AUTOSCALE_COOLDOWN;
+use crate::vm::autoscale::{
     AUTOSCALE_SAMPLE_INTERVAL, AgentVmAutoscaleOps, AgentVmAutoscaleSnapshot, AutoscaleState,
     MemoryAutoscaleState, agent_vm_autoscale_loop, autoscale_step, memory_autoscale_step,
 };
-use crate::vm_display::DisplayHub;
-use crate::vm_gui::{GuiPoll, GuiSessionOps, GuiSessionState};
+use crate::vm::display::DisplayHub;
+use crate::vm::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
+use crate::vm::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 
 /// Địa chỉ gateway nhìn từ guest (lưới 10.0.0.2/24, gateway là .1; cổng được
 /// mở duy nhất qua host-loopback outbound + `--gw-except-ports`, P8 T3).
@@ -337,6 +337,25 @@ impl ExecRegistry {
 
 /// Đuôi output gần nhất cho preview trực tiếp (cùng kích thước `TAIL_BYTES`
 /// và nhịp `PROGRESS_INTERVAL` với đường host).
+/// Takes the readable text out of `pending` and keeps a character whose last
+/// bytes have not arrived yet, so chunk borders never break one.
+fn take_text(pending: &mut Vec<u8>) -> String {
+    let keep = match std::str::from_utf8(pending) {
+        Err(error) if error.error_len().is_none() => pending.len() - error.valid_up_to(),
+        Err(_) => (1..=3.min(pending.len()))
+            .find(|len| {
+                std::str::from_utf8(&pending[pending.len() - len..])
+                    .is_err_and(|error| error.valid_up_to() == 0 && error.error_len().is_none())
+            })
+            .unwrap_or(0),
+        Ok(_) => 0,
+    };
+    let rest = pending.split_off(pending.len() - keep);
+    let text = String::from_utf8_lossy(pending).into_owned();
+    *pending = rest;
+    text
+}
+
 struct LiveTail {
     tail: VecDeque<u8>,
     total_bytes: u64,
@@ -990,7 +1009,7 @@ struct TerminalSlot {
 
 /// Chờ terminal hết hạn/đóng: đọc event của guestd vào bộ đệm vòng.
 async fn terminal_reader(
-    mut handle: crate::guestd::ExecHandle,
+    mut handle: crate::vm::guestd::ExecHandle,
     buffer: Arc<StdMutex<TerminalBuffer>>,
 ) {
     while let Some(event) = handle.next_event().await {
@@ -1200,6 +1219,10 @@ pub struct VmService {
     exec_registry: ExecRegistry,
     /// Nhật ký đồng bộ trong bộ nhớ theo phiên (tối đa 500 mục, mới nhất giữ).
     sync_logs: SyncLog,
+    /// Output chunks of execs, tapped for API v4 (`exec.output_added`).
+    exec_output_tx: broadcast::Sender<(String, String, String)>,
+    /// Sync log entries, tapped for API v4 (`sync.recorded`).
+    sync_tx: broadcast::Sender<(String, VmSyncEntry)>,
     /// Đặc tả lúc gắn của từng phiên, để `vm.start` (API v4) boot lại đúng
     /// cổng gateway/màn hình đã cấp.
     attached_specs: StdMutex<HashMap<String, VmSpec>>,
@@ -1228,7 +1251,7 @@ pub struct VmService {
     scan_seq: AtomicU64,
     /// Máy ảo dùng chung nhiều agent (G7, ADR-G7-004): độc lập với VM theo
     /// phiên của G6 nhưng dùng chung một `root` dữ liệu.
-    agent_vm: Arc<crate::agent_vm::AgentVmService>,
+    agent_vm: Arc<crate::vm::agent::AgentVmService>,
     /// Tiêm hàm probe WHP chỉ dùng cho kiểm thử (không dùng trong bản phát hành).
     #[cfg(test)]
     probe_override: StdMutex<Option<ProbeOverride>>,
@@ -1544,7 +1567,7 @@ impl VmService {
         } else {
             GuiTemplateState::Missing
         };
-        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::new(root.clone()));
+        let agent_vm = Arc::new(crate::vm::agent::AgentVmService::new(root.clone()));
         Self {
             manager: Arc::new(VmManager::new(root)),
             agent_vm,
@@ -1555,6 +1578,8 @@ impl VmService {
             exec_locks: Arc::new(Mutex::new(HashMap::new())),
             resource_locks: Mutex::new(HashMap::new()),
             sync_logs: SyncLog::default(),
+            exec_output_tx: broadcast::channel(1024).0,
+            sync_tx: broadcast::channel(1024).0,
             attached_specs: StdMutex::new(HashMap::new()),
             intentional_stops: StdMutex::new(HashMap::new()),
             exec_registry: ExecRegistry::new(),
@@ -1572,6 +1597,18 @@ impl VmService {
             #[cfg(test)]
             probe_override: StdMutex::new(None),
         }
+    }
+
+    /// Output chunks captured from guestd execs: (vm/session id, exec id, text).
+    #[must_use]
+    pub fn subscribe_exec_output(&self) -> broadcast::Receiver<(String, String, String)> {
+        self.exec_output_tx.subscribe()
+    }
+
+    /// Sync log entries recorded for any session.
+    #[must_use]
+    pub fn subscribe_sync(&self) -> broadcast::Receiver<(String, VmSyncEntry)> {
+        self.sync_tx.subscribe()
     }
 
     /// Kiểm tra WHP và gói nvx đã ghim (`manager.probe()`). Ở bản kiểm thử /
@@ -1747,7 +1784,7 @@ impl VmService {
             Some(runtime_root) => VmRoot::with_runtime_root(data_root, runtime_root),
             None => VmRoot::new(data_root),
         };
-        let agent_vm = Arc::new(crate::agent_vm::AgentVmService::from_settings(
+        let agent_vm = Arc::new(crate::vm::agent::AgentVmService::from_settings(
             &root,
             settings.agent_vm.as_ref(),
         ));
@@ -1763,7 +1800,7 @@ impl VmService {
 
     /// Dịch vụ máy ảo dùng chung nhiều agent (G7, ADR-G7-004).
     #[must_use]
-    pub fn agent_vm(&self) -> &Arc<crate::agent_vm::AgentVmService> {
+    pub fn agent_vm(&self) -> &Arc<crate::vm::agent::AgentVmService> {
         &self.agent_vm
     }
 
@@ -1803,7 +1840,7 @@ impl VmService {
             GuiSessionState::Off
         };
         let (guestd, guestd_limitation) = self.guestd_feature_state(session_id, &spec);
-        let inputs = crate::vm_features::FeatureInputs {
+        let inputs = crate::vm::features::FeatureInputs {
             state: status.state,
             root: status.root,
             processors: spec.processors,
@@ -1817,7 +1854,7 @@ impl VmService {
             guestd_limitation,
             network: status.preset,
         };
-        crate::vm_features::vm_features(&inputs)
+        crate::vm::features::vm_features(&inputs)
     }
 
     /// Trạng thái phiên GUI hiện tại của phiên (`Off` nếu chưa khởi động).
@@ -2806,7 +2843,7 @@ impl VmService {
             let ops = ServiceGuiOps {
                 service: Arc::clone(&service),
             };
-            let state = crate::vm_gui::run_gui_session(
+            let state = crate::vm::gui::run_gui_session(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,
@@ -2934,7 +2971,7 @@ impl VmService {
     /// boot VM diễn ra lười ở lần exec đầu tiên.
     pub async fn attach_session(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &Arc<Machines>,
         actor: &Arc<SessionActor>,
         session_vm: Option<&VmSettings>,
         model_ref: &ModelRef,
@@ -3106,7 +3143,7 @@ impl VmService {
     /// ghi máy ảo thì gắn lại backend (máy ảo đang sống không bị boot lại).
     pub async fn attach_loaded_session(
         self: &Arc<Self>,
-        state: &Arc<HostState>,
+        state: &Arc<Machines>,
         actor: &Arc<SessionActor>,
     ) {
         let sid = actor.session.id().as_str().to_string();
@@ -4788,6 +4825,7 @@ impl VmService {
         let mut kill_sent = false;
         let mut give_up_at: Option<Instant> = None;
         let mut live = LiveTail::new(Instant::now());
+        let (mut out_text, mut err_text) = (Vec::new(), Vec::new());
         let mut next_tick = Instant::now() + PROGRESS_INTERVAL;
         loop {
             if !cancelled && cancel.is_cancelled() {
@@ -4895,6 +4933,19 @@ impl VmService {
                     match event {
                         Some(ExecEvent::Output { stream, data, .. }) => {
                             live.push(&data);
+                            let pending = match stream {
+                                Stream::Stdout => &mut out_text,
+                                Stream::Stderr => &mut err_text,
+                            };
+                            pending.extend_from_slice(&data);
+                            let text = take_text(pending);
+                            if !text.is_empty() {
+                                let _ = self.exec_output_tx.send((
+                                    session_id.to_string(),
+                                    exec_id.clone(),
+                                    text,
+                                ));
+                            }
                             captured = captured.saturating_add(data.len());
                             if captured <= MAX_COLLECT_BYTES {
                                 match stream {
@@ -5073,19 +5124,18 @@ impl VmService {
         duration: Duration,
         error: Option<String>,
     ) {
-        self.sync_logs.push(
-            session_id,
-            VmSyncEntry {
-                at_ms: SafeU64::saturating(now_ms()),
-                direction,
-                trigger,
-                files_changed: SafeU64::saturating(files_changed),
-                files_deleted: SafeU64::saturating(files_deleted),
-                conflicts,
-                duration_ms: SafeU64::saturating(duration_ms(duration)),
-                error,
-            },
-        );
+        let entry = VmSyncEntry {
+            at_ms: SafeU64::saturating(now_ms()),
+            direction,
+            trigger,
+            files_changed: SafeU64::saturating(files_changed),
+            files_deleted: SafeU64::saturating(files_deleted),
+            conflicts,
+            duration_ms: SafeU64::saturating(duration_ms(duration)),
+            error,
+        };
+        let _ = self.sync_tx.send((session_id.to_string(), entry.clone()));
+        self.sync_logs.push(session_id, entry);
     }
 
     /// Nhật ký đồng bộ của phiên, mới trước; `limit` được kẹp về 1..=500.
@@ -5132,7 +5182,7 @@ impl VmService {
         self: &Arc<Self>,
         session_id: &str,
         limit_mib: u64,
-        host: std::sync::Weak<HostState>,
+        host: std::sync::Weak<Machines>,
     ) {
         let sid = session_id.to_string();
         let manager = Arc::clone(&self.manager);
@@ -5832,9 +5882,9 @@ impl VmService {
                 eprintln!("windagent-runtime-host: đọc diff guest dùng chung lỗi: {error}");
                 ErrorCode::Internal
             })? {
-            crate::agent_vm::SessionFileContent::Missing => DiffSide::Missing,
-            crate::agent_vm::SessionFileContent::TooLarge => DiffSide::TooLarge,
-            crate::agent_vm::SessionFileContent::Data(bytes) => {
+            crate::vm::agent::SessionFileContent::Missing => DiffSide::Missing,
+            crate::vm::agent::SessionFileContent::TooLarge => DiffSide::TooLarge,
+            crate::vm::agent::SessionFileContent::Data(bytes) => {
                 if bytes.contains(&0) {
                     DiffSide::Binary
                 } else {
@@ -6896,7 +6946,7 @@ fn safe_relative_path(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::guestd::tests::{WAIT, handshake_ok};
+    use crate::vm::guestd::tests::{WAIT, handshake_ok};
     use windagent_guestd_proto::{Event, ExitInfo, Frame, Op, Reply};
 
     #[tokio::test]
@@ -7700,10 +7750,28 @@ mod tests {
         assert_eq!(log.entries("s2", 10).len(), 1);
     }
 
+    #[test]
+    fn output_chunks_never_break_a_character() {
+        let bytes = "Đã xong ✅".as_bytes();
+        for cut in 0..=bytes.len() {
+            let mut pending = bytes[..cut].to_vec();
+            let mut text = take_text(&mut pending);
+            pending.extend_from_slice(&bytes[cut..]);
+            text.push_str(&take_text(&mut pending));
+            assert_eq!(text, "Đã xong ✅", "cut at {cut}");
+            assert!(pending.is_empty());
+        }
+        // Bytes that are no text at all are shown at once, except a possible start.
+        let mut pending = vec![b'a', 0xff, b'b', 0xc4];
+        assert_eq!(take_text(&mut pending), "a\u{fffd}b");
+        assert_eq!(pending, [0xc4]);
+    }
+
     #[tokio::test]
     async fn sync_log_gioi_han_limit_va_cleanup_xoa_bo_dem() {
         let tmp = test_tmp("sync-log-cleanup");
         let service = VmService::new(VmRoot::new(tmp.clone()));
+        let mut sync_tap = service.subscribe_sync();
         for i in 0..3u64 {
             service.record_sync(
                 "s1",
@@ -7716,6 +7784,21 @@ mod tests {
                 None,
             );
         }
+        let mut tapped = Vec::new();
+        for _ in 0..3 {
+            tapped.push(
+                tokio::time::timeout(WAIT, sync_tap.recv())
+                    .await
+                    .expect("sync tap timeout")
+                    .expect("sync tap closed"),
+            );
+        }
+        assert_eq!(tapped.len(), 3);
+        assert!(
+            tapped
+                .iter()
+                .all(|(session, entry)| session == "s1" && entry.files_changed.get() <= 2)
+        );
         assert_eq!(service.sync_log("s1", 100).len(), 3);
         assert_eq!(service.sync_log("s1", 0).len(), 1, "limit kẹp dưới 1");
         assert_eq!(service.sync_log("s1", 2).len(), 2);
@@ -9282,7 +9365,7 @@ mod tests {
             };
             let (state, _) = service.guestd_feature_state("s1", &spec);
             assert_eq!(state, None);
-            let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+            let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
                 state: VmState::Running,
                 root: true,
                 processors: 2,
@@ -9312,7 +9395,7 @@ mod tests {
             missing_binary.contains("Không tìm thấy binary"),
             "{missing_binary}"
         );
-        let features = crate::vm_features::vm_features(&crate::vm_features::FeatureInputs {
+        let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
             state: VmState::Running,
             root: true,
             processors: 2,
@@ -9345,6 +9428,7 @@ mod tests {
     async fn guestd_hai_exec_dong_thoi_nhan_dung_output_va_exit() {
         let service = Arc::new(test_service("guestd-concurrent"));
         let sid = "s1";
+        let mut output_tap = service.subscribe_exec_output();
         let binding = service.guestd.bind_session(sid).await.expect("bind");
         let port = binding.port;
         let token = binding.token.clone();
@@ -9431,6 +9515,23 @@ mod tests {
         assert!(second.stdout.is_empty());
         assert_eq!(second.stderr, b"err");
         assert_eq!(second.exit_code, Some(7));
+        let mut tapped = Vec::new();
+        for _ in 0..2 {
+            tapped.push(
+                tokio::time::timeout(WAIT, output_tap.recv())
+                    .await
+                    .expect("output tap timeout")
+                    .expect("output tap closed"),
+            );
+        }
+        assert!(
+            tapped.contains(&("s1".to_string(), "e-r1".to_string(), "one ".to_string())),
+            "{tapped:?}"
+        );
+        assert!(
+            tapped.contains(&("s1".to_string(), "e-r2".to_string(), "err".to_string())),
+            "{tapped:?}"
+        );
         guest.await.expect("guest không panic");
         service.guestd.unregister_session(sid).await;
     }
@@ -10676,7 +10777,7 @@ mod tests {
         service.display().open("s1").await.expect("open");
         service
             .display()
-            .set_lease("s1", crate::vm_display::DisplayLeaseHolder::Human)
+            .set_lease("s1", crate::vm::display::DisplayLeaseHolder::Human)
             .await
             .expect("lease human");
         assert!(service.display().is_open("s1"));
@@ -10684,7 +10785,7 @@ mod tests {
         assert!(!service.display().is_open("s1"));
         assert_eq!(
             service.display().lease("s1"),
-            crate::vm_display::DisplayLeaseHolder::Agent
+            crate::vm::display::DisplayLeaseHolder::Agent
         );
     }
 

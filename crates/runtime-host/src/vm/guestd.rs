@@ -30,7 +30,7 @@ use windagent_guestd_proto::{
     Stream, SyncCopyRequest, SyncCopyResult, encode_frame,
 };
 
-use crate::vm_display::{random_token, token_matches};
+use crate::vm::display::{random_token, token_matches};
 
 /// Hạn mặc định cho một request và cho việc chờ kết nối.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);

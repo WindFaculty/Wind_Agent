@@ -6,7 +6,7 @@
 
 use windagent_protocol::v3::ContentBlock;
 
-use crate::session::Item;
+use crate::item::Item;
 use crate::verification::{VerificationEntry, session_edited_paths, session_verification_entries};
 use crate::workflow::{ChecklistRow, TodoStatus, workflow_state};
 
@@ -411,7 +411,7 @@ mod tests {
     use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
 
     use super::*;
-    use crate::session::PersistedToolCall;
+    use crate::item::PersistedToolCall;
 
     fn turn() -> TurnId {
         TurnId::new("turn-1".to_string())

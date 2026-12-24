@@ -10,7 +10,7 @@
 //! (caller map về `invalid`, không bao giờ `ready`); block finding không đọc
 //! nổi các trường bắt buộc thì đếm `malformed`, không lặng lẽ thành finding.
 
-use crate::review::ReviewVerdict;
+use crate::review_marker::ReviewVerdict;
 
 /// Một finding reviewer đưa ra, nguyên văn các trường skeleton (chưa lọc).
 /// `id` là số thuần không kèm `F` (ví dụ `"1"`).

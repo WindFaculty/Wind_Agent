@@ -283,7 +283,7 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
             let proxy = candidate
                 .log_path
                 .as_deref()
-                .is_some_and(|path| crate::vm_session::has_proxy_metadata(Path::new(path)));
+                .is_some_and(|path| crate::vm::session::has_proxy_metadata(Path::new(path)));
             let has_record =
                 !loaded_here && !proxy && manager.record(&candidate.id).ok().flatten().is_some();
             if loaded_here || proxy || has_record {
@@ -407,7 +407,7 @@ async fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatu
                     .session(&conflict_name.clone().into())
                     .is_some_and(|actor| {
                         actor.session.vm_exec().is_some()
-                            || crate::vm_session::has_proxy_metadata(Path::new(
+                            || crate::vm::session::has_proxy_metadata(Path::new(
                                 actor.session.log_path(),
                             ))
                     });
@@ -453,7 +453,7 @@ async fn start(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatu
     let actor = crate::rpc::handlers::require_session(&bridge.state, &vm_id.clone().into())
         .await
         .map_err(error::from_code)?;
-    if crate::vm_session::has_proxy_metadata(actor.session.log_path()) {
+    if crate::vm::session::has_proxy_metadata(actor.session.log_path()) {
         return Err(error::unsupported(
             "vm_id",
             "Phiên này chạy trong máy ảo dùng chung; hãy khởi động máy ảo bằng `vm.shared.start`.",

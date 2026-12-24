@@ -10,6 +10,7 @@ mod core;
 mod display;
 mod misc;
 mod ops;
+mod relay;
 mod resources;
 mod shared;
 mod store;
@@ -86,7 +87,7 @@ fn measured_gate(
 }
 
 impl Vm {
-    pub fn open(state: &crate::state::HostState) -> io::Result<Self> {
+    pub fn open(state: &crate::vm::Machines) -> io::Result<Self> {
         let root = state.profile_root.root();
         let machines = Arc::new(Machines::open(root));
         let activities = Some(Arc::clone(&state.vm_activities));
@@ -504,6 +505,8 @@ pub fn spawn(bridge: Arc<Bridge>) {
     }
     tokio::spawn(metrics_relay(bridge.clone()));
     tokio::spawn(activity_relay(bridge.clone()));
+    tokio::spawn(relay::output_relay(bridge.clone()));
+    tokio::spawn(relay::sync_relay(bridge.clone()));
     tokio::spawn(watch(bridge));
 }
 
@@ -640,7 +643,7 @@ pub(super) fn loaded_vm_sessions(bridge: &Bridge) -> Vec<(String, Option<String>
     let mut out = Vec::new();
     for actor in sessions {
         let has_vm = actor.session.vm_exec().is_some()
-            || crate::vm_session::has_proxy_metadata(Path::new(actor.session.log_path()));
+            || crate::vm::session::has_proxy_metadata(Path::new(actor.session.log_path()));
         if !has_vm {
             continue;
         }
@@ -1120,7 +1123,7 @@ mod tests {
     fn machine_stops_from_inside_the_host_are_remembered() {
         let tmp = tempfile::tempdir().expect("temp");
         let root = windagent_vm::VmRoot::new(tmp.path().join("vm-data"));
-        let service = crate::vm::VmService::new(root.clone());
+        let service = crate::vm::service::VmService::new(root.clone());
         service.note_intentional_stop("s1");
         assert!(!service.take_intentional_stop("other"));
         assert!(service.take_intentional_stop("s1"));
@@ -1128,7 +1131,7 @@ mod tests {
         service.note_intentional_stop("s2");
         service.clear_intentional_stop("s2");
         assert!(!service.take_intentional_stop("s2"));
-        let agent = crate::agent_vm::AgentVmService::new(root);
+        let agent = crate::vm::agent::AgentVmService::new(root);
         agent.note_intentional_stop("shared");
         assert!(agent.take_intentional_stop("shared"));
         assert!(!agent.take_intentional_stop("shared"));

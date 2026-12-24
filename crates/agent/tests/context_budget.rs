@@ -7,9 +7,9 @@ use std::sync::Arc;
 use common::*;
 use serde_json::json;
 use windagent_agent::context::{
-    self, CallBudget, ContextPolicy, OUTPUT_SAFETY_TOKENS, Thresholds, estimate_tokens_with,
-    output_reserve,
+    self, CallBudget, OUTPUT_SAFETY_TOKENS, Thresholds, estimate_tokens_with, output_reserve,
 };
+use windagent_agent::context_policy::ContextPolicy;
 use windagent_agent::{Item, ModelCallOptions, Session};
 use windagent_gateway::{ModelRequest, ReasoningEffort};
 use windagent_protocol::v3::{

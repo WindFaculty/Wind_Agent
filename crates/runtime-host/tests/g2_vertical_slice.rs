@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -34,30 +34,7 @@ use windagent_runtime_host::{
     },
 };
 
-struct TempDirGuard(PathBuf);
-
-impl TempDirGuard {
-    fn new(prefix: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        for _ in 0..10 {
-            if fs::remove_dir_all(&self.0).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-    }
-}
+use windagent_testkit::TempDir as TempDirGuard;
 
 async fn write_async_frame(writer: &mut (impl AsyncWriteExt + Unpin), body: &[u8]) {
     writer
@@ -97,7 +74,7 @@ fn read_sync_wire(reader: &mut impl Read) -> WireMessage {
 
 #[tokio::test]
 async fn tc_g1_001_protocol_v1_v2_negotiation_rejects_oversized_and_unknown_fields_without_crash() {
-    let temp = TempDirGuard::new("windagent-tc-001");
+    let temp = TempDirGuard::with_prefix("windagent-tc-001");
     let paths = HostPaths::from_root(Profile::Dev, temp.path()).unwrap();
     let runtime = Arc::new(
         HostRuntime::with_defaults(paths, Arc::new(InMemoryCredentialStore::default())).unwrap(),
@@ -200,7 +177,7 @@ async fn tc_g1_001_protocol_v1_v2_negotiation_rejects_oversized_and_unknown_fiel
     server.await.unwrap().unwrap();
 
     // 4. Incompatible protocol version returns VersionMismatch
-    let temp2 = TempDirGuard::new("windagent-tc-001-ver");
+    let temp2 = TempDirGuard::with_prefix("windagent-tc-001-ver");
     let paths2 = HostPaths::from_root(Profile::Dev, temp2.path()).unwrap();
     let runtime2 = Arc::new(
         HostRuntime::with_defaults(paths2, Arc::new(InMemoryCredentialStore::default())).unwrap(),
@@ -233,7 +210,7 @@ async fn tc_g1_001_protocol_v1_v2_negotiation_rejects_oversized_and_unknown_fiel
 
 #[test]
 fn tc_g1_003_crash_recovery_marks_inflight_running_task_as_interrupted() {
-    let temp = TempDirGuard::new("windagent-tc-003");
+    let temp = TempDirGuard::with_prefix("windagent-tc-003");
     let cfg = temp.path().join("cfg");
     let data = temp.path().join("data");
     let logs = temp.path().join("logs");
@@ -403,7 +380,7 @@ fn tc_g1_003_crash_recovery_marks_inflight_running_task_as_interrupted() {
 
 #[tokio::test]
 async fn tc_g1_004_cooperative_idempotent_cancellation_queued_model_child_process() {
-    let temp = TempDirGuard::new("windagent-tc-004");
+    let temp = TempDirGuard::with_prefix("windagent-tc-004");
     let paths = HostPaths::from_root(Profile::Dev, temp.path()).unwrap();
     let runtime = Arc::new(
         HostRuntime::with_defaults(paths, Arc::new(InMemoryCredentialStore::default())).unwrap(),
@@ -739,7 +716,7 @@ async fn tc_g1_005_model_gateway_budget_retry_cancel_redaction_and_windows_dpapi
 
 #[test]
 fn tc_g1_006_dev_and_production_profile_storage_isolation_preserves_hashes() {
-    let temp = TempDirGuard::new("windagent-tc-006");
+    let temp = TempDirGuard::with_prefix("windagent-tc-006");
     let dev_paths = HostPaths::from_root(Profile::Dev, temp.path()).unwrap();
     let prod_paths = HostPaths::from_root(Profile::Production, temp.path()).unwrap();
 
@@ -797,7 +774,7 @@ impl Drop for JunctionCleanupGuard {
 
 #[tokio::test]
 async fn tc_g1_007_tool_default_deny_traversal_junction_escape_and_onetime_approval() {
-    let temp = TempDirGuard::new("windagent-tc-007");
+    let temp = TempDirGuard::with_prefix("windagent-tc-007");
     let paths = HostPaths::from_root(Profile::Dev, temp.path()).unwrap();
     let store = Arc::new(SessionStore::open(paths.clone()).unwrap());
     let approvals = Arc::new(ApprovalManager::new());

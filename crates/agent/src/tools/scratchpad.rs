@@ -12,11 +12,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use windagent_protocol::v3::ToolKind;
 
-use crate::session::Item;
+use crate::item::MAX_SCRATCHPAD_CHARS;
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
-
-/// Maximum scratchpad length in chars (not bytes).
-pub const MAX_SCRATCHPAD_CHARS: usize = 2000;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -72,34 +69,14 @@ fn outcome_for(text: &str) -> ToolOutcome {
     .without_untrusted()
 }
 
-/// Latest `scratchpad_write` text from persisted items, parsed from its
-/// call arguments like `pinned_checklist`. `None` (section omitted) when
-/// there is no such call or its arguments do not parse. The 2,000-char cap
-/// is re-applied on read: a rejected over-cap call is still persisted as the
-/// latest call, and the pinned render must never exceed the cap.
-#[must_use]
-pub fn latest_scratchpad(items: &[(u64, Item)]) -> Option<String> {
-    let call = items.iter().rev().find_map(|(_, item)| {
-        let Item::AssistantMessage { tool_calls, .. } = item else {
-            return None;
-        };
-        tool_calls
-            .iter()
-            .rev()
-            .find(|call| call.tool == "scratchpad_write")
-    })?;
-    let args: Value = serde_json::from_str(&call.arguments).ok()?;
-    let text = args.get("text")?.as_str()?;
-    Some(text.chars().take(MAX_SCRATCHPAD_CHARS).collect())
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::item::{Item, latest_scratchpad};
     use serde_json::json;
     use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
 
     use super::*;
-    use crate::session::item::PersistedToolCall;
+    use crate::item::PersistedToolCall;
 
     fn call_item(seq: u64, tool: &str, arguments: String) -> (u64, Item) {
         (

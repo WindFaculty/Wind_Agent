@@ -43,7 +43,7 @@ async fn look_around_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult
 async fn look_around_run_now(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: LookAroundRunNowParams = parse(params)?;
     let state: &Arc<HostState> = ctx.state();
-    let report = crate::look_around::run_now(state).await?;
+    let report = crate::look_around::run_now(state, &state.maintenance).await?;
     to_value(LookAroundRunNowResult { report })
 }
 
@@ -61,7 +61,9 @@ async fn memory_upkeep_run(ctx: Arc<HostContext>, params: Value) -> HandlerResul
     let params: MemoryUpkeepRunParams = parse(params)?;
     let state: &Arc<HostState> = ctx.state();
     let workspace_id: Option<&WorkspaceId> = params.workspace_id.as_ref();
-    let report = crate::memory_upkeep::run_manual(state, params.scope, workspace_id).await?;
+    let report =
+        crate::memory_upkeep::run_manual(state, &state.maintenance, params.scope, workspace_id)
+            .await?;
     to_value(MemoryUpkeepRunResult { report })
 }
 

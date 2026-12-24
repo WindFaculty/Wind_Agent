@@ -15,7 +15,7 @@ use windagent_policy::{Action, BrowserActionKind, Decision, evaluate};
 use windagent_protocol::v3::{ContentRef, SafeU64, SessionUpdate, ToolKind};
 use windagent_store::{ObjectStore, Sha256Hex};
 
-use crate::session::ApproveOutcome;
+use crate::tool_api::ApproveOutcome;
 use crate::tools::web_fetch::{HostResolver, SystemResolver};
 use crate::tools::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 
@@ -74,7 +74,6 @@ pub fn register_all(registry: &mut crate::tools::ToolRegistry) {
     registry.register(Arc::new(BrowserBack));
     registry.register(Arc::new(BrowserScreenshot));
     registry.register(Arc::new(BrowserTabs));
-    registry.register(Arc::new(crate::browser_agent::BrowserTask));
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -329,7 +328,7 @@ pub(crate) async fn check_browser_policy(
 ) -> PolicyCheck {
     let rules = ctx.session.rules().unwrap_or_default();
     let decision = evaluate(action, &rules);
-    let interactive = !ctx.session.is_background() && ctx.session.safety_guard().is_none();
+    let interactive = !ctx.session.is_background() && !ctx.session.has_safety_guard();
     let waiting = matches!(decision, Decision::Ask { .. }) && interactive;
     match decision {
         Decision::Allow if interactive => PolicyCheck::Proceed,

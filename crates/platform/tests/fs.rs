@@ -11,7 +11,7 @@ use windagent_platform::fs::{
 
 #[test]
 fn replace_move_and_delete_work() {
-    let directory = TempDir::new("fs-happy");
+    let directory = TempDir::with_prefix("fs-happy");
     let target = directory.path().join("target.txt");
     let replacement = directory.path().join("replacement.txt");
     fs::write(&target, "old").unwrap();
@@ -36,7 +36,7 @@ fn replace_move_and_delete_work() {
 
 #[test]
 fn delete_file_reports_sharing_violation_32() {
-    let directory = TempDir::new("fs-sharing");
+    let directory = TempDir::with_prefix("fs-sharing");
     let path = directory.path().join("held.txt");
     fs::write(&path, "held").unwrap();
     // FILE_SHARE_READ | FILE_SHARE_WRITE, but deliberately not FILE_SHARE_DELETE.
@@ -55,7 +55,7 @@ fn delete_file_reports_sharing_violation_32() {
 
 #[test]
 fn final_path_resolves_a_junction_to_its_target() {
-    let directory = TempDir::new("fs-junction");
+    let directory = TempDir::with_prefix("fs-junction");
     let target = directory.path().join("target-dir");
     let link = directory.path().join("link-dir");
     fs::create_dir_all(&target).unwrap();

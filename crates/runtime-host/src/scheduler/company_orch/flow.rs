@@ -1791,6 +1791,7 @@ pub(crate) async fn decide_company_approval_core(
     state: &Arc<HostState>,
     entry: &ApprovalEntry,
     allow: bool,
+    comment: Option<&str>,
 ) -> Result<RunState, CompanyApprovalError> {
     let store = &state.work;
     let work_id = entry
@@ -1887,7 +1888,7 @@ pub(crate) async fn decide_company_approval_core(
                     &row.id,
                     &token,
                     "allowed",
-                    Some("approved by human"),
+                    Some(comment.unwrap_or("approved by human")),
                     now_safe,
                 )?;
                 if !finalized {
@@ -1905,6 +1906,14 @@ pub(crate) async fn decide_company_approval_core(
             let _ = discard_worktree_by_id(state, &worktree_id).await;
             emit_approvals_changed(state).await;
             flush_orch_updates(state).await;
+            state.log.log(
+                "company_approval_decided",
+                json!({
+                    "action_key": entry.action_key,
+                    "decision": "allowed",
+                    "comment": comment,
+                }),
+            );
             Ok(RunState::Done)
         }
         false => {
@@ -1916,7 +1925,7 @@ pub(crate) async fn decide_company_approval_core(
                     &row.id,
                     &token,
                     "denied",
-                    Some("denied by human"),
+                    Some(comment.unwrap_or("denied by human")),
                     now_safe,
                 )?;
                 if !finalized {
@@ -1936,6 +1945,14 @@ pub(crate) async fn decide_company_approval_core(
             }
             emit_approvals_changed(state).await;
             flush_orch_updates(state).await;
+            state.log.log(
+                "company_approval_decided",
+                json!({
+                    "action_key": entry.action_key,
+                    "decision": "denied",
+                    "comment": comment,
+                }),
+            );
             Ok(RunState::Failed)
         }
     }

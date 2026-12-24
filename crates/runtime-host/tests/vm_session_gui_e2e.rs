@@ -42,11 +42,11 @@ use windagent_protocol::v3::{
     AgentVmSettings, AuthKind, ModelId, ModelRef, Protocol, ProviderId, SafeU64, StorageMode,
     TurnId, TurnState, VmNetworkPreset, VmSettings, WorkspaceId,
 };
-use windagent_runtime_host::agent_vm::AgentVmService;
-use windagent_runtime_host::guestd::ExecEvent;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
-use windagent_runtime_host::vm_display::{DisplayLeaseHolder, display_guest_script_shared};
+use windagent_runtime_host::vm::agent::AgentVmService;
+use windagent_runtime_host::vm::display::{DisplayLeaseHolder, display_guest_script_shared};
+use windagent_runtime_host::vm::guestd::ExecEvent;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
@@ -342,10 +342,10 @@ async fn wait_gui_ready(service: &Arc<AgentVmService>, vm: &str, sid: &str, time
     let deadline = Instant::now() + timeout_dur;
     loop {
         let state = service.gui_session_state(sid);
-        if state == windagent_runtime_host::vm_gui::GuiSessionState::Ready {
+        if state == windagent_runtime_host::vm::gui::GuiSessionState::Ready {
             return;
         }
-        if let windagent_runtime_host::vm_gui::GuiSessionState::Failed { message } = &state {
+        if let windagent_runtime_host::vm::gui::GuiSessionState::Failed { message } = &state {
             let (_, _, log) = run_in_session(
                 service,
                 vm,
@@ -636,7 +636,7 @@ async fn vm_session_gui_p9a_hai_man_hinh_lease_va_tat_phien_khong_anh_huong() {
     let template = agent_vm.shared_gui_template(&vm_name, false).await;
     assert_eq!(
         template.state,
-        windagent_runtime_host::vm::GuiTemplateState::Ready,
+        windagent_runtime_host::vm::service::GuiTemplateState::Ready,
         "vm/gui_template phải báo Ready cho máy ảo dùng chung sau khi cài GUI"
     );
     eprintln!("[E2E] cả hai phiên GUI đã Ready");

@@ -9,7 +9,7 @@ pub(crate) fn wrap_untrusted(
     source: Option<&str>,
     url: Option<&str>,
 ) -> String {
-    let escaped = crate::tools::escape_untrusted_close(text);
+    let escaped = crate::tool_api::escape_untrusted_close(text);
     let source = source.map_or_else(|| format!("tool:{tool}"), str::to_string);
     let mut attributes = format!("source=\"{}\"", source.replace('"', "&quot;"));
     if let Some(path) = path {

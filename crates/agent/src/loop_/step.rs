@@ -7,13 +7,15 @@ use windagent_gateway::{Message, ModelGateway, ModelRequest, Part, Role, ToolCho
 use windagent_protocol::v3::{CallId, TurnId};
 
 use crate::context;
-use crate::session::{Item, Session, SessionError, new_item_id};
+use crate::error::SessionError;
+use crate::item::{Item, new_item_id};
+use crate::session::Session;
 
 use super::model::resolve_auto_model;
 use super::state::{StepFacts, TurnState, TurnStep};
 use super::text::{latest_user_prompt, turn_user_prompt};
 use super::types::{LoopEnd, StepRouting};
-use super::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
+use crate::summary::{BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER};
 
 /// Reset trạng thái phụ của lượt rồi chạy hook `UserPromptSubmit` một lần
 /// trước lời gọi model đầu tiên (A1–A4).

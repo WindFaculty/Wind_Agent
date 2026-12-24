@@ -29,5 +29,6 @@ windagent-platform.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+windagent-testkit.workspace = true
 axum = { workspace = true, features = ["ws"] }
 tokio = { workspace = true, features = ["test-util"] }

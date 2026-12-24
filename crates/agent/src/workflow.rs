@@ -13,7 +13,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::session::Item;
+use crate::item::Item;
+use crate::probe_match::{command_matches_probe, split_command_segments};
 use crate::verification::{
     VerificationEntry, VerificationSource, is_masked_command, session_edited_paths,
     session_evidence_entries,
@@ -891,24 +892,23 @@ fn review_state_from_items(items: &[(u64, Item)], last_edit_seq: Option<u64>) ->
     }) else {
         return ReviewState::None;
     };
-    let Some(marker) = crate::context::parse_review_marker(&text) else {
+    let Some(marker) = crate::review_marker::parse_review_marker(&text) else {
         return ReviewState::MissingVerdict { seq };
     };
     if marker.timeout {
         return ReviewState::MissingVerdict { seq };
     }
     match marker.verdict {
-        crate::review::ReviewVerdict::Ready => {
+        crate::review_marker::ReviewVerdict::Ready => {
             if last_edit_seq.is_none_or(|edit| seq > edit) {
                 ReviewState::Ready { seq }
             } else {
                 ReviewState::Stale { seq }
             }
         }
-        crate::review::ReviewVerdict::FixFirst => ReviewState::FixFirst { seq },
-        crate::review::ReviewVerdict::Invalid | crate::review::ReviewVerdict::None => {
-            ReviewState::MissingVerdict { seq }
-        }
+        crate::review_marker::ReviewVerdict::FixFirst => ReviewState::FixFirst { seq },
+        crate::review_marker::ReviewVerdict::Invalid
+        | crate::review_marker::ReviewVerdict::None => ReviewState::MissingVerdict { seq },
     }
 }
 
@@ -925,7 +925,7 @@ pub fn production_edit_paths(tool: &str, args: &Value) -> Vec<String> {
             .get("patch")
             .and_then(Value::as_str)
             .map(|patch| {
-                crate::tools::patch_targets(patch)
+                crate::tool_api::patch_targets(patch)
                     .into_iter()
                     .map(|(path, _)| path)
                     .collect()
@@ -941,7 +941,7 @@ fn edit_target_exempt(path: &str) -> bool {
     if normalized == ".windagent" || normalized.starts_with(".windagent/") {
         return true;
     }
-    if crate::tools::vm_scratch_path(path).is_some() {
+    if crate::tool_api::vm_scratch_path(path).is_some() {
         return true;
     }
     // Scratch host theo đúng nghĩa đen của brief: /tmp, /var/tmp (ngoài
@@ -1444,106 +1444,6 @@ pub fn validate_rows(
         missing_kinds,
         duplicate_probes,
     }
-}
-
-/// Các segment lệnh tách tại `&&`, `;` và xuống dòng không nằm trong nháy;
-/// mỗi segment được gộp khoảng trắng ngoài nháy về một dấu cách.
-fn split_command_segments(command: &str) -> Vec<String> {
-    let mut segments = Vec::new();
-    let mut current = String::new();
-    let (mut single, mut double, mut escaped) = (false, false, false);
-    let chars: Vec<char> = command.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if escaped {
-            current.push(c);
-            escaped = false;
-        } else if c == '\\' && !single {
-            current.push(c);
-            escaped = true;
-        } else if c == '\'' && !double {
-            single = !single;
-            current.push(c);
-        } else if c == '"' && !single {
-            double = !double;
-            current.push(c);
-        } else if !single && !double && c == '&' && chars.get(i + 1) == Some(&'&') {
-            segments.push(std::mem::take(&mut current));
-            i += 1;
-        } else if !single && !double && (c == ';' || c == '\n') {
-            segments.push(std::mem::take(&mut current));
-        } else {
-            current.push(c);
-        }
-        i += 1;
-    }
-    segments.push(current);
-    segments
-        .into_iter()
-        .map(|segment| normalize_segment(&segment))
-        .filter(|segment| !segment.is_empty())
-        .collect()
-}
-
-fn normalize_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    let (mut single, mut double, mut escaped, mut pending_space) = (false, false, false, false);
-    for c in segment.chars() {
-        if escaped {
-            out.push(c);
-            escaped = false;
-        } else if c == '\\' && !single {
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            pending_space = false;
-            out.push(c);
-            escaped = true;
-        } else if c == '\'' && !double {
-            single = !single;
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            pending_space = false;
-            out.push(c);
-        } else if c == '"' && !single {
-            double = !double;
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            pending_space = false;
-            out.push(c);
-        } else if !single && !double && c.is_whitespace() {
-            pending_space = true;
-        } else {
-            if pending_space && !out.is_empty() {
-                out.push(' ');
-            }
-            pending_space = false;
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Lệnh đã chạy có khớp probe của hàng không: mọi segment của probe phải
-/// xuất hiện (theo thứ tự) nguyên vẹn thành một segment của lệnh đã chạy.
-/// Khớp cả segment chứ không phải substring, nên `pytest x.py.bak` không
-/// khớp probe `pytest x.py`, và `&&`/`;` trong nháy không tách segment.
-#[must_use]
-pub fn command_matches_probe(executed: &str, probe: &str) -> bool {
-    let probe_segments = split_command_segments(probe);
-    if probe_segments.is_empty() {
-        return false;
-    }
-    let mut matched = 0;
-    for segment in split_command_segments(executed) {
-        if matched < probe_segments.len() && segment == probe_segments[matched] {
-            matched += 1;
-        }
-    }
-    matched == probe_segments.len()
 }
 
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
@@ -2478,7 +2378,7 @@ mod tests {
             turn_id: turn(),
             text: String::new(),
             reasoning: None,
-            tool_calls: vec![crate::session::PersistedToolCall {
+            tool_calls: vec![crate::item::PersistedToolCall {
                 tool_call_id: ToolCallId::from(id),
                 tool: tool.to_string(),
                 arguments: args.to_string(),

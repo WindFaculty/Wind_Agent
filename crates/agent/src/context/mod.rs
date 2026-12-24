@@ -1,5 +1,8 @@
 //! Prompt building, token accounting and compaction (DES-G3-031).
 
+use crate::context_policy::ContextPolicy;
+use crate::review_marker::parse_review_marker;
+use crate::text_segments::{cap_head_tail_bytes, wrap_untrusted_segment};
 use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
 use windagent_protocol::v3::{
     CallId, ContentBlock, ContentRef, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
@@ -9,7 +12,7 @@ use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
 use windagent_workspace::registry::Workspace;
 
-use crate::session::item::Item;
+use crate::item::Item;
 use crate::verification::{VerificationEntry, session_edited_paths, session_verification_entries};
 
 /// Assumed window when the catalogue has no entry (matches the gateway).
@@ -197,72 +200,6 @@ pub const DEFAULT_MAX_NOTE_BYTES: u64 = 8 * 1024;
 pub const DEFAULT_MAX_COMPANY_CONTEXT_BYTES: u64 = 8 * 1024;
 /// Số bước không tiến triển mặc định trước khi nhắc lập lại kế hoạch (CT5).
 const DEFAULT_NO_PROGRESS_STEPS: u64 = 8;
-
-/// Chính sách ngữ cảnh đã resolve cho một phiên (M4 CT-2, type-only ở P0.1;
-/// resolution thuộc P1.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContextPolicy {
-    pub profile: ContextProfile,
-    pub prepare: Option<u64>,
-    pub compact: Option<u64>,
-    pub hard: Option<u64>,
-    pub keep_recent_results: u64,
-    pub mask_tranche_bytes: u64,
-    pub repo_map_tokens: u64,
-    pub tail_verbatim_tokens: u64,
-    pub system_budget_bytes: Option<u64>,
-    /// CT1: trần byte cho một file đính kèm của người dùng sau khi render;
-    /// 0 = tắt trần. Mặc định 16 KiB.
-    pub max_attachment_bytes: u64,
-    /// CT1: trần byte cho text một `Item::Note` khi render; 0 = tắt trần.
-    /// Mặc định 8 KiB.
-    pub max_note_bytes: u64,
-    /// CT1: trần byte cho `company_context` trong system prompt; 0 = tắt.
-    /// Mặc định 8 KiB.
-    pub max_company_context_bytes: u64,
-    /// CT1: bỏ các dòng lỗi trùng khối `failures:` khỏi thân output
-    /// `run_command`. Mặc định bật.
-    pub dedupe_run_errors: bool,
-    /// CT1: bỏ `### Task` khỏi pinned suffix autonomous khi task gốc vẫn
-    /// đang hiển thị trong history. Mặc định bật.
-    pub dedupe_pinned: bool,
-    /// CT3a: catalog skill chỉ ghi tên + câu đầu của description; nạp đầy
-    /// đủ qua `activate_skill`. Mặc định tắt.
-    pub lazy_skills_catalog: bool,
-    /// CT3a: bỏ repo map khỏi system prompt khi history đã có tool call
-    /// `repo_map`. Mặc định tắt.
-    pub repo_map_on_demand: bool,
-    /// CT3a: chỉ tiêm các khối memory liên quan tới task của phiên. Mặc định tắt.
-    pub memory_relevance: bool,
-    /// CT3b: rút mô tả tool spec dài trước khi gửi model. Mặc định tắt.
-    pub compact_tool_descriptions: bool,
-    /// CT3b: ẩn nhóm tool giai đoạn cuối khỏi specs autonomous trước lần
-    /// sửa đầu tiên. Mặc định tắt.
-    pub narrow_tools_by_phase: bool,
-    /// CT2: thu gọn arguments của lời gọi ghi đã áp dụng. Mặc định tắt.
-    pub collapse_write_arguments: bool,
-    /// CT2: che reasoning lượt cũ từ L1 thay vì L2. Mặc định tắt.
-    pub reasoning_from_l1: bool,
-    /// CT2: áp chiếu/masking cho profile interactive khi `keep_recent_results`
-    /// > 0. Mặc định tắt.
-    pub interactive_masking: bool,
-    /// CT2: thay kết quả `read_file` lặp lại y hệt bằng marker. Mặc định tắt.
-    pub dedupe_unchanged_reads: bool,
-    /// CT4: request tóm tắt Autonomous chỉ gửi tóm tắt cũ + lịch sử cần tóm
-    /// tắt (`plan.source_items`) kèm chỉ thị, thay vì gửi lại toàn bộ tiền tố
-    /// chính (system đầy đủ + history đã chiếu). Mặc định tắt.
-    pub summary_tail_only: bool,
-    /// CT5: bật phát hiện bước không tiến triển trong lượt. Mặc định tắt.
-    pub no_progress_detector: bool,
-    /// CT5: số bước liên tiếp không tiến triển trước khi nhắc (0/1 kẹp về 2).
-    /// Chỉ có tác dụng khi `no_progress_detector` bật.
-    pub no_progress_steps: u64,
-    /// Token đầu ra được giữ chỗ (đã kẹp qua [`output_reserve`]); `None` giữ
-    /// công thức ngưỡng cũ.
-    pub output_reserve: Option<u64>,
-    /// Ước lượng 2,89 byte/token (số đo CT0.3) thay vì 3,5.
-    pub dense_estimate: bool,
-}
 
 /// Ngân sách lời gọi model của phiên, dùng khi resolve [`ContextPolicy`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -852,7 +789,7 @@ pub struct PinnedState {
     pub scratchpad: Option<String>,
     /// Marker review gần nhất (`request_review`), suy từ tool result mới
     /// nhất còn marker (M4 CT-5/P1.2); `None` khi chưa có review.
-    pub last_review: Option<crate::review::ReviewMarker>,
+    pub last_review: Option<crate::review_marker::ReviewMarker>,
 }
 
 impl PinnedState {
@@ -1093,10 +1030,10 @@ fn render_pinned(state: &PinnedState, checklist_first: bool) -> String {
             "- rev={} verdict={} findings={} dropped={} pre_existing={} timeout={}\n",
             marker.rev,
             match marker.verdict {
-                crate::review::ReviewVerdict::Ready => "ready",
-                crate::review::ReviewVerdict::FixFirst => "fix-first",
-                crate::review::ReviewVerdict::Invalid => "invalid",
-                crate::review::ReviewVerdict::None => "none",
+                crate::review_marker::ReviewVerdict::Ready => "ready",
+                crate::review_marker::ReviewVerdict::FixFirst => "fix-first",
+                crate::review_marker::ReviewVerdict::Invalid => "invalid",
+                crate::review_marker::ReviewVerdict::None => "none",
             },
             marker.findings.len(),
             marker.dropped,
@@ -1181,7 +1118,7 @@ fn pinned_items(rows: Vec<crate::workflow::ChecklistRow>) -> Vec<PinnedChecklist
 /// result của `request_review` (M4 CT-5/P1.2). Parse tối thiểu ở đây; parser
 /// đầy đủ thuộc P5.2/P5.3 và sẽ thay chỗ này khi landed. `None` khi chưa có
 /// review hoặc marker hỏng — mục pinned bị bỏ qua, không đoán.
-fn pinned_last_review(items: &[(u64, Item)]) -> Option<crate::review::ReviewMarker> {
+fn pinned_last_review(items: &[(u64, Item)]) -> Option<crate::review_marker::ReviewMarker> {
     for (_, item) in items.iter().rev() {
         let Item::ToolResult { tool, text, .. } = item else {
             continue;
@@ -1192,87 +1129,6 @@ fn pinned_last_review(items: &[(u64, Item)]) -> Option<crate::review::ReviewMark
         return parse_review_marker(text);
     }
     None
-}
-
-/// Parse một marker review từ text (nằm trong `<untrusted>` wrapper hay thô
-/// đều được): dòng `REVIEW rev=<n> verdict=<…> findings=<k> dropped=<d>
-/// pre_existing=<p> timeout=<…> [raw=<path>]` và các dòng finding `F<id>
-/// severity=… path=… line=… confidence=… spec="…" claim="…"`. Dòng finding
-/// hỏng trường bắt buộc bị bỏ qua thay vì làm hỏng cả marker.
-#[must_use]
-pub fn parse_review_marker(text: &str) -> Option<crate::review::ReviewMarker> {
-    use crate::review::{ReviewFinding, ReviewMarker, ReviewVerdict};
-    let marker_line = text
-        .lines()
-        .find(|line| line.trim().starts_with("REVIEW rev="))?;
-    let field = |key: &str| -> Option<String> {
-        marker_line.split_whitespace().find_map(|token| {
-            token
-                .strip_prefix(key)
-                .map(|value| value.trim().to_string())
-        })
-    };
-    let rev: u32 = field("rev=")?.parse().ok()?;
-    let verdict = match field("verdict=")?.as_str() {
-        "ready" => ReviewVerdict::Ready,
-        "fix-first" => ReviewVerdict::FixFirst,
-        "invalid" => ReviewVerdict::Invalid,
-        _ => return None,
-    };
-    let number = |key: &str| field(key).and_then(|value| value.parse().ok()).unwrap_or(0);
-    let mut findings = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        let Some(rest) = line.strip_prefix('F') else {
-            continue;
-        };
-        let Some((id, tail)) = rest.split_once(' ') else {
-            continue;
-        };
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
-            continue;
-        }
-        let token = |key: &str| -> Option<String> {
-            tail.split_whitespace()
-                .find_map(|token| token.strip_prefix(key).map(str::to_string))
-        };
-        let (Some(severity), Some(path), Some(line_no), Some(confidence)) = (
-            token("severity="),
-            token("path="),
-            token("line=").and_then(|value| value.parse::<u64>().ok()),
-            token("confidence=").and_then(|value| value.parse::<u8>().ok()),
-        ) else {
-            continue;
-        };
-        let quoted = |key: &str| -> String {
-            let Some(start) = tail.find(&format!("{key}=\"")) else {
-                return String::new();
-            };
-            let after = &tail[start + key.len() + 2..];
-            match after.find('"') {
-                Some(end) => after[..end].to_string(),
-                None => after.trim().to_string(),
-            }
-        };
-        findings.push(ReviewFinding {
-            id: format!("F{id}"),
-            severity,
-            path,
-            line: line_no,
-            confidence,
-            spec: quoted("spec"),
-            claim: quoted("claim"),
-        });
-    }
-    Some(ReviewMarker {
-        rev,
-        verdict,
-        findings,
-        dropped: number("dropped="),
-        pre_existing: number("pre_existing="),
-        timeout: field("timeout=").is_some_and(|value| value == "true"),
-        raw: field("raw="),
-    })
 }
 
 /// Computes the pinned state from items only (Brief K, pure). All sections
@@ -1318,7 +1174,7 @@ pub fn pinned_state(items: &[(u64, Item)]) -> PinnedState {
         changed_files.drain(..changed_files.len() - PINNED_CHANGED_FILES_KEPT);
     }
 
-    let scratchpad = crate::tools::scratchpad::latest_scratchpad(items);
+    let scratchpad = crate::item::latest_scratchpad(items);
     let last_review = pinned_last_review(items);
 
     PinnedState {
@@ -1662,11 +1518,11 @@ fn pair_tool_results<'a>(
     items: &'a [(u64, Item)],
     compaction: Option<&CompactionRecord>,
     dropped: Option<&std::collections::BTreeSet<u64>>,
-) -> std::collections::HashMap<u64, (CallOccurrence, &'a crate::session::item::PersistedToolCall)> {
+) -> std::collections::HashMap<u64, (CallOccurrence, &'a crate::item::PersistedToolCall)> {
     use std::collections::{HashMap, VecDeque};
     let mut queues: HashMap<
         String,
-        VecDeque<(CallOccurrence, &'a crate::session::item::PersistedToolCall)>,
+        VecDeque<(CallOccurrence, &'a crate::item::PersistedToolCall)>,
     > = HashMap::new();
     let mut pairs = HashMap::new();
     for (seq, item) in items {
@@ -2805,42 +2661,6 @@ pub fn build_messages_projected(
     messages
 }
 
-/// Cắt head+tail `text` trong ngân sách `max_bytes` byte, chèn một marker do
-/// caller cung cấp giữa hai đầu. Marker nhận số byte bị lược thật; độ dài
-/// marker được chừa chỗ theo số byte tối đa nên kết quả không vượt `max_bytes`
-/// (trừ khi `max_bytes` không đủ chỗ cho riêng marker, khi đó cắt cứng).
-pub(crate) fn cap_head_tail_bytes(
-    text: &str,
-    max_bytes: usize,
-    marker: impl Fn(usize) -> String,
-) -> String {
-    if text.len() <= max_bytes {
-        return text.to_string();
-    }
-    let reserved = marker(text.len());
-    let overhead = reserved.len().saturating_add(2);
-    if max_bytes <= overhead {
-        return crate::tools::truncate_bytes(text, max_bytes).0;
-    }
-    let budget = max_bytes - overhead;
-    let head_budget = budget / 2;
-    let tail_budget = budget - head_budget;
-    let mut head_end = head_budget.min(text.len());
-    while head_end > 0 && !text.is_char_boundary(head_end) {
-        head_end -= 1;
-    }
-    let mut tail_start = text.len().saturating_sub(tail_budget);
-    while tail_start < text.len() && !text.is_char_boundary(tail_start) {
-        tail_start += 1;
-    }
-    if tail_start < head_end {
-        tail_start = head_end;
-    }
-    let omitted = tail_start - head_end;
-    let actual = marker(omitted);
-    format!("{}\n{actual}\n{}", &text[..head_end], &text[tail_start..])
-}
-
 fn cap_note_text(text: &str, max_note_bytes: u64) -> String {
     let max = usize::try_from(max_note_bytes).unwrap_or(usize::MAX);
     if max > 0 && text.len() > max {
@@ -2915,7 +2735,7 @@ fn file_attachment_marker(path: &str, total: usize, hash: Option<&str>, next_lin
     parts.push(format!(
         "đọc tiếp theo dòng: read_file {{\"path\":{path_json},\"start_line\":{next_line},\"max_lines\":200}}"
     ));
-    crate::tools::escape_untrusted_close(&format!(
+    crate::tool_api::escape_untrusted_close(&format!(
         "[... đính kèm đã lược bớt: {} ...]",
         parts.join("; ")
     ))
@@ -2978,7 +2798,7 @@ fn render_file_text(
     max_attachment_bytes: u64,
 ) -> String {
     let open = file_wrapper_open(path);
-    let escaped = crate::tools::escape_untrusted_close(raw_text);
+    let escaped = crate::tool_api::escape_untrusted_close(raw_text);
     let rendered = format!("{open}{escaped}{FILE_WRAPPER_CLOSE}");
     let max = usize::try_from(max_attachment_bytes).unwrap_or(usize::MAX);
     if max == 0 || rendered.len() <= max {
@@ -3024,7 +2844,7 @@ pub(crate) fn rendered_file_len(
     match read_file_text_or_placeholder(workspace, path, range) {
         Ok(raw_text) => {
             let open = file_wrapper_open(path);
-            let escaped = crate::tools::escape_untrusted_close(&raw_text);
+            let escaped = crate::tool_api::escape_untrusted_close(&raw_text);
             let total = open.len() + escaped.len() + FILE_WRAPPER_CLOSE.len();
             let max = usize::try_from(max_attachment_bytes).unwrap_or(usize::MAX);
             if max == 0 || total <= max {
@@ -3069,17 +2889,6 @@ pub struct SystemExtraSegments<'a> {
     pub skills_catalog: Option<&'a str>,
     pub mode_instructions: Option<&'a str>,
     pub repo_map: Option<&'a str>,
-}
-
-/// Wraps host-composed prompt data whose content can originate from files or
-/// tools (memory, skills catalog, repo map, workspace instructions) so the
-/// model sees it as untrusted reference data.
-#[must_use]
-pub(crate) fn wrap_untrusted_segment(source: &str, text: &str) -> String {
-    format!(
-        "<untrusted source=\"{source}\">\n{}\n</untrusted>",
-        crate::tools::escape_untrusted_close(text)
-    )
 }
 
 /// Builds the `extra` string passed to [`build_system`] from ordered segments:
@@ -3567,6 +3376,56 @@ fn head_tail_bytes(text: &str, head: usize, tail: usize) -> String {
         text.len() - head_end - (text.len() - tail_start),
         &text[tail_start..]
     )
+}
+
+impl Item {
+    /// Bytes this item contributes to the model context with `File` blocks
+    /// counted at their rendered content size and `Note` capped by the same
+    /// policy-aware CT1 limit used by `render_messages` (M4 P1.2): a file
+    /// attachment renders the whole file (or range) into the request, so
+    /// counting only the path understates the request and delays compaction;
+    /// a large note is stored verbatim but rendered head+tail, so counting the
+    /// full text overstates it. Falls back to the path length when the file
+    /// cannot be read.
+    #[must_use]
+    pub fn context_bytes_with_workspace(
+        &self,
+        workspace: &windagent_workspace::registry::Workspace,
+        policy: &crate::context::ContextPolicy,
+    ) -> u64 {
+        match self {
+            Self::UserMessage { content, .. } => {
+                let rendered: usize = content
+                    .iter()
+                    .map(|block| match block {
+                        ContentBlock::Text { text } => text.len(),
+                        ContentBlock::File { path, range } => {
+                            rendered_file_bytes(workspace, path, *range, policy)
+                        }
+                    })
+                    .sum();
+                u64::try_from(rendered).unwrap_or(u64::MAX)
+            }
+            Self::Note { text, .. } => {
+                u64::try_from(crate::context::render_note_len(text, policy.max_note_bytes))
+                    .unwrap_or(u64::MAX)
+            }
+            _ => self.context_bytes(),
+        }
+    }
+}
+
+/// Rendered size of one `File` block: the text `render_file` in `context`
+/// would emit (content plus the `<untrusted>` wrapper, already capped by the
+/// CT1 attachment limit), or the placeholder text length for binary/unreadable
+/// files and for resolve errors.
+fn rendered_file_bytes(
+    workspace: &windagent_workspace::registry::Workspace,
+    path: &str,
+    range: Option<windagent_protocol::v3::LineRange>,
+    policy: &crate::context::ContextPolicy,
+) -> usize {
+    crate::context::rendered_file_len(workspace, path, range, policy.max_attachment_bytes)
 }
 
 #[cfg(test)]
@@ -4331,7 +4190,7 @@ mod spec_tests {
                 reasoning: None,
                 tool_calls: calls
                     .iter()
-                    .map(|id| crate::session::item::PersistedToolCall {
+                    .map(|id| crate::item::PersistedToolCall {
                         tool_call_id: windagent_protocol::v3::ToolCallId::from(*id),
                         tool: "read_file".to_string(),
                         arguments: "{}".to_string(),
@@ -4435,7 +4294,7 @@ mod spec_tests {
                 item_id: windagent_protocol::v3::ItemId::new("item-1".to_string()),
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: "answer".to_string(),
-                reasoning: Some(crate::session::item::ReasoningData {
+                reasoning: Some(crate::item::ReasoningData {
                     text: reasoning,
                     signature: None,
                 }),
@@ -4479,7 +4338,7 @@ mod spec_tests {
                     turn_id: TurnId::new(turn.to_string()),
                     text: String::new(),
                     reasoning: None,
-                    tool_calls: vec![crate::session::item::PersistedToolCall {
+                    tool_calls: vec![crate::item::PersistedToolCall {
                         tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
                         tool: tool.to_string(),
                         arguments: arguments.to_string(),
@@ -4678,7 +4537,7 @@ mod spec_tests {
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: String::new(),
                 reasoning: None,
-                tool_calls: vec![crate::session::item::PersistedToolCall {
+                tool_calls: vec![crate::item::PersistedToolCall {
                     tool_call_id: windagent_protocol::v3::ToolCallId::from("rev1"),
                     tool: "request_review".to_string(),
                     arguments: "{}".to_string(),
@@ -5049,7 +4908,7 @@ mod projection_tests {
                     turn_id: TurnId::new("turn-1".to_string()),
                     text: String::new(),
                     reasoning: None,
-                    tool_calls: vec![crate::session::item::PersistedToolCall {
+                    tool_calls: vec![crate::item::PersistedToolCall {
                         tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
                         tool: tool.to_string(),
                         arguments: arguments.to_string(),

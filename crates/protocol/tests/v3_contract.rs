@@ -1551,12 +1551,14 @@ fn m3b_protocol_types_round_trip_and_reject_unknown_fields() {
         action_key: "abc123".to_string(),
         decision: RunApprovalDecision::Allow,
         dispatch_id: None,
+        comment: None,
     });
     round_trip_strict(&ApprovalsDecideParams {
         run_id: RunId::from("run_1"),
         action_key: "abc123".to_string(),
         decision: RunApprovalDecision::Deny,
         dispatch_id: Some(OrchDispatchId::from("disp-1")),
+        comment: Some("ghi chú".to_string()),
     });
     round_trip_strict(&ApprovalsDecideResult {
         run_id: RunId::from("run-1"),

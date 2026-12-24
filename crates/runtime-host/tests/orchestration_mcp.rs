@@ -4,9 +4,7 @@
 mod common;
 
 use std::collections::HashMap;
-use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::AtomicBool;
@@ -16,38 +14,7 @@ use std::time::{Duration, Instant};
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool, wait_until};
 use serde_json::{Value, json};
 use windagent_store::ProfileRoot;
-
-/// Git workspace fixture: PH12 tests run their (stalled) workers with
-/// `isolation=worktree` so a worker holding the model call does not hold the
-/// shared workspace write lock (PH10) while the test drives MCP calls.
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
+use windagent_testkit::git_repo;
 
 // ---------------------------------------------------------------------------
 // Host helpers (coordinator mock + orchestration setup)

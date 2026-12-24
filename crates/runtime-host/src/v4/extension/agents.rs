@@ -33,9 +33,9 @@ fn external_agent(agent: v3::AcpAgentInfo) -> ExternalAgent {
 }
 
 async fn list(bridge: &Bridge) -> Result<AgentListResult> {
-    let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
+    let _sending = bridge.extensions.sending.lock().await;
     let listed: v3::AgentsListResult = bridge.v3("agents/list", &v3::AgentsListParams {}).await?;
-    let items = listed
+    let items: Vec<Agent> = listed
         .0
         .into_iter()
         .map(|agent| Agent {
@@ -45,6 +45,22 @@ async fn list(bridge: &Bridge) -> Result<AgentListResult> {
             enabled: agent.enabled,
         })
         .collect();
+    {
+        let mut snapshot = bridge.extensions.agents();
+        match snapshot.as_ref() {
+            None => *snapshot = Some(items.clone()),
+            Some(previous) => {
+                for agent in &items {
+                    let old = previous.iter().find(|old| old.name == agent.name);
+                    if old != Some(agent) {
+                        publish(bridge, &ExtensionEvent::AgentUpdated(agent.clone()));
+                    }
+                }
+                *snapshot = Some(items.clone());
+            }
+        }
+    }
+    let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
     Ok(AgentListResult { items, watermark })
 }
 

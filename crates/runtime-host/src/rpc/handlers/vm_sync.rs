@@ -28,7 +28,7 @@ async fn changes(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     let actor = require_session(state, &params.session_id).await?;
     let started = Instant::now();
-    if crate::vm_session::shared_vm_name(state, &actor)
+    if crate::vm::session::shared_vm_name(state, &actor)
         .await
         .is_some()
     {
@@ -73,7 +73,7 @@ async fn diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let ws = state
         .workspace(&actor.workspace_id)
         .ok_or(ErrorCode::NotFound)?;
-    if let Some(vm_name) = crate::vm_session::shared_vm_name(state, &actor).await {
+    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
         let result = state
             .vm
             .shared_diff_files(

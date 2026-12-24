@@ -5,14 +5,11 @@
 //! implements [`SubagentService`] and attaches it to every session. The agent
 //! crate keeps the request/outcome types plus the external CLI/ACP adapters.
 
-use std::sync::Arc;
-
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_protocol::v3::{ModelRef, SessionId, SessionMode, ToolCallId, TurnId};
 
-use crate::session::Session;
-use crate::tools::ToolProfile;
+use super::contract::ToolProfile;
 
 /// Giới hạn một lần spawn (M4 CT-8): số bước, thời gian chờ và hồ sơ công cụ
 /// cho phiên con; `None` nghĩa là dùng mặc định của đường gọi (P2.5 nối
@@ -162,7 +159,7 @@ pub struct SpawnRequest {
     /// Internal/Plan/Shared, limits kẹp theo trần review L3, và host thay
     /// `task` bằng văn bản reviewer kèm packet. `None` cho mọi spawn tay.
     pub review: Option<ReviewSpawn>,
-    pub parent: Arc<Session>,
+    pub parent: SessionId,
     pub parent_turn_id: TurnId,
     pub tool_call_id: ToolCallId,
     /// Cancelled when the parent turn is cancelled; the service must cancel the

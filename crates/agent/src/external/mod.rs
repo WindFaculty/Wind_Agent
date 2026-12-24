@@ -25,7 +25,7 @@ use windagent_protocol::v3::{
 
 use crate::exec::scrubbed_environment_vars;
 use crate::session::Session;
-use crate::tools::truncate_bytes;
+use crate::tool_api::truncate_bytes;
 
 pub const EXTERNAL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -1410,8 +1410,8 @@ impl ItemSink {
                 .map_err(|error| ExternalError(error.to_string()))?;
             if status == ToolStatus::Completed {
                 self.session
-                    .complete_item(crate::session::Item::ToolResult {
-                        item_id: crate::session::new_item_id(),
+                    .complete_item(crate::item::Item::ToolResult {
+                        item_id: crate::item::new_item_id(),
                         turn_id: self.turn_id.clone(),
                         tool_call_id: ToolCallId::from(id),
                         tool: title.to_string(),

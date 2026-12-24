@@ -797,6 +797,11 @@ export type SessionUpdate =
     }
   | {
       /**
+       * Whether that host-written activity ended well; API v4 shows a
+       * failed activity when this is `Some(false)`.
+       */
+      activity_ok?: boolean;
+      /**
        * Readable title when the host started the turn itself; API v4
        * shows such a prompt as an activity rather than a user message.
        */
@@ -1429,6 +1434,10 @@ export interface ApprovalsChangedNotification {
 }
 export interface ApprovalsDecideParams {
   action_key: string;
+  /**
+   * Optional message for the run, stored in its log like a session steer.
+   */
+  comment?: string;
   decision: RunApprovalDecision;
   /**
    * Orchestration dispatch id (PH11) to disambiguate two worker approvals

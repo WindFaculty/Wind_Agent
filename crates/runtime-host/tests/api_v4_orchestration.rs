@@ -13,34 +13,12 @@ use common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
 use windagent_protocol::v3::{OrchestrationSettings, SafeU64, SessionExecution};
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_testkit::wait_until_or_panic;
 
 const COORD: &str = "mock-coord";
 const WORKER: &str = "mock-worker";
 
 /// A small git repository, needed by worktree-isolated workers.
-fn git_workspace() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("workspace temp");
-    fs::write(dir.path().join("README.md"), "demo\n").expect("write README");
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
-        command
-            .args(args)
-            .current_dir(dir.path())
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let output = command.output().expect("run git");
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-    };
-    run(&["init", "-q"]);
-    run(&["add", "-A"]);
-    run(&["commit", "-q", "-m", "init"]);
-    dir
-}
-
 fn profile_with_orchestration(coord_port: u16, worker_port: u16) -> ProfileFixture {
     let profile = ProfileFixture::new();
     let provider = |id: &str, port: u16| {
@@ -98,14 +76,6 @@ fn profile_with_orchestration(coord_port: u16, worker_port: u16) -> ProfileFixtu
     profile
 }
 
-fn wait_until(timeout: Duration, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + timeout;
-    while !check() {
-        assert!(Instant::now() < deadline, "timed out waiting for condition");
-        std::thread::sleep(Duration::from_millis(30));
-    }
-}
-
 fn task_completed(client: &mut Client, session_id: &str) -> bool {
     let whole = client.call("session.get", json!({ "session_id": session_id }));
     whole["turns"]
@@ -149,7 +119,7 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         MockStep::WaitFor(Arc::clone(&release_worker), "xong".to_string()),
     ]);
     let profile = profile_with_orchestration(mock_coord.port, mock_worker.port);
-    let workspace = git_workspace();
+    let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
 
     let (mut client, hello) = Client::open(&profile);
     assert_eq!(hello["api_version"], 4);
@@ -197,7 +167,7 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         "turn.start",
         json!({ "session_id": session_id, "content": [{ "type": "text", "text": "lập kế hoạch" }] }),
     );
-    wait_until(Duration::from_secs(10), || {
+    wait_until_or_panic(Duration::from_secs(10), Duration::from_millis(30), || {
         task_completed(&mut client, &session_id)
     });
     let runs = client.call(
@@ -230,10 +200,10 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         "turn.start",
         json!({ "session_id": session_id, "content": [{ "type": "text", "text": "bắt đầu" }] }),
     );
-    wait_until(Duration::from_secs(10), || {
+    wait_until_or_panic(Duration::from_secs(10), Duration::from_millis(30), || {
         task_completed(&mut client, &session_id)
     });
-    wait_until(Duration::from_secs(30), || {
+    wait_until_or_panic(Duration::from_secs(30), Duration::from_millis(30), || {
         let snap = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         let workers: Vec<Value> = snap["tasks"]
             .as_array()
@@ -377,7 +347,7 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         reassigned["task_id"], snapshot["tasks"][1]["task_id"],
         "{reassigned}"
     );
-    wait_until(Duration::from_secs(30), || {
+    wait_until_or_panic(Duration::from_secs(30), Duration::from_millis(30), || {
         let snap = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         let old = worker_of(&snap, &worker_b);
         let new = worker_of(&snap, &new_worker);

@@ -52,7 +52,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use windagent_agent::review::{ReviewVerdict, verdict_label};
+use windagent_agent::review_marker::{ReviewVerdict, verdict_label};
 use windagent_agent::selection::{
     CandidateEval, PatchSize, ProbeOutcome, ProbeOutcomeKind, ProbeRow, RegressionResult,
     rank_candidates,

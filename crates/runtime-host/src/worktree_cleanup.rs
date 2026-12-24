@@ -858,26 +858,18 @@ mod tests {
     }
 
     fn git_cmd(dir: &Path, args: &[&str]) -> String {
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args([
+        windagent_testkit::git::stdout_with_config(
+            dir,
+            &[
                 "-c",
                 "user.name=Test",
                 "-c",
                 "user.email=test@example.com",
                 "-c",
                 "commit.gpgsign=false",
-            ])
-            .args(args)
-            .output()
-            .expect("run git");
-        assert!(
-            output.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
+            ],
+            args,
+        )
     }
 
     fn git_repo(name: &str) -> (PathBuf, String) {

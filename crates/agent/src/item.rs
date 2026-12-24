@@ -1,8 +1,11 @@
-//! Session items: the durable model-context history (DES-G3-030 step 8).
+//! Session items and session/turn/call id helpers: the durable model-context
+//! history (DES-G3-030 step 8).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use windagent_protocol::v3::{
-    ContentBlock, ContentRef, ItemId, SearchCitation, ToolCallId, TurnId,
+    CallId, ContentBlock, ContentRef, ItemId, RequestId, SearchCitation, SessionId, ToolCallId,
+    TurnId,
 };
 
 pub const KIND_USER_MESSAGE: &str = "user_message";
@@ -137,41 +140,6 @@ impl Item {
         truncate_chars(&text, 400)
     }
 
-    /// Bytes this item contributes to the model context with `File` blocks
-    /// counted at their rendered content size and `Note` capped by the same
-    /// policy-aware CT1 limit used by `render_messages` (M4 P1.2): a file
-    /// attachment renders the whole file (or range) into the request, so
-    /// counting only the path understates the request and delays compaction;
-    /// a large note is stored verbatim but rendered head+tail, so counting the
-    /// full text overstates it. Falls back to the path length when the file
-    /// cannot be read.
-    #[must_use]
-    pub fn context_bytes_with_workspace(
-        &self,
-        workspace: &windagent_workspace::registry::Workspace,
-        policy: &crate::context::ContextPolicy,
-    ) -> u64 {
-        match self {
-            Self::UserMessage { content, .. } => {
-                let rendered: usize = content
-                    .iter()
-                    .map(|block| match block {
-                        ContentBlock::Text { text } => text.len(),
-                        ContentBlock::File { path, range } => {
-                            rendered_file_bytes(workspace, path, *range, policy)
-                        }
-                    })
-                    .sum();
-                u64::try_from(rendered).unwrap_or(u64::MAX)
-            }
-            Self::Note { text, .. } => {
-                u64::try_from(crate::context::render_note_len(text, policy.max_note_bytes))
-                    .unwrap_or(u64::MAX)
-            }
-            _ => self.context_bytes(),
-        }
-    }
-
     /// Bytes this item contributes to the model context, used by the token
     /// estimate before the next provider call.
     #[must_use]
@@ -231,19 +199,6 @@ fn user_preview(content: &[ContentBlock]) -> String {
     }
 }
 
-/// Rendered size of one `File` block: the text `render_file` in `context`
-/// would emit (content plus the `<untrusted>` wrapper, already capped by the
-/// CT1 attachment limit), or the placeholder text length for binary/unreadable
-/// files and for resolve errors.
-fn rendered_file_bytes(
-    workspace: &windagent_workspace::registry::Workspace,
-    path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
-    policy: &crate::context::ContextPolicy,
-) -> usize {
-    crate::context::rendered_file_len(workspace, path, range, policy.max_attachment_bytes)
-}
-
 fn content_bytes(content: &[ContentBlock]) -> usize {
     content
         .iter()
@@ -261,4 +216,106 @@ fn truncate_chars(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max).collect();
     out.push('…');
     out
+}
+
+pub(crate) fn new_session_id() -> SessionId {
+    SessionId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_item_id() -> ItemId {
+    ItemId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_turn_id() -> TurnId {
+    TurnId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_request_id() -> RequestId {
+    RequestId::new(uuid::Uuid::new_v4().to_string())
+}
+
+pub(crate) fn new_call_id() -> CallId {
+    CallId::new(uuid::Uuid::new_v4().to_string())
+}
+
+/// Maximum scratchpad length in chars (not bytes).
+pub const MAX_SCRATCHPAD_CHARS: usize = 2000;
+
+/// Latest `scratchpad_write` text from persisted items, parsed from its
+/// call arguments like `pinned_checklist`. `None` (section omitted) when
+/// there is no such call or its arguments do not parse. The 2,000-char cap
+/// is re-applied on read: a rejected over-cap call is still persisted as the
+/// latest call, and the pinned render must never exceed the cap.
+#[must_use]
+pub fn latest_scratchpad(items: &[(u64, Item)]) -> Option<String> {
+    let call = items.iter().rev().find_map(|(_, item)| {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            return None;
+        };
+        tool_calls
+            .iter()
+            .rev()
+            .find(|call| call.tool == "scratchpad_write")
+    })?;
+    let args: Value = serde_json::from_str(&call.arguments).ok()?;
+    let text = args.get("text")?.as_str()?;
+    Some(text.chars().take(MAX_SCRATCHPAD_CHARS).collect())
+}
+
+/// Đường dẫn đã đọc/đã sửa suy từ các tool call đã lưu, làm marker
+/// `[R]`/`[E]` cho repo map (M4 P1.3). Chuẩn hoá `/` và bỏ `./`; thứ tự
+/// theo lần xuất hiện đầu, không trùng.
+pub fn repo_map_marker_paths(items: &[(u64, Item)]) -> (Vec<String>, Vec<String>) {
+    fn push_path(target: &mut Vec<String>, raw: &str) {
+        let path = raw.trim().trim_start_matches("./").replace('\\', "/");
+        if !path.is_empty() && path != "." && !target.iter().any(|seen| seen == &path) {
+            target.push(path);
+        }
+    }
+    let mut read = Vec::new();
+    let mut edited = Vec::new();
+    for (_, item) in items {
+        let Item::AssistantMessage { tool_calls, .. } = item else {
+            continue;
+        };
+        for call in tool_calls {
+            let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+                continue;
+            };
+            match call.tool.as_str() {
+                "read_file" => {
+                    if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                        push_path(&mut read, path);
+                    }
+                }
+                "read_many" => {
+                    if let Some(paths) = args.get("paths").and_then(serde_json::Value::as_array) {
+                        for path in paths.iter().filter_map(serde_json::Value::as_str) {
+                            push_path(&mut read, path);
+                        }
+                    }
+                }
+                "edit" | "write_file" => {
+                    if let Some(path) = args.get("path").and_then(serde_json::Value::as_str) {
+                        push_path(&mut edited, path);
+                    }
+                }
+                "apply_patch" => {
+                    if let Some(patch) = args.get("patch").and_then(serde_json::Value::as_str) {
+                        for line in patch.lines() {
+                            for header in
+                                ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+                            {
+                                if let Some(rest) = line.strip_prefix(header) {
+                                    push_path(&mut edited, rest.trim());
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (read, edited)
 }

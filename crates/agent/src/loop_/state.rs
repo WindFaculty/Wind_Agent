@@ -6,10 +6,12 @@ use windagent_gateway::{Message, ModelRequest};
 use windagent_protocol::v3::{ModelRef, Protocol};
 
 use crate::context::Thresholds;
+use crate::error::SessionError;
+use crate::item::PersistedToolCall;
 use crate::progress::{NoNewsStreak, NoProgressDetector};
 use crate::prompt::PromptSnapshot;
 use crate::repeat_guard::RepeatGuard;
-use crate::session::{PersistedToolCall, Session, SessionError};
+use crate::session::Session;
 use crate::workflow::FinishGateState;
 
 use super::types::{LoopEnd, StepRouting, StreamEnd};

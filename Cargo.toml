@@ -27,6 +27,7 @@ members = [
     "crates/foundation/db",
     "crates/foundation/ipc",
     "crates/foundation/redaction",
+    "crates/foundation/testkit",
     "crates/foundation/types",
     "crates/gateway",
     "crates/guest-runtime",
@@ -116,6 +117,7 @@ windagent-protocol = { path = "crates/protocol" }
 windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-store = { path = "crates/store" }
+windagent-testkit = { path = "crates/foundation/testkit" }
 windagent-voice-call = { path = "crates/domains/voice/core" }
 windagent-vm = { path = "crates/vm" }
 windagent-vm-activity = { path = "crates/services/vm/activity" }

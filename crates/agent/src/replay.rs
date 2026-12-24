@@ -24,11 +24,11 @@ use windagent_store::{ContextMeasure, ProfileRoot};
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 use crate::context::{
-    CompactionRecord, ContextPolicy, DEFAULT_CONTEXT_WINDOW, ProjectionLevel, ProjectionState,
-    Thresholds, TokenState, apply_rewound, build_messages_projected, measure_request,
-    projected_messages_bytes,
+    CompactionRecord, DEFAULT_CONTEXT_WINDOW, ProjectionLevel, ProjectionState, Thresholds,
+    TokenState, apply_rewound, build_messages_projected, measure_request, projected_messages_bytes,
 };
-use crate::session::Item;
+use crate::context_policy::ContextPolicy;
+use crate::item::Item;
 
 const MESSAGE_KEYS: [&str; 7] = [
     "user_text",
@@ -852,7 +852,7 @@ pub fn replay_events(
             StoredEvent::ItemCompleted(payload) => {
                 if let Some(item) = payload.item.as_ref().and_then(Item::from_value) {
                     replay.push_item(record.seq, item);
-                } else if payload.kind == crate::session::item::KIND_AGENT_MESSAGE
+                } else if payload.kind == crate::item::KIND_AGENT_MESSAGE
                     && let Some(preview) = &payload.text_preview
                 {
                     let item = Item::AssistantMessage {
@@ -1205,7 +1205,7 @@ mod tests {
     };
     use windagent_workspace::registry::WorkspaceRegistry;
 
-    use crate::session::PersistedToolCall;
+    use crate::item::PersistedToolCall;
 
     fn test_workspace() -> (TempDir, Arc<Workspace>) {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -1232,6 +1232,7 @@ mod tests {
                 }],
                 system: None,
                 activity_title: None,
+                activity_ok: None,
             }),
         );
         record.turn_id = Some(turn.clone());
@@ -1288,6 +1289,7 @@ mod tests {
                 cache_write_tokens: None,
                 stop_reason: Some("stop".to_string()),
                 error: None,
+                error_code: None,
                 source: None,
                 caller: None,
                 task_kind: None,

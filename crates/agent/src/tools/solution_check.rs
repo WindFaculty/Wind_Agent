@@ -21,7 +21,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::session::item::Item;
+use crate::item::Item;
 use crate::tools::exec_tool::{RunCommand, python_stub_hint, real_python};
 use crate::tools::output::head_tail;
 use crate::tools::{
@@ -332,7 +332,7 @@ pub(crate) fn checks_done(ctx: &ToolContext, tool: &str) -> usize {
                     && (whole_session || *turn_id == ctx.turn_id)
                     // Báo cáo kiểm bắt đầu bằng dấu này; output lệnh thường
                     // bắt đầu bằng `exit code:`.
-                    && crate::loop_::untrusted::strip_untrusted(text).starts_with("[check ")
+                    && crate::untrusted::strip_untrusted(text).starts_with("[check ")
             }
             _ => false,
         })

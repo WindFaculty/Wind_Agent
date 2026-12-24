@@ -11,6 +11,7 @@ use windagent_workspace::Workspace;
 
 use crate::sessions::{SessionActor, SessionHooks};
 use crate::state::HostState;
+use crate::vm::activity;
 
 /// Holds the host weakly: the host owns the sessions layer that owns this.
 pub(crate) struct HostWiring(pub(crate) Weak<HostState>);
@@ -38,7 +39,7 @@ impl SessionHooks for HostWiring {
     }
 
     fn runs_in_shared_vm(&self, log_path: &Path) -> bool {
-        crate::vm_session::has_proxy_metadata(log_path)
+        crate::vm::session::has_proxy_metadata(log_path)
     }
 
     fn session_loaded<'a>(
@@ -77,4 +78,39 @@ impl SessionHooks for HostWiring {
             state.memory_extractor.cancel_pending(id);
         }
     }
+}
+
+/// Ghi mọi lệnh agent chạy trên máy này vào nhật ký hoạt động của host.
+pub(crate) fn record_host_commands(state: &Arc<HostState>) {
+    let host = Arc::downgrade(state);
+    let worker: activity::WorkerResolver = Arc::new(move |session_id, session_title| {
+        host.upgrade()
+            .and_then(|state| worker_name(&state, session_id, session_title))
+    });
+    state
+        .audit
+        .add_sink(activity::sink(Arc::clone(&state.vm_activities), worker));
+}
+
+/// Tên việc ghi kèm hoạt động của một lệnh host: tên task của worker điều
+/// phối, nếu không có thì tên phiên.
+fn worker_name(state: &HostState, session_id: &str, session_title: Option<&str>) -> Option<String> {
+    let sid: SessionId = session_id.to_owned().into();
+    if let Some(executor) = state.orchestration_workers.lookup_session(&sid) {
+        let store = &state.work;
+        if let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id)
+            && let Ok(Some(task)) = store.get_orch_task(&dispatch.task_id)
+        {
+            let title = task.title.trim();
+            if !title.is_empty() {
+                return Some(windagent_redaction::redact_secrets(title).0);
+            }
+        }
+    }
+    let title = state
+        .session(&sid)
+        .and_then(|actor| actor.session.title().ok())
+        .or_else(|| session_title.map(str::to_owned))?;
+    let title = activity::strip_worker_prefix(title.trim());
+    (!title.is_empty()).then(|| windagent_redaction::redact_secrets(title).0)
 }

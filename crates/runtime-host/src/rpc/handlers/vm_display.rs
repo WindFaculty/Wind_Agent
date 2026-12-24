@@ -2,7 +2,7 @@
 //! `vm/display_close`, `vm/display_status`, `vm/display_ticket`,
 //! `vm/display_lease`.
 //!
-//! Relay WebSocket và listener reverse VNC nằm ở `crate::vm_display`.
+//! Relay WebSocket và listener reverse VNC nằm ở `crate::vm::display`.
 //! `vm/display_open`/`vm/display_close` gọi `VmService::start_service_with_env`/
 //! `stop_service` (định tuyến rảnh hoặc exec control, không giết exec đang
 //! chạy) rồi mở/đóng relay; thao tác theo phiên được tuần tự hóa bằng khóa của
@@ -25,14 +25,13 @@ use windagent_vm::{VmManager, VmNetworkPreset};
 use super::{HostContext, parse, require_session, to_value};
 use crate::rpc::Router;
 use crate::sessions::SessionActor;
-use crate::state::HostState;
-use crate::vm::VmOperationError;
-use crate::vm_display::{
+use crate::vm::display::{
     DISPLAY_DEFAULT_HEIGHT, DISPLAY_DEFAULT_WIDTH, DISPLAY_SERVICE_NAME, DisplayLeaseHolder,
     HUMAN_CONTROLS_REASON, display_guest_script, display_guest_script_shared, display_needs_reopen,
 };
-use crate::vm_gui::GuiSessionState;
-use crate::vm_session::VmSessionProxy;
+use crate::vm::gui::GuiSessionState;
+use crate::vm::service::VmOperationError;
+use crate::vm::session::VmSessionProxy;
 
 const DISPLAY_MIN_WIDTH: u64 = 320;
 const DISPLAY_MAX_WIDTH: u64 = 7680;
@@ -60,7 +59,7 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-fn manager(state: &crate::state::HostState) -> Arc<VmManager> {
+fn manager(state: &crate::vm::Machines) -> Arc<VmManager> {
     Arc::clone(state.vm.manager())
 }
 
@@ -109,7 +108,7 @@ struct SharedDisplayTarget {
 }
 
 async fn shared_display_target(
-    state: &HostState,
+    state: &crate::vm::Machines,
     actor: &SessionActor,
 ) -> Option<SharedDisplayTarget> {
     let session_id = actor.session.id();
@@ -120,7 +119,7 @@ async fn shared_display_target(
             proxy: Some(proxy),
         });
     }
-    let meta = crate::vm_session::read_proxy_metadata(actor.session.log_path())
+    let meta = crate::vm::session::read_proxy_metadata(actor.session.log_path())
         .ok()
         .flatten()?;
     Some(SharedDisplayTarget {
@@ -270,7 +269,7 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
 }
 
 async fn display_open_shared(
-    state: &Arc<HostState>,
+    state: &crate::vm::Machines,
     params: VmDisplayOpenParams,
     width: u32,
     height: u32,
@@ -537,6 +536,7 @@ mod tests {
     use super::*;
     use crate::memory::HostPaths;
     use crate::sessions::WorkspaceActor;
+    use crate::state::HostState;
 
     async fn test_host_and_actor() -> (std::path::PathBuf, Arc<HostState>, Arc<SessionActor>) {
         let dir = std::env::temp_dir().join(format!(
@@ -581,7 +581,7 @@ mod tests {
             shared_display_target(&state, &actor).await.is_none(),
             "phiên không có metadata proxy là phiên cũ (dùng VmService::display)"
         );
-        let meta = crate::vm_session::VmProxyMetadata {
+        let meta = crate::vm::session::VmProxyMetadata {
             version: 1,
             session_id: sid.as_str().to_string(),
             vm_name: "default".to_string(),
@@ -593,7 +593,7 @@ mod tests {
             closed: false,
             gui_enabled: true,
         };
-        let meta_path = crate::vm_session::metadata_path_for(actor.session.log_path());
+        let meta_path = crate::vm::session::metadata_path_for(actor.session.log_path());
         std::fs::write(&meta_path, serde_json::to_vec(&meta).expect("json")).expect("ghi meta");
         let target = shared_display_target(&state, &actor)
             .await

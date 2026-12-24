@@ -10,7 +10,6 @@ pub(crate) mod summary;
 mod text;
 mod tools;
 pub mod types;
-pub(crate) mod untrusted;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +19,8 @@ use windagent_gateway::ModelGateway;
 use windagent_platform::trace;
 use windagent_protocol::v3::{TurnId, TurnState};
 
-use crate::session::{Session, SessionError};
+use crate::error::SessionError;
+use crate::session::Session;
 use crate::turn::TurnOutcome;
 
 use model::call_model;
@@ -39,13 +39,6 @@ const CONTINUE_NUDGE_TEXT: &str = "Your last reply was empty or cut off. Continu
 /// M4 P4.3 (A2 §3.8 qua P2.5): bare-text final answer đầu tiên ở Autonomous
 /// được nhắc đúng một lần để gọi `submit`; sau đó finish gate thường áp dụng.
 const SUBMIT_NUDGE_TEXT: &str = "Submit gate (autonomous): finish with the `submit` tool instead of a bare-text reply. Call submit with `summary`, one `checklist` entry per spec row (S1, ...), `known_failures` (exact commands of failing/masked/unrun checks after your last edit; empty claims none) and `diff_reviewed` (true only after you ran `git diff` post-edit and read it). A rejection names every problem and does not finish the turn; fix it and submit again.";
-
-/// Marker in the turn error when a background run's per-run turn cap stops
-/// the loop (DES-G5-309); the host executor maps it to the run stop reason.
-pub const BACKGROUND_TURN_CAP_MARKER: &str = "per-run turn cap exceeded";
-/// Marker in the turn error when a background run's per-run token cap stops
-/// the loop (DES-G5-309).
-pub const BACKGROUND_TOKEN_CAP_MARKER: &str = "per-run token cap exceeded";
 
 impl Session {
     /// Runs one turn to its terminal state. The gateway is shared so the loop
@@ -206,8 +199,8 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::summary::is_context_overflow;
     use super::*;
+    use crate::summary::is_context_overflow;
     use windagent_gateway::GatewayError;
 
     fn client(status: u16, body: &str) -> GatewayError {

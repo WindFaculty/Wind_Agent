@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::review::parse::{ParsedReview, RawFinding};
-use crate::review::{ReviewFinding, ReviewVerdict};
+use crate::review_marker::{ReviewFinding, ReviewVerdict};
 
 /// Số finding chặn tối đa trong marker (rule 10).
 pub const MAX_FINDINGS: usize = 6;

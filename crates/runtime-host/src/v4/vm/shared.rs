@@ -17,7 +17,7 @@ pub(crate) fn name(bridge: &Bridge) -> String {
         .agent_vm
         .as_ref()
         .and_then(|cfg| cfg.vm_name.as_deref());
-    crate::agent_vm::AgentVmService::resolve_name(configured)
+    crate::vm::agent::AgentVmService::resolve_name(configured)
 }
 
 pub(crate) fn is_machine_name(state: &Base, vm_id: &str) -> bool {
@@ -26,12 +26,12 @@ pub(crate) fn is_machine_name(state: &Base, vm_id: &str) -> bool {
         .agent_vm
         .as_ref()
         .and_then(|cfg| cfg.vm_name.as_deref());
-    crate::agent_vm::AgentVmService::resolve_name(configured) == vm_id
+    crate::vm::agent::AgentVmService::resolve_name(configured) == vm_id
 }
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmSharedStatus, _, _>(|bridge, params| async move {
-        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let name = crate::vm::agent::AgentVmService::resolve_name(params.name.as_deref());
         let watermark = bridge.hub.watermark::<q::VmTopic>(Some(&name));
         let result: p::AgentVmStatusResult = bridge
             .v3("agent_vm/status", &json!({ "name": params.name }))
@@ -41,7 +41,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(q::SharedVmStatusResult { vm, watermark })
     });
     router.handle::<q::VmSharedStart, _, _>(|bridge, params| async move {
-        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let name = crate::vm::agent::AgentVmService::resolve_name(params.name.as_deref());
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedStart, _, _>(
             "Khởi động máy ảo dùng chung",
@@ -60,7 +60,7 @@ pub fn register(router: &mut Router<Bridge>) {
         ))
     });
     router.handle::<q::VmSharedStop, _, _>(|bridge, params| async move {
-        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let name = crate::vm::agent::AgentVmService::resolve_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
         let result: p::AgentVmStatusResult = bridge
             .v3(
@@ -73,7 +73,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(vm)
     });
     router.handle::<q::VmSharedResourceSet, _, _>(|bridge, params| async move {
-        let name = crate::agent_vm::AgentVmService::resolve_name(params.name.as_deref());
+        let name = crate::vm::agent::AgentVmService::resolve_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
         let result: p::AgentVmStatusResult = bridge
             .v3(
@@ -96,7 +96,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(bridge.jobs.start::<q::VmSharedDiskResize, _, _>(
             "Nới đĩa máy ảo dùng chung",
             move |_handle| async move {
-                let resolved = crate::agent_vm::AgentVmService::resolve_name(name.as_deref());
+                let resolved = crate::vm::agent::AgentVmService::resolve_name(name.as_deref());
                 let _busy = worker.vm.begin(&resolved);
                 let _: p::AgentVmStatusResult = worker
                     .v3(

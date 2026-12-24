@@ -13,12 +13,14 @@ use windagent_platform::trace;
 use windagent_protocol::v3::{CallId, ItemId, ModelRef, Protocol, SafeU64, SessionUpdate, TurnId};
 
 use crate::context;
-use crate::session::{Item, PersistedToolCall, ReasoningData, Session, SessionError, new_item_id};
+use crate::error::SessionError;
+use crate::item::{Item, PersistedToolCall, ReasoningData, new_item_id};
+use crate::session::Session;
 
 use super::summary::finish_reason;
-use super::types::{
-    AssembledCall, ModelCallReport, ModelFailure, StepRouting, StreamEnd, StreamModelOutcome,
-};
+use crate::report::ModelCallReport;
+
+use super::types::{AssembledCall, ModelFailure, StepRouting, StreamEnd, StreamModelOutcome};
 
 const PROPOSED_PLAN_OPEN: &str = "<proposed_plan>";
 const PROPOSED_PLAN_CLOSE: &str = "</proposed_plan>";
@@ -448,6 +450,11 @@ async fn fail_stream_call(
                 usage: acc.usage,
                 stop_reason: "error".to_string(),
                 error: Some(message.clone()),
+                error_code: Some(
+                    crate::wire::WireCode::error_code(&error)
+                        .as_str()
+                        .to_string(),
+                ),
                 started,
                 ended: windagent_store::now_ms(),
                 first_byte_ms: acc.first_byte_ms,
@@ -558,6 +565,7 @@ async fn finish_stream_call(
             acc.stop_reason.clone()
         },
         error: None,
+        error_code: None,
         started,
         ended: windagent_store::now_ms(),
         first_byte_ms: acc.first_byte_ms,

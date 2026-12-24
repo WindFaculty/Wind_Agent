@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use windagent_protocol::v3::{SessionMode, TurnId};
 
-use crate::session::item::Item;
-use crate::session::{Session, SessionError};
+use crate::error::SessionError;
+use crate::item::Item;
 
 /// Tool sửa tệp gốc. Lệnh shell ghi tệp được nhận ra qua mtime.
 const EDIT_TOOLS: [&str; 3] = ["edit", "write_file", "apply_patch"];
@@ -46,6 +46,8 @@ fn message(level: u8, left: Duration, calls_left: Option<u64>) -> String {
         left.as_secs().div_ceil(60)
     )
 }
+
+use super::Session;
 
 impl Session {
     /// Bật lời nhắc cho một worker có hạn chót `deadline` trong ngân sách

@@ -1236,6 +1236,7 @@ pub(crate) async fn resolve_approval(
             "dispatch_id": row.dispatch_id,
             "approver": approver,
             "decision": decision_state,
+            "reason": outcome.reason(),
         }),
     );
     flush_orch_updates(state).await;
@@ -1449,13 +1450,18 @@ pub(crate) async fn human_decide(
             row.state
         )));
     }
+    let comment = params
+        .comment
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
     let outcome = match params.decision {
         RunApprovalDecision::Allow => ApprovalOutcome::Allow {
-            reason: String::new(),
+            reason: comment.unwrap_or_default().to_string(),
             judge: None,
         },
         RunApprovalDecision::Deny => ApprovalOutcome::Deny {
-            reason: "denied by human".to_string(),
+            reason: comment.unwrap_or("denied by human").to_string(),
             judge: None,
         },
     };
