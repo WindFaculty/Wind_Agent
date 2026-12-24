@@ -2,7 +2,7 @@
 //! Prints only `Stored` or `Cancelled`; the secret never leaves the platform crate.
 
 use windagent_platform::cred::{self, PromptOutcome};
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);

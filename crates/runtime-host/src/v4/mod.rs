@@ -29,6 +29,7 @@ mod notes;
 mod notification;
 mod orchestration;
 mod overview;
+mod run;
 mod session;
 mod setting;
 mod system;
@@ -49,8 +50,11 @@ use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_rpc::{EventHub, HostDescription, Jobs, Router, Server};
 
 use crate::host::HostRuntime;
-use crate::rpc::{self, HostContext, HostEvent, handlers};
 use crate::state::HostState;
+use crate::{
+    base::notify::HostEvent,
+    rpc::{self, HostContext, handlers},
+};
 
 type Result<T> = std::result::Result<T, ApiError>;
 
@@ -72,6 +76,7 @@ pub struct Bridge {
     notes: notes::Notes,
     orchestration: orchestration::Orchestration,
     overviews: overview::OverviewFeed,
+    run: run::RunFeed,
     previews: file::Previews,
     workspaces: workspace::Workspaces,
     models: model::Models,
@@ -163,6 +168,7 @@ impl Host {
             notes,
             orchestration: orchestration::Orchestration::default(),
             overviews: overview::OverviewFeed::default(),
+            run: run::RunFeed::default(),
             previews: file::Previews::default(),
             workspaces: workspace::Workspaces::default(),
             models,
@@ -170,6 +176,7 @@ impl Host {
             stop: CancellationToken::new(),
         });
         tokio::spawn(project(Arc::clone(&bridge), events));
+        state.models().kick_catalog_probe();
         vm::spawn(Arc::clone(&bridge));
         assistant::spawn(Arc::clone(&bridge));
         state.start_recovery();
@@ -182,6 +189,7 @@ impl Host {
         approval::register(&mut router);
         orchestration::register(&mut router);
         overview::register(&mut router);
+        run::register(&mut router);
         notification::register(&mut router);
         vm::register(&mut router);
         assistant::register(&mut router);
@@ -254,6 +262,7 @@ async fn project(bridge: Arc<Bridge>, mut events: mpsc::UnboundedReceiver<HostEv
                 session::project(&bridge, &event).await;
                 approval::project(&bridge, &event).await;
                 orchestration::project(&bridge, &event).await;
+                run::project(&bridge, &event).await;
                 notification::project(&bridge, &event).await;
                 vm::project(&bridge, &event);
                 assistant::project(&bridge, &event).await;

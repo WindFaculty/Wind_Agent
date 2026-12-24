@@ -13,7 +13,7 @@ use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,
     HttpDecisionClient, MemoryCredentials,
 };
-use windagent_protocol::v3::ProviderId;
+use windagent_types::ProviderId;
 
 #[derive(Clone, Default)]
 struct Captured {

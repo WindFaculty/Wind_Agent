@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{AuthKind, Protocol, ProviderId};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_types::ProviderId;
 
 use crate::error::GatewayError;
 
@@ -12,6 +13,21 @@ use crate::error::GatewayError;
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// User-Agent sent to OpenCode inference endpoints to identify coding-agent traffic.
 pub const OPENCODE_USER_AGENT: &str = concat!("windagent/", env!("CARGO_PKG_VERSION"));
+/// Built-in provider id for ChatGPT Codex app-server calls.
+pub const CODEX_PROVIDER_ID: &str = "openai-codex";
+
+/// Discovered local Ollama model metadata from `/api/tags` + `/api/show`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OllamaModelInfo {
+    pub name: String,
+    pub context_length: Option<u64>,
+    pub supports_tools: bool,
+    pub supports_vision: bool,
+    pub supports_thinking: bool,
+    pub vram_mib: Option<u64>,
+    /// Capabilities named by `/api/show` (such as `completion`, `embedding`).
+    pub capabilities: Vec<String>,
+}
 
 /// Chat Completions field that carries the model's earlier thinking back to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,7 +143,7 @@ impl Provider {
                 AuthKind::Bearer,
             ),
             Self::builtin(
-                crate::CODEX_PROVIDER_ID,
+                CODEX_PROVIDER_ID,
                 "OpenAI · Codex",
                 Protocol::OpenaiResponses,
                 &[],

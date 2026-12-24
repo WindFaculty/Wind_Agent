@@ -12,8 +12,8 @@ use windagent_api_v4::value::{ProviderId, SafeU64};
 use windagent_protocol::v3;
 
 use super::super::convert;
+use crate::models::Models;
 use crate::provider_probes::ProviderProbe;
-use crate::state::HostState;
 
 /// The model catalogue, providers and keys as one comparable snapshot.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -42,25 +42,6 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn from_v3(entry: v3::ModelCatalogEntry) -> Self {
-        Self {
-            provider_id: entry.provider_id,
-            model_id: entry.model_id,
-            display_name: entry.display_name,
-            protocol: entry.protocol,
-            context_window: entry.context_window.map(v3::SafeU64::get),
-            max_output_tokens: entry.max_output_tokens.map(v3::SafeU64::get),
-            supports_tools: entry.supports_tools,
-            supports_reasoning: entry.supports_reasoning,
-            free: entry.free,
-            local: entry.local,
-            price: entry.price,
-            health: entry.health,
-            vram_mib: entry.vram_mib.map(v3::SafeU64::get),
-            rate_limit: entry.rate_limit,
-        }
-    }
-
     pub(super) fn from_gateway(entry: windagent_gateway::ModelCatalogEntry) -> Self {
         Self {
             provider_id: entry.provider_id,
@@ -131,7 +112,7 @@ impl TierLookup {
         }
     }
 
-    fn of(state: &HostState) -> Self {
+    fn of(state: &Models) -> Self {
         let mut lookup = Self::default();
         if let Some(config) = state.gateway.auto_routing() {
             lookup.add_routing(ModelTier::Light, &config.tiers.light);
@@ -164,7 +145,7 @@ impl TierLookup {
     }
 }
 
-pub(super) fn snapshot(state: &HostState) -> Snapshot {
+pub(super) fn snapshot(state: &Models) -> Snapshot {
     let models = models_from_gateway(state);
     let providers = provider_views(state, &models);
     let credentials = credential_statuses(state);
@@ -175,25 +156,23 @@ pub(super) fn snapshot(state: &HostState) -> Snapshot {
     }
 }
 
-pub(super) fn model_views(state: &HostState, entries: Vec<v3::ModelCatalogEntry>) -> Vec<Model> {
+/// Views of catalogue entries read from the gateway cache.
+pub(super) fn gateway_model_views(
+    state: &Models,
+    entries: Vec<windagent_gateway::ModelCatalogEntry>,
+) -> Vec<Model> {
     let lookup = TierLookup::of(state);
     entries
-        .into_iter()
-        .map(|entry| model_view(state, &lookup, Entry::from_v3(entry)))
-        .collect()
-}
-
-pub(super) fn models_from_gateway(state: &HostState) -> Vec<Model> {
-    let lookup = TierLookup::of(state);
-    state
-        .gateway
-        .list()
         .into_iter()
         .map(|entry| model_view(state, &lookup, Entry::from_gateway(entry)))
         .collect()
 }
 
-fn model_view(state: &HostState, lookup: &TierLookup, entry: Entry) -> Model {
+pub(super) fn models_from_gateway(state: &Models) -> Vec<Model> {
+    gateway_model_views(state, state.gateway.list_now())
+}
+
+fn model_view(state: &Models, lookup: &TierLookup, entry: Entry) -> Model {
     let enabled = state
         .gateway
         .is_model_enabled(&entry.provider_id, &entry.model_id);
@@ -258,9 +237,25 @@ fn rate_limit(limit: v3::ModelRateLimit) -> RateLimit {
     }
 }
 
+/// `true` when the provider has what it needs to be called: a key-less
+/// provider always does, one that requires a key only when it is saved.
+fn has_credential(auth: v3::AuthKind, saved: bool) -> bool {
+    auth == v3::AuthKind::None || saved
+}
+
+/// Whether a provider view counts as healthy: a key-requiring provider
+/// without its key is not healthy, even while its state is unknown.
+pub(super) fn provider_is_healthy(provider: &Provider) -> bool {
+    (provider.auth == AuthKind::None || provider.credential_saved)
+        && !matches!(
+            provider.health.state,
+            HealthState::Open | HealthState::Degraded
+        )
+}
+
 /// Providers from the gateway's current list, with latency and quota from the
 /// latest probe and the model rate limits.
-pub(super) fn provider_views(state: &HostState, models: &[Model]) -> Vec<Provider> {
+pub(super) fn provider_views(state: &Models, models: &[Model]) -> Vec<Provider> {
     let builtins: HashSet<String> = windagent_gateway::Provider::builtins()
         .into_iter()
         .map(|provider| provider.id.as_str().to_string())
@@ -297,14 +292,14 @@ struct ProviderBase {
 }
 
 fn provider_view(
-    state: &HostState,
+    state: &Models,
     diagnostics: &windagent_gateway::GatewayDiagnostics,
     models: &[Model],
     base: ProviderBase,
 ) -> Provider {
     let v3_id = v3::ProviderId::from(base.id.as_str());
     let enabled = state.gateway.provider_enabled(&v3_id);
-    let credential_saved = base.auth == v3::AuthKind::None || state.credentials.exists(&v3_id);
+    let credential_saved = has_credential(base.auth, state.credentials.exists(&v3_id));
     let probe = state.provider_probe(&v3_id);
     let health = provider_health(diagnostics, &base.id, probe.as_ref());
     let quota = provider_quota(models, &base.id);
@@ -403,7 +398,7 @@ fn provider_quota(models: &[Model], provider_id: &str) -> Option<ProviderQuota> 
         })
 }
 
-pub(super) fn credential_statuses(state: &HostState) -> Vec<CredentialStatus> {
+pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
     let mut statuses: Vec<CredentialStatus> = state
         .gateway
         .providers()
@@ -446,7 +441,7 @@ pub(super) fn test_error(code: Option<&str>) -> Option<ProviderTestError> {
 }
 
 /// Newer provider view after a command, computed directly.
-pub(super) fn provider(state: &HostState, provider_id: &str) -> Option<Provider> {
+pub(super) fn provider(state: &Models, provider_id: &str) -> Option<Provider> {
     let models = models_from_gateway(state);
     provider_views(state, &models)
         .into_iter()

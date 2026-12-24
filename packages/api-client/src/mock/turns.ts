@@ -15,6 +15,7 @@ import type {
 import type { CancelTimer, Clock } from "./clock";
 import type { EventBus } from "./events";
 import { fail, invalid } from "./fail";
+import { recordCommand } from "./ns/vm";
 import type { SessionRecord, Store } from "./state";
 
 const APPROVAL_TIMEOUT_MS = 600_000;
@@ -127,6 +128,7 @@ export class TurnRun {
     this.setTool(item, "running");
     yield spec.ms ?? 600;
     this.setTool(item, spec.status ?? "completed", spec.output);
+    this.recordHostCommand(spec, toolCallId);
     return spec.status !== "failed";
   }
 
@@ -221,6 +223,29 @@ export class TurnRun {
       this.store.resolveApproval(wait, "expired");
       this.resume("deny");
     });
+  }
+
+  private recordHostCommand(spec: ToolSpec, toolCallId: string): void {
+    if (spec.tool !== "run_command") return;
+    let command = spec.args;
+    try {
+      const parsed = JSON.parse(spec.args) as { command?: unknown };
+      if (parsed && typeof parsed.command === "string") command = parsed.command;
+    } catch {
+      // A plain command line, as the sample scripts write it.
+    }
+    if (!command.trim()) return;
+    const failed = spec.status === "failed";
+    const vmId = this.record.session.execution === "vm" ? this.record.session.session_id : "host";
+    const data = recordCommand(this.store, vmId, {
+      sessionId: this.record.session.session_id,
+      worker: this.record.session.title ?? "Phiên mới",
+      command,
+      ok: !failed,
+      exitCode: failed ? 1 : 0,
+      toolCallId,
+    });
+    this.engine.bus.publish(`vm:${vmId}`, { type: "vm.activity_added", data });
   }
 
   private ask(toolCallId: string, spec: ToolSpec): Approval {

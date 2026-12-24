@@ -18,14 +18,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use windagent_protocol::v3::{
-    DecisionBackend, DecisionBackendRef, ModelId, ModelRef, ModelTier, Protocol, ProviderId,
-    RoutingSource,
+use windagent_gateway_api::{
+    DecisionBackend, DecisionBackendRef, ModelTier, Protocol, RoutingSource,
 };
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::decision::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
 use crate::error::GatewayError;
-use crate::ollama::{DEFAULT_CLASSIFIER_MODEL, OllamaModelInfo, same_ollama_model};
+use crate::ollama::{DEFAULT_CLASSIFIER_MODEL, same_ollama_model};
+use crate::providers::OllamaModelInfo;
+use crate::types::{AutoResolution, AutoResolveInput};
 
 /// Default classification deadline in milliseconds (NFR-M2-002).
 pub const DEFAULT_AUTO_DEADLINE_MS: u64 = 400;
@@ -39,37 +41,6 @@ pub const TASK_RESEARCH: &str = "research";
 pub const TASK_BROWSE: &str = "browse";
 
 pub const NO_ELIGIBLE_MODEL_VI: &str = "Không có model nào phù hợp cho chế độ tự động (Auto). Hãy kiểm tra khóa API, ngân sách hoặc Ollama.";
-
-/// Turn inputs passed from the agent loop to auto model resolution.
-#[derive(Debug, Clone)]
-pub struct AutoResolveInput {
-    /// Who is calling the model, for rule conditions.
-    pub caller: windagent_model_routing::CallerKind,
-    pub user_prompt: String,
-    pub context_summary: String,
-    pub has_tools: bool,
-    pub estimated_tokens: u64,
-}
-
-/// Concrete model and decision metadata emitted as `SessionUpdate::RoutingDecided`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AutoResolution {
-    pub chosen: ModelRef,
-    pub protocol: Protocol,
-    pub tier: ModelTier,
-    pub task_type: String,
-    pub source: RoutingSource,
-    pub classifier: Option<ModelRef>,
-    pub confidence: Option<String>,
-    pub latency_ms: u64,
-    pub note: Option<String>,
-    /// Model cùng tầng (và tầng kế khi tầng đó chỉ có một model) để thử trước
-    /// khi rơi xuống chuỗi dự phòng suy ra từ catalog (quality guard).
-    pub fallback_models: Vec<ModelRef>,
-    /// Which routing rule, tier or fallback picked the first model; `None`
-    /// when no routing config was saved (legacy path).
-    pub route: Option<windagent_model_routing::Cause>,
-}
 
 /// Stage-1 eligible model candidate in a tier.
 #[derive(Debug, Clone, PartialEq, Eq)]

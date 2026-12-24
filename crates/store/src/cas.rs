@@ -1,6 +1,5 @@
 //! Content-addressed object store for pre-images and large outputs (DES-G3-006).
 
-use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,54 +8,10 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
-use crate::paths::ProfileRoot;
-use crate::{Result, StoreError};
+use crate::Result;
+use crate::paths::{ProfileRoot, Sha256Hex};
 
-const HEX: &[u8; 16] = b"0123456789abcdef";
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Lowercase hex SHA-256 of stored bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Sha256Hex(String);
-
-impl Sha256Hex {
-    pub fn from_digest(digest: &[u8]) -> Self {
-        let mut text = String::with_capacity(digest.len() * 2);
-        for byte in digest {
-            text.push(HEX[usize::from(byte >> 4)] as char);
-            text.push(HEX[usize::from(byte & 0x0f)] as char);
-        }
-        Self(text)
-    }
-
-    pub fn parse(value: &str) -> Result<Self> {
-        let valid = value.len() == 64
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-        if valid {
-            Ok(Self(value.to_string()))
-        } else {
-            Err(StoreError::InvalidHash(value.to_string()))
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for Sha256Hex {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl AsRef<str> for Sha256Hex {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
 
 /// Metadata of one stored object.
 #[derive(Debug, Clone)]

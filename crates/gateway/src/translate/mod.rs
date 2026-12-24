@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use windagent_protocol::v3::{CallId, ModelRef};
+use windagent_types::{CallId, ModelRef};
 
 use crate::types::{FinishReason, ModelEvent, ModelRequest, ToolKindIr, ToolSpec, Usage};
 

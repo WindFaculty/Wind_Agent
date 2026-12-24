@@ -1,13 +1,13 @@
 //! Profile and workspace-local path layout (DES-G3-006).
 
+use std::fmt;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use windagent_protocol::v3::{SessionId, WorkspaceId};
+use windagent_types::{SessionId, WorkspaceId};
 
-use crate::Result;
-use crate::cas::Sha256Hex;
+use crate::{Result, StoreError};
 
 /// Directory that holds workspace-local state inside a workspace root.
 pub const WORKSPACE_STATE_DIR: &str = ".windagent";
@@ -279,5 +279,50 @@ mod tests {
         fs::write(&path, "keep me\n").unwrap();
         ensure_workspace_gitignore(dir.path()).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "keep me\n");
+    }
+}
+
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
+/// Lowercase hex SHA-256 of stored bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Sha256Hex(String);
+
+impl Sha256Hex {
+    pub fn from_digest(digest: &[u8]) -> Self {
+        let mut text = String::with_capacity(digest.len() * 2);
+        for byte in digest {
+            text.push(HEX[usize::from(byte >> 4)] as char);
+            text.push(HEX[usize::from(byte & 0x0f)] as char);
+        }
+        Self(text)
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        let valid = value.len() == 64
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        if valid {
+            Ok(Self(value.to_string()))
+        } else {
+            Err(StoreError::InvalidHash(value.to_string()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Sha256Hex {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for Sha256Hex {
+    fn as_ref(&self) -> &str {
+        &self.0
     }
 }

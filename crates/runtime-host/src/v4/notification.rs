@@ -24,7 +24,7 @@ use windagent_protocol::v3::{
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, session};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 /// Longer texts are cut: the row is a pointer, not the thing itself.
 const MAX_TEXT: usize = 300;
@@ -211,7 +211,7 @@ fn worker_changed(bridge: &Bridge, dispatch: &OrchDispatch) {
     ) {
         return;
     }
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let task = store.get_orch_task(&dispatch.task_id).ok().flatten();
     add(
         bridge,
@@ -241,7 +241,7 @@ fn finished(state: OrchTaskState) -> bool {
 /// Tells the user once per plan that all of its tasks ended; a plan that grew
 /// afterwards is another one.
 fn plan_advanced(bridge: &Bridge, run_id: &OrchRunId) {
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let Ok(tasks) = store.list_orch_tasks(run_id, None) else {
         return;
     };
@@ -285,7 +285,7 @@ fn run_changed(bridge: &Bridge, change: &RunsChangedNotification) {
         RunState::Failed => (Level::Error, "Lần chạy bị lỗi"),
         _ => return,
     };
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let schedule = store.get_schedule(&change.schedule_id).ok().flatten();
     let run = store.get_run(&change.run_id).ok().flatten();
     add(
@@ -419,7 +419,7 @@ fn cut(text: String) -> String {
 }
 
 fn workspace_of(bridge: &Bridge, run_id: &OrchRunId) -> Option<String> {
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let run = store.get_orch_run(run_id).ok().flatten()?;
     let coordinator = bridge.state.session(&run.coordinator_session_id)?;
     Some(coordinator.workspace_id.0.clone())

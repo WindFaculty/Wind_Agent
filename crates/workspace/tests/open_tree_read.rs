@@ -6,10 +6,10 @@ use std::fs;
 use std::process::Command;
 
 use common::fixture;
-use windagent_protocol::v3::TreeEntryKind;
 use windagent_workspace::{
     BinaryRead, Eol, OutsideApproval, PathError, ReadResult, TextEncoding, list_tree, read_text,
 };
+use windagent_workspace_api::TreeEntryKind;
 
 #[test]
 fn tc_m1_001_open_list_tree_and_read() {

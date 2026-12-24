@@ -23,9 +23,10 @@ use windagent_workspace::registry::Workspace;
 
 use super::{
     ExecutorPhase, PreambleTools, WorkerCleanup, WorkerExecutor, WorkerMerge, WorkerPreambleInput,
-    complete_worker_dispatch, finish_worker, flush_orch_updates, lifecycle_msg,
-    mark_worker_started, merge_worktree_slot, notify_completion_messages, now_safe,
-    stop_worker_between_turns, store_msg, truncate_chars, worker_done_draft, worker_preamble,
+    complete_worker_dispatch, complete_worker_dispatch_with_display, failure_display,
+    finish_worker, flush_orch_updates, lifecycle_msg, mark_worker_started, merge_worktree_slot,
+    notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, truncate_chars,
+    worker_done_draft, worker_preamble,
 };
 use crate::actors::SessionActor;
 use crate::orchestration::{approvals, bridge, limits, mailbox};
@@ -233,7 +234,7 @@ async fn finish_worker_turn(
 /// the agent's cwd was still inside it (registry row `leftover`). A merge
 /// conflict keeps its `leftover` worktree for inspection.
 async fn retry_terminal_worktree_discard(state: &Arc<HostState>, dispatch_id: &OrchDispatchId) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(dispatch_id) else {
         return;
     };
@@ -274,7 +275,7 @@ async fn settle_company_exit(
     final_text: &str,
     failure_reason: Option<&str>,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = now_safe();
     let cancel_reason = if failure_reason.is_some_and(|reason| reason.starts_with("timeout:")) {
         "worker timeout"
@@ -396,7 +397,7 @@ pub(super) async fn run_external_worker(
         cap_timeout_secs,
         max_depth,
     } = args;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let agent = dispatch.worker.agent.trim().to_string();
     let config = worker_gate(state, &agent).await?;
 
@@ -404,7 +405,7 @@ pub(super) async fn run_external_worker(
     // external workers get the employee profile, company policy and the
     // company context pack (SOUL/MEMORY) in the preamble.
     let company_meta = store
-        .with_conn(|conn| crate::scheduler::company_orch::store::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     let company_profile = match &company_meta {
@@ -589,7 +590,7 @@ pub(super) async fn run_external_worker(
     let mut last_turn: Option<TurnId> = None;
     let mut last_final_text = String::new();
     let mut wake_prompt_error: Option<String> = None;
-    let mut forced_failure: Option<String> = None;
+    let mut forced_failure: Option<limits::WorkerFailure> = None;
 
     'worker: loop {
         let text = match next_prompt.take() {
@@ -680,7 +681,7 @@ pub(super) async fn run_external_worker(
                 session.shutdown().await;
                 let reason = format!("timeout: per-run timeout {cap_timeout_secs}s exceeded");
                 finish_worker_turn(&actor, &turn, TurnState::Failed, &reason, "error").await;
-                forced_failure = Some(reason);
+                forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                 break 'worker;
             }
             PromptStep::Done(Ok(AcpPromptOutcome::Ended {
@@ -830,9 +831,7 @@ pub(super) async fn run_external_worker(
             }
             if tokio::time::Instant::now() >= deadline {
                 session.shutdown().await;
-                forced_failure = Some(format!(
-                    "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                ));
+                forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                 break 'worker;
             }
             let deadline_sleep = tokio::time::sleep_until(deadline);
@@ -871,9 +870,7 @@ pub(super) async fn run_external_worker(
                 }
                 WaitStep::TimedOut => {
                     session.shutdown().await;
-                    forced_failure = Some(format!(
-                        "timeout: per-run timeout {cap_timeout_secs}s exceeded"
-                    ));
+                    forced_failure = Some(limits::WorkerFailure::Timeout(cap_timeout_secs));
                     break 'worker;
                 }
                 WaitStep::Item(None) => {
@@ -943,9 +940,9 @@ pub(super) async fn run_external_worker(
     // gate owns the merge); settle the dispatch and let the company flow
     // schedule the review / escalation.
     if company_meta.is_some() {
-        let reason = match (&forced_failure, &wake_prompt_error) {
-            (Some(reason), _) => Some(reason.as_str()),
-            (None, Some(error)) => Some(error.as_str()),
+        let reason: Option<String> = match (&forced_failure, &wake_prompt_error) {
+            (Some(failure), _) => Some(failure.summary()),
+            (None, Some(error)) => Some(error.clone()),
             (None, None) => None,
         };
         settle_company_exit(
@@ -958,7 +955,7 @@ pub(super) async fn run_external_worker(
             &session_id,
             false,
             &last_final_text,
-            reason,
+            reason.as_deref(),
         )
         .await;
         return Ok(());
@@ -967,10 +964,10 @@ pub(super) async fn run_external_worker(
     // Exit settle: merge the worktree (if any), fail the dispatch and report
     // a host worker_done in one receipted transaction (same as PH10 internal).
     let now = now_safe();
-    let cancel_reason = if forced_failure
-        .as_deref()
-        .is_some_and(|reason| reason.starts_with("timeout:"))
-    {
+    let cancel_reason = if matches!(
+        forced_failure.as_ref(),
+        Some(limits::WorkerFailure::Timeout(_))
+    ) {
         "worker timeout"
     } else {
         "worker finished"
@@ -998,7 +995,7 @@ pub(super) async fn run_external_worker(
         (merged.paths, merged.changeset_id)
     };
     let mut summary = match (&forced_failure, &wake_prompt_error) {
-        (Some(reason), _) => reason.clone(),
+        (Some(failure), _) => failure.summary(),
         (None, Some(error)) => error.clone(),
         (None, None) => format!(
             "worker ended turn without done: last message: {}",
@@ -1032,13 +1029,22 @@ pub(super) async fn run_external_worker(
         changeset_id.as_ref(),
         &files_modified,
     );
-    match complete_worker_dispatch(store, &request, &draft, threshold, now) {
+    let display = failure_display(&forced_failure, &wake_prompt_error);
+    match complete_worker_dispatch_with_display(
+        store,
+        &request,
+        &draft,
+        threshold,
+        now,
+        Some(&display),
+    ) {
         Ok(outcome) => {
             if let Some(reason) = &forced_failure {
                 let _ = store.with_conn(|conn| {
+                    let line = reason.summary();
                     conn.execute(
                         "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
-                        rusqlite::params![dispatch.id.as_str(), reason.as_str()],
+                        rusqlite::params![dispatch.id.as_str(), line.as_str()],
                     )?;
                     Ok(())
                 });

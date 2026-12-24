@@ -9,7 +9,6 @@ pub mod auto;
 pub mod budget;
 pub mod catalog;
 mod codex;
-pub use codex::CODEX_PROVIDER_ID;
 pub mod credentials;
 pub mod decision;
 pub mod error;
@@ -24,15 +23,15 @@ pub mod sse;
 pub mod translate;
 pub mod types;
 
-pub use auto::{AutoResolution, AutoResolveInput, classify_deterministic};
+pub use auto::classify_deterministic;
 pub use budget::{
     BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
     PriceTable, binding_budget, budget_applies, budget_denied, budget_identity, budget_scope_rank,
     format_usd, parse_openrouter_models_prices, parse_usd_micros, usd_per_token_to_micros_per_mtok,
 };
 pub use catalog::{
-    CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry, infer_google_protocol,
-    infer_opencode_protocol, parse_protocol_hint,
+    CatalogError, CatalogModel, DEFAULT_CONTEXT_WINDOW, ModelCatalogEntry, ModelKind,
+    infer_google_protocol, infer_opencode_protocol, parse_protocol_hint,
 };
 pub use credentials::{
     CredentialSource, KeyError, MemoryCredentials, PlatformCredentials, normalise_key,
@@ -45,20 +44,23 @@ pub use error::{GatewayError, parse_retry_after};
 pub use loopback::{
     LoopbackGateway, LoopbackLease, LoopbackRun, MAX_REQUEST_BODY_BYTES, TOKEN_BYTES,
 };
-pub use ollama::{OllamaModelInfo, OllamaPullProgress};
-pub use providers::{DEFAULT_IDLE_TIMEOUT, Provider, ReasoningReplay};
+pub use ollama::OllamaPullProgress;
+pub use providers::{
+    CODEX_PROVIDER_ID, DEFAULT_IDLE_TIMEOUT, OllamaModelInfo, Provider, ReasoningReplay,
+};
 pub use ratelimit::{
     QuotaDimension, QuotaViolation, RateLimitNotice, RateLimitTracker, next_pacific_midnight_ms,
     pacific_day_key, pacific_day_start_ms, parse_google_retry_delay, parse_rate_limit_response,
 };
 pub use scheduler::{
-    CallMeta, DiagnosticEvent, DiagnosticEventSink, Gateway, GatewayConfig, GatewayCounters,
+    DiagnosticEvent, DiagnosticEventSink, Gateway, GatewayConfig, GatewayCounters,
     GatewayDiagnostics, GatewayPolicy, GatewayPolicySnapshot, ModelBreakerSnapshot, NoopUsageSink,
-    ProviderQuarantineSnapshot, RateLimitSnapshot, UsageRecord, UsageSink, UsageSource,
+    ProviderQuarantineSnapshot, RateLimitSnapshot, UsageRecord, UsageSink,
 };
 pub use types::{
-    FinishReason, ImageSource, Message, ModelEvent, ModelGateway, ModelRequest, Part,
-    ReasoningEffort, RerouteCause, Role, SpendScope, ToolChoice, ToolKindIr, ToolSpec, Usage,
+    AutoResolution, AutoResolveInput, CallMeta, FinishReason, ImageSource, Message, ModelEvent,
+    ModelGateway, ModelRequest, Part, ReasoningEffort, RerouteCause, Role, SpendScope, ToolChoice,
+    ToolKindIr, ToolSpec, Usage, UsageSource,
 };
 pub use windagent_model_routing::{
     CallerKind as AutoCaller, Cause as AutoRoutingCause, Classifier as AutoRoutingClassifier,

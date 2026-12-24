@@ -13,8 +13,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use windagent_vm::build_template;
 use windagent_vm::gui_template::{
-    CUA_DRIVER_VERSION, TEMPLATE_VERSION, build_template, template_path, template_ready,
+    CUA_DRIVER_VERSION, TEMPLATE_VERSION, template_path, template_ready,
 };
 use windagent_vm::{ShareSpec, VmManager, VmRoot, VmSpec};
 

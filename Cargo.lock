@@ -5994,11 +5994,22 @@ dependencies = [
  "uuid",
  "windagent-browser",
  "windagent-gateway",
+ "windagent-gateway-api",
  "windagent-platform",
  "windagent-policy",
  "windagent-protocol",
  "windagent-store",
  "windagent-workspace",
+]
+
+[[package]]
+name = "windagent-agent-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-session-api",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6023,6 +6034,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-assistant-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-browser"
 version = "0.1.0"
 dependencies = [
@@ -6035,9 +6055,19 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "windagent-desktop-api",
  "windagent-platform",
  "windagent-policy",
- "windagent-protocol",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-code-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6053,7 +6083,20 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
- "windagent-protocol",
+ "windagent-code-api",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-company-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-gateway-api",
+ "windagent-run-api",
+ "windagent-types",
+ "windagent-vm-api",
 ]
 
 [[package]]
@@ -6077,12 +6120,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-desktop-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-gateway-api",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-desktop-control"
 version = "0.1.0"
 dependencies = [
  "tokio",
  "windagent-platform",
  "windows",
+]
+
+[[package]]
+name = "windagent-extension-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6100,10 +6162,25 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "windagent-agent-api",
+ "windagent-desktop-api",
+ "windagent-gateway-api",
  "windagent-model-routing",
  "windagent-platform",
- "windagent-protocol",
+ "windagent-policy-api",
+ "windagent-redaction",
+ "windagent-session-api",
+ "windagent-types",
  "zeroize",
+]
+
+[[package]]
+name = "windagent-gateway-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6146,6 +6223,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-memory-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-model-routing"
 version = "0.1.0"
 dependencies = [
@@ -6175,13 +6261,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-orchestration-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-platform"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "windagent-protocol",
+ "windagent-code-api",
+ "windagent-types",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -6195,7 +6291,17 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
- "windagent-protocol",
+ "windagent-memory-api",
+ "windagent-policy-api",
+]
+
+[[package]]
+name = "windagent-policy-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6217,8 +6323,29 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "windagent-agent-api",
+ "windagent-assistant-api",
+ "windagent-code-api",
+ "windagent-company-api",
+ "windagent-desktop-api",
+ "windagent-extension-api",
+ "windagent-gateway-api",
+ "windagent-memory-api",
+ "windagent-orchestration-api",
+ "windagent-policy-api",
+ "windagent-redaction",
+ "windagent-run-api",
+ "windagent-schedule-api",
+ "windagent-scm-api",
+ "windagent-session-api",
  "windagent-types",
+ "windagent-vm-api",
+ "windagent-workspace-api",
 ]
+
+[[package]]
+name = "windagent-redaction"
+version = "0.1.0"
 
 [[package]]
 name = "windagent-rpc"
@@ -6229,6 +6356,18 @@ dependencies = [
  "tokio",
  "uuid",
  "windagent-api-v4",
+]
+
+[[package]]
+name = "windagent-run-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-policy-api",
+ "windagent-scm-api",
+ "windagent-session-api",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6273,6 +6412,7 @@ dependencies = [
  "windagent-policy",
  "windagent-preview",
  "windagent-protocol",
+ "windagent-redaction",
  "windagent-rpc",
  "windagent-runtime-host",
  "windagent-store",
@@ -6286,6 +6426,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-schedule-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-company-api",
+ "windagent-orchestration-api",
+ "windagent-run-api",
+ "windagent-session-api",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-scm-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-session-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-extension-api",
+ "windagent-gateway-api",
+ "windagent-memory-api",
+ "windagent-policy-api",
+ "windagent-types",
+ "windagent-vm-api",
+ "windagent-workspace-api",
+]
+
+[[package]]
 name = "windagent-store"
 version = "0.1.0"
 dependencies = [
@@ -6295,7 +6472,14 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "windagent-protocol",
+ "windagent-extension-api",
+ "windagent-gateway-api",
+ "windagent-memory-api",
+ "windagent-policy-api",
+ "windagent-redaction",
+ "windagent-session-api",
+ "windagent-types",
+ "windagent-workspace-api",
 ]
 
 [[package]]
@@ -6330,6 +6514,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-vm-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-vm-metrics"
 version = "0.1.0"
 dependencies = [
@@ -6356,8 +6549,19 @@ dependencies = [
  "tempfile",
  "tokio",
  "windagent-platform",
- "windagent-protocol",
  "windagent-store",
+ "windagent-types",
+ "windagent-workspace-api",
+]
+
+[[package]]
+name = "windagent-workspace-api"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "windagent-code-api",
+ "windagent-types",
 ]
 
 [[package]]

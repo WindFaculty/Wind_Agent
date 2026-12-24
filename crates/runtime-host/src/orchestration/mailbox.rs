@@ -25,13 +25,13 @@ use windagent_protocol::v3::{
     OrchMessageKind, OrchRunId, OrchTask, OrchTaskId, OrchWorkerState, SafeU64,
 };
 
-use super::store::{
+use crate::work::orchestration::{
     OrchDeliveryRow, ack_batch_rows, batch_messages_for, fetch_orch_dispatch,
     fetch_orch_dispatches, fetch_orch_message, fetch_orch_run, fetch_orch_task,
     insert_orch_delivery_row, insert_orch_message_row, insert_orch_recipient_row,
     new_orch_message_id, open_batch_for, pending_for_mailbox, recompute_message_times, to_i64,
 };
-use crate::scheduler::store::{SchedulerStore, StoreError};
+use crate::work::{StoreError, WorkStore};
 
 /// Maximum number of characters accepted in a task progress note (`orch_note`).
 pub const MAX_NOTE_CHARS: usize = 500;
@@ -200,7 +200,7 @@ fn parse_target(to: &str) -> Result<Target, MailboxError> {
 /// sender's run (excluding the sender's own dispatch); `worker_done` cannot be
 /// sent to a group; a sender outside the run cannot address a group.
 pub fn send_message(
-    store: &SchedulerStore,
+    store: &WorkStore,
     draft: &SendMessage,
     options: &SendOptions<'_>,
     now_ms: SafeU64,
@@ -443,7 +443,7 @@ fn group_recipients(
 /// `max_messages`). `Some(0)` creates nothing and returns `None`. An empty
 /// pending set returns `None` without creating a batch.
 pub fn receive_batch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     mailbox: &str,
     max_messages: Option<usize>,
     now_ms: SafeU64,
@@ -500,7 +500,7 @@ fn receive_batch_tx(
 /// acknowledgement timestamp) and recomputes the derived message columns.
 /// Acknowledging an already acknowledged batch is an idempotent no-op.
 pub fn ack_batch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     mailbox: &str,
     batch_id: &str,
     now_ms: SafeU64,
@@ -539,7 +539,7 @@ fn ack_batch_tx(
 /// Stores a progress note (≤ [`MAX_NOTE_CHARS`] characters) on a task without
 /// creating a message; an empty note clears it. Returns the updated task.
 pub fn set_task_note(
-    store: &SchedulerStore,
+    store: &WorkStore,
     task_id: &OrchTaskId,
     note: &str,
     now_ms: SafeU64,
@@ -603,13 +603,13 @@ mod tests {
 
     use super::*;
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, id: &str) -> OrchRunId {
+    fn insert_run(store: &WorkStore, id: &str) -> OrchRunId {
         let run_id = OrchRunId::from(id);
         store
             .insert_orch_run(&OrchRun {
@@ -642,7 +642,7 @@ mod tests {
     }
 
     fn insert_dispatch(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         id: &str,
         state: OrchDispatchState,
@@ -858,7 +858,7 @@ mod tests {
     fn unacked_batch_is_redelivered_after_reopening_the_db() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("scheduler.sqlite");
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         let run_id = insert_run(&store, "run_1");
         let dispatch = insert_dispatch(
             &store,
@@ -881,7 +881,7 @@ mod tests {
             .expect("batch");
         drop(store);
 
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         let again = receive_batch(&reopened, &mailbox, None, SafeU64::new(3_000))
             .unwrap()
             .expect("redelivered batch");

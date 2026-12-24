@@ -11,8 +11,8 @@ use windagent_gateway::{
     FinishReason, Gateway, GatewayConfig, GatewayError, Message, ModelEvent, ModelRequest,
     NoopUsageSink, Part, Role, ToolChoice,
 };
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{CallId, ModelId, ModelRef, ProviderId};
+use windagent_types::Profile;
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 #[tokio::test]
 #[ignore = "requires real API keys in Credential Manager"]

@@ -121,8 +121,8 @@ function ticket(host: MockHost, state: Calls): StreamTicket {
 
 export const voiceHandlers = {
   "voice.call.start": ({ target }, { host }) => {
-    if (target.kind === "session") {
-      fail("unsupported", "Host chưa hỗ trợ gọi thoại với phiên; hãy gọi trợ lý ảo.");
+    if (target.kind === "session" && !host.store.sessions.has(target.session_id)) {
+      fail("not_found", "Không tìm thấy phiên trò chuyện.");
     }
     const state = callsOf(host);
     if (state.active && sameTarget(state.active.call.target, target)) {

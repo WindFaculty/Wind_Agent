@@ -63,6 +63,8 @@ pub struct VmActivity {
     pub tool_call_id: Option<ToolCallId>,
     /// Set for a command; see `vm.exec.output`.
     pub exec_id: Option<ExecId>,
+    /// Exit code of a command; `None` while it runs or when it did not exit.
+    pub exit_code: Option<i32>,
 }
 
 #[dto]

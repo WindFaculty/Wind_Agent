@@ -15,7 +15,7 @@ use windagent_protocol::v3::{
     ReviewNoteListResult, ReviewNoteResolveParams, ReviewNoteResolveResult, ReviewNoteSide,
     ReviewNoteUpdateParams, ReviewNoteUpdateResult, SafeU64, SessionId,
 };
-use windagent_store::cas::Sha256Hex;
+use windagent_store::Sha256Hex;
 use windagent_store::eventlog::{ReviewNoteEvent, ReviewNoteReceipt};
 use windagent_workspace::paths::path_string;
 use windagent_workspace::review_notes::{make_anchor, relocate_anchor};
@@ -24,6 +24,7 @@ use windagent_workspace::{ChangeSetOp, StoredChangeSet};
 use super::changeset::find_stored;
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::actors::WorkspaceActor;
+use crate::base::Base;
 use crate::rpc::Router;
 use crate::state::HostState;
 
@@ -78,7 +79,7 @@ fn payload_hash<T: Serialize>(params: &T) -> String {
 }
 
 async fn check_receipt<ResultT: DeserializeOwned>(
-    state: &Arc<HostState>,
+    state: &Base,
     method: &'static str,
     request_id: &str,
     hash: &str,
@@ -194,10 +195,7 @@ async fn record_note_event(
     Ok(())
 }
 
-async fn stored_note(
-    state: &Arc<HostState>,
-    note_id: &ReviewNoteId,
-) -> Result<ReviewNote, ErrorCode> {
+async fn stored_note(state: &Base, note_id: &ReviewNoteId) -> Result<ReviewNote, ErrorCode> {
     state
         .index
         .reader({

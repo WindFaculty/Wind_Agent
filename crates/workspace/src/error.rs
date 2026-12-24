@@ -1,9 +1,9 @@
-//! Typed errors raised by the workspace engine, and their protocol mapping.
+//! Typed errors raised by the workspace engine.
 
 use std::fmt;
 use std::path::PathBuf;
 
-use windagent_protocol::v3::{ErrorCode, VersionToken};
+use windagent_workspace_api::VersionToken;
 
 /// Error raised by any workspace engine operation.
 ///
@@ -50,31 +50,6 @@ impl WorkspaceError {
             op,
             path: Some(path.into()),
             source,
-        }
-    }
-
-    /// Stable protocol error code for this failure.
-    #[must_use]
-    pub fn error_code(&self) -> ErrorCode {
-        match self {
-            Self::InvalidParams(_) | Self::InvalidPatch(_) => ErrorCode::InvalidParams,
-            Self::NotFound(_) => ErrorCode::NotFound,
-            Self::Conflict {
-                path,
-                expected,
-                actual,
-            } => ErrorCode::Conflict {
-                path: path.to_string_lossy().replace('\\', "/"),
-                expected: expected.clone(),
-                actual: actual.clone(),
-            },
-            Self::FileLocked { path } => ErrorCode::FileLocked {
-                path: path.to_string_lossy().replace('\\', "/"),
-            },
-            Self::OutsideWorkspace { .. } => ErrorCode::PathOutOfScope,
-            Self::SecretFile { .. } => ErrorCode::SecretFile,
-            Self::Io { .. } | Self::Store(_) | Self::Platform(_) => ErrorCode::Internal,
-            Self::RollbackFailed { .. } | Self::Internal(_) => ErrorCode::Internal,
         }
     }
 }
@@ -148,4 +123,10 @@ impl From<windagent_platform::PlatformError> for WorkspaceError {
     fn from(error: windagent_platform::PlatformError) -> Self {
         Self::Platform(error)
     }
+}
+
+/// A path as it is shown outside: forward slashes on every system.
+#[must_use]
+pub fn slash_path(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }

@@ -18,13 +18,13 @@ use super::lifecycle::{
     LifecycleError, detect_stuck, rearm_stuck_if_runnable, worker_transition_allowed,
 };
 use super::mailbox::{SendMessage, SendOptions, run_mailbox, send_message_tx};
-use super::store::{
-    bare, fetch_orch_dispatch, fetch_orch_dispatches_for_task, fetch_orch_gate, fetch_orch_run,
-    fetch_orch_task, insert_orch_dispatch_row, insert_orch_gate_row, new_orch_dispatch_id,
-    new_orch_gate_id, to_i64,
-};
 use super::tokens::{self, WorkerToken};
-use crate::scheduler::store::SchedulerStore;
+use crate::work::WorkStore;
+use crate::work::orchestration::{
+    StopCause, bare, fetch_orch_dispatch, fetch_orch_dispatches_for_task, fetch_orch_gate,
+    fetch_orch_run, fetch_orch_task, insert_orch_dispatch_row, insert_orch_gate_row,
+    new_orch_dispatch_id, new_orch_gate_id, to_i64,
+};
 
 fn lerr(code: ErrorCode, message: impl Into<String>) -> LifecycleError {
     LifecycleError {
@@ -36,7 +36,7 @@ fn lerr(code: ErrorCode, message: impl Into<String>) -> LifecycleError {
 /// Runs `apply` in one transaction on `store` and commits only when it
 /// returns `Ok`; a failed `apply` rolls back and returns its error unchanged.
 fn run_in_tx<T>(
-    store: &SchedulerStore,
+    store: &WorkStore,
     apply: impl FnOnce(&Transaction<'_>) -> Result<T, LifecycleError>,
 ) -> Result<T, LifecycleError> {
     store.with_conn(|conn| {
@@ -128,7 +128,7 @@ pub(crate) fn start_dispatch_tx(
         updated_ms: now_ms,
     };
     insert_orch_dispatch_row(tx, &dispatch)?;
-    super::store::set_orch_dispatch_parent(tx, &dispatch.id, parent_dispatch_id)?;
+    crate::work::orchestration::set_orch_dispatch_parent(tx, &dispatch.id, parent_dispatch_id)?;
     // One token per dispatch (PH12): the raw value goes back to the host's
     // in-memory map; only its sha256 is persisted in the same transaction.
     let token = tokens::issue_tx(tx, &dispatch.run_id, &dispatch.id, now_ms)?;
@@ -158,7 +158,7 @@ pub(crate) fn start_dispatch_tx(
 /// transaction via [`start_dispatch_tx`], so only tests use this wrapper now.
 #[cfg(test)]
 pub(crate) fn start_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     task_id: &OrchTaskId,
     worker: WorkerSpec,
     depth: u64,
@@ -172,7 +172,7 @@ pub(crate) fn start_dispatch(
 
 /// Like [`start_dispatch`] but also returns the newly issued raw worker token.
 pub(crate) fn start_dispatch_issued(
-    store: &SchedulerStore,
+    store: &WorkStore,
     task_id: &OrchTaskId,
     worker: WorkerSpec,
     depth: u64,
@@ -349,6 +349,7 @@ pub(crate) fn stop_dispatch_tx(
     dispatch_id: &OrchDispatchId,
     breaker_threshold: u32,
     now_ms: SafeU64,
+    cause: StopCause,
 ) -> Result<OrchDispatch, LifecycleError> {
     let dispatch = fetch_orch_dispatch(tx, dispatch_id)?.ok_or_else(|| {
         lerr(
@@ -374,10 +375,14 @@ pub(crate) fn stop_dispatch_tx(
                 ));
             }
             tx.execute(
-                "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
-                params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopping)],
+                "UPDATE orch_workers SET state=?2, stop_cause=?3 WHERE dispatch_id=?1",
+                params![
+                    dispatch.id.as_str(),
+                    bare(&OrchWorkerState::Stopping),
+                    cause.as_str()
+                ],
             )?;
-            super::store::set_worker_activity(tx, &dispatch.id, "Đang dừng")?;
+            crate::work::orchestration::set_worker_activity(tx, &dispatch.id, "Đang dừng")?;
             super::worker_log::append_worker_log_tx(
                 tx,
                 &dispatch.id,
@@ -441,8 +446,12 @@ pub(crate) fn stop_dispatch_tx(
         ));
     }
     tx.execute(
-        "UPDATE orch_workers SET state=?2 WHERE dispatch_id=?1",
-        params![dispatch.id.as_str(), bare(&OrchWorkerState::Stopped)],
+        "UPDATE orch_workers SET state=?2, stop_cause=?3 WHERE dispatch_id=?1",
+        params![
+            dispatch.id.as_str(),
+            bare(&OrchWorkerState::Stopped),
+            cause.as_str()
+        ],
     )?;
     tokens::revoke_tx(tx, &dispatch.id, now_ms)?;
     let task = fetch_orch_task(tx, &dispatch.task_id)?;
@@ -502,13 +511,17 @@ pub(crate) fn stop_dispatch_tx(
     updated.summary = Some("stopped before start".to_string());
     updated.worker.state = OrchWorkerState::Stopped;
     updated.updated_ms = now_ms;
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now_ms)?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &updated, now_ms)?;
+    let stopped_text = match cause {
+        StopCause::User | StopCause::Coordinator => cause.stop_text(),
+        StopCause::Reassign | StopCause::Other => "Đã dừng trước khi bắt đầu",
+    };
     super::worker_log::finish_worker_tx(
         tx,
         &updated.id,
         &updated.run_id,
-        "Đã dừng trước khi bắt đầu",
-        "Đã dừng trước khi bắt đầu",
+        stopped_text,
+        stopped_text,
         now_ms,
     )?;
     Ok(updated)
@@ -523,13 +536,13 @@ mod tests {
     use super::*;
     use crate::orchestration::mailbox::receive_batch;
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, id: &str) -> OrchRunId {
+    fn insert_run(store: &WorkStore, id: &str) -> OrchRunId {
         let run_id = OrchRunId::from(id);
         store
             .insert_orch_run(&OrchRun {
@@ -544,7 +557,7 @@ mod tests {
     }
 
     fn insert_task(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         id: &str,
         state: OrchTaskState,
@@ -569,7 +582,7 @@ mod tests {
     }
 
     fn open(
-        store: &SchedulerStore,
+        store: &WorkStore,
         task_id: &OrchTaskId,
         question: &str,
         options: &[String],
@@ -581,7 +594,7 @@ mod tests {
     }
 
     fn resolve(
-        store: &SchedulerStore,
+        store: &WorkStore,
         gate_id: &OrchGateId,
         resolution: &str,
         now: SafeU64,
@@ -590,13 +603,13 @@ mod tests {
     }
 
     fn stop(
-        store: &SchedulerStore,
+        store: &WorkStore,
         dispatch_id: &OrchDispatchId,
         breaker_threshold: u32,
         now: SafeU64,
     ) -> Result<OrchDispatch, LifecycleError> {
         run_in_tx(store, |tx| {
-            stop_dispatch_tx(tx, dispatch_id, breaker_threshold, now)
+            stop_dispatch_tx(tx, dispatch_id, breaker_threshold, now, StopCause::Other)
         })
     }
 

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use windagent_protocol::v3::{GraphEdgeBasis, GraphLanguage, GraphSymbolKind};
+use windagent_code_api::{GraphEdgeBasis, GraphLanguage, GraphSymbolKind};
 
 use crate::facts::{CallFacts, Callee, FileFacts, ImportFacts, Receiver, SymbolFacts};
 use crate::graph::Node;

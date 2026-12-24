@@ -17,8 +17,8 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error, session};
+use crate::memory_service::resolve_scope_dir;
 use crate::memory_upkeep::list_reports_page;
-use crate::rpc::handlers::resolve_scope_dir;
 use crate::state::HostState;
 
 pub fn register(router: &mut Router<Bridge>) {

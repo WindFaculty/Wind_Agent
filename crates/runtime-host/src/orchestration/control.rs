@@ -27,17 +27,17 @@ use worktree_guard::{coordinator_workspace_id, validate_worktree_resume};
 use super::commands::{self, WorkerSpec};
 use super::lifecycle::LifecycleError;
 use super::orch_view::OrchWorkerPlace;
-use super::store::{
+use super::tokens::{self, WorkerToken};
+use super::worker_log::append_worker_log_tx;
+use super::workers::{self, WorkerExecutor};
+use crate::scheduler::{ParallelSlots, SlotKey};
+use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,
     fetch_orch_task, orch_dispatch_parent, set_worker_activity, set_worker_paused, to_i64,
     worker_is_paused,
 };
-use super::tokens::{self, WorkerToken};
-use super::worker_log::append_worker_log_tx;
-use super::workers::{self, WorkerExecutor};
-use crate::scheduler::store::SchedulerStore;
-use crate::scheduler::{ParallelSlots, SlotKey};
-use crate::state::HostState;
 
 /// Activity line of a paused worker (same wording as the v4 mock).
 pub const PAUSED_ACTIVITY: &str = "Tạm dừng theo yêu cầu của bạn";
@@ -112,7 +112,7 @@ pub async fn pause_worker(
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     runtime_enabled(state)?;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let current = store
         .get_orch_dispatch(worker_id)
         .map_err(LifecycleError::from)?
@@ -129,9 +129,7 @@ pub async fn pause_worker(
         )));
     }
     let company_task = store
-        .with_conn(|conn| {
-            crate::scheduler::company_orch::store::get_meta(conn, current.task_id.as_str())
-        })
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, current.task_id.as_str()))
         .map_err(LifecycleError::from)?
         .is_some();
     if company_task {
@@ -191,7 +189,7 @@ pub async fn resume_worker(
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     runtime_enabled(state)?;
-    let store = state.scheduler.store();
+    let store = &state.work;
     if state.orchestration_workers.has_active_children(worker_id) {
         return Err(LifecycleError::lifecycle_conflict(format!(
             "worker {worker_id} has helper workers running"
@@ -316,7 +314,7 @@ fn spawn_resumed(
             if wait_state.shutdown.is_cancelled() {
                 return;
             }
-            let store = wait_state.scheduler.store();
+            let store = &wait_state.work;
             let Ok(dispatch) = store.get_orch_dispatch(&dispatch_id) else {
                 return;
             };
@@ -367,7 +365,7 @@ async fn flush(state: &Arc<HostState>) {
 }
 
 fn ensure_latest_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch: &OrchDispatch,
 ) -> Result<(), LifecycleError> {
     let dispatches = store
@@ -404,7 +402,7 @@ pub async fn reassign_worker(
             "place vm is not supported: host workers only run on the host",
         ));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let old = store
         .get_orch_dispatch(&input.worker_id)
         .map_err(LifecycleError::from)?
@@ -444,7 +442,14 @@ pub async fn reassign_worker(
                 // Live runner: stop it cooperatively; its worktree is kept.
                 executor.request_keep_worktree();
                 stop_begin(state, &old.id, threshold, now)?;
-                workers::stop_tree_and_wait(state, &old.id, now, threshold).await?;
+                workers::stop_tree_and_wait(
+                    state,
+                    &old.id,
+                    now,
+                    threshold,
+                    crate::work::orchestration::StopCause::Reassign,
+                )
+                .await?;
                 let settled = store
                     .get_orch_dispatch(&old.id)
                     .map_err(LifecycleError::from)?
@@ -500,10 +505,16 @@ fn stop_begin(
     threshold: u32,
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
-        let outcome = commands::stop_dispatch_tx(&tx, worker_id, threshold, now);
+        let outcome = commands::stop_dispatch_tx(
+            &tx,
+            worker_id,
+            threshold,
+            now,
+            crate::work::orchestration::StopCause::Reassign,
+        );
         match outcome {
             Ok(dispatch) => {
                 tx.commit()?;
@@ -550,7 +561,7 @@ async fn finish_reassignment(
             )));
         }
     };
-    let store = state.scheduler.store();
+    let store = &state.work;
     let replacement = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         match finish_reassignment_tx(&tx, &old.id, takeover, agent, model_ref, now) {
@@ -762,7 +773,7 @@ fn settle_open_old_tx(
     updated.updated_ms = now;
     updated.worker.state = OrchWorkerState::Stopped;
     updated.worker.last_error = Some(REASSIGN_SUMMARY.to_string());
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &updated, now)?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &updated, now)?;
     append_log(tx, &previous.id, &previous.run_id, REASSIGN_SUMMARY, now)?;
     Ok(())
 }

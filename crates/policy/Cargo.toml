@@ -6,9 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-policy-api = { path = "../domains/policy/api" }
+windagent-memory-api = { path = "../domains/memory/api" }
 getrandom.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 url.workspace = true
-windagent-protocol.workspace = true

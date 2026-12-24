@@ -20,6 +20,8 @@ use windagent_protocol::v3::{
     AssistantUpdate, CallId, ModelId, ModelRef, ProviderId, SafeU64,
 };
 
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
 
 use super::AssistantService;
@@ -62,7 +64,7 @@ struct PlannerRun {
 }
 
 impl PlannerRun {
-    fn new(service: &AssistantService, state: &HostState, task_text: &str) -> Self {
+    fn new(service: &AssistantService, state: &Models, task_text: &str) -> Self {
         let config = service.config_snapshot();
         let engine = DecisionEngine::from_state(state, Some(&config.decision_model));
         if let Some(note) = engine.fallback_note() {
@@ -148,14 +150,14 @@ fn stop_message(service: &AssistantService, watcher_reason: &Arc<Mutex<Option<St
     "Đã dừng tác vụ.".to_string()
 }
 
-async fn emit_update(state: &HostState, update: AssistantUpdate) {
+async fn emit_update(state: &Base, update: AssistantUpdate) {
     if let Some(notifier) = state.notifier() {
         notifier.notify_assistant(update).await;
     }
 }
 
 async fn emit_command_activity(
-    state: &HostState,
+    state: &Base,
     call_id: &str,
     line: &str,
     status: windagent_protocol::v3::AssistantToolStatus,
@@ -173,7 +175,7 @@ async fn emit_command_activity(
     .await;
 }
 
-async fn emit_preview(state: &HostState, frame: &CapturedFrame) {
+async fn emit_preview(state: &Base, frame: &CapturedFrame) {
     let raw = RawRgbImage {
         width: frame.width,
         height: frame.height,
@@ -247,7 +249,7 @@ fn resolve_target(
 }
 
 async fn resolve_planner_model(
-    state: &HostState,
+    state: &Models,
     spec: Option<&str>,
     task_text: &str,
 ) -> Result<ModelRef, String> {
@@ -279,7 +281,7 @@ async fn resolve_planner_model(
     resolve_auto_model(state, task_text).await
 }
 
-async fn resolve_auto_model(state: &HostState, task_text: &str) -> Result<ModelRef, String> {
+async fn resolve_auto_model(state: &Models, task_text: &str) -> Result<ModelRef, String> {
     let resolved = state
         .gateway
         .resolve_auto(AutoResolveInput {
@@ -295,7 +297,7 @@ async fn resolve_auto_model(state: &HostState, task_text: &str) -> Result<ModelR
 }
 
 async fn call_model_text(
-    state: &Arc<HostState>,
+    state: &Models,
     model: ModelRef,
     system: String,
     parts: Vec<Part>,
@@ -358,7 +360,7 @@ async fn call_model_text(
 
 async fn request_confirm(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &Base,
     line: &str,
     reason: &str,
     risk: u32,
@@ -419,7 +421,7 @@ async fn request_confirm(
 #[allow(clippy::too_many_arguments)]
 async fn process_batch(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &Base,
     run: &mut PlannerRun,
     cancel: &CancellationToken,
     commands: &[(String, Command)],
@@ -637,7 +639,7 @@ fn trim_confirmed(run: &mut PlannerRun) {
 
 async fn run_inner(
     service: &Arc<AssistantService>,
-    state: &Arc<HostState>,
+    state: &Models,
     task_text: &str,
     cancel: &CancellationToken,
     run: &mut PlannerRun,

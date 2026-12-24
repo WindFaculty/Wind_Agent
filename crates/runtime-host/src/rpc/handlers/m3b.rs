@@ -7,6 +7,7 @@
 //! H0 stub defaults until phase H3. `background/set_enabled` flips only
 //! `HostSettings.background.enabled`.
 
+use crate::models::validate_model;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use windagent_protocol::v3::{
     WorktreeCleanupPreviewParams, WorktreeListParams,
 };
 
-use super::{HandlerResult, HostContext, parse, to_value, validate_model};
+use super::{HandlerResult, HostContext, parse, to_value};
 use crate::orchestration::approvals;
 use crate::orchestration::events::flush_orch_updates;
 use crate::rpc::Router;
@@ -173,7 +174,7 @@ async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
             .acp
             .ensure_declaration_pins(&mut next_settings, &schedule.delegate_agents)
         {
-            crate::state::save_settings(&state.profile_root, &next_settings)
+            crate::base::settings::save_settings(&state.profile_root, &next_settings)
                 .map_err(|_| ErrorCode::Internal)?;
             if let Ok(mut slot) = state.settings.write() {
                 *slot = next_settings;
@@ -245,7 +246,7 @@ async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         )
         .map_err(scheduler_error)?
         .iter()
-        .map(crate::scheduler::RunRow::to_summary)
+        .map(crate::work::runs::RunRow::to_summary)
         .collect();
     to_value(RunListResult { runs })
 }
@@ -268,7 +269,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                     && run.merge_state == windagent_protocol::v3::MergeState::Conflict
                     && row.state == windagent_protocol::v3::WorktreeState::Ready)
         })
-        .map(crate::scheduler::WorktreeRow::to_dto)
+        .map(crate::work::worktrees::WorktreeRow::to_dto)
         .collect();
     to_value(RunGetResult { run })
 }
@@ -295,7 +296,7 @@ async fn run_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn run_conflict(row: &crate::scheduler::RunRow) -> ErrorCode {
+fn run_conflict(row: &crate::work::runs::RunRow) -> ErrorCode {
     ErrorCode::RunStateConflict {
         run_id: row.id.as_str().to_string(),
         state: row.state,
@@ -305,7 +306,7 @@ fn run_conflict(row: &crate::scheduler::RunRow) -> ErrorCode {
 /// Call with run_mutation_lock held and a freshly validated run row.
 async fn rollback_attempt(
     host: &Arc<crate::state::HostState>,
-    row: &crate::scheduler::RunRow,
+    row: &crate::work::runs::RunRow,
 ) -> Result<(), ErrorCode> {
     use crate::scheduler::executor::{discard_run_worktree, restore_shared_checkpoint};
     let result = match row.isolation {
@@ -397,8 +398,7 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .collect();
     if !host.company_migration_applied() {
         approvals.extend(
-            host.scheduler
-                .store()
+            host.work
                 .list_company_approvals(params.workspace_id.as_ref())
                 .map_err(|error| {
                     scheduler_error(crate::scheduler::SchedulerError::Internal(
@@ -421,10 +421,9 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
     // Unified storage: company review approvals live in orch_approvals
     // (kind='company_review') once the one-way migration has been applied.
     let unified = host
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
-            crate::orchestration::store::fetch_company_review_approval_by_action_key(
+            crate::work::orchestration::fetch_company_review_approval_by_action_key(
                 conn,
                 &params.action_key,
             )
@@ -458,15 +457,14 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
     // Legacy path before migration: company_approvals table is still the
     // source of truth. Once migrated, the old snapshot is ignored.
     if !host.company_migration_applied() {
-        let company_approval = host
-            .scheduler
-            .store()
-            .get_company_approval(&params.action_key)
-            .map_err(|error| {
-                RpcError::from_code(scheduler_error(crate::scheduler::SchedulerError::Internal(
-                    error.to_string(),
-                )))
-            })?;
+        let company_approval =
+            host.work
+                .get_company_approval(&params.action_key)
+                .map_err(|error| {
+                    RpcError::from_code(scheduler_error(
+                        crate::scheduler::SchedulerError::Internal(error.to_string()),
+                    ))
+                })?;
         if let Some(entry) = company_approval {
             return decide_company_approval_legacy(host, &params, &entry)
                 .await
@@ -530,7 +528,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                 .decide_approval(&params.run_id, &params.action_key)
                 .map_err(|error| RpcError::from_code(scheduler_error(error)))?
             {
-                crate::scheduler::DecideOutcome::Approved => {
+                crate::work::runs::DecideOutcome::Approved => {
                     crate::scheduler::executor::emit_approvals_changed(host).await;
                     host.drive_scheduler_tick();
                     to_value(ApprovalsDecideResult {
@@ -539,14 +537,14 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                     })
                     .map_err(RpcError::from_code)
                 }
-                crate::scheduler::DecideOutcome::Stale
-                | crate::scheduler::DecideOutcome::NotPending => {
+                crate::work::runs::DecideOutcome::Stale
+                | crate::work::runs::DecideOutcome::NotPending => {
                     Err(RpcError::from_code(ErrorCode::RunStateConflict {
                         run_id: params.run_id.as_str().to_string(),
                         state: row.state,
                     }))
                 }
-                crate::scheduler::DecideOutcome::NotFound => {
+                crate::work::runs::DecideOutcome::NotFound => {
                     Err(RpcError::from_code(ErrorCode::NotFound))
                 }
             }
@@ -624,7 +622,7 @@ async fn decide_company_approval_legacy(
             state,
         });
     }
-    let store = host.scheduler.store();
+    let store = &host.work;
     match params.decision {
         RunApprovalDecision::Allow => {
             let changeset_id =
@@ -722,8 +720,9 @@ async fn background_set_enabled(ctx: Arc<HostContext>, params: Value) -> Handler
         .background
         .get_or_insert_with(Default::default)
         .enabled = params.enabled;
-    crate::state::validate_settings(&next_settings).map_err(|_| ErrorCode::InvalidParams)?;
-    crate::state::save_settings(&state.profile_root, &next_settings)
+    crate::settings_check::validate_settings(&next_settings)
+        .map_err(|_| ErrorCode::InvalidParams)?;
+    crate::base::settings::save_settings(&state.profile_root, &next_settings)
         .map_err(|_| ErrorCode::Internal)?;
     if let Ok(mut slot) = state.settings.write() {
         *slot = next_settings;

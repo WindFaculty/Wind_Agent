@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::wire::WireCode as _;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use windagent_policy::{Action, ApprovalTokens, Decision};
@@ -264,12 +265,15 @@ impl PermissionBroker {
         tool_call_id: &ToolCallId,
         action_hash: &[u8; 32],
     ) -> Result<PendingPermission, ErrorCode> {
-        let token = self.tokens.mint(
-            session_id.as_str(),
-            turn_id.as_str(),
-            tool_call_id.as_str(),
-            action_hash,
-        )?;
+        let token = self
+            .tokens
+            .mint(
+                session_id.as_str(),
+                turn_id.as_str(),
+                tool_call_id.as_str(),
+                action_hash,
+            )
+            .map_err(|error| error.error_code())?;
         let key = request_id.as_str().to_string();
         {
             let mut bindings = self.bindings.lock().map_err(|_| ErrorCode::Internal)?;
@@ -343,22 +347,26 @@ impl PermissionBroker {
         let binding = self.binding_for(request_id)?;
         let mut pending = self.pending.lock().map_err(|_| ErrorCode::Internal)?;
         if !pending.contains_key(request_id.as_str()) {
-            self.tokens.check(
+            self.tokens
+                .check(
+                    token,
+                    binding.session_id.as_str(),
+                    binding.turn_id.as_str(),
+                    binding.tool_call_id.as_str(),
+                    &binding.action_hash,
+                )
+                .map_err(|error| error.error_code())?;
+            return Err(ErrorCode::ApprovalInvalid);
+        }
+        self.tokens
+            .verify_and_consume(
                 token,
                 binding.session_id.as_str(),
                 binding.turn_id.as_str(),
                 binding.tool_call_id.as_str(),
                 &binding.action_hash,
-            )?;
-            return Err(ErrorCode::ApprovalInvalid);
-        }
-        self.tokens.verify_and_consume(
-            token,
-            binding.session_id.as_str(),
-            binding.turn_id.as_str(),
-            binding.tool_call_id.as_str(),
-            &binding.action_hash,
-        )?;
+            )
+            .map_err(|error| error.error_code())?;
         let Some(entry) = pending.remove(request_id.as_str()) else {
             return Err(ErrorCode::ApprovalInvalid);
         };

@@ -15,14 +15,13 @@ use std::{env, fs, path::PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use windagent_protocol::v3::{
-    ContentBlock, ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId, TurnState, WorkspaceId,
-};
+use windagent_session_api::{ContentBlock, TurnState};
 use windagent_store::{
     EventRecord, ProfileRoot, SessionKind, StoredEvent, append_batch,
     eventlog::{ItemCompleted, ItemDelta, SessionCreated, TurnCompleted, TurnStarted, UserMessage},
     now_ms,
 };
+use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId, WorkspaceId};
 
 const WORKSPACE_ID: &str = "0123456789abcdef";
 const PROVIDER_ID: &str = "nvidia";
@@ -153,6 +152,7 @@ fn session_events(
                 text_preview: format!("bench question {index}/{turn}"),
                 content: Vec::<ContentBlock>::new(),
                 system: None,
+                activity_title: None,
             }),
             &mut events,
         );
@@ -169,10 +169,10 @@ fn session_events(
         );
         push(
             StoredEvent::ModelCallStarted(windagent_store::ModelCallStarted {
-                call_id: windagent_protocol::v3::CallId::from(format!("bench-call-{index}-{turn}")),
+                call_id: windagent_types::CallId::from(format!("bench-call-{index}-{turn}")),
                 provider_id: model.provider_id.clone(),
                 model_id: model.model_id.clone(),
-                protocol: windagent_protocol::v3::Protocol::OpenaiChat,
+                protocol: windagent_gateway_api::Protocol::OpenaiChat,
             }),
             &mut events,
         );

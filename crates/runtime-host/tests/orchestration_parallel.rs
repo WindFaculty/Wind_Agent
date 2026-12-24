@@ -19,7 +19,7 @@ use windagent_protocol::v3::{
 };
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.orchestration = Some(OrchestrationSettings {
         enabled: true,
         circuit_breaker_failures: 3,

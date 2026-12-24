@@ -39,6 +39,7 @@ use windagent_store::eventlog::now_ms;
 use super::lifecycle;
 use super::tokens::{self, WorkerToken};
 use super::workers::{self, DoneMeta};
+use crate::base::Base;
 use crate::state::HostState;
 
 /// Maximum HTTP request body accepted by the bridge (64 KiB).
@@ -187,14 +188,14 @@ fn business_error(code: &str, message: &str) -> (StatusCode, Json<Value>) {
     )
 }
 
-fn log_auth_failed(state: &HostState, reason: &str) {
+fn log_auth_failed(state: &Base, reason: &str) {
     state.log.log(
         "orch_worker_bridge_auth_failed",
         json!({ "reason": reason }),
     );
 }
 
-fn log_call(state: &HostState, tool: &str, dispatch_id: &OrchDispatchId, outcome: &str) {
+fn log_call(state: &Base, tool: &str, dispatch_id: &OrchDispatchId, outcome: &str) {
     state.log.log(
         "orch_worker_bridge_call",
         json!({
@@ -230,7 +231,7 @@ async fn worker_call(
         }
     };
     let hash = tokens::hash_token(&raw);
-    let store = state.scheduler.store();
+    let store = &state.work;
     let (dispatch_id, revoked) =
         match store.with_conn(|conn| tokens::find_worker_token_by_hash(conn, &hash)) {
             Ok(Some(found)) => (found.dispatch_id, found.revoked),
@@ -384,11 +385,7 @@ async fn worker_call(
     }
 }
 
-fn revoked_denied(
-    state: &HostState,
-    tool: &str,
-    dispatch: &OrchDispatch,
-) -> (StatusCode, Json<Value>) {
+fn revoked_denied(state: &Base, tool: &str, dispatch: &OrchDispatch) -> (StatusCode, Json<Value>) {
     log_call(state, tool, &dispatch.id, "policy_denied");
     unauthorized()
 }
@@ -466,9 +463,9 @@ fn handle_revoked_request(
         }
         _ => return revoked_denied(state, &tool_hint, dispatch),
     };
-    let store = state.scheduler.store();
+    let store = &state.work;
     let receipt = match store.with_conn(|conn| {
-        super::store::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
+        crate::work::orchestration::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
     }) {
         Ok(Some(receipt)) => receipt,
         Ok(None) => return revoked_denied(state, tool, dispatch),
@@ -522,7 +519,7 @@ pub async fn ensure_worker_token(
     state: &Arc<HostState>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(WorkerToken, String), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let dispatch = store
         .get_orch_dispatch(dispatch_id)
         .map_err(|error| format!("internal: {error}"))?

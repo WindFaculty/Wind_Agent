@@ -1,7 +1,7 @@
 //! What one file says about itself, before anything is resolved.
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{GraphControlKind, GraphLanguage, GraphSymbolKind};
+use windagent_code_api::{GraphControlKind, GraphLanguage, GraphSymbolKind};
 
 /// Longest call-site snippet kept, in chars.
 pub const SNIPPET_MAX_CHARS: usize = 120;

@@ -12,10 +12,10 @@ use windagent_gateway::{
     MemoryBudgetLedger, MemoryCredentials, ModelEvent, ModelRequest, NoopUsageSink, Provider,
     RerouteCause, SpendScope, ToolChoice,
 };
-use windagent_protocol::v3::{
-    AuthKind, BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef,
-    Protocol, ProviderId, RoutingSettings, SafeU64,
+use windagent_gateway_api::{
+    AuthKind, BreakerSettings, Budget, BudgetPeriod, BudgetScope, Protocol, RoutingSettings,
 };
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 fn model_ref(provider: &str, model: &str) -> ModelRef {
     ModelRef {
@@ -108,7 +108,7 @@ fn build(
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(idle)
             .with_routing(routing)
             .with_budgets(budgets)
@@ -142,7 +142,7 @@ fn build_with_policy(
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(idle)
             .with_routing(routing)
             .with_budgets(budgets)
@@ -176,7 +176,7 @@ fn build_with_ledger(
         keys.insert(&ProviderId::from(provider), "key");
     }
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(idle)
             .with_routing(routing)
             .with_budgets(budgets)
@@ -532,7 +532,7 @@ async fn breaker_opens_after_five_failures_and_list_reports_health() {
             .health
             .as_ref()
             .map(|health| health.state),
-        Some(windagent_protocol::v3::HealthState::Degraded)
+        Some(windagent_gateway_api::HealthState::Degraded)
     );
 
     let (_, error) = collect(fixture.gateway.stream(
@@ -549,7 +549,7 @@ async fn breaker_opens_after_five_failures_and_list_reports_health() {
         .health
         .clone()
         .expect("health");
-    assert_eq!(health.state, windagent_protocol::v3::HealthState::Open);
+    assert_eq!(health.state, windagent_gateway_api::HealthState::Open);
     assert!(health.retry_at_ms.is_some());
     let requests = a.mock.request_count();
     assert_eq!(requests, 5, "the fifth failure opens and stops retrying");
@@ -599,7 +599,7 @@ async fn unauthorized_errors_never_open_the_breaker() {
         .health
         .clone()
         .expect("breaker entry");
-    assert_eq!(health.state, windagent_protocol::v3::HealthState::Healthy);
+    assert_eq!(health.state, windagent_gateway_api::HealthState::Healthy);
 }
 
 #[tokio::test]
@@ -625,7 +625,7 @@ async fn budget_reserves_and_settles_actual_usage() {
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].spent_usd, "0.000013");
     assert_eq!(status[0].reserved_usd, "0");
-    assert_eq!(status[0].state, windagent_protocol::v3::BudgetState::Ok);
+    assert_eq!(status[0].state, windagent_gateway_api::BudgetState::Ok);
     let key = windagent_gateway::budget::period_key(BudgetPeriod::Day);
     assert_eq!(
         fixture.ledger.totals("daily", &key).unwrap(),
@@ -1020,7 +1020,7 @@ async fn providers_test_probes_key_only_providers_with_test_base_urls() {
         "123e4567-e89b-12d3-a456-426614174000",
     );
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_probe_base("gemini", &format!("{}/gemini", server.base_url))
             .with_probe_base("exa", &format!("{}/exa", server.base_url)),
         keys,
@@ -1039,7 +1039,7 @@ async fn providers_test_reports_auth_without_a_key() {
     let path = temp.path.join("models.user.json");
     std::fs::write(&path, json!({ "providers": [], "models": [] }).to_string()).unwrap();
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -1064,7 +1064,7 @@ fn free_and_priced_entries_carry_price_and_flags() {
     )
     .unwrap();
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -1100,7 +1100,7 @@ fn build_with_budget(catalog: Value, routing: RoutingSettings, budget: Duration)
     }
     let ledger = Arc::new(MemoryBudgetLedger::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(1))
             .with_retry_budget(budget)
             .with_retry_backoff(Duration::from_millis(50), Duration::from_millis(200))
@@ -1416,7 +1416,7 @@ async fn auth_quarantine_returns_auth_when_no_alternative_and_model_breaker_stay
             .health
             .as_ref()
             .map(|health| health.state),
-        Some(windagent_protocol::v3::HealthState::Healthy),
+        Some(windagent_gateway_api::HealthState::Healthy),
         "Auth must never open the model breaker"
     );
 }
@@ -1439,7 +1439,7 @@ async fn policy_short_auth_quarantine_cooldown_recovers_before_default() {
     let keys = Arc::new(MemoryCredentials::new());
     keys.insert(&ProviderId::from("paid"), "key");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(1))
             .with_routing(Some(RoutingSettings {
                 free_first: true,
@@ -1591,7 +1591,7 @@ async fn missing_key_requested_fails_over_to_derived_candidate() {
     let keys = Arc::new(MemoryCredentials::new());
     keys.insert(&ProviderId::from("free"), "key");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_idle_timeout(Duration::from_secs(1)),
         keys,
         Arc::new(NoopUsageSink),
@@ -2093,6 +2093,7 @@ fn provider_text(id: &str, name: &str, base_url: &str) -> Provider {
 
 fn free_catalog_model(provider_id: &str, model_id: &str) -> CatalogModel {
     CatalogModel {
+        kind: None,
         provider_id: ProviderId::from(provider_id),
         model_id: ModelId::from(model_id),
         display_name: model_id.to_string(),

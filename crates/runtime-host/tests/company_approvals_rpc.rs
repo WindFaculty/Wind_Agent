@@ -20,9 +20,9 @@ use windagent_protocol::v3::{
     OrchestrationSettings, PermissionCategory, RunId, SafeU64, TaskKind, TaskState, WorkspaceId,
     WorktreeState,
 };
-use windagent_runtime_host::scheduler::WorktreeRow;
 use windagent_runtime_host::scheduler::company_orch::ensure_migrated;
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::work::worktrees::WorktreeRow;
 use windagent_store::ProfileRoot;
 
 fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -54,8 +54,8 @@ fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn store_for(profile: &ProfileFixture) -> SchedulerStore {
-    SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+fn store_for(profile: &ProfileFixture) -> WorkStore {
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
         .expect("open scheduler store")
 }
 
@@ -160,7 +160,7 @@ fn write_worktree(
 }
 
 fn seed_worktree(
-    store: &SchedulerStore,
+    store: &WorkStore,
     workspace_id: &str,
     worktree_id: &str,
     path: &Path,
@@ -413,7 +413,7 @@ fn approvals_list_filters_company_approvals_by_workspace() {
 }
 
 fn write_settings_file(profile: &ProfileFixture, core: bool) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.background = Some(BackgroundSettings::default());
     settings.budgets = vec![Budget {
         id: "bg".to_string(),
@@ -633,7 +633,7 @@ fn startup_backfills_approvals_for_previously_migrated_ph22_database() {
     write_settings_file(&profile, true);
     let root = ProfileRoot::new(profile.root().to_path_buf());
     {
-        let store = SchedulerStore::open(&root.schedules_path()).unwrap();
+        let store = WorkStore::open(&root.schedules_path()).unwrap();
         let workspace = WorkspaceId::from("ws-startup");
         store
             .insert_goal(&Goal {
@@ -896,7 +896,7 @@ fn startup_backfills_approvals_when_core_flag_off_and_decide_is_lifecycle_confli
     let root = ProfileRoot::new(profile.root().to_path_buf());
     let workspace = WorkspaceId::from("ws-off");
     {
-        let store = SchedulerStore::open(&root.schedules_path()).unwrap();
+        let store = WorkStore::open(&root.schedules_path()).unwrap();
         store
             .insert_goal(&Goal {
                 id: GoalId::from("goal-1"),

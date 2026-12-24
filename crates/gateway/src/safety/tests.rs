@@ -10,9 +10,8 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use windagent_protocol::v3::{
-    AuthKind, Budget, BudgetPeriod, BudgetScope, ModelId, Protocol, ProviderId,
-};
+use windagent_gateway_api::{AuthKind, Budget, BudgetPeriod, BudgetScope, Protocol};
+use windagent_types::{ModelId, ProviderId};
 
 use crate::catalog::CatalogModel;
 use crate::credentials::MemoryCredentials;
@@ -278,6 +277,7 @@ fn api_gateway(base_url: &str) -> Gateway {
         reasoning_replay: None,
     };
     let model = CatalogModel {
+        kind: None,
         provider_id: ProviderId::from("mock-api"),
         model_id: ModelId::from("test-model"),
         display_name: "Test Model".into(),

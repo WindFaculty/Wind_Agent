@@ -6,25 +6,20 @@
 //! fsynced once, then each target is replaced. Any failure rolls every target
 //! back by comparing hashes, never by trusting journal progress flags.
 
-mod commit;
+pub(crate) mod commit;
 pub(crate) mod compile;
-mod journal;
-mod recover;
+pub(crate) mod journal;
+pub(crate) mod recover;
 
 pub use commit::{CommitStage, CommittedChangeSet, CommittedFile};
 pub use compile::{ChangeSetDraft, Edit};
-pub use recover::{
-    RecoveryReport, cleanup_terminal_journals, recover_all, recover_workspace,
-    recover_workspace_journals, remove_orphan_temps,
-};
+pub use recover::{RecoveryReport, cleanup_terminal_journals, recover_all, remove_orphan_temps};
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, FileChangeStatus, HunkId, SessionId, ToolCallId, TurnId,
-    VersionToken, WorkspaceId,
-};
+use windagent_types::{ChangeSetId, HunkId, SessionId, ToolCallId, TurnId, WorkspaceId};
+use windagent_workspace_api::{ChangeSource, FileChangeStatus, VersionToken};
 
 use crate::util::first16;
 use crate::util::sha256_hex;

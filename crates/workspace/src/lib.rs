@@ -40,16 +40,17 @@ mod util;
 pub use changeset::{
     ChangeSet, ChangeSetDraft, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, CommitStage,
     CommittedChangeSet, CommittedFile, Edit, OpKind, RecoveryReport, cleanup_terminal_journals,
-    recover_all, recover_workspace, recover_workspace_journals, remove_orphan_temps,
+    recover_all, remove_orphan_temps,
 };
-pub use error::WorkspaceError;
+pub use error::{WorkspaceError, slash_path};
 pub use paths::{OutsideApproval, PathError, ResolvedPath, SECRET_DIRS, is_secret_file, resolve};
 pub use read::{
     BinaryRead, Eol, READ_CACHE_CAPACITY, ReadResult, TextEncoding, TextRead, read_text,
     read_text_range,
 };
 pub use registry::{
-    Workspace, WorkspaceGuard, WorkspaceLockState, WorkspaceRegistry, workspace_id_for,
+    Workspace, WorkspaceGuard, WorkspaceLockState, WorkspaceRegistry, recover_workspace,
+    recover_workspace_journals, workspace_id_for,
 };
 pub use repomap::{REPO_MAP_HEADER, RepoMap, RepoMapOptions, build_repo_map};
 pub use review::{

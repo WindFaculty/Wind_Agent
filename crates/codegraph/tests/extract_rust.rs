@@ -1,6 +1,6 @@
+use windagent_code_api::{GraphControlKind, GraphLanguage, GraphSymbolKind};
 use windagent_codegraph::extract::{extract, language_of};
 use windagent_codegraph::facts::{Callee, ChannelRole, FileFacts, Receiver, SymbolFacts};
-use windagent_protocol::v3::{GraphControlKind, GraphLanguage, GraphSymbolKind};
 
 fn rs(src: &str) -> FileFacts {
     extract("src/lib.rs", GraphLanguage::Rust, src)

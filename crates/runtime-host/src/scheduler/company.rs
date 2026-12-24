@@ -22,8 +22,10 @@ use windagent_protocol::v3::{
     TaskReview, TaskState, WorkspaceId,
 };
 
-use super::store::{FinalizeReviewOutcome, ScheduleRow, SchedulerStore};
 use super::{Scheduler, SchedulerError};
+use crate::work::WorkStore;
+use crate::work::company::FinalizeReviewOutcome;
+use crate::work::schedules::ScheduleRow;
 
 /// First-line schedule-prompt marker linking a schedule to an employee.
 pub const EMPLOYEE_MARKER_PREFIX: &str = "COMPANY_EMPLOYEE:";
@@ -1021,7 +1023,7 @@ pub fn pick_model(
 // Store-level company flows (executor + tests)
 // ---------------------------------------------------------------------------
 
-fn store_string<T>(result: Result<T, super::store::StoreError>) -> Result<T, String> {
+fn store_string<T>(result: Result<T, crate::work::StoreError>) -> Result<T, String> {
     result.map_err(|error| error.to_string())
 }
 
@@ -1033,7 +1035,7 @@ fn store_string<T>(result: Result<T, super::store::StoreError>) -> Result<T, Str
 /// further restricts claimable kinds; `None` (marker-only schedules)
 /// applies no kind filter.
 pub fn claimable_task_for_employee(
-    store: &SchedulerStore,
+    store: &WorkStore,
     employee: &EmployeeProfile,
     run_id: &RunId,
     claim_token: &str,
@@ -1086,7 +1088,7 @@ pub fn claimable_task_for_employee(
 /// or routing failure the CEO task is settled Failed, no tasks are
 /// created and the error is returned.
 pub fn finalize_ceo_plan(
-    store: &SchedulerStore,
+    store: &WorkStore,
     ceo_task: &CompanyTask,
     claim_token: &str,
     plan_text: &str,
@@ -1187,7 +1189,7 @@ pub fn finalize_ceo_plan(
 /// `false` when maker == the only reviewer (or none exists), in which
 /// case a Failed review row is recorded and the work task is Failed.
 pub fn prepare_review(
-    store: &SchedulerStore,
+    store: &WorkStore,
     work_task: &CompanyTask,
     maker: &EmployeeId,
     worktree_id: &str,
@@ -1279,7 +1281,7 @@ pub const REVIEW_ESCALATION_CATEGORY: PermissionCategory = PermissionCategory::E
 
 /// Concrete resolved model the work run actually used, recorded when the
 /// work attempt settled to Review. Unknown/auto yields `None`.
-pub fn author_model_for_task(store: &SchedulerStore, work_task: &CompanyTask) -> Option<ModelRef> {
+pub fn author_model_for_task(store: &WorkStore, work_task: &CompanyTask) -> Option<ModelRef> {
     store
         .task_resolved_model(&work_task.id)
         .ok()
@@ -1295,7 +1297,7 @@ fn not_applied(reason: &str) -> ReviewSubmissionOutcome {
 /// All identity, claim, maker!=checker and model checks run here; the
 /// executor finalizes the recorded verdict after the reviewer turn ends.
 pub fn submit_review(
-    store: &SchedulerStore,
+    store: &WorkStore,
     binding: &ReviewBinding,
     submitted: &SubmittedReview,
     settings: &CompanySettings,
@@ -1477,7 +1479,7 @@ fn already_finalized_outcome(work: &CompanyTask, review: Option<&TaskReview>) ->
 /// second finalize attempt performs no merge.
 #[allow(clippy::too_many_arguments)]
 pub async fn finalize_review<Fut>(
-    store: &SchedulerStore,
+    store: &WorkStore,
     review_task: &CompanyTask,
     review_token: &str,
     work_task: &CompanyTask,
@@ -1625,7 +1627,7 @@ where
 /// uses default company settings (round limit 2).
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_review<Fut>(
-    store: &SchedulerStore,
+    store: &WorkStore,
     review_task: &CompanyTask,
     review_token: &str,
     work_task: &CompanyTask,
@@ -2166,7 +2168,7 @@ impl crate::mcp::credentials::ConnectorAccountSource for HostConnectorAccountSou
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scheduler::RunRow;
+    use crate::work::runs::RunRow;
     use windagent_protocol::v3::{
         BudgetPeriod, McpServerConfig, McpTransport, ModelId, ProviderId,
     };
@@ -3015,7 +3017,7 @@ mod tests {
 
     #[test]
     fn effective_company_mcp_servers_intersects_employee_and_global_allowlists() {
-        let mut settings = crate::state::default_settings();
+        let mut settings = crate::base::settings::default_settings();
         let server = |id: &str, enabled: bool| McpServerConfig {
             id: id.to_string(),
             transport: McpTransport::Stdio {
@@ -3045,7 +3047,7 @@ mod tests {
     fn connector_upsert_validates_fields_and_owner() {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();
@@ -3095,7 +3097,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Arc::new(
             Scheduler::open(
-                &dir.path().join("schedules.sqlite"),
+                Arc::new(
+                    crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap(),
+                ),
                 Arc::new(crate::scheduler::SystemClock::new()),
             )
             .unwrap(),
@@ -3127,7 +3131,7 @@ mod tests {
     fn company_summary_counts_tasks_company_runs_and_employees() {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();

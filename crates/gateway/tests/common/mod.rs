@@ -21,7 +21,7 @@ use windagent_gateway::{
     Gateway, GatewayConfig, GatewayError, MemoryCredentials, Message, ModelEvent, ModelRequest,
     Part, Role, ToolChoice, UsageRecord, UsageSink,
 };
-use windagent_protocol::v3::{CallId, ModelId, ModelRef, ProviderId};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 pub const TEST_MODEL: &str = "test-model";
 
@@ -1022,7 +1022,7 @@ pub async fn fixture_with_config(
     let usage = Arc::new(RecordingSink::default());
     let config = configure(GatewayConfig::new(
         catalog_path.clone(),
-        windagent_protocol::Profile::Dev,
+        windagent_types::Profile::Dev,
     ));
     let gateway = Gateway::new(config, keys.clone(), usage.clone()).unwrap();
     Fixture {

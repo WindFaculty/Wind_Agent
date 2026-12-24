@@ -11,7 +11,7 @@ use windagent_gateway::{
 };
 use windagent_protocol::v3::ProviderId;
 
-use crate::state::HostState;
+use crate::models::Models;
 
 const RISK_TIMEOUT: Duration = Duration::from_millis(2_500);
 
@@ -375,7 +375,7 @@ impl DecisionEngine {
     /// parse problem silently falls back to the offline heuristic (recorded in
     /// `fallback_note`).
     #[must_use]
-    pub fn from_state(state: &HostState, spec: Option<&str>) -> Self {
+    pub fn from_state(state: &Models, spec: Option<&str>) -> Self {
         let raw = spec.unwrap_or("local").trim();
         if raw.is_empty() || raw.eq_ignore_ascii_case("local") {
             return Self::local();

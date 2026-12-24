@@ -17,9 +17,10 @@ use windagent_protocol::v3::{
 use super::company::{
     validate_connector_account, validate_connector_refs, validate_employee, validated_department,
 };
-use super::store::{CatalogInstallRows, ScheduleRow};
 use super::{Scheduler, SchedulerError};
 use crate::hooks::sha256_hex;
+use crate::work::catalog::CatalogInstallRows;
+use crate::work::schedules::ScheduleRow;
 
 const TEAM_FILE: &str = "TEAM.json";
 const DEPARTMENTS_FILE: &str = "departments.json";
@@ -778,7 +779,7 @@ mod tests {
     fn scheduler() -> (Arc<Scheduler>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(SystemClock::new()),
         )
         .unwrap();

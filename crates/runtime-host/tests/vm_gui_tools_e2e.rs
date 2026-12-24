@@ -19,10 +19,11 @@ use windagent_agent::tools::gui::{
     driver_call_command, driver_session_label, foreground_retry_args, sanitize_driver_output,
     with_driver_session,
 };
+use windagent_vm::build_template;
 use windagent_vm::gui_session::{
     GUI_ERROR_PREFIX, GUI_READY_LINE, GUI_SERVICE_NAME, gui_service_command, install_gui_script,
 };
-use windagent_vm::gui_template::{build_template, template_ready};
+use windagent_vm::gui_template::template_ready;
 use windagent_vm::{ShareSpec, VmManager, VmRoot, VmSpec};
 
 struct CleanupGuard {

@@ -1010,7 +1010,7 @@ pub const fn capability_for(method: ClientMethod) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::v3::*;
 
     #[test]
     fn every_client_method_has_a_unique_name_and_a_known_capability() {

@@ -16,10 +16,10 @@ use windagent_policy::{
 };
 use windagent_protocol::Profile;
 use windagent_protocol::v3::{MemoryScope, ModelId, ModelRef, ProviderId, SafetyBackend};
+use windagent_runtime_host::base::settings::load_settings;
 use windagent_runtime_host::budget::HostBudgetLedger;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::safety::describe;
-use windagent_runtime_host::state::load_settings;
 use windagent_store::ProfileRoot;
 
 const THRESHOLDS: [f64; 6] = [0.05, 0.1, 0.15, 0.2, 0.3, 0.5];

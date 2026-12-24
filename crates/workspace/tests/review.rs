@@ -1,8 +1,9 @@
 mod common;
 
 use common::{Fixture, fixture};
-use windagent_protocol::v3::{ChangeSetId, HunkId, ReviewAction, ReviewScope, TurnId};
+use windagent_types::{ChangeSetId, HunkId, TurnId};
 use windagent_workspace::{ChangeSetDraft, Edit, ReviewRequest, ReviewState, WorkspaceError};
+use windagent_workspace_api::{ReviewAction, ReviewScope};
 
 async fn commit_text(fixture: &Fixture, path: &str, text: &str) -> ChangeSetId {
     let base = fixture.read_text(path).version;
@@ -220,7 +221,7 @@ async fn a_revert_of_a_revert_restores_the_change() {
         .workspace
         .changesets()
         .into_iter()
-        .find(|stored| stored.changeset.source == windagent_protocol::v3::ChangeSource::Revert)
+        .find(|stored| stored.changeset.source == windagent_workspace_api::ChangeSource::Revert)
         .expect("revert changeset");
     let result = fixture
         .workspace

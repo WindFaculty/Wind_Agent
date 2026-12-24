@@ -26,9 +26,10 @@ use windagent_protocol::v3::{
     WorktreeListParams, WorktreeListResult, WorktreeState,
 };
 
-use crate::scheduler::store::{SchedulerStore, WorktreeRow};
+use crate::git::repo::run_git;
 use crate::state::HostState;
-use crate::subagents::run_git;
+use crate::work::WorkStore;
+use crate::work::worktrees::WorktreeRow;
 
 /// Preview tokens expire after ten minutes and are single-use.
 pub const PREVIEW_TTL_MS: u64 = 10 * 60 * 1000;
@@ -245,7 +246,7 @@ async fn inspect_git(
 
 /// Latest orchestration dispatch whose worker used `worktree_id`.
 fn orch_source(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worktree_id: &str,
 ) -> Option<(OrchRunId, OrchDispatchId, OrchTaskId)> {
     store
@@ -276,7 +277,7 @@ fn orch_source(
         })
 }
 
-fn orch_in_use(store: &SchedulerStore, worktree_id: &str) -> bool {
+fn orch_in_use(store: &WorkStore, worktree_id: &str) -> bool {
     store
         .with_conn(|conn| {
             let count: i64 = conn.query_row(
@@ -319,9 +320,7 @@ fn run_in_use(state: &HostState, row: &WorktreeRow) -> bool {
 }
 
 fn is_in_use(state: &HostState, row: &WorktreeRow) -> bool {
-    active_state(row)
-        || run_in_use(state, row)
-        || orch_in_use(state.scheduler.store(), &row.worktree_id)
+    active_state(row) || run_in_use(state, row) || orch_in_use(&state.work, &row.worktree_id)
 }
 
 /// Main checkout root for the registry row's workspace, when known.
@@ -352,7 +351,7 @@ async fn inspect_row(state: &HostState, row: &WorktreeRow, now_ms: u64) -> Workt
     };
     let in_use = is_in_use(state, row);
     let (orch_run_id, orch_dispatch_id, orch_task_id) =
-        match orch_source(state.scheduler.store(), &row.worktree_id) {
+        match orch_source(&state.work, &row.worktree_id) {
             Some((run_id, dispatch_id, task_id)) => {
                 (Some(run_id), Some(dispatch_id), Some(task_id))
             }

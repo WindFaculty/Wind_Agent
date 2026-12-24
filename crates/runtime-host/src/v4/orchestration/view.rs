@@ -46,8 +46,7 @@ pub(super) async fn ensure_facts(
 ) -> Result<(), LifecycleError> {
     let dispatches = bridge
         .state
-        .scheduler
-        .store()
+        .work
         .list_orch_dispatches(run_id)
         .map_err(LifecycleError::from)?;
     for dispatch in dispatches {
@@ -75,7 +74,7 @@ pub(super) async fn snapshot_run(
     state: &mut State,
     run_id: &OrchRunId,
 ) -> Result<Option<Snapshot>, LifecycleError> {
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     if store
         .get_orch_run(run_id)
         .map_err(LifecycleError::from)?
@@ -310,7 +309,7 @@ pub(super) fn message(message: v3::OrchMessage) -> OrchestrationMessage {
     }
 }
 
-pub(super) fn log_entry(entry: crate::orchestration::worker_log::OrchLogEntry) -> WorkerLogEntry {
+pub(super) fn log_entry(entry: crate::work::orchestration::OrchLogEntry) -> WorkerLogEntry {
     WorkerLogEntry {
         at_ms: convert::num(entry.at_ms),
         text: entry.text,

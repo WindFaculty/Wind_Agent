@@ -31,7 +31,7 @@ use windagent_protocol::v3::{
     BreakerSettings, CheckpointSettings, GatewayPolicySettings, HostSettings, McpServerConfig,
     McpTransport, RoutingSettings, SafeU64, WorktreeState,
 };
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
 
 fn set_credential(host: &mut HostProcess) {
     let res = host.request(
@@ -71,7 +71,7 @@ fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     mutate(&mut settings);
     let config = profile.root().join("config");
     fs::create_dir_all(&config).expect("config dir");
@@ -99,8 +99,8 @@ fn upsert_and_run(host: &mut HostProcess, workspace_id: &str, schedule: Value) -
         .to_string()
 }
 
-fn registry(profile: &ProfileFixture) -> SchedulerStore {
-    SchedulerStore::open(
+fn registry(profile: &ProfileFixture) -> WorkStore {
+    WorkStore::open(
         &windagent_store::ProfileRoot::new(profile.root().to_path_buf()).schedules_path(),
     )
     .unwrap()
@@ -149,7 +149,7 @@ fn wait_run_state(host: &mut HostProcess, run_id: &str, want: &[&str]) -> Value 
 /// guard and fail fast when a discard failure is recorded (`leftover`).
 fn wait_worktree_discarded(
     profile: &ProfileFixture,
-    register: &SchedulerStore,
+    register: &WorkStore,
     worktree: &str,
     timeout: Duration,
 ) {
@@ -602,7 +602,7 @@ fn seventh_run_queues_and_kill_recovers_without_orphan_worktrees() {
     let worktrees = profile.root().join("worktrees");
     fs::create_dir(worktrees.join("unregistered")).unwrap();
     registry
-        .insert_worktree(&windagent_runtime_host::scheduler::WorktreeRow {
+        .insert_worktree(&windagent_runtime_host::work::worktrees::WorktreeRow {
             worktree_id: "missing".to_string(),
             run_id: None,
             workspace_id: None,

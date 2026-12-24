@@ -100,3 +100,31 @@ describe("sample data", () => {
     expect(items[0]?.body).toMatchObject({ type: "user_message", spoken: true });
   });
 });
+
+describe("provider health", () => {
+  test("a provider that needs a key and has none is not counted healthy", async () => {
+    const host = await connect({ scenario: "chat" });
+    const added = host.send("provider.upsert", {
+      provider_id: "needs-key",
+      name: "Cần khóa",
+      protocol: "openai_chat",
+      base_url: "http://127.0.0.1:1/v1",
+      auth: "bearer",
+    });
+    expect(added).toMatchObject({ credential_saved: false });
+    const listed = host.send("provider.list", {});
+    const enabled = listed.items.filter((provider) => provider.enabled);
+    const healthy = enabled.filter((provider) => {
+      const hasKey = provider.auth === "none" || provider.credential_saved;
+      return (
+        hasKey &&
+        provider.health.state !== "open" &&
+        provider.health.state !== "degraded"
+      );
+    });
+    expect(healthy.length).toBeLessThan(enabled.length);
+    const overview = host.send("overview.get", {}).overview;
+    expect(overview.providers_enabled).toBe(enabled.length);
+    expect(overview.providers_healthy).toBe(healthy.length);
+  });
+});

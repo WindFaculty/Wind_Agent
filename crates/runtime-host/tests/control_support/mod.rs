@@ -22,7 +22,10 @@ use windagent_protocol::v3::{
 use windagent_runtime_host::actors::SessionActor;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::orchestration::worker_log::list_worker_log;
-use windagent_runtime_host::state::{HostState, WorkspaceRecord, default_settings};
+use windagent_runtime_host::{
+    base::settings::{WorkspaceRecord, default_settings},
+    state::HostState,
+};
 
 pub const MOCK_A: &str = "mock-a";
 pub const MOCK_B: &str = "mock-b";
@@ -128,6 +131,7 @@ pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
     state
         .gateway
         .upsert_model(CatalogModel {
+            kind: None,
             provider_id: provider_id.clone(),
             model_id: ModelId::from(provider),
             display_name: format!("Mock {provider}"),
@@ -205,7 +209,7 @@ pub fn seed_worker(
     model: ModelRef,
     spec: &str,
 ) -> (OrchDispatchId, OrchTaskId, OrchRunId) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let run_id = OrchRunId::from("run_control");
     let task_id = OrchTaskId::from("task_control");
     let dispatch_id = OrchDispatchId::from("disp_control");
@@ -308,6 +312,6 @@ where
 }
 
 pub fn log_texts(state: &Arc<HostState>, worker: &OrchDispatchId) -> Vec<String> {
-    let page = list_worker_log(state.scheduler.store(), worker, None, Some(200)).expect("log page");
+    let page = list_worker_log(&state.work, worker, None, Some(200)).expect("log page");
     page.items.into_iter().map(|entry| entry.text).collect()
 }

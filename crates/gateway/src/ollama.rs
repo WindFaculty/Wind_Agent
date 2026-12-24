@@ -15,12 +15,14 @@ use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{GpuInfo, OllamaLoaded, OllamaStatusResult, SafeU64};
+use windagent_gateway_api::OllamaStatusResult;
+use windagent_gateway_api::{GpuInfo, OllamaLoaded};
+use windagent_redaction::redact_secrets;
+use windagent_types::SafeU64;
 
 use crate::adapters::{Flow, StreamTimeouts};
 use crate::error::GatewayError;
-use crate::providers::Provider;
+use crate::providers::{OllamaModelInfo, Provider};
 use crate::types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolKindIr, ToolSpec,
     Usage,
@@ -50,17 +52,6 @@ const GPU_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// Discovered local Ollama model metadata from `/api/tags` + `/api/show`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OllamaModelInfo {
-    pub name: String,
-    pub context_length: Option<u64>,
-    pub supports_tools: bool,
-    pub supports_vision: bool,
-    pub supports_thinking: bool,
-    pub vram_mib: Option<u64>,
-}
 
 /// Progress update emitted for each NDJSON frame of `POST /api/pull`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -606,6 +597,7 @@ pub async fn discover_models(
             supports_vision: details.supports_vision,
             supports_thinking: details.supports_thinking,
             vram_mib,
+            capabilities: details.capabilities,
         });
     }
     Ok(discovered)
@@ -617,6 +609,7 @@ struct ShowDetails {
     supports_tools: bool,
     supports_vision: bool,
     supports_thinking: bool,
+    capabilities: Vec<String>,
 }
 
 async fn fetch_show(client: &Client, base: &str, model: &str) -> Option<ShowDetails> {
@@ -644,6 +637,9 @@ fn parse_show_details(value: &Value) -> ShowDetails {
     let mut details = ShowDetails::default();
     if let Some(capabilities) = value.get("capabilities").and_then(Value::as_array) {
         for capability in capabilities.iter().filter_map(Value::as_str) {
+            if !capability.trim().is_empty() {
+                details.capabilities.push(capability.to_string());
+            }
             if capability.eq_ignore_ascii_case("tools") {
                 details.supports_tools = true;
             } else if capability.eq_ignore_ascii_case("vision") {

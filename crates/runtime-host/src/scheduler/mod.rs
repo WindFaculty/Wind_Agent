@@ -12,10 +12,9 @@
 pub mod catalog;
 pub mod company;
 pub mod company_orch;
-pub mod cron;
 pub mod eval;
 pub mod executor;
-pub mod store;
+mod parallel;
 pub mod trigger;
 
 use std::{
@@ -33,10 +32,10 @@ use windagent_protocol::v3::{
     SessionId, WorkspaceId,
 };
 
-pub use store::{
-    DecideOutcome, InsertRunOutcome, MaterializeOutcome, RunRow, ScheduleRow, SchedulerStore,
-    SettleFields, WorktreeRow,
-};
+use crate::work::WorkStore;
+use crate::work::runs::{DecideOutcome, InsertRunOutcome, RunRow, SettleFields};
+use crate::work::schedules::{MaterializeOutcome, ScheduleRow};
+use crate::work::worktrees::WorktreeRow;
 
 /// Injectable clock: wall time decides due rows, monotonic time decides
 /// leases. Tests drive a fake clock and never sleep.
@@ -121,8 +120,8 @@ pub enum SchedulerError {
     Internal(String),
 }
 
-impl From<store::StoreError> for SchedulerError {
-    fn from(error: store::StoreError) -> Self {
+impl From<crate::work::StoreError> for SchedulerError {
+    fn from(error: crate::work::StoreError) -> Self {
         Self::Internal(error.to_string())
     }
 }
@@ -171,8 +170,9 @@ pub fn validate_schedule_input(schedule: &Schedule) -> Result<(), SchedulerError
             ));
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            cron::time_zone(timezone.as_deref()).map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            crate::cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
         }
         _ => {}
     }
@@ -200,11 +200,11 @@ fn initial_next(trigger: &ScheduleTrigger, now_ms: i64) -> Result<Option<i64>, S
             Ok(now_ms.checked_add(i64::try_from(every_seconds.get() * 1_000).unwrap_or(i64::MAX)))
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            let cron =
-                cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            let tz = cron::time_zone(timezone.as_deref())
+            let cron = crate::cron::CronExpr::parse(expr)
                 .map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            match cron::next_after(&cron, &tz, now_ms) {
+            let tz = crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            match crate::cron::next_after(&cron, &tz, now_ms) {
                 Some(next) => Ok(Some(next)),
                 None => Err(SchedulerError::InvalidParams(
                     "cron expression never fires".to_string(),
@@ -236,11 +236,11 @@ fn advance_next(
             Ok(fired_ms.checked_add((skip + 1).saturating_mul(step)))
         }
         ScheduleTrigger::Cron { expr, timezone } => {
-            let cron =
-                cron::CronExpr::parse(expr).map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            let tz = cron::time_zone(timezone.as_deref())
+            let cron = crate::cron::CronExpr::parse(expr)
                 .map_err(|e| SchedulerError::InvalidParams(e.0))?;
-            Ok(cron::next_after(&cron, &tz, now_ms))
+            let tz = crate::cron::time_zone(timezone.as_deref())
+                .map_err(|e| SchedulerError::InvalidParams(e.0))?;
+            Ok(crate::cron::next_after(&cron, &tz, now_ms))
         }
     }
 }
@@ -256,12 +256,12 @@ fn is_catch_up(trigger: &ScheduleTrigger, fired_ms: i64, now_ms: i64) -> bool {
         }
         ScheduleTrigger::Cron { expr, timezone } => {
             let (Ok(cron), Ok(tz)) = (
-                cron::CronExpr::parse(expr),
-                cron::time_zone(timezone.as_deref()),
+                crate::cron::CronExpr::parse(expr),
+                crate::cron::time_zone(timezone.as_deref()),
             ) else {
                 return false;
             };
-            cron::next_after(&cron, &tz, fired_ms).is_some_and(|next| next <= now_ms)
+            crate::cron::next_after(&cron, &tz, fired_ms).is_some_and(|next| next <= now_ms)
         }
     }
 }
@@ -479,7 +479,7 @@ pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
 }
 
 pub struct Scheduler {
-    store: SchedulerStore,
+    store: Arc<WorkStore>,
     clock: Arc<dyn SchedulerClock>,
     /// run_id -> claim_token for attempts executing in this process.
     live: Mutex<HashMap<RunId, String>>,
@@ -487,7 +487,7 @@ pub struct Scheduler {
     /// live entry drops so reclaim can still judge expiry monotonically.
     deadlines: Mutex<HashMap<RunId, (String, i64)>>,
     executor: RwLock<Option<Arc<dyn RunExecutor>>>,
-    notifier: RwLock<Option<crate::rpc::Notifier>>,
+    notifier: RwLock<Option<crate::base::notify::Notifier>>,
     slots: Arc<ParallelSlots>,
 }
 
@@ -511,10 +511,9 @@ impl Scheduler {
     /// Opens the store and runs crash recovery: rows left `running` by a
     /// previous host become `interrupted`; `queued` rows stay queued.
     pub fn open(
-        path: &std::path::Path,
+        store: Arc<WorkStore>,
         clock: Arc<dyn SchedulerClock>,
     ) -> Result<Arc<Self>, SchedulerError> {
-        let store = SchedulerStore::open(path)?;
         let scheduler = Arc::new(Self {
             store,
             clock,
@@ -549,8 +548,8 @@ impl Scheduler {
         Ok(scheduler)
     }
 
-    /// Direct store access for the company service helpers (Phase 1).
-    pub fn store(&self) -> &SchedulerStore {
+    /// The work database this scheduler runs on.
+    pub fn store(&self) -> &Arc<WorkStore> {
         &self.store
     }
 
@@ -573,7 +572,7 @@ impl Scheduler {
             .and_then(|slot| slot.as_ref().map(Arc::clone))
     }
 
-    pub fn attach_notifier(&self, notifier: crate::rpc::Notifier) {
+    pub fn attach_notifier(&self, notifier: crate::base::notify::Notifier) {
         if let Ok(mut slot) = self.notifier.write() {
             *slot = Some(notifier);
         }
@@ -1504,7 +1503,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("schedules.sqlite");
         let clock = Arc::new(FakeClock::new(wall));
-        let scheduler = Scheduler::open(&path, clock.clone()).unwrap();
+        let scheduler = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&path).unwrap()),
+            clock.clone(),
+        )
+        .unwrap();
         (scheduler, clock, dir, path)
     }
 
@@ -1950,7 +1953,11 @@ mod tests {
             1
         );
         drop(scheduler);
-        let reopened = Scheduler::open(&path, clock.clone()).unwrap();
+        let reopened = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&path).unwrap()),
+            clock.clone(),
+        )
+        .unwrap();
         let runs = reopened.list_runs(None, None, None, 10).unwrap();
         assert_eq!(runs.len(), 2);
         assert!(runs.iter().any(|run| run.state == RunState::Interrupted));
@@ -2469,7 +2476,7 @@ mod tests {
 
     #[test]
     fn effective_parallel_cap_applies_orchestration_cap_only_when_enabled() {
-        let mut settings = crate::state::default_settings();
+        let mut settings = crate::base::settings::default_settings();
         settings.background = Some(windagent_protocol::v3::BackgroundSettings {
             max_parallel_runs: V3SafeU64::new(4),
             ..Default::default()

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use windagent_code_api::{GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage};
 use windagent_codegraph::extract::extract;
 use windagent_codegraph::facts::{Callee, FileFacts, Receiver};
 use windagent_codegraph::graph::{Edge, Graph};
 use windagent_codegraph::project::{ManifestFacts, read_manifest};
 use windagent_codegraph::resolve::{build, build_project};
-use windagent_protocol::v3::{GraphEdgeBasis, GraphEdgeKind, GraphEdgeStatus, GraphLanguage};
 
 fn build_sources(sources: &[(&str, GraphLanguage, &str)]) -> Graph {
     build_sources_with_manifests(sources, &[])
@@ -878,7 +878,7 @@ fn repo_rpc_edges_do_not_stop_at_name_constants() {
         total += 1;
         let target = &graph.files[edge.to.file as usize];
         if let Some(sym) = edge.to.symbol.map(|s| &target.symbols[s as usize])
-            && sym.kind == windagent_protocol::v3::GraphSymbolKind::Constant
+            && sym.kind == windagent_code_api::GraphSymbolKind::Constant
         {
             stopped.push(format!("{}#{}", target.path, sym.name));
         }

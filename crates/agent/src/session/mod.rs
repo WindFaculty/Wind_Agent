@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::wire::WireCode as _;
 use futures_util::FutureExt as _;
 use futures_util::future::{BoxFuture, Shared};
 use windagent_gateway::{
@@ -3813,7 +3814,7 @@ impl Session {
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
     ) -> Result<TurnId, SessionError> {
-        self.start_turn(content, model_ref, None).await
+        self.start_turn(content, model_ref, None, None).await
     }
 
     /// Same as [`Self::prompt`] with the parent turn recorded on
@@ -3824,7 +3825,20 @@ impl Session {
         model_ref: Option<ModelRef>,
         parent_turn_id: Option<TurnId>,
     ) -> Result<TurnId, SessionError> {
-        self.start_turn(content, model_ref, parent_turn_id).await
+        self.start_turn(content, model_ref, parent_turn_id, None)
+            .await
+    }
+
+    /// Starts a turn whose prompt was written by the host (an orchestration
+    /// wake batch): the model still receives `content`, while API v4 shows
+    /// the turn as an activity with the readable `activity_title`.
+    pub async fn prompt_activity(
+        self: &Arc<Self>,
+        content: Vec<ContentBlock>,
+        activity_title: String,
+    ) -> Result<TurnId, SessionError> {
+        self.start_turn(content, None, None, Some(activity_title))
+            .await
     }
 
     async fn start_turn(
@@ -3832,6 +3846,7 @@ impl Session {
         content: Vec<ContentBlock>,
         model_ref: Option<ModelRef>,
         parent_turn_id: Option<TurnId>,
+        activity_title: Option<String>,
     ) -> Result<TurnId, SessionError> {
         let existing = self.active_turn()?;
         if let Some(turn_id) = existing {
@@ -3896,8 +3911,16 @@ impl Session {
             });
         }
         self.start_turn_checkpoint(&turn_id, &cancel);
-        self.persist_user_message(new_item_id(), &turn_id, content)
-            .await?;
+        match activity_title {
+            Some(title) => {
+                self.persist_activity_message(new_item_id(), &turn_id, content, title)
+                    .await?;
+            }
+            None => {
+                self.persist_user_message(new_item_id(), &turn_id, content)
+                    .await?;
+            }
+        }
         self.maybe_fire_session_start_hook(&turn_id).await;
         Ok(turn_id)
     }
@@ -4365,6 +4388,7 @@ impl Session {
                 item_id,
                 content,
                 system,
+                ..
             } => {
                 let tid = effective_turn_id
                     .clone()
@@ -4530,7 +4554,18 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
     ) -> Result<u64, SessionError> {
-        self.persist_user_item(item_id, turn_id, content, false)
+        self.persist_user_item(item_id, turn_id, content, false, None)
+            .await
+    }
+
+    async fn persist_activity_message(
+        &self,
+        item_id: ItemId,
+        turn_id: &TurnId,
+        content: Vec<ContentBlock>,
+        activity_title: String,
+    ) -> Result<u64, SessionError> {
+        self.persist_user_item(item_id, turn_id, content, false, Some(activity_title))
             .await
     }
 
@@ -4546,6 +4581,7 @@ impl Session {
             turn_id,
             vec![ContentBlock::Text { text }],
             true,
+            None,
         )
         .await
     }
@@ -4556,7 +4592,9 @@ impl Session {
         turn_id: &TurnId,
         content: Vec<ContentBlock>,
         system: bool,
+        activity_title: Option<String>,
     ) -> Result<u64, SessionError> {
+        let system = system || activity_title.is_some();
         let preview = preview_of(&content);
         let item = Item::UserMessage {
             item_id: item_id.clone(),
@@ -4576,6 +4614,7 @@ impl Session {
                     text_preview: preview,
                     content: content.clone(),
                     system: system.then_some(true),
+                    activity_title: activity_title.clone(),
                 }),
                 Some(turn_id),
             )
@@ -4591,6 +4630,7 @@ impl Session {
                 item_id,
                 content,
                 system: system.then_some(true),
+                activity_title,
             },
         )
         .await;
@@ -5277,12 +5317,12 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => return Ok(summary),
             Err(error)
                 if attempt + 1 < MAX_ATTEMPTS
                     && !source.is_empty()
-                    && crate::loop_::is_context_overflow(&error) =>
+                    && crate::loop_::summary::is_context_overflow(&error) =>
             {
                 let drop_count = (source.len() / 4).max(1).min(source.len());
                 source.drain(..drop_count);
@@ -5339,7 +5379,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5372,7 +5412,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::is_context_overflow(&error)
+                if crate::loop_::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !current_messages.is_empty() =>
             {
@@ -5434,7 +5474,7 @@ where
             }
             limits.truncate(&mut request);
         }
-        match crate::loop_::collect_summary_typed(gateway, request, cancel).await {
+        match crate::loop_::summary::collect_summary_typed(gateway, request, cancel).await {
             Ok(summary) => {
                 let headings_ok = crate::context::summary_has_required_headings(&summary);
                 let progress_ok = crate::context::summary_progress_ok(
@@ -5467,7 +5507,7 @@ where
                 );
             }
             Err(error)
-                if crate::loop_::is_context_overflow(&error)
+                if crate::loop_::summary::is_context_overflow(&error)
                     && overflow_attempts < 3
                     && !source.is_empty() =>
             {
@@ -5570,11 +5610,13 @@ fn event_for_update(update: &SessionUpdate) -> Result<StoredEvent, SessionError>
             item_id,
             content,
             system,
+            activity_title,
         } => StoredEvent::UserMessage(UserMessage {
             item_id: item_id.clone(),
             text_preview: preview_of(content),
             content: content.clone(),
             system: *system,
+            activity_title: activity_title.clone(),
         }),
         SessionUpdate::AgentMessageChunk { item_id, text } => {
             StoredEvent::ItemDelta(windagent_store::eventlog::ItemDelta {
@@ -6002,6 +6044,7 @@ fn snapshot_update(record: &EventRecord) -> Option<SessionUpdate> {
                 payload.content.clone()
             },
             system: payload.system.filter(|value| *value),
+            activity_title: payload.activity_title.clone(),
         }),
         StoredEvent::ItemDelta(payload) => match payload.kind.as_deref() {
             Some(item::KIND_AGENT_REASONING) => Some(SessionUpdate::AgentReasoningChunk {
@@ -6466,7 +6509,7 @@ impl Session {
         call_id: &CallId,
         model: &ModelRef,
         protocol: windagent_protocol::v3::Protocol,
-        snapshot: &crate::loop_::ModelCallReport,
+        snapshot: &crate::loop_::types::ModelCallReport,
         turn_id: &TurnId,
     ) -> Result<(), SessionError> {
         let model_id = model.model_id.clone();
@@ -6475,7 +6518,13 @@ impl Session {
         let caller = Some(match self.kind() {
             Ok(SessionKind::Subagent) => StoredModelCallCaller {
                 kind: "worker".to_string(),
-                name: self.title().ok().filter(|title| !title.trim().is_empty()),
+                name: self
+                    .worker_context()
+                    .ok()
+                    .flatten()
+                    .map(|worker| worker.task_title)
+                    .filter(|title| !title.trim().is_empty())
+                    .or_else(|| self.title().ok().filter(|title| !title.trim().is_empty())),
             },
             _ => StoredModelCallCaller {
                 kind: "main".to_string(),

@@ -33,6 +33,8 @@ use super::executor::{
 };
 use super::{Scheduler, SchedulerError};
 use crate::actors::SessionActor;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
 
 const EVAL_TIMEOUT_CLEANUP: Duration = Duration::from_secs(6);
@@ -211,7 +213,7 @@ struct CaseOutcome {
 /// `spend_scope` flows through the normal gateway path) and the background
 /// per-run caps. No network or VM is required beyond the session's model.
 pub(crate) async fn execute_eval(state: Arc<HostState>, run_id: String) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(mut run)) = store.get_eval_run(&run_id) else {
         return;
     };
@@ -301,7 +303,7 @@ fn finish_failed(state: &Arc<HostState>, run: &mut EvalRun, message: &str) {
     run.state = RunState::Failed;
     run.notes = message.to_string();
     run.spent_usd = "0".to_string();
-    if let Err(error) = state.scheduler.store().save_eval_run(run) {
+    if let Err(error) = state.work.save_eval_run(run) {
         state.log.log(
             "eval_run_save_failed",
             json!({ "run_id": run.id, "error": error.to_string() }),
@@ -781,7 +783,7 @@ enum CaseCommandResult {
 /// rooted at the case workspace.
 #[allow(clippy::too_many_arguments)]
 async fn run_case_command(
-    state: &Arc<HostState>,
+    state: &Models,
     run_id: &str,
     case_id: &str,
     session_id: &str,
@@ -948,7 +950,7 @@ fn eval_sandbox_mode(
 }
 
 async fn audit_eval_auto_allow(
-    state: Option<&HostState>,
+    state: Option<&Base>,
     eval_run_id: &str,
     case_id: &str,
     session_id: &str,
@@ -1009,7 +1011,7 @@ impl BackgroundGuard for EvalGuard {
                     if let Some(details) = audit_details {
                         let state = self.state.upgrade();
                         let saved = audit_eval_auto_allow(
-                            state.as_deref(),
+                            state.as_deref().map(|state| -> &Base { state }),
                             &self.eval_run_id,
                             &self.case_id,
                             session.id().as_str(),
@@ -1057,7 +1059,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
 
     fn case(id: &str) -> EvalCase {
         EvalCase {
@@ -1178,7 +1180,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();
@@ -1246,11 +1248,14 @@ mod tests {
             created_ms: SafeU64::new(1),
         };
         {
-            let store = SchedulerStore::open(&store_path).unwrap();
+            let store = WorkStore::open(&store_path).unwrap();
             store.insert_eval_run(&run).unwrap();
         }
-        let scheduler =
-            Scheduler::open(&store_path, Arc::new(crate::scheduler::SystemClock::new())).unwrap();
+        let scheduler = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&store_path).unwrap()),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .unwrap();
         let loaded = scheduler.eval_get_run("eval-left").unwrap().unwrap();
         assert_eq!(loaded.state, RunState::Failed);
         assert_eq!(loaded.notes, "host stopped");

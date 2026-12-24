@@ -20,8 +20,8 @@ use windagent_protocol::v3::{
 use windagent_runtime_host::orchestration::mailbox::{
     SendMessage, SendOptions, ack_batch, receive_batch, run_mailbox, send_message,
 };
-use windagent_runtime_host::orchestration::store::{new_orch_run_id, new_orch_task_id};
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::work::orchestration::{new_orch_run_id, new_orch_task_id};
 use windagent_store::ProfileRoot;
 
 fn f09_iterations() -> usize {
@@ -732,12 +732,12 @@ fn f09_3_restart_marks_worker_unknown_wakes_coordinator_and_abandon_fences_it() 
     }
 }
 
-fn open_seed_store(profile: &ProfileFixture) -> SchedulerStore {
-    SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+fn open_seed_store(profile: &ProfileFixture) -> WorkStore {
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
         .expect("open scheduler store")
 }
 
-fn seed_run(store: &SchedulerStore, coordinator_session: &str, objective: &str) -> OrchRun {
+fn seed_run(store: &WorkStore, coordinator_session: &str, objective: &str) -> OrchRun {
     let run = OrchRun {
         id: new_orch_run_id(),
         objective: objective.to_string(),
@@ -749,7 +749,7 @@ fn seed_run(store: &SchedulerStore, coordinator_session: &str, objective: &str) 
     run
 }
 
-fn seed_task(store: &SchedulerStore, run: &OrchRun, title: &str, state: OrchTaskState) -> OrchTask {
+fn seed_task(store: &WorkStore, run: &OrchRun, title: &str, state: OrchTaskState) -> OrchTask {
     let task = OrchTask {
         id: new_orch_task_id(),
         run_id: run.id.clone(),
@@ -770,13 +770,13 @@ fn seed_task(store: &SchedulerStore, run: &OrchRun, title: &str, state: OrchTask
 }
 
 fn seed_pending_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run: &OrchRun,
     task: &OrchTask,
     created_ms: u64,
 ) -> OrchDispatch {
     let dispatch = OrchDispatch {
-        id: windagent_runtime_host::orchestration::store::new_orch_dispatch_id(),
+        id: windagent_runtime_host::work::orchestration::new_orch_dispatch_id(),
         run_id: run.id.clone(),
         task_id: task.id.clone(),
         retry_of: None,

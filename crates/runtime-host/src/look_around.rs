@@ -21,10 +21,10 @@ use windagent_protocol::v3::{
 };
 use windagent_workspace::Workspace;
 
+use crate::cron::next_due_ms;
 use crate::maintenance::{
-    clip_chars, extract_json_array, last_run_ms, maintenance_workspace, next_due_ms, now_ms_i64,
-    record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due,
-    take_due_slot,
+    clip_chars, extract_json_array, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
+    resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
 };
 use crate::state::HostState;
 
@@ -107,8 +107,7 @@ pub(crate) fn list_reports(
 ) -> Result<Vec<LookAroundReport>, ErrorCode> {
     let limit = limit.clamp(1, MAX_REPORTS) as i64;
     state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, created_ms, trigger_kind, workspace_id, model_ref, status, summary, \
@@ -128,9 +127,7 @@ pub(crate) async fn dismiss(state: &Arc<HostState>, report_id: &str) -> Result<S
         return Err(ErrorCode::InvalidParams);
     }
     let now = now_ms_i64();
-    let result: Result<Option<i64>, ErrorCode> = state
-        .scheduler
-        .store()
+    let result: Result<Option<i64>, ErrorCode> = state.work
         .with_conn(|conn| {
             let existing: Option<Option<i64>> = conn
                 .query_row(
@@ -209,9 +206,7 @@ fn store_report(state: &HostState, report: &LookAroundReport) -> Result<(), Erro
     let suggestions_json =
         serde_json::to_string(&report.suggestions).unwrap_or_else(|_| "[]".into());
     let counts_json = serde_json::to_string(&report.input_counts).unwrap_or_else(|_| "{}".into());
-    state
-        .scheduler
-        .store()
+    state.work
         .with_conn(|conn| {
             conn.execute(
                 "INSERT OR REPLACE INTO look_around_reports \
@@ -442,9 +437,8 @@ impl Snapshot {
 fn github_snapshot(state: &HostState) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
     let since_ms = now_ms_i64().saturating_sub(7 * 24 * 60 * 60 * 1000);
     let events = state
-        .scheduler
-        .store()
-        .with_conn(|conn| crate::scheduler::trigger::store::recent_events(conn, since_ms, 20))
+        .work
+        .with_conn(|conn| crate::work::triggers::recent_events(conn, since_ms, 20))
         .unwrap_or_default();
     let mut lines = Vec::new();
     let mut refs = Vec::new();
@@ -487,7 +481,7 @@ fn github_snapshot(state: &HostState) -> (Vec<String>, u64, u64, Vec<(LookAround
 }
 
 fn collect_snapshot(state: &HostState) -> Snapshot {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let mut snapshot = Snapshot {
         text: String::new(),
         counts: BTreeMap::new(),

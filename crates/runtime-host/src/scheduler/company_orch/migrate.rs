@@ -21,16 +21,17 @@ use windagent_store::ProfileRoot;
 use windagent_store::eventlog::now_ms;
 
 use super::projection::{company_task_from, task_kind_to_orch};
-use super::store::{self, CompanyRunRow, CompanyTaskMeta, MIGRATION_ID, MigrationRow};
-use crate::orchestration::store::{
+use crate::work::company::{
+    COMPANY_TASK_COLUMNS, GOAL_COLUMNS, PROJECT_COLUMNS, goal_from_row, project_from_row,
+    task_from_row,
+};
+use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta, MIGRATION_ID, MigrationRow};
+use crate::work::orchestration::{
     APPROVAL_KIND_COMPANY_REVIEW, OrchApprovalRow, company_review_action_summary,
     insert_orch_approval_row, insert_orch_run_row, insert_orch_task_row, new_orch_approval_id,
     new_orch_run_id, new_orch_task_id,
 };
-use crate::scheduler::store::{
-    COMPANY_TASK_COLUMNS, GOAL_COLUMNS, PROJECT_COLUMNS, SchedulerStore, StoreError, StoreResult,
-    goal_from_row, project_from_row, task_from_row,
-};
+use crate::work::{StoreError, StoreResult, WorkStore};
 
 /// Keep at most this many `company-orch-*.sqlite` backups in
 /// `<profile>/backups/` after a successful migration.
@@ -65,12 +66,12 @@ fn now_i64() -> i64 {
 
 /// True when the one-way migration marker exists with status `applied`.
 pub(crate) fn migration_applied_conn(conn: &Connection) -> StoreResult<bool> {
-    Ok(store::get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
+    Ok(company_runs::get_migration(conn, MIGRATION_ID)?.is_some_and(|row| row.status == "applied"))
 }
 
 /// Refuses the legacy company path after a one-way migration until the
 /// backup is restored.
-pub(crate) fn old_path_blocked(store: &SchedulerStore) -> Result<bool, String> {
+pub(crate) fn old_path_blocked(store: &WorkStore) -> Result<bool, String> {
     store
         .with_conn(migration_applied_conn)
         .map_err(|error| error.to_string())
@@ -244,8 +245,10 @@ struct LegacyApprovalRow {
 }
 
 fn approvals_migration_applied_conn(conn: &Connection) -> StoreResult<bool> {
-    Ok(store::get_migration(conn, store::APPROVALS_MIGRATION_ID)?
-        .is_some_and(|row| row.status == "applied"))
+    Ok(
+        company_runs::get_migration(conn, company_runs::APPROVALS_MIGRATION_ID)?
+            .is_some_and(|row| row.status == "applied"),
+    )
 }
 
 fn load_legacy_company_approvals(conn: &Connection) -> StoreResult<Vec<LegacyApprovalRow>> {
@@ -344,10 +347,10 @@ fn migrate_company_approvals_tx(
         ));
     }
     let counts = json!({ "approvals": rows.len() });
-    store::insert_migration(
+    company_runs::insert_migration(
         tx,
         &MigrationRow {
-            id: store::APPROVALS_MIGRATION_ID.to_string(),
+            id: company_runs::APPROVALS_MIGRATION_ID.to_string(),
             status: "applied".to_string(),
             applied_ms: now,
             backup_path: backup_path.to_string(),
@@ -401,7 +404,7 @@ fn run_approvals_migration(
     conn: &Connection,
     profile_root: &ProfileRoot,
 ) -> Result<ApprovalsMigrationOutcome, String> {
-    let main_applied = store::get_migration(conn, MIGRATION_ID)
+    let main_applied = company_runs::get_migration(conn, MIGRATION_ID)
         .map_err(|error| error.to_string())?
         .is_some_and(|row| row.status == "applied");
     if !main_applied {
@@ -448,10 +451,10 @@ fn run_approvals_migration(
         }
         Err(error) => {
             drop(tx);
-            let _ = store::insert_migration(
+            let _ = company_runs::insert_migration(
                 conn,
                 &MigrationRow {
-                    id: store::APPROVALS_MIGRATION_ID.to_string(),
+                    id: company_runs::APPROVALS_MIGRATION_ID.to_string(),
                     status: "failed".to_string(),
                     applied_ms: now,
                     backup_path: backup_text,
@@ -467,7 +470,7 @@ fn run_approvals_migration(
 /// Runs the approvals backfill when the main migration is applied and the
 /// sub-marker is missing. Idempotent.
 pub fn ensure_approvals_migrated(
-    store: &SchedulerStore,
+    store: &WorkStore,
     profile_root: &ProfileRoot,
 ) -> Result<ApprovalsMigrationOutcome, String> {
     let outcome: Result<ApprovalsMigrationOutcome, String> = store
@@ -481,7 +484,7 @@ fn run_migration(
     profile_root: &ProfileRoot,
     fallback_workspace: Option<&WorkspaceId>,
 ) -> Result<MigrationOutcome, String> {
-    if let Some(row) = store::get_migration(conn, MIGRATION_ID).map_err(|e| e.to_string())?
+    if let Some(row) = company_runs::get_migration(conn, MIGRATION_ID).map_err(|e| e.to_string())?
         && row.status == "applied"
     {
         return match run_approvals_migration(conn, profile_root)? {
@@ -533,7 +536,8 @@ fn run_migration(
         .unchecked_transaction()
         .map_err(|error| format!("migration transaction failed: {error}"))?;
     let result = (|| -> Result<serde_json::Value, String> {
-        if let Some(row) = store::get_migration(&tx, MIGRATION_ID).map_err(|e| e.to_string())?
+        if let Some(row) =
+            company_runs::get_migration(&tx, MIGRATION_ID).map_err(|e| e.to_string())?
             && row.status == "applied"
         {
             return Err("already applied".to_string());
@@ -579,7 +583,7 @@ fn run_migration(
                 updated_ms: goal.updated_ms,
             };
             insert_orch_run_row(&tx, &run).map_err(|e| e.to_string())?;
-            store::insert_company_run(
+            company_runs::insert_company_run(
                 &tx,
                 &CompanyRunRow {
                     goal_id: goal.id.as_str().to_string(),
@@ -702,7 +706,7 @@ fn run_migration(
                     .review_of
                     .as_ref()
                     .map(|id| id.as_str().to_string()),
-                company_state: store::enum_wire(&task.state).map_err(|e| e.to_string())?,
+                company_state: company_runs::enum_wire(&task.state).map_err(|e| e.to_string())?,
                 review: task.review.clone(),
                 resolved_model,
                 worktree_id: task.worktree_id.clone(),
@@ -733,7 +737,7 @@ fn run_migration(
                 updated_ms: task.updated_ms,
             };
             insert_orch_task_row(&tx, &orch_task).map_err(|e| e.to_string())?;
-            store::insert_meta(&tx, &meta).map_err(|e| e.to_string())?;
+            company_runs::insert_meta(&tx, &meta).map_err(|e| e.to_string())?;
             created_orch.push((meta, orch_task));
         }
 
@@ -774,7 +778,7 @@ fn run_migration(
             "projects": projects.len(),
             "approvals": approvals_count,
         });
-        store::insert_migration(
+        company_runs::insert_migration(
             &tx,
             &MigrationRow {
                 id: MIGRATION_ID.to_string(),
@@ -802,7 +806,7 @@ fn run_migration(
         Err(error) => {
             drop(tx);
             if error != "already applied" {
-                let _ = store::insert_migration(
+                let _ = company_runs::insert_migration(
                     conn,
                     &MigrationRow {
                         id: MIGRATION_ID.to_string(),
@@ -822,7 +826,7 @@ fn run_migration(
 /// Runs the one-way migration when `company.orchestration_core` is enabled
 /// and no applied marker exists. Idempotent.
 pub fn ensure_migrated(
-    store: &SchedulerStore,
+    store: &WorkStore,
     profile_root: &ProfileRoot,
     fallback_workspace: Option<&WorkspaceId>,
 ) -> Result<MigrationOutcome, String> {
@@ -989,7 +993,7 @@ fn validate_backup_path(profile_root: &ProfileRoot, raw: &str) -> Result<PathBuf
 /// writes `<profile>/config/company-orch-restore.json`. The actual restore
 /// runs on the next host start before the scheduler database is opened.
 pub(crate) fn schedule_rollback(
-    store: &SchedulerStore,
+    store: &WorkStore,
     profile_root: &ProfileRoot,
     backup: Option<&str>,
 ) -> Result<String, String> {
@@ -1001,7 +1005,7 @@ pub(crate) fn schedule_rollback(
     }
     store
         .with_conn(|conn| {
-            let Some(row) = store::get_migration(conn, MIGRATION_ID)? else {
+            let Some(row) = company_runs::get_migration(conn, MIGRATION_ID)? else {
                 return Ok(Err(
                     "lifecycle_conflict: chưa chạy migration company.orchestration_core"
                         .to_string(),
@@ -1165,11 +1169,11 @@ pub(crate) fn migrated_company_task(
     conn: &Connection,
     orch_task_id: &str,
 ) -> StoreResult<Option<CompanyTask>> {
-    let Some(meta) = store::get_meta(conn, orch_task_id)? else {
+    let Some(meta) = company_runs::get_meta(conn, orch_task_id)? else {
         return Ok(None);
     };
     let Some(orch) =
-        crate::orchestration::store::fetch_orch_task(conn, &OrchTaskId::new(orch_task_id))?
+        crate::work::orchestration::fetch_orch_task(conn, &OrchTaskId::new(orch_task_id))?
     else {
         return Ok(None);
     };
@@ -1280,7 +1284,7 @@ mod tests {
         fs::create_dir_all(root.backups_dir()).unwrap();
         let backup = root.backups_dir().join("company-orch-100.sqlite");
         {
-            let store = SchedulerStore::open(&backup).unwrap();
+            let store = WorkStore::open(&backup).unwrap();
             store
                 .insert_goal(&Goal {
                     id: GoalId::from("goal-backup"),
@@ -1321,7 +1325,7 @@ mod tests {
             sidecar.push(suffix);
             assert!(!PathBuf::from(sidecar).exists(), "{suffix}");
         }
-        let store = SchedulerStore::open(&target).unwrap();
+        let store = WorkStore::open(&target).unwrap();
         assert!(
             store
                 .get_goal(&GoalId::from("goal-backup"))
@@ -1338,7 +1342,7 @@ mod tests {
         fs::create_dir_all(root.backups_dir()).unwrap();
         let outside = temp.path().join("company-orch-1.sqlite");
         {
-            let _store = SchedulerStore::open(&outside).unwrap();
+            let _store = WorkStore::open(&outside).unwrap();
         }
         write_restore_marker(&root, &outside.to_string_lossy()).unwrap();
         let outcome = apply_pending_restore(&root);

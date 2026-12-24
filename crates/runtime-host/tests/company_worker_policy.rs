@@ -16,7 +16,7 @@ use windagent_protocol::v3::{
 };
 
 fn write_settings(profile: &ProfileFixture, core: bool, mutate: impl FnOnce(&mut HostSettings)) {
-    let mut settings = windagent_runtime_host::state::default_settings();
+    let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.background = Some(BackgroundSettings::default());
     settings.budgets = vec![Budget {
         id: "bg".to_string(),

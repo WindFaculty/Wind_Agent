@@ -117,7 +117,7 @@ impl NoNewsStreak {
         let Some(command) = command.filter(|_| tool == "run_command") else {
             return self.interrupt();
         };
-        let result = crate::loop_::strip_untrusted(result);
+        let result = crate::loop_::untrusted::strip_untrusted(result);
         if is_error || !result.starts_with("exit code: 0") {
             return self.interrupt();
         }

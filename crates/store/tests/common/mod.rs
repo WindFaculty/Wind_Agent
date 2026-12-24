@@ -1,14 +1,15 @@
 #![allow(dead_code)]
 
-use windagent_protocol::v3::{
-    CallId, ChangeSetId, ChangeSource, ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId,
-    TurnState, WorkspaceId,
-};
+use windagent_session_api::TurnState;
 use windagent_store::eventlog::{
     ChangeSetFileEntry, ChangeSetRecorded, ChangeSetReview, EventRecord, ItemCompleted,
     ModelCallFinished, SessionCreated, SessionKind, StoredEvent, TurnCompleted, TurnStarted,
     UserMessage,
 };
+use windagent_types::{
+    CallId, ChangeSetId, ItemId, ModelId, ModelRef, ProviderId, SessionId, TurnId, WorkspaceId,
+};
+use windagent_workspace_api::ChangeSource;
 
 pub const TS: i64 = 1_768_435_200_000;
 pub const WORKSPACE: &str = "w1";
@@ -68,6 +69,7 @@ pub fn user_message(
             text_preview: text.to_string(),
             content: Vec::new(),
             system: None,
+            activity_title: None,
         }),
         ts,
     )
@@ -172,7 +174,7 @@ pub fn model_call_finished(session: &SessionId, seq: u64, turn: &TurnId, ts: i64
             turn_id: turn.clone(),
             provider_id: ProviderId::from("openai"),
             model_id: ModelId::from("gpt-5"),
-            protocol: windagent_protocol::v3::Protocol::OpenaiResponses,
+            protocol: windagent_gateway_api::Protocol::OpenaiResponses,
             started: ts,
             first_byte_ms: Some(120),
             ended: ts + 1_000,

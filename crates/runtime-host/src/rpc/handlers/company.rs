@@ -219,7 +219,7 @@ async fn company_start(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         )
         .map_err(scheduler_error)?;
     // PH21: create default SOUL.md / MEMORY.md for every seeded employee.
-    if let Ok(employees) = state.scheduler.store().list_employees() {
+    if let Ok(employees) = state.work.list_employees() {
         for employee in &employees {
             let _ = crate::employee_docs::ensure_docs(&state.profile_root, employee);
         }
@@ -248,7 +248,7 @@ async fn company_task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResul
     let state = ctx.state();
     if state.company_core_enabled() {
         let tasks = crate::scheduler::company_orch::list_company_tasks(
-            state.scheduler.store(),
+            &state.work,
             params.goal_id.as_ref(),
             params.state,
         )
@@ -309,8 +309,7 @@ async fn company_employee_doc_get(ctx: Arc<HostContext>, params: Value) -> Handl
     let params: CompanyEmployeeDocGetParams = parse(params)?;
     let state = ctx.state();
     let employee = state
-        .scheduler
-        .store()
+        .work
         .get_employee(&params.employee_id)
         .map_err(|_| ErrorCode::Internal)?
         .ok_or(ErrorCode::NotFound)?;
@@ -331,8 +330,7 @@ async fn company_employee_doc_update(ctx: Arc<HostContext>, params: Value) -> Ha
     let params: CompanyEmployeeDocUpdateParams = parse(params)?;
     let state = ctx.state();
     let employee = state
-        .scheduler
-        .store()
+        .work
         .get_employee(&params.employee_id)
         .map_err(|_| ErrorCode::Internal)?
         .ok_or(ErrorCode::NotFound)?;
@@ -500,7 +498,7 @@ async fn company_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let state = ctx.state();
     let budgets = state.gateway.budget_status();
     if state.company_core_enabled() {
-        let store = state.scheduler.store();
+        let store = &state.work;
         let tasks = crate::scheduler::company_orch::tasks_by_state_core(store)
             .map_err(|_| ErrorCode::Internal)?;
         let tasks_by_state = tasks
@@ -549,7 +547,7 @@ async fn company_orchestration_core_rollback(
         return Err(ErrorCode::LifecycleConflict);
     }
     let backup_path = crate::scheduler::company_orch::schedule_rollback(
-        state.scheduler.store(),
+        &state.work,
         &state.profile_root,
         params.backup.as_deref(),
     )
@@ -558,7 +556,7 @@ async fn company_orchestration_core_rollback(
     if let Some(company) = settings.company.as_mut() {
         company.orchestration_core = false;
     }
-    if crate::state::save_settings(&state.profile_root, &settings).is_err() {
+    if crate::base::settings::save_settings(&state.profile_root, &settings).is_err() {
         crate::scheduler::company_orch::clear_pending_restore(&state.profile_root);
         return Err(ErrorCode::Internal);
     }

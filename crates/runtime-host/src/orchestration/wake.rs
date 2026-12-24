@@ -15,20 +15,21 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use serde_json::json;
 use tokio::sync::Notify;
 use windagent_protocol::v3::{
-    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchRun, OrchRunId, SafeU64, SessionId,
+    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchMessageKind, OrchRun, OrchRunId,
+    SafeU64, SessionId,
 };
 use windagent_store::eventlog::now_ms;
 
 use super::events::flush_orch_updates;
 use super::lifecycle::{self, LifecycleError};
 use super::mailbox::{self, DeliveryBatch, dispatch_mailbox, run_mailbox};
-use super::store::{
+use super::workers::{ExecutorPhase, WorkerPool};
+use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{
     bare, fetch_orch_dispatch_by_worker_session, find_orch_run_by_coordinator,
     list_orch_message_recipients, mailbox_has_pending, orch_dispatch_parents,
 };
-use super::workers::{ExecutorPhase, WorkerPool};
-use crate::scheduler::store::SchedulerStore;
-use crate::state::HostState;
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -104,8 +105,7 @@ impl OrchestrationWake {
             return;
         };
         let mailboxes = state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| list_orch_message_recipients(conn, &message.id));
         match mailboxes {
             Ok(list) if !list.is_empty() => {
@@ -132,7 +132,7 @@ impl OrchestrationWake {
         if !state.orchestration_runtime_enabled() {
             return;
         }
-        let store = state.scheduler.store();
+        let store = &state.work;
         let lookup = store.with_conn(|conn| {
             if let Some(run) = find_orch_run_by_coordinator(conn, session_id)? {
                 return Ok(Some(run_mailbox(&run.id)));
@@ -211,7 +211,7 @@ pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Resul
     if !state.orchestration_runtime_enabled() {
         return Ok(());
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let has_pending = store
         .with_conn(|conn| mailbox_has_pending(conn, mailbox))
         .map_err(store_msg)?;
@@ -228,24 +228,20 @@ pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Resul
 }
 
 async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let run = store
         .get_orch_run(run_id)
         .map_err(store_msg)?
         .ok_or_else(|| format!("not_found: run {run_id} not found"))?;
     // Trigger-origin Runs (PH20) never wake a coordinator LLM turn; their
     // worker mail stays readable through the read RPCs / manager.
-    if crate::scheduler::trigger::store::store_is_trigger_run(store, run.id.as_str())
-        .unwrap_or(false)
-    {
+    if crate::work::triggers::store_is_trigger_run(store, run.id.as_str()).unwrap_or(false) {
         return Ok(());
     }
     // Company Runs on the orchestration core (PH22) are host-driven too: no
     // coordinator LLM turn is woken by worker mail.
     if store
-        .with_conn(|conn| {
-            crate::scheduler::company_orch::store::get_company_run_by_run(conn, run.id.as_str())
-        })
+        .with_conn(|conn| crate::work::company_runs::get_company_run_by_run(conn, run.id.as_str()))
         .ok()
         .flatten()
         .is_some()
@@ -284,12 +280,13 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
     // starts so the desktop shows the batch as delivered.
     flush_orch_updates(state).await;
     let content = format_batch_for_coordinator(store, &run, &batch);
+    let title = batch_activity_title(store, &batch);
     let _guard = state
         .orchestration_wake
         .enter_in_flight(coordinator_id.clone());
     match actor
         .session
-        .prompt(vec![ContentBlock::Text { text: content }], None)
+        .prompt_activity(vec![ContentBlock::Text { text: content }], title)
         .await
     {
         Ok(turn_id) => {
@@ -310,11 +307,7 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
             // acknowledgement before the new turn starts producing mail.
             flush_orch_updates(state).await;
             actor.index_now().await;
-            crate::rpc::handlers::session::spawn_turn(
-                Arc::clone(state),
-                Arc::clone(&actor),
-                turn_id,
-            );
+            crate::state::spawn_turn(Arc::clone(state), Arc::clone(&actor), turn_id);
             Ok(())
         }
         Err(error) => {
@@ -339,7 +332,7 @@ async fn pump_dispatch_mailbox(
     state: &Arc<HostState>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(dispatch) = store.get_orch_dispatch(dispatch_id).map_err(store_msg)? else {
         return Ok(());
     };
@@ -388,12 +381,7 @@ async fn pump_dispatch_mailbox(
 // Batch formatting
 // ---------------------------------------------------------------------------
 
-fn message_block(
-    store: &SchedulerStore,
-    message: &OrchMessage,
-    index: usize,
-    total: usize,
-) -> String {
+fn message_block(store: &WorkStore, message: &OrchMessage, index: usize, total: usize) -> String {
     let task_id = message
         .dispatch_id
         .as_ref()
@@ -436,7 +424,7 @@ fn message_block(
     out
 }
 
-fn format_batch(store: &SchedulerStore, batch: &DeliveryBatch, header: &str) -> String {
+fn format_batch(store: &WorkStore, batch: &DeliveryBatch, header: &str) -> String {
     let total = batch.messages.len();
     let mut out = String::new();
     out.push_str(header);
@@ -455,11 +443,49 @@ fn format_batch(store: &SchedulerStore, batch: &DeliveryBatch, header: &str) -> 
     out
 }
 
+/// Readable title of a coordinator wake batch, built from the mail kind and
+/// the task title (e.g. "Khảo sát đã xong", "Phần giao diện đang hỏi").
+fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> String {
+    let titles: Vec<String> = batch
+        .messages
+        .iter()
+        .map(|message| {
+            let task_title = message.dispatch_id.as_ref().and_then(|dispatch_id| {
+                let dispatch = store.get_orch_dispatch(dispatch_id).ok().flatten()?;
+                store
+                    .get_orch_task(&dispatch.task_id)
+                    .ok()
+                    .flatten()
+                    .map(|task| task.title)
+            });
+            let action = match message.kind {
+                OrchMessageKind::WorkerDone => "đã xong",
+                OrchMessageKind::Question => "đang hỏi",
+                OrchMessageKind::Approval => "đang chờ duyệt",
+                OrchMessageKind::Escalation => "gặp lỗi",
+                OrchMessageKind::Stuck => "đang kẹt",
+                OrchMessageKind::Status => "có tin mới",
+                OrchMessageKind::Gate => "cần bạn quyết",
+                OrchMessageKind::Answer => "đã trả lời",
+            };
+            match task_title.map(|title| title.trim().to_string()) {
+                Some(title) if !title.is_empty() => format!("{title} {action}"),
+                _ => "Có thư mới cho agent chính".to_string(),
+            }
+        })
+        .collect();
+    match titles.as_slice() {
+        [single] => single.clone(),
+        [first, rest @ ..] => format!("{first} và {} thư khác", rest.len()),
+        [] => "Có thư mới cho agent chính".to_string(),
+    }
+}
+
 /// Formats one coordinator wake batch (DES-ORCH-007): header, then every
 /// message in FIFO order with worker mail wrapped as untrusted data.
 #[must_use]
 pub fn format_batch_for_coordinator(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run: &OrchRun,
     batch: &DeliveryBatch,
 ) -> String {
@@ -474,7 +500,7 @@ pub fn format_batch_for_coordinator(
 /// Formats one worker wake batch (DES-ORCH-007) for the dispatch mailbox.
 #[must_use]
 pub fn format_batch_for_worker(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch: &OrchDispatch,
     batch: &DeliveryBatch,
 ) -> String {
@@ -515,7 +541,7 @@ pub(crate) struct RestartPlan {
 /// has no live executor for a dispatch. Pure with respect to the host (no
 /// sessions/spawns): callers relaunch `plan.relaunch` and notify mailboxes.
 pub(crate) fn reconcile_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     live: &HashSet<OrchDispatchId>,
     now_ms: SafeU64,
 ) -> Result<RestartPlan, LifecycleError> {
@@ -531,7 +557,7 @@ pub(crate) fn reconcile_store(
             // survives the restart, so it is not an orphan to fence.
             if dispatch.state == windagent_protocol::v3::OrchDispatchState::Dispatched
                 && store.with_conn(|conn| {
-                    crate::orchestration::store::worker_is_paused(conn, &dispatch.id)
+                    crate::work::orchestration::worker_is_paused(conn, &dispatch.id)
                 })?
             {
                 continue;
@@ -638,7 +664,7 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
         .map(|executor| executor.dispatch_id)
         .collect();
     let now = now_safe();
-    let plan = match reconcile_store(state.scheduler.store(), &live, now) {
+    let plan = match reconcile_store(&state.work, &live, now) {
         Ok(plan) => plan,
         Err(error) => {
             state
@@ -665,7 +691,7 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
     // Pending dispatches need their coordinator session loaded (workspace +
     // log dir); reload it from the index when the host just booted.
     for run_id in &plan.relaunch_runs {
-        if let Ok(Some(run)) = state.scheduler.store().get_orch_run(run_id)
+        if let Ok(Some(run)) = state.work.get_orch_run(run_id)
             && state.session(&run.coordinator_session_id).is_none()
         {
             let _ = state.ensure_session(&run.coordinator_session_id).await;
@@ -719,16 +745,16 @@ mod tests {
         CompleteDispatchRequest, transition_dispatch, transition_worker,
     };
     use crate::orchestration::mailbox::{SendMessage, SendOptions, send_message};
-    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
+    use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, coordinator: &str) -> OrchRun {
+    fn insert_run(store: &WorkStore, coordinator: &str) -> OrchRun {
         let run = OrchRun {
             id: new_orch_run_id(),
             objective: "wake test".to_string(),
@@ -740,7 +766,7 @@ mod tests {
         run
     }
 
-    fn insert_ready_task(store: &SchedulerStore, run: &OrchRun, title: &str) -> OrchTask {
+    fn insert_ready_task(store: &WorkStore, run: &OrchRun, title: &str) -> OrchTask {
         let task = OrchTask {
             id: new_orch_task_id(),
             run_id: run.id.clone(),
@@ -772,7 +798,7 @@ mod tests {
     }
 
     fn start(
-        store: &SchedulerStore,
+        store: &WorkStore,
         task: &OrchTask,
         parent: Option<&OrchDispatchId>,
         now: u64,

@@ -65,9 +65,13 @@ use crate::guest_io::{
     import_guest_changes_with_origin, pack_workspace_for_guest,
 };
 use crate::guestd::ExecEvent;
-use crate::state::{HostState, context_window_of, protocol_of};
+use crate::models::Models;
 use crate::vm::{MAX_GUESTD_INPUT_BYTES, sha256_hex};
 use crate::vm_display::DisplayLeaseHolder;
+use crate::{
+    models::{context_window_of, protocol_of},
+    state::HostState,
+};
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";
@@ -2232,7 +2236,7 @@ fn entries_to_file_changes(entries: &[GuestChangeEntry]) -> Vec<VmFileChange> {
 }
 
 async fn resolve_concrete_model(
-    state: &HostState,
+    state: &Models,
     requested: &ModelRef,
 ) -> Result<ModelRef, ErrorCode> {
     if !requested.is_auto() {
@@ -2272,7 +2276,7 @@ fn map_gateway_protocol(protocol: Option<Protocol>) -> GuestGatewayProtocol {
 }
 
 async fn acquire_guest_lease(
-    state: &HostState,
+    state: &Models,
     agent_vm: &AgentVmService,
     vm_name: &str,
     session_id: &SessionId,
@@ -2300,7 +2304,7 @@ async fn acquire_guest_lease(
 }
 
 fn guest_settings_from_host(
-    state: &HostState,
+    state: &Models,
     settings: &HostSettings,
     model_ref: &ModelRef,
 ) -> GuestAgentSettings {
@@ -3118,7 +3122,7 @@ mod tests {
             provider_id: ProviderId::from("mock"),
             model_id: ModelId::from("catalog-model:free"),
         };
-        let mut settings = crate::state::default_settings();
+        let mut settings = crate::base::settings::default_settings();
         settings.default_model = Some(ModelRef::auto());
         settings.routing = Some(RoutingSettings {
             free_first: true,
@@ -3143,7 +3147,7 @@ mod tests {
             },
         });
         let profile_root = ProfileRoot::new(app_dir);
-        crate::state::save_settings(&profile_root, &settings).expect("save settings");
+        crate::base::settings::save_settings(&profile_root, &settings).expect("save settings");
         let paths = HostPaths::from_root(windagent_protocol::Profile::Dev, base).expect("paths");
         let state = HostState::new(paths).expect("HostState::new");
         let resolved = resolve_concrete_model(&state, &ModelRef::auto())

@@ -2,6 +2,7 @@
 //! a credential through the gateway, WebView, command line or logs.
 mod turn;
 
+use crate::providers::CODEX_PROVIDER_ID;
 use crate::{CatalogModel, GatewayError};
 use serde_json::{Value, json};
 use std::{
@@ -15,9 +16,9 @@ use tokio::{
     process::{Child, ChildStdin, ChildStdout, Command},
     time::timeout,
 };
-use windagent_protocol::v3::{CodexLimitWindow, ModelId, Protocol, ProviderId, SafeU64};
+use windagent_gateway_api::{CodexLimitWindow, Protocol};
+use windagent_types::{ModelId, ProviderId, SafeU64};
 
-pub const CODEX_PROVIDER_ID: &str = "openai-codex";
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LINE: u64 = 16 * 1024 * 1024;
 
@@ -273,6 +274,7 @@ impl Server {
                     continue;
                 };
                 models.push(CatalogModel {
+                    kind: None,
                     provider_id: ProviderId::from(CODEX_PROVIDER_ID),
                     model_id: ModelId::from(id),
                     display_name: format!("{} · Codex", m["displayName"].as_str().unwrap_or(id)),

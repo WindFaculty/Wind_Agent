@@ -5,7 +5,7 @@ use std::time::Duration;
 use common::{Adapter, fixture};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::ModelEvent;
-use windagent_protocol::v3::Protocol;
+use windagent_gateway_api::Protocol;
 
 #[tokio::test]
 async fn usage_record_carries_call_identity_latency_and_tokens_once() {

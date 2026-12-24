@@ -12,7 +12,8 @@ use windagent_protocol::v3::{
     OrchTaskId, OrchTaskState, OrchWorker, OrchWorkerState, RunId, SafeU64, SessionId,
     WorktreeState,
 };
-use windagent_runtime_host::scheduler::store::{SchedulerStore, WorktreeRow};
+use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::work::worktrees::WorktreeRow;
 use windagent_store::ProfileRoot;
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -63,7 +64,7 @@ fn add_worktree(repo: &Path, profile: &ProfileFixture, id: &str) -> PathBuf {
 
 #[allow(clippy::too_many_arguments)]
 fn insert_row(
-    store: &SchedulerStore,
+    store: &WorkStore,
     id: &str,
     path: &Path,
     state: WorktreeState,
@@ -156,7 +157,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         &["commit", "-q", "-m", "worktree ahead commit"],
     );
 
-    let store = SchedulerStore::open(&schedules_path(&profile)).unwrap();
+    let store = WorkStore::open(&schedules_path(&profile)).unwrap();
     insert_row(
         &store,
         "wt-clean",
@@ -467,7 +468,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     git(&path_clean, &["commit", "-q", "-m", "late worktree commit"]);
     // A new active dispatch makes wt-inuse in use after the preview.
     {
-        let store = SchedulerStore::open(&schedules_path(&profile)).unwrap();
+        let store = WorkStore::open(&schedules_path(&profile)).unwrap();
         let run_id = OrchRunId::from("run_late");
         store
             .insert_orch_run(&OrchRun {
@@ -569,7 +570,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     assert!(path_clean.exists() && path_clean.join("late.txt").exists());
     assert!(path_inuse.exists());
     assert!(!git(repo, &["worktree", "list"]).contains("wt-run"));
-    let store = SchedulerStore::open(&schedules_path(&profile)).unwrap();
+    let store = WorkStore::open(&schedules_path(&profile)).unwrap();
     assert_eq!(
         store.get_worktree("wt-run").unwrap().unwrap().state,
         WorktreeState::Discarded
@@ -631,7 +632,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     // A clean worktree that turns dirty after a default preview is kept.
     let path_late_dirty = add_worktree(repo, &profile, "wt-late-dirty");
     {
-        let store = SchedulerStore::open(&schedules_path(&profile)).unwrap();
+        let store = WorkStore::open(&schedules_path(&profile)).unwrap();
         insert_row(
             &store,
             "wt-late-dirty",

@@ -61,7 +61,7 @@ fn assistant_status_mode_and_errors_work() {
 }
 
 #[test]
-fn voice_calls_refuse_sessions_and_roll_back_a_failed_assistant_start() {
+fn voice_calls_refuse_unknown_sessions_and_roll_back_a_failed_assistant_start() {
     let profile = ProfileFixture::new();
     let (mut client, _) = Client::open(&profile);
     let before = client.call("voice.call.get", json!({}));
@@ -75,7 +75,7 @@ fn voice_calls_refuse_sessions_and_roll_back_a_failed_assistant_start() {
         "voice.call.start",
         json!({ "target": { "kind": "session", "session_id": "ses_1" } }),
     );
-    assert_eq!(refused["code"], "unsupported", "{refused}");
+    assert_eq!(refused["code"], "not_found", "{refused}");
     let after_refusal = client.call("voice.call.get", json!({}));
     assert!(after_refusal["active"].is_null(), "{after_refusal}");
     assert!(after_refusal["paused"].is_null(), "{after_refusal}");

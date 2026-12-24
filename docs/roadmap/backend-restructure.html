@@ -349,6 +349,7 @@
 </div>
 <ul>
   <li><strong>Ba test trên là danh sách chập chờn ban đầu:</strong> mỗi test lỗi đúng một trong bốn lượt.</li>
+  <li><strong>Sáu test chỉ lỗi khi máy tải nặng, chạy riêng thì đạt:</strong> <code>deterministic_classifier_…_under_1ms</code>, <code>rollback_refuses_active_…</code>, <code>a_query_during_the_first_scan_…</code>, <code>…_commit_echo</code> của watcher, <code>timeout_kills_process_tree_…</code> và <code>nfr_m3a_006_echo_call_overhead_under_5ms</code>.</li>
   <li><strong>Bốn test <code>session_new_*</code> chiếm 120–130 giây mỗi test,</strong> nên quyết định gần hết thời gian của cả bộ. Hai test chậm tiếp theo là <code>diagnostic_event_ring…</code> 75 giây và <code>orchestration_parallel f10_1</code> 44 giây.</li>
   <li><strong>67 test bị bỏ qua mặc định:</strong> 24 cần máy ảo, 20 cần kho mã mẫu, 14 cần khóa, mạng hoặc CLI thật, 6 đo hiệu năng, 3 là test phụ trợ.</li>
   <li>Build toàn bộ test từ đầu mất 334 giây. Lượt chạy đầu sau khi build cộng thêm khoảng 3 phút để liệt kê test của các tệp chạy mới.</li>
@@ -396,7 +397,7 @@ packages/
     <thead><tr><th scope="col">Tầng</th><th scope="col">Được phụ thuộc</th><th scope="col">Cấm</th></tr></thead>
     <tbody>
       <tr><th scope="row"><code>foundation/*</code></th><td><code>foundation/*</code></td><td>Mọi thứ còn lại</td></tr>
-      <tr><th scope="row"><code>domains/X/api</code></th><td><code>foundation/types</code>, <code>domains/*/api</code></td><td><code>rusqlite</code>, <code>reqwest</code>, <code>axum</code>, <code>tauri</code> và mọi crate <code>core</code></td></tr>
+      <tr><th scope="row"><code>domains/X/api</code></th><td><code>foundation/types</code>, <code>domains/*/api</code>, <code>services/*/api</code></td><td><code>rusqlite</code>, <code>reqwest</code>, <code>axum</code>, <code>tauri</code> và mọi crate <code>core</code></td></tr>
       <tr><th scope="row"><code>domains/X/core</code></th><td><code>X/api</code>, <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td><td><code>core</code> của miền khác, <code>edge/*</code>, <code>services/*/server</code></td></tr>
       <tr><th scope="row"><code>services/X/server</code></th><td><code>X/api</code>, <code>foundation/*</code></td><td><code>domains/*/core</code>, <code>edge/*</code></td></tr>
       <tr><th scope="row"><code>edge/*</code></th><td><code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td><td>Mọi crate <code>core</code> và <code>server</code></td></tr>
@@ -491,6 +492,7 @@ packages/
     </tbody>
   </table>
 </div>
+<p>Ở BE3, <code>HostState</code> được chia thành các lớp chồng lên nhau: <code>Base</code> (hồ sơ, cài đặt, chỉ mục, nhật ký), <code>Models</code> (gateway, khóa, danh mục model) rồi tới phần còn lại. Lớp trên dùng được lớp dưới qua <code>Deref</code>, và mỗi hàm chỉ nhận lớp thấp nhất nó cần. Đây là bước chuyển tiếp để cắt vòng từng phần mà không sửa mọi nơi gọi; tới cuối BE5, các lớp này nhường chỗ cho nhóm phụ thuộc của từng miền.</p>
 <h3 id="nut-that">Bốn nút thắt phải gỡ trước</h3>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-9">
   <table>
@@ -566,7 +568,7 @@ packages/
 <h2>Các giai đoạn</h2>
 <p>Mỗi giai đoạn merge được độc lập và phải xanh trước khi sang giai đoạn sau. BE2 chia nhóm nên phần B–D của nó, và BE2U, chạy xen với BE3 và BE4.</p>
 <section id="TASK-BE-000" class="entity" data-type="task" data-status="in-review">
-<div class="entity-head"><h3>TASK-BE-000 · BE0 · Mốc đo và rào chắn</h3><span class="chip" data-state="in-review">Đang làm</span></div>
+<div class="entity-head"><h3>TASK-BE-000 · BE0 · Mốc đo và rào chắn</h3><span class="chip" data-state="done">Xong</span></div>
 <p>Tạo lưới an toàn trước khi dời mã.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -604,8 +606,8 @@ packages/
 </ul>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-000" href="backend-restructure.html#TASK-BE-000">BE0</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
-<section id="TASK-BE-002" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-BE-002 · BE2 · API v4 trên backend hiện tại</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<section id="TASK-BE-002" class="entity" data-type="task" data-status="in-review">
+<div class="entity-head"><h3>TASK-BE-002 · BE2 · API v4 trên backend hiện tại</h3><span class="chip" data-state="in-review">Đang làm</span></div>
 <p>Cho giao diện mới nối vào backend thật trước khi tái cấu trúc.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -625,8 +627,8 @@ packages/
 </ul>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-001" href="backend-restructure.html#TASK-BE-001">BE1</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
-<section id="TASK-BE-010" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-BE-010 · BE2U · Khả năng mới cho giao diện đã chốt</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<section id="TASK-BE-010" class="entity" data-type="task" data-status="in-review">
+<div class="entity-head"><h3>TASK-BE-010 · BE2U · Khả năng mới cho giao diện đã chốt</h3><span class="chip" data-state="in-review">Đang làm</span></div>
 <p>Những gì thiết kế hiện ra nhưng backend chưa làm được. Logic viết thành crate mới đúng chỗ của kiến trúc đích, không phụ thuộc crate cũ; <code>runtime-host</code> chỉ lắp vào.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -664,8 +666,8 @@ packages/
 </ul>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-010" href="backend-restructure.html#TASK-BE-010">BE2U</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
-<section id="TASK-BE-003" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-BE-003 · BE3 · Tầng nền và gỡ nút thắt</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<section id="TASK-BE-003" class="entity" data-type="task" data-status="in-review">
+<div class="entity-head"><h3>TASK-BE-003 · BE3 · Tầng nền và gỡ nút thắt</h3><span class="chip" data-state="in-review">Đang làm</span></div>
 <p>Claude làm trực tiếp vì cần nhất quán. Chưa đổi hành vi.</p>
 <p><strong>Việc làm</strong></p>
 <ul>

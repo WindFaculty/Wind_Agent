@@ -12,9 +12,8 @@ use windagent_gateway::{
     AutoRoutingStrength, AutoRoutingTaskKind, AutoRoutingTiers, Gateway, GatewayConfig,
     MemoryCredentials, Message, ModelRequest, NoopUsageSink, Part, Role, ToolChoice,
 };
-use windagent_protocol::v3::{
-    AutoModelSettings, CallId, ModelId, ModelRef, ModelTier, ProviderId, RoutingSource,
-};
+use windagent_gateway_api::{AutoModelSettings, ModelTier, RoutingSource};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId};
 
 fn model_ref(provider: &str, model: &str) -> ModelRef {
     ModelRef {
@@ -51,7 +50,7 @@ fn setup(config: AutoRoutingConfig) -> (TempDir, Gateway) {
     keys.insert(&ProviderId::from("p"), "secret");
     keys.insert(&ProviderId::from("q"), "secret");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_auto_routing(Some(config)),
+        GatewayConfig::new(path, windagent_types::Profile::Dev).with_auto_routing(Some(config)),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -67,11 +66,11 @@ fn legacy_gateway() -> (TempDir, Gateway) {
     keys.insert(&ProviderId::from("p"), "secret");
     keys.insert(&ProviderId::from("q"), "secret");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_auto_model(Some(
+        GatewayConfig::new(path, windagent_types::Profile::Dev).with_auto_model(Some(
             AutoModelSettings {
                 classifier: None,
-                deadline_ms: windagent_protocol::v3::SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                deadline_ms: windagent_types::SafeU64::new(400),
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![model_ref("p", "p-light:free")],
                     standard: vec![model_ref("p", "p-std:free")],
                     strong: vec![model_ref("p", "p-strong:free")],

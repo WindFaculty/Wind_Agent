@@ -9,7 +9,7 @@ use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::model::{
     AuthKind, CredentialDelete, CredentialDeleteParams, CredentialPrompt, CredentialPromptError,
     CredentialPromptParams, CredentialPromptResult, CredentialStatus, CredentialStatusGet,
-    CredentialStatusResult, GpuInfo, HealthState, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
+    CredentialStatusResult, GpuInfo, LocalModelLoaded, LocalModelStatus, ModelAutoGet,
     ModelAutoSet, ModelEnabledSet, ModelEnabledSetParams, ModelEnabledSetResult, ModelEvent,
     ModelList, ModelListParams, ModelListResult, ModelLocalPull, ModelLocalPullParams,
     ModelLocalStatus, ModelRefresh, ModelRefreshParams, ModelRefreshResult, ModelTopic, Provider,
@@ -22,15 +22,14 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
-use crate::state::HostState;
+use crate::base::notify::HostEvent;
 
 /// The last model/provider snapshot, to tell what changed on catalog updates.
 #[derive(Default)]
 pub struct Models(Mutex<Option<view::Snapshot>>);
 
 impl Models {
-    pub fn new(state: &HostState) -> Self {
+    pub fn new(state: &crate::models::Models) -> Self {
         Self(Mutex::new(Some(view::snapshot(state))))
     }
 
@@ -39,21 +38,16 @@ impl Models {
     }
 }
 
-/// Enabled providers and the enabled ones not known to be failing, for the
-/// overview: a provider that was never probed yet still counts as healthy.
-pub(super) fn overview_counts(state: &HostState) -> (u32, u32) {
+/// Enabled providers and the healthy enabled ones, for the overview. A
+/// provider that was never probed still counts when it has its credentials;
+/// one that needs a key and has none never does.
+pub(super) fn overview_counts(state: &crate::models::Models) -> (u32, u32) {
     let models = view::models_from_gateway(state);
     let providers = view::provider_views(state, &models);
     let enabled = providers.iter().filter(|provider| provider.enabled).count();
     let healthy = providers
         .iter()
-        .filter(|provider| {
-            provider.enabled
-                && matches!(
-                    provider.health.state,
-                    HealthState::Healthy | HealthState::Unknown
-                )
-        })
+        .filter(|provider| provider.enabled && view::provider_is_healthy(provider))
         .count();
     (
         u32::try_from(enabled).unwrap_or(u32::MAX),
@@ -167,26 +161,23 @@ fn sync_locked(bridge: &Bridge, guard: &mut Option<view::Snapshot>) {
     }
 }
 
-/// `model.list` filters by provider when set.
-fn model_list_running(params: &ModelListParams) -> Option<String> {
-    params.provider_id.as_ref().map(|id| id.0.clone())
-}
-
+/// `model.list` answers from the cached catalogue at once (never waits on
+/// Ollama or a Codex sign-in check); the probe runs in the background and the
+/// new models arrive as `model.updated`. Filters by provider when set.
 async fn model_list(bridge: &Bridge, params: ModelListParams) -> Result<ModelListResult> {
+    bridge.state.models().kick_catalog_probe();
+    sync(bridge).await;
     let watermark = bridge.hub.watermark::<ModelTopic>(None);
-    let listed: v3::ModelsListResult = bridge.v3("models/list", &v3::ModelsListParams {}).await?;
-    let provider = model_list_running(&params);
-    let entries = listed
-        .models
+    let provider = params.provider_id.as_ref().map(|id| id.0.as_str());
+    let entries = bridge
+        .state
+        .gateway
+        .list_now()
         .into_iter()
-        .filter(|entry| {
-            provider
-                .as_deref()
-                .is_none_or(|id| entry.provider_id.as_str() == id)
-        })
+        .filter(|entry| provider.is_none_or(|id| entry.provider_id.as_str() == id))
         .collect();
     Ok(ModelListResult {
-        items: view::model_views(&bridge.state, entries),
+        items: view::gateway_model_views(&bridge.state, entries),
         watermark,
     })
 }
@@ -256,33 +247,45 @@ async fn enabled_set(
             )));
         }
     }
-    let changes = params.models.clone();
-    bridge
-        .state
-        .update_model_settings(|settings| {
-            for change in &changes {
-                let reference = v3::ModelRef {
-                    provider_id: v3::ProviderId::from(provider_id.as_str()),
-                    model_id: v3::ModelId::from(change.model_id.0.as_str()),
-                };
-                let paid = entries
+    let changes: Vec<(v3::ModelRef, bool)> = params
+        .models
+        .iter()
+        .map(|change| {
+            let reference = v3::ModelRef {
+                provider_id: v3::ProviderId::from(provider_id.as_str()),
+                model_id: v3::ModelId::from(change.model_id.0.as_str()),
+            };
+            let needs_opt_in = !bridge
+                .state
+                .gateway
+                .is_chat_model(&reference.provider_id, &reference.model_id)
+                || entries
                     .iter()
                     .find(|entry| {
                         entry.provider_id.as_str() == provider_id
                             && entry.model_id.as_str() == change.model_id.0
                     })
                     .is_some_and(|entry| !(entry.free || entry.local));
-                if change.enabled {
-                    settings.disabled_models.retain(|model| model != &reference);
-                    if paid && !settings.enabled_paid_models.contains(&reference) {
-                        settings.enabled_paid_models.push(reference);
+            (reference, needs_opt_in)
+        })
+        .collect();
+    bridge
+        .state
+        .update_model_settings(|settings| {
+            for (reference, needs_opt_in) in &changes {
+                if params.models.iter().any(|change| {
+                    reference.model_id.as_str() == change.model_id.0 && change.enabled
+                }) {
+                    settings.disabled_models.retain(|model| model != reference);
+                    if *needs_opt_in && !settings.enabled_paid_models.contains(reference) {
+                        settings.enabled_paid_models.push(reference.clone());
                     }
                 } else {
                     settings
                         .enabled_paid_models
-                        .retain(|model| model != &reference);
-                    if !settings.disabled_models.contains(&reference) {
-                        settings.disabled_models.push(reference);
+                        .retain(|model| model != reference);
+                    if !settings.disabled_models.contains(reference) {
+                        settings.disabled_models.push(reference.clone());
                     }
                 }
             }

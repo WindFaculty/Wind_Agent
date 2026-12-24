@@ -9,6 +9,7 @@ use windagent_rpc::Router;
 
 use super::super::Bridge;
 use super::convert;
+use crate::base::Base;
 
 pub(crate) fn name(bridge: &Bridge) -> String {
     let settings = bridge.state.settings_snapshot();
@@ -19,7 +20,7 @@ pub(crate) fn name(bridge: &Bridge) -> String {
     crate::agent_vm::AgentVmService::resolve_name(configured)
 }
 
-pub(crate) fn is_machine_name(state: &crate::state::HostState, vm_id: &str) -> bool {
+pub(crate) fn is_machine_name(state: &Base, vm_id: &str) -> bool {
     let settings = state.settings_snapshot();
     let configured = settings
         .agent_vm

@@ -12,7 +12,7 @@ use common::v4::Client;
 use common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
 use windagent_protocol::v3::{OrchestrationSettings, SafeU64, SessionExecution};
-use windagent_runtime_host::state::default_settings;
+use windagent_runtime_host::base::settings::default_settings;
 
 const COORD: &str = "mock-coord";
 const WORKER: &str = "mock-worker";

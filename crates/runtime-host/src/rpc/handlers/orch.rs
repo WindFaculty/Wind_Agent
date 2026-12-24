@@ -33,8 +33,8 @@ use crate::orchestration::lifecycle::{
     self, AbandonDispatchRequest, LifecycleError, RetryDispatchRequest, with_receipt,
 };
 use crate::orchestration::mailbox::run_mailbox;
-use crate::orchestration::store::touch_orch_run_row;
 use crate::rpc::{DetailedFuture, Router};
+use crate::work::orchestration::touch_orch_run_row;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_RUN_LIST, "orch", |ctx, params| {
@@ -179,7 +179,7 @@ async fn worker_abandon_inner(ctx: Arc<HostContext>, params: Value) -> Result<Va
         request_id: params.request_id.clone(),
         dispatch_id: params.dispatch_id.clone(),
     };
-    let outcome = lifecycle::abandon_dispatch(state.scheduler.store(), &request, threshold, now)
+    let outcome = lifecycle::abandon_dispatch(&state.work, &request, threshold, now)
         .map_err(lifecycle_error)?;
     crate::orchestration::limits::cleanup_worker_target(
         state.as_ref(),
@@ -222,7 +222,7 @@ async fn worker_retry_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
             "orchestration đang tắt (orchestration.enabled=false)".to_string(),
         ));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
     let request = RetryDispatchRequest {
         method: "orch/worker.retry".to_string(),
@@ -293,7 +293,7 @@ async fn gate_resolve_inner(ctx: Arc<HostContext>, params: Value) -> Result<Valu
             "orchestration đang tắt (orchestration.enabled=false)".to_string(),
         ));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0));
     let gate = store
         .get_orch_gate(&params.gate_id)
@@ -345,8 +345,7 @@ async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let state = ctx.state();
     flush_orch_updates(state).await;
     let runs = state
-        .scheduler
-        .store()
+        .work
         .list_orch_runs()
         .map_err(|_| ErrorCode::Internal)?;
     to_value(OrchRunListResult { runs })
@@ -356,7 +355,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchRunGetParams = parse(params)?;
     let state = ctx.state();
     flush_orch_updates(state).await;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let run = store
         .get_orch_run(&params.run_id)
         .map_err(|_| ErrorCode::Internal)?
@@ -382,7 +381,7 @@ async fn task_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchTaskListParams = parse(params)?;
     let state = ctx.state();
     flush_orch_updates(state).await;
-    let store = state.scheduler.store();
+    let store = &state.work;
     if store
         .get_orch_run(&params.run_id)
         .map_err(|_| ErrorCode::Internal)?
@@ -400,7 +399,7 @@ async fn message_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OrchMessageListParams = parse(params)?;
     let state = ctx.state();
     flush_orch_updates(state).await;
-    let store = state.scheduler.store();
+    let store = &state.work;
     if store
         .get_orch_run(&params.run_id)
         .map_err(|_| ErrorCode::Internal)?
@@ -478,14 +477,12 @@ fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchAttentionListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
         let state = ctx.state();
-        let items = crate::scheduler::trigger::attention::list(
-            state,
-            crate::scheduler::trigger::attention::MAX_ATTENTION_ITEMS,
-        )
-        .map_err(|code| {
-            let message = format!("attention list failed: {}", code.as_str());
-            detailed_error(code, message)
-        })?;
+        let items =
+            crate::work::attention::list(&state.work, crate::work::attention::MAX_ATTENTION_ITEMS)
+                .map_err(|code| {
+                    let message = format!("attention list failed: {}", code.as_str());
+                    detailed_error(code, message)
+                })?;
         to_value(OrchAttentionListResult { items })
             .map_err(|_| detailed_error(ErrorCode::Internal, "encode attention list"))
     })
@@ -497,8 +494,8 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchAttentionDismissParams = parse(params)
             .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
         let state = ctx.state();
-        let dismissed_ms = crate::scheduler::trigger::attention::dismiss(state, &params.item_id)
-            .map_err(|code| {
+        let dismissed_ms =
+            crate::work::attention::dismiss(&state.work, &params.item_id).map_err(|code| {
                 let message = format!("attention dismiss failed: {}", code.as_str());
                 detailed_error(code, message)
             })?;

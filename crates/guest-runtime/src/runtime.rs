@@ -44,7 +44,7 @@ use windagent_store::{ProfileRoot, SessionKind};
 use windagent_workspace::registry::WorkspaceRegistry;
 
 use crate::journal::EventJournal;
-use crate::rpc::{
+use crate::transport::{
     ERR_ALREADY_INITIALIZED, ERR_BUSY, ERR_NOT_FOUND, ERR_NOT_INITIALIZED, RpcError, RpcWriter,
 };
 
@@ -401,6 +401,7 @@ impl GuestRuntime {
         let guest_ref = guest_model_ref_for(&params.model_ref);
         gateway
             .upsert_model(CatalogModel {
+                kind: None,
                 provider_id: guest_ref.provider_id.clone(),
                 model_id: guest_ref.model_id.clone(),
                 display_name: guest_ref.model_id.as_str().to_string(),
@@ -721,6 +722,7 @@ fn build_guest_gateway(
     let credentials = Arc::new(MemoryCredentials::new());
     credentials.insert(&provider.id, &config.token);
     let model = CatalogModel {
+        kind: None,
         provider_id: provider.id.clone(),
         model_id: model_id.clone(),
         display_name: model_id.as_str().to_string(),

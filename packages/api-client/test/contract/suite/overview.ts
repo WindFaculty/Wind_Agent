@@ -177,4 +177,34 @@ const orchestrationScenario: Scenario = {
   },
 };
 
-export const overviewScenarios: Scenario[] = [statusScenario, orchestrationScenario];
+const healthyScenario: Scenario = {
+  name: "tổng quan: provider thiếu khóa không tính là khỏe",
+  needs: ["overview.get", "provider.list", "provider.upsert"],
+  host: "chat",
+  async run({ api }) {
+    const added = await api.provider.upsert({
+      provider_id: "needs-key",
+      name: "Cần khóa",
+      protocol: "openai_chat",
+      base_url: "http://127.0.0.1:1/v1",
+      auth: "bearer",
+    });
+    expect(added.credential_saved).toBe(false);
+    const listed = await api.provider.list({});
+    const enabled = listed.items.filter((provider) => provider.enabled);
+    const healthy = enabled.filter((provider) => {
+      const hasKey = provider.auth === "none" || provider.credential_saved;
+      return (
+        hasKey &&
+        provider.health.state !== "open" &&
+        provider.health.state !== "degraded"
+      );
+    });
+    expect(healthy.length).toBeLessThan(enabled.length);
+    const overview = await api.overview.get({});
+    expect(overview.overview.providers_enabled).toBe(enabled.length);
+    expect(overview.overview.providers_healthy).toBe(healthy.length);
+  },
+};
+
+export const overviewScenarios: Scenario[] = [statusScenario, orchestrationScenario, healthyScenario];

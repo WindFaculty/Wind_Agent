@@ -1,8 +1,9 @@
-pub mod redaction;
 pub mod transport;
 pub mod v3;
 
-use schemars::JsonSchema;
+pub use windagent_redaction as redaction;
+pub use windagent_types::Profile;
+
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u16 = 1;
@@ -20,29 +21,6 @@ pub const V2_CAPABILITIES: &[&str] = &[
     "tools.policy.v1",
 ];
 pub const NOTIFICATION_METHOD_RUNTIME_EVENT: &str = "runtime_event";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Profile {
-    Dev,
-    Production,
-}
-
-impl Profile {
-    pub fn app_identifier(self) -> &'static str {
-        match self {
-            Self::Dev => "io.windagent.v2.dev",
-            Self::Production => "io.windagent.v2",
-        }
-    }
-
-    pub fn credential_namespace(self) -> &'static str {
-        match self {
-            Self::Dev => "WindAgentV2.Dev",
-            Self::Production => "WindAgentV2.Prod",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

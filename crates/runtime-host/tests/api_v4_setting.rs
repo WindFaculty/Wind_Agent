@@ -141,8 +141,9 @@ fn setting_get_returns_every_section_and_a_watermark() {
 fn setting_update_patches_sections_keeps_unknown_keys_and_checks_revision() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), 1)]);
-    let mut initial = serde_json::to_value(windagent_runtime_host::state::default_settings())
-        .expect("default settings");
+    let mut initial =
+        serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
+            .expect("default settings");
     initial["future_key"] = json!({ "keep": true });
     let settings_path = profile.root().join("config").join("settings.json");
     std::fs::write(

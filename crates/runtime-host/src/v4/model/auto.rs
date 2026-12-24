@@ -13,7 +13,7 @@ use windagent_gateway::{
 use windagent_protocol::v3;
 
 use super::{Bridge, Result, conflict, error, sync_locked};
-use crate::state::HostState;
+use crate::base::Base;
 use crate::v4::convert;
 
 /// The auto-model view: the saved routing config, or the legacy settings when
@@ -62,7 +62,7 @@ pub(super) async fn auto_set(bridge: &Bridge, params: ModelAutoSetParams) -> Res
     Ok(model)
 }
 
-pub(super) fn auto_model(state: &HostState) -> AutoModel {
+pub(super) fn auto_model(state: &Base) -> AutoModel {
     if let Some(config) = crate::auto_routing::load_auto_routing(
         &crate::auto_routing::auto_routing_path(&state.profile_root),
     ) {

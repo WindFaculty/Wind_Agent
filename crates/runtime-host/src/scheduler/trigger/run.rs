@@ -10,7 +10,6 @@ use windagent_protocol::v3::{
 };
 use windagent_store::eventlog::now_ms;
 
-use super::store::{self, TriggerEventRow};
 use super::template::{self, RawEvent};
 use crate::actors::SessionActor;
 use crate::git::ai::{apply_git_guard, resolve_git_ai_model};
@@ -18,11 +17,12 @@ use crate::git::git_timeout_s;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::lifecycle::{self, NewOrchTask};
-use crate::orchestration::store::{insert_orch_run_row, new_orch_run_id, to_i64 as to_i64_safe};
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
-use crate::scheduler::store::SchedulerStore;
 use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{insert_orch_run_row, new_orch_run_id, to_i64 as to_i64_safe};
+use crate::work::triggers::{self, TriggerEventRow};
 
 pub(crate) const MANUAL_CI_FIX_TRIGGER_ID: &str = "manual:git_ci_fix";
 
@@ -52,7 +52,7 @@ pub(crate) fn claim_event(
     trigger: &windagent_protocol::v3::OrchTrigger,
     raw: &RawEvent,
 ) -> Result<ClaimOutcome, String> {
-    let store_ref = state.scheduler.store();
+    let store_ref = &state.work;
     let now = now_i64();
     let actor = raw.actor.trim().to_ascii_lowercase();
     let kind = match trigger.kind {
@@ -71,11 +71,11 @@ pub(crate) fn claim_event(
     let outcome = store_ref
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
-            if store::find_event(&tx, &trigger.id, &event_id)?.is_some() {
+            if triggers::find_event(&tx, &trigger.id, &event_id)?.is_some() {
                 return Ok(ClaimOutcome::Duplicate);
             }
             if let Some(dedup_key) = &dedup_key
-                && store::find_event_by_dedup(&tx, dedup_key)?.is_some()
+                && triggers::find_event_by_dedup(&tx, dedup_key)?.is_some()
             {
                 return Ok(ClaimOutcome::Duplicate);
             }
@@ -95,17 +95,17 @@ pub(crate) fn claim_event(
                     detail: Some(detail.clone()),
                     created_ms: now,
                 };
-                store::insert_event(&tx, &row)?;
+                triggers::insert_event(&tx, &row)?;
                 tx.commit()?;
                 return Ok(ClaimOutcome::Denied);
             }
             let created_last_hour =
-                store::count_created_since(&tx, &trigger.id, now.saturating_sub(3_600_000))?;
+                triggers::count_created_since(&tx, &trigger.id, now.saturating_sub(3_600_000))?;
             let max_runs = trigger.template.max_runs_per_hour.get();
             let cooldown_ms =
                 i64::try_from(trigger.template.cooldown_secs.get().saturating_mul(1000))
                     .unwrap_or(i64::MAX);
-            let last_created = store::last_created_ms(&tx, &trigger.id)?;
+            let last_created = triggers::last_created_ms(&tx, &trigger.id)?;
             let rate_limited = (max_runs > 0
                 && u64::try_from(created_last_hour.max(0)).unwrap_or(0) >= max_runs)
                 || (cooldown_ms > 0
@@ -126,7 +126,7 @@ pub(crate) fn claim_event(
                     detail: Some(detail.clone()),
                     created_ms: now,
                 };
-                store::insert_event(&tx, &row)?;
+                triggers::insert_event(&tx, &row)?;
                 tx.commit()?;
                 return Ok(ClaimOutcome::RateLimited);
             }
@@ -145,7 +145,7 @@ pub(crate) fn claim_event(
                 detail: Some(detail.clone()),
                 created_ms: now,
             };
-            store::insert_event(&tx, &row)?;
+            triggers::insert_event(&tx, &row)?;
             tx.commit()?;
             Ok(ClaimOutcome::Claimed)
         })
@@ -268,8 +268,7 @@ pub(crate) async fn create_run_with_spec(
         updated_ms: now,
     };
     let result: Result<(OrchRun, OrchTask, OrchDispatch, WorkerToken), String> = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let outcome =
@@ -308,7 +307,7 @@ pub(crate) async fn create_run_with_spec(
                         now,
                     )?;
                     if let Some((trigger_id, event_id)) = event {
-                        store::mark_event_created(
+                        triggers::mark_event_created(
                             &tx,
                             trigger_id,
                             event_id,
@@ -318,7 +317,7 @@ pub(crate) async fn create_run_with_spec(
                             session_id.as_str(),
                         )?;
                         if suppress_coordinator_wake {
-                            store::mark_trigger_run(
+                            triggers::mark_trigger_run(
                                 &tx,
                                 run.id.as_str(),
                                 trigger_id,
@@ -350,11 +349,9 @@ pub(crate) async fn create_run_with_spec(
             state.unregister_session(&session_id);
             let _ = coordinator.close().await;
             if let Some((trigger_id, event_id)) = event {
-                if let Err(store_error) = state
-                    .scheduler
-                    .store()
-                    .with_conn(|conn| store::mark_event_failed(conn, trigger_id, event_id, &error))
-                {
+                if let Err(store_error) = state.work.with_conn(|conn| {
+                    triggers::mark_event_failed(conn, trigger_id, event_id, &error)
+                }) {
                     state.log.log(
                         "trigger_event_fail_update_failed",
                         serde_json::json!({ "error": store_error.to_string() }),
@@ -532,7 +529,7 @@ pub(crate) enum CiFixClaim {
 /// an earlier manual call already created a Run for the same
 /// `(workspace_id, run_id)`, returns `Existing` so the RPC is idempotent.
 pub(crate) fn claim_ci_fix(
-    store: &SchedulerStore,
+    store: &WorkStore,
     workspace_id: &WorkspaceId,
     run_id: &str,
 ) -> Result<CiFixClaim, String> {
@@ -542,7 +539,7 @@ pub(crate) fn claim_ci_fix(
     store
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
-            if let Some(existing) = store::find_event_by_dedup(&tx, &dedup_key)? {
+            if let Some(existing) = triggers::find_event_by_dedup(&tx, &dedup_key)? {
                 if existing.status == "created"
                     && let (Some(session_id), Some(run_id), Some(task_id), Some(dispatch_id)) = (
                         existing.session_id.clone(),
@@ -575,21 +572,17 @@ pub(crate) fn claim_ci_fix(
                 detail: Some(format!("manual git/ci_fix_task run {run_id}")),
                 created_ms: now,
             };
-            store::insert_event(&tx, &row)?;
+            triggers::insert_event(&tx, &row)?;
             tx.commit()?;
             Ok(CiFixClaim::Claimed { event_id })
         })
         .map_err(|error| format!("internal: {error}"))
 }
 
-pub(crate) fn fail_ci_fix(
-    store: &SchedulerStore,
-    event_id: &str,
-    error: &str,
-) -> Result<(), String> {
+pub(crate) fn fail_ci_fix(store: &WorkStore, event_id: &str, error: &str) -> Result<(), String> {
     let trigger_id = TriggerId::from(MANUAL_CI_FIX_TRIGGER_ID);
     store
-        .with_conn(|conn| store::mark_event_failed(conn, &trigger_id, event_id, error))
+        .with_conn(|conn| triggers::mark_event_failed(conn, &trigger_id, event_id, error))
         .map_err(|error| format!("internal: {error}"))
 }
 

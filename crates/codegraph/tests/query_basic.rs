@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use common::*;
+use windagent_code_api::*;
 use windagent_codegraph::facts::*;
 use windagent_codegraph::graph::{Edge, Graph, Node};
 use windagent_codegraph::query::{self, Observed, QueryError};
-use windagent_protocol::v3::*;
 
 const RUST: GraphLanguage = GraphLanguage::Rust;
 

@@ -8,7 +8,6 @@ pub mod import;
 pub mod naming;
 pub mod net;
 pub mod oauth;
-pub mod orch_server;
 pub mod tool;
 pub mod transport;
 

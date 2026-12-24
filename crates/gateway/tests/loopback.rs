@@ -20,16 +20,16 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
+use windagent_agent_api::WebSearchSettings;
 use windagent_gateway::search::{SearchClient, SearchClientConfig, UNTRUSTED_HEADER};
 use windagent_gateway::{
     Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway, LoopbackRun, MemoryBudgetLedger,
     MemoryCredentials, UsageRecord, UsageSink, UsageSource,
 };
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    AutoModelSettings, Budget, BudgetPeriod, BudgetScope, ModelId, ModelRef, ModelTiers,
-    ProviderId, SafeU64, SearchBackend, SessionId, TurnId, WebSearchSettings,
-};
+use windagent_gateway_api::{AutoModelSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers};
+use windagent_session_api::SearchBackend;
+use windagent_types::Profile;
+use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, TurnId};
 
 // ---------------------------------------------------------------------------
 // Test harness & mock upstream / search servers
@@ -2120,7 +2120,7 @@ async fn client_disconnect_cancels_upstream_stream_and_finishes_cleanly() {
             let records = usage.records();
             if records
                 .iter()
-                .any(|record| record.error == Some(windagent_protocol::v3::ErrorCode::Cancelled))
+                .any(|record| record.error == Some(windagent_gateway_api::CallFailure::Cancelled))
             {
                 break;
             }

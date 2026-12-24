@@ -17,12 +17,13 @@ use windagent_protocol::v3::{
 };
 use windagent_store::eventlog::now_ms;
 
-use crate::state::HostState;
+use crate::base::Base;
 
 pub mod ai;
 pub mod ci;
 pub mod exec;
 pub mod prompt;
+pub(crate) mod repo;
 pub mod template;
 
 /// Error carrying the protocol code and a user-facing message.
@@ -140,7 +141,7 @@ pub(crate) fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
 }
 
-pub(crate) fn git_timeout_s(state: &HostState) -> u64 {
+pub(crate) fn git_timeout_s(state: &Base) -> u64 {
     state
         .settings_snapshot()
         .command_timeout_s
@@ -324,7 +325,7 @@ pub(crate) async fn current_branch(root: &Path, timeout_s: u64) -> Option<String
 
 /// Reads the full Git status of an open workspace root.
 pub(crate) async fn status(
-    state: &HostState,
+    service: &GitService,
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
@@ -388,7 +389,7 @@ pub(crate) async fn status(
         _ => ParsedStatus::default(),
     };
     let operation = detect_operation(root, timeout_s).await;
-    let commit_failure = state.git.failure_info(root);
+    let commit_failure = service.failure_info(root);
     GitStatusResult {
         workspace_id,
         is_repo: true,
@@ -424,7 +425,7 @@ pub(crate) async fn staged_entries(
 
 /// Runs a real commit (hooks included) and caches failures for Fix with AI.
 pub(crate) async fn commit(
-    state: &HostState,
+    service: &GitService,
     root: &Path,
     message: &str,
     timeout_s: u64,
@@ -436,15 +437,15 @@ pub(crate) async fn commit(
     if message.len() > 16 * 1024 {
         return Err(GitError::invalid("Commit message tối đa 16 KiB."));
     }
-    let _guard = state.git.lock_root(root).await;
-    state.git.clear_failure(root);
+    let _guard = service.lock_root(root).await;
+    service.clear_failure(root);
     let staged_files = staged_entries(root, timeout_s).await?;
     let output = exec::run_git(root, &["commit", "-m", message], timeout_s)
         .await
         .map_err(GitError::internal)?;
     if output.ok {
         let commit_sha = rev_parse(root, &["rev-parse", "HEAD"], timeout_s).await;
-        state.git.clear_failure(root);
+        service.clear_failure(root);
         return Ok(windagent_protocol::v3::GitCommitResult {
             ok: true,
             commit_sha,
@@ -458,7 +459,7 @@ pub(crate) async fn commit(
     }
     let hook_failed = !staged_files.is_empty();
     if hook_failed {
-        state.git.store_failure(
+        service.store_failure(
             root,
             CachedCommitFailure {
                 message: message.to_string(),
@@ -496,14 +497,14 @@ pub(crate) fn push_args(mode: GitPushMode, confirm: bool) -> Result<Vec<&'static
 }
 
 pub(crate) async fn push(
-    state: &HostState,
+    service: &GitService,
     root: &Path,
     mode: GitPushMode,
     confirm: bool,
     timeout_s: u64,
 ) -> Result<GitPushResult, GitError> {
     let args = push_args(mode, confirm)?;
-    let _guard = state.git.lock_root(root).await;
+    let _guard = service.lock_root(root).await;
     let output = exec::run_git(root, &args, timeout_s)
         .await
         .map_err(GitError::internal)?;
@@ -524,13 +525,13 @@ pub(crate) async fn push(
 
 /// Finite-state Continue for a paused merge/rebase/cherry-pick/revert/am.
 pub(crate) async fn continue_operation(
-    state: &HostState,
+    service: &GitService,
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
 ) -> Result<GitContinueResult, GitError> {
-    let _guard = state.git.lock_root(root).await;
-    let before = status(state, workspace_id.clone(), root, timeout_s).await;
+    let _guard = service.lock_root(root).await;
+    let before = status(service, workspace_id.clone(), root, timeout_s).await;
     let Some(operation) = before.operation else {
         return Err(GitError::invalid(
             "Không có merge/rebase/cherry-pick/revert/am nào đang dừng.",
@@ -549,7 +550,7 @@ pub(crate) async fn continue_operation(
     let output = exec::run_git(root, args, timeout_s)
         .await
         .map_err(GitError::internal)?;
-    let after = status(state, workspace_id, root, timeout_s).await;
+    let after = status(service, workspace_id, root, timeout_s).await;
     Ok(GitContinueResult {
         ok: output.ok,
         operation: after.operation,
@@ -567,6 +568,44 @@ pub(crate) fn value_string(value: &Value, key: &str) -> Option<String> {
         Value::Number(number) => Some(number.to_string()),
         _ => None,
     }
+}
+
+/// Files Git reports as changed or new, relative to the workspace root, which
+/// may be a folder of the repository. Empty outside a repository.
+pub(crate) async fn uncommitted_files(state: &Base, root: &Path) -> Vec<String> {
+    let timeout_s = git_timeout_s(state);
+    // Only names are needed, so not the full status with its branch queries.
+    let list = |args: &'static [&'static str]| async move {
+        exec::run_git(root, args, timeout_s)
+            .await
+            .ok()
+            .filter(|output| output.ok)
+            .map(|output| output.output)
+    };
+    let (changed, new) = tokio::join!(
+        list(&["diff", "--name-only", "--relative", "-z", "HEAD"]),
+        list(&["ls-files", "--others", "--exclude-standard", "-z"]),
+    );
+    // Before the first commit there is no HEAD to compare with.
+    let changed = match changed {
+        Some(changed) => Some(changed),
+        None => list(&["diff", "--name-only", "--relative", "-z", "--cached"]).await,
+    };
+    // Warnings on stderr end up after the last name and match no file.
+    let mut files: Vec<String> = [changed, new]
+        .into_iter()
+        .flatten()
+        .flat_map(|names| {
+            names
+                .split('\0')
+                .filter(|name| !name.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    files.sort();
+    files.dedup();
+    files
 }
 
 #[cfg(test)]

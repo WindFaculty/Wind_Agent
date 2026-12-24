@@ -38,7 +38,11 @@ use super::lifecycle::receipt_payload_hash;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
-use super::store::{
+use crate::base::Base;
+use crate::safety::{describe, judge_worker_approval};
+use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
+use crate::state::HostState;
+use crate::work::orchestration::{
     APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
     cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
     fetch_orch_approval, fetch_orch_approval_by_message, fetch_orch_dispatch, fetch_orch_message,
@@ -46,10 +50,7 @@ use super::store::{
     insert_orch_approval_row, insert_orch_receipt_row, list_pending_orch_approvals,
     new_orch_approval_id, release_orch_approval_claim,
 };
-use crate::safety::{describe, judge_worker_approval};
-use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
-use crate::scheduler::store::{SchedulerStore, StoreError};
-use crate::state::HostState;
+use crate::work::{StoreError, WorkStore};
 
 /// Id API v4 gives a background approval (worker, run or review): the same
 /// question keeps its id between two lists, and a worker view reports the
@@ -417,7 +418,7 @@ impl WorkerApprovalGuard {
         pending: &windagent_protocol::v3::PendingApproval,
         action_summary: &str,
     ) -> bool {
-        let granted = state.scheduler.store().with_conn(|conn| {
+        let granted = state.work.with_conn(|conn| {
             find_dispatch_grant(conn, self.dispatch_id.as_str(), BASH_GRANT_SCOPE)
         });
         let Ok(Some(approval_id)) = granted else {
@@ -489,7 +490,7 @@ impl WorkerApprovalGuard {
             Ok(None) => return BackgroundVerdict::Allow,
             Err(reason) => return BackgroundVerdict::Deny(reason),
         };
-        let store = state.scheduler.store();
+        let store = &state.work;
         let now = now_safe();
         match store.with_conn(|conn| {
             consume_allowed_orch_approval(
@@ -724,7 +725,7 @@ impl BackgroundGuard for WorkerApprovalGuard {
                 }
                 Decision::Deny { .. } => unreachable!("handled above"),
             };
-            let store = state.scheduler.store();
+            let store = &state.work;
             let now = now_safe();
             match store.with_conn(|conn| {
                 consume_allowed_orch_approval(
@@ -872,7 +873,7 @@ async fn ensure_approval(
     let category = category_text(pending.category);
     let reason = redact_secrets(&pending.reason).0;
     let details = pending.details.clone();
-    let store = state.scheduler.store();
+    let store = &state.work;
     let created = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         let active: Option<String> = tx
@@ -1061,7 +1062,7 @@ fn build_answer_body(
 }
 
 async fn append_audit(
-    state: &Arc<HostState>,
+    state: &Base,
     row: &OrchApprovalRow,
     outcome: &ApprovalOutcome,
     approver: &str,
@@ -1110,7 +1111,7 @@ pub(crate) async fn resolve_approval(
     answer_from: &'static str,
     now: SafeU64,
 ) -> Result<OrchMessage, ApprovalError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let row = store
         .with_conn(|conn| fetch_orch_approval(conn, approval_id))?
         .ok_or_else(|| ApprovalError::not_found(format!("approval {approval_id} not found")))?;
@@ -1246,7 +1247,7 @@ pub(crate) async fn resolve_approval(
 // ---------------------------------------------------------------------------
 
 fn receipt_replay(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run_id: &OrchRunId,
     method: &str,
     request_id: &str,
@@ -1292,7 +1293,7 @@ pub(crate) async fn coordinator_reply(
             "thư approval của host thiếu dispatch_id",
         ));
     };
-    let store = state.scheduler.store();
+    let store = &state.work;
     let row = store
         .with_conn(|conn| fetch_orch_approval_by_message(conn, original.id.as_str()))?
         .ok_or_else(|| {
@@ -1419,7 +1420,7 @@ pub(crate) async fn human_decide(
     params: &ApprovalsDecideParams,
     now: SafeU64,
 ) -> Result<Option<ApprovalsDecideResult>, ApprovalError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let rows = store.with_conn(|conn| {
         find_orch_approvals(
             conn,
@@ -1484,7 +1485,7 @@ pub(crate) async fn human_reply_rpc(
     if params.body.trim().is_empty() {
         return Err(ApprovalError::invalid_params("body must not be empty"));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let original = store.get_orch_message(&params.message_id)?.ok_or_else(|| {
         ApprovalError::not_found(format!("message {} not found", params.message_id))
     })?;
@@ -1595,7 +1596,7 @@ pub(crate) fn list_pending_for_inbox(
     state: &Arc<HostState>,
     workspace_id: Option<&WorkspaceId>,
 ) -> Result<Vec<ApprovalEntry>, ApprovalError> {
-    let rows = state.scheduler.store().with_conn(|conn| {
+    let rows = state.work.with_conn(|conn| {
         list_pending_orch_approvals(conn, workspace_id.map(WorkspaceId::as_str))
     })?;
     Ok(rows.iter().map(approval_entry_from_row).collect())
@@ -1611,8 +1612,7 @@ pub(crate) async fn cancel_pending_for_dispatch(
     now: SafeU64,
 ) -> usize {
     let count = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| cancel_orch_approvals_tx(conn, dispatch_id.as_str(), reason, now))
         .unwrap_or(0);
     if count > 0 {

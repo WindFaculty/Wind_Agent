@@ -8,9 +8,10 @@ use tokio_util::sync::CancellationToken;
 use windagent_browser::{
     BrowserError, BrowserManager, DEFAULT_MAX_SNAPSHOT_CHARS, LaunchOptions, TabCommand,
 };
+use windagent_desktop_api::BrowserRunState;
 use windagent_platform::edge::find_edge;
 use windagent_platform::job::is_process_alive;
-use windagent_protocol::v3::{BrowserRunState, SessionId};
+use windagent_types::SessionId;
 
 #[derive(Deserialize)]
 struct SearchQuery {

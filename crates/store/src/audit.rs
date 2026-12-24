@@ -3,14 +3,14 @@
 //! Records are grouped into `audit/<yyyy-mm>.jsonl` by their timestamp and
 //! flushed like event-log batches (64 records or 250 ms after the first
 //! record). Strings are redacted with
-//! [`windagent_protocol::redaction::redact_secrets`] before serialisation, so
+//! [`windagent_redaction::redact_secrets`] before serialisation, so
 //! secrets never reach disk. Files are only ever appended to.
 
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 
 use crate::eventlog::now_ms;
 use crate::paths::ProfileRoot;
@@ -79,12 +79,16 @@ enum Command {
     Close(oneshot::Sender<Result<()>>),
 }
 
+/// Observer of written audit records, called with the redacted record.
+pub type AuditSink = Arc<dyn Fn(AuditRecord) + Send + Sync>;
+
 /// Batched audit writer. Use [`AuditLog::flush`] or [`AuditLog::close`] to
 /// observe write errors.
 pub struct AuditLog {
     root: ProfileRoot,
     tx: mpsc::UnboundedSender<Command>,
     failure: Arc<Mutex<Option<String>>>,
+    sinks: Mutex<Vec<AuditSink>>,
     join: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -102,6 +106,7 @@ impl AuditLog {
             root,
             tx,
             failure,
+            sinks: Mutex::new(Vec::new()),
             join: Some(join),
         })
     }
@@ -110,9 +115,26 @@ impl AuditLog {
         &self.root
     }
 
+    /// Adds an observer called with every redacted record before it is
+    /// buffered for disk. Sinks run outside the sink list lock.
+    pub fn add_sink(&self, sink: AuditSink) {
+        self.sinks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(sink);
+    }
+
     pub fn append(&self, record: AuditRecord) -> Result<()> {
         self.check_failure()?;
         let record = redact_record(record);
+        let sinks = self
+            .sinks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for sink in sinks {
+            sink(record.clone());
+        }
         self.tx
             .send(Command::Append(record))
             .map_err(|_| self.closed_error())

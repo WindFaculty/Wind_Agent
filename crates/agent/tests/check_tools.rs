@@ -533,6 +533,7 @@ async fn worker_session_counts_checks_across_turns() {
         .set_worker_context(windagent_agent::orchestration::OrchestrationWorkerContext {
             run_id: "run_1".into(),
             task_id: "task_1".into(),
+            task_title: "Task 1".to_string(),
             dispatch_id: "dispatch_1".into(),
             parent_dispatch_id: None,
             depth: 1,

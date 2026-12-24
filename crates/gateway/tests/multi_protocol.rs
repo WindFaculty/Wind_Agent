@@ -18,9 +18,8 @@ use windagent_gateway::{
     Message, ModelEvent, ModelRequest, NoopUsageSink, Part, Provider, ReasoningEffort, Role,
     ToolChoice, ToolKindIr, ToolSpec,
 };
-use windagent_protocol::v3::{
-    AuthKind, CallId, ModelId, ModelRef, Protocol, ProviderId, RateLimitSource, SafeU64,
-};
+use windagent_gateway_api::{AuthKind, Protocol, RateLimitSource};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 #[derive(Clone, Default)]
 struct Capture {
@@ -149,7 +148,7 @@ async fn gemini_native_adapter_streams_reasoning_text_tools_and_usage_and_refres
 
     let usage = Arc::new(RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         usage.clone(),
     )
@@ -349,7 +348,7 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
 
     let usage = Arc::new(RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path.clone(), windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path.clone(), windagent_types::Profile::Dev),
         keys.clone(),
         usage.clone(),
     )
@@ -375,7 +374,7 @@ async fn multi_protocol_provider_falls_back_on_404_405_and_persists_all_protocol
 
     // Persistence round-trip preserves all 5 protocols in order.
     let reloaded = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -632,7 +631,7 @@ async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers(
     keys.insert(&provider_id, "oc_sk_test_go");
 
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -673,7 +672,7 @@ async fn opencode_go_routes_each_model_directly_to_native_protocol_with_headers(
 
     let meta = windagent_gateway::CallMeta {
         source: windagent_gateway::UsageSource::Internal,
-        session_id: Some(windagent_protocol::v3::SessionId::new("sess-oc-1")),
+        session_id: Some(windagent_types::SessionId::new("sess-oc-1")),
         turn_id: None,
     };
 
@@ -838,7 +837,7 @@ async fn opencode_zen_infers_protocols_and_caches_runtime_fallback() {
     keys.insert(&provider_id, "oc_sk_test_zen");
 
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -948,7 +947,7 @@ fn static_catalog_ships_all_opencode_go_models_with_native_protocols() {
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         Arc::new(MemoryCredentials::new()),
         Arc::new(NoopUsageSink),
     )
@@ -1075,7 +1074,7 @@ async fn google_provider_falls_back_between_native_gemini_and_openai_compat_with
 
     let usage = Arc::new(RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         usage.clone(),
     )
@@ -1291,7 +1290,7 @@ async fn gemini_live_websocket_adapter_handles_setup_streaming_reasoning_tools_a
 
     let usage = Arc::new(RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         usage.clone(),
     )
@@ -1497,7 +1496,7 @@ async fn gemini_refresh_classifies_live_and_decisions_models_and_decisions_adapt
 
     let usage = Arc::new(RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_gpu_probe(false),
+        GatewayConfig::new(path, windagent_types::Profile::Dev).with_gpu_probe(false),
         keys,
         usage.clone(),
     )
@@ -1784,7 +1783,7 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
     keys.insert(&provider_id, "AIza-rl-test");
 
     let gateway = Gateway::new(
-        GatewayConfig::new(catalog_path.clone(), windagent_protocol::Profile::Dev)
+        GatewayConfig::new(catalog_path.clone(), windagent_types::Profile::Dev)
             .with_rate_limits_path(rate_limits_path.clone())
             .with_gpu_probe(false),
         keys.clone(),
@@ -1888,7 +1887,7 @@ async fn google_429_quota_failure_learns_exact_limits_retries_minute_and_fails_f
 
     // 5. Learned limits and daily exhaustion persist across Gateway restarts.
     let restarted = Gateway::new(
-        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(catalog_path, windagent_types::Profile::Dev)
             .with_rate_limits_path(rate_limits_path)
             .with_gpu_probe(false),
         keys,
@@ -1973,7 +1972,7 @@ async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
     keys.insert(&provider_id, "sk-window-test");
 
     let gateway = Gateway::new(
-        GatewayConfig::new(catalog_path.clone(), windagent_protocol::Profile::Dev)
+        GatewayConfig::new(catalog_path.clone(), windagent_types::Profile::Dev)
             .with_rate_limits_path(rate_limits_path.clone())
             .with_retry_budget(Duration::from_millis(50))
             .with_gpu_probe(false),
@@ -2050,7 +2049,7 @@ async fn opaque_429_learns_rpm_limit_from_live_sliding_window_and_persists() {
 
     // Observed ceiling persists across restarts.
     let restarted = Gateway::new(
-        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(catalog_path, windagent_types::Profile::Dev)
             .with_rate_limits_path(rate_limits_path)
             .with_gpu_probe(false),
         keys,

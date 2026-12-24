@@ -315,6 +315,35 @@ export function machinesOf(store: Store): Machines {
   return world;
 }
 
+/** Records a command an agent ran on the host or in a session VM. */
+export function recordCommand(
+  store: Store,
+  vmId: string,
+  input: {
+    sessionId: string;
+    worker?: string;
+    command: string;
+    ok: boolean;
+    exitCode?: number;
+    toolCallId?: string;
+    cwd?: string;
+  },
+): VmActivity {
+  const world = machinesOf(store);
+  if (vmId !== HOST_ID) world.find(vmId);
+  return world.record(vmId, {
+    at_ms: store.now(),
+    kind: "command",
+    session_id: input.sessionId,
+    ...(input.worker !== undefined && { worker: input.worker }),
+    summary: input.command,
+    text: input.command,
+    ...(input.ok !== undefined && { ok: input.ok }),
+    ...(input.exitCode !== undefined && { exit_code: input.exitCode }),
+    ...(input.toolCallId !== undefined && { tool_call_id: input.toolCallId }),
+  });
+}
+
 export function seedMachines(store: Store): void {
   const world = machinesOf(store);
   world.add({ vmId: "Máy ảo 1", title: "Máy ảo 1", workspaceId: MOCK_WORKSPACE_ID, running: true, cpus: 4, memoryMib: 8192, diskGib: 32, diskUsedGib: 11.4 });
@@ -350,7 +379,7 @@ export function seedMachines(store: Store): void {
         summary: sample.command,
         text: sample.command,
         exec_id: exec.exec_id,
-        ...(!sample.running && { ok: true }),
+        ...(!sample.running && { ok: true, exit_code: 0 }),
       });
     } else {
       const frame = svgBytes(sample.window, SCREEN.width, SCREEN.height);

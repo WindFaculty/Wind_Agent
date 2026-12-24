@@ -10,7 +10,6 @@ mod window;
 
 pub use ax::{read_ax, uia_focus, uia_invoke, uia_set_value};
 pub use capture::{capture_frame, list_displays};
-pub(crate) use hooks::MonitorHandle;
 pub use hooks::start_input_monitor;
 pub use input::{
     cursor_position, drive_click, drive_drag, drive_key_down, drive_key_up, drive_mouse_down,

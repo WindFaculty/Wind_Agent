@@ -2,6 +2,7 @@
 
 mod voice;
 mod voice_audio;
+mod voice_live;
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -18,7 +19,7 @@ use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, convert, error};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 pub use self::voice::Voice;
 

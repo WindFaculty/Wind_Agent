@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use windagent_code_api::GraphLanguage;
 use windagent_codegraph::extract::{extract, language_of};
-use windagent_protocol::v3::GraphLanguage;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",

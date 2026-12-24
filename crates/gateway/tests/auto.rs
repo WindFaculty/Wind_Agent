@@ -19,10 +19,11 @@ use windagent_gateway::{
     DecisionResult, Gateway, GatewayConfig, MemoryCredentials, Message, ModelRequest,
     NoopUsageSink, Part, Role, ToolChoice, classify_deterministic,
 };
-use windagent_protocol::v3::{
-    AutoModelSettings, BreakerSettings, CallId, DecisionBackend, DecisionBackendRef, ModelId,
-    ModelRef, ModelTier, ModelTiers, ProviderId, RoutingSettings, RoutingSource, SafeU64,
+use windagent_gateway_api::{
+    AutoModelSettings, BreakerSettings, DecisionBackend, DecisionBackendRef, ModelTier, ModelTiers,
+    RoutingSettings, RoutingSource,
 };
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 fn model_ref(provider: &str, model: &str) -> ModelRef {
     ModelRef {
@@ -213,7 +214,7 @@ async fn auto_uses_mock_decision_classifier_and_prefers_free_first() {
         fail: false,
     });
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_routing(Some(RoutingSettings {
                 free_first: true,
                 fallback_chain: Vec::new(),
@@ -230,7 +231,7 @@ async fn auto_uses_mock_decision_classifier_and_prefers_free_first() {
                     model: "tev1:4b-q4_K_M".to_string(),
                 }),
                 deadline_ms: SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![
                         model_ref("p", "light-paid"),
                         model_ref("p", "light-free:free"),
@@ -284,11 +285,11 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
 
     // Standard empty, strong populated, light populated -> standard falls back UP to strong.
     let gateway = Gateway::new(
-        GatewayConfig::new(path.clone(), windagent_protocol::Profile::Dev).with_auto_model(Some(
+        GatewayConfig::new(path.clone(), windagent_types::Profile::Dev).with_auto_model(Some(
             AutoModelSettings {
                 classifier: None,
                 deadline_ms: SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![model_ref("p", "light-free:free")],
                     standard: Vec::new(),
                     strong: vec![model_ref("p", "strong-model")],
@@ -333,11 +334,11 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
 
     // Strong empty, standard empty, only light populated -> strong falls back DOWN to light.
     let gateway_down = Gateway::new(
-        GatewayConfig::new(path.clone(), windagent_protocol::Profile::Dev).with_auto_model(Some(
+        GatewayConfig::new(path.clone(), windagent_types::Profile::Dev).with_auto_model(Some(
             AutoModelSettings {
                 classifier: None,
                 deadline_ms: SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![model_ref("p", "light-free:free")],
                     standard: Vec::new(),
                     strong: Vec::new(),
@@ -363,11 +364,11 @@ async fn auto_tier_fallback_goes_up_then_down_and_returns_vietnamese_error_when_
 
     // Nothing eligible (no key) -> Vietnamese error.
     let gateway_empty = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev).with_auto_model(Some(
+        GatewayConfig::new(path, windagent_types::Profile::Dev).with_auto_model(Some(
             AutoModelSettings {
                 classifier: None,
                 deadline_ms: SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![model_ref("p", "light-free:free")],
                     standard: vec![model_ref("p", "std-model")],
                     strong: vec![model_ref("p", "strong-model")],
@@ -491,7 +492,7 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
     keys.insert(&ProviderId::from("p"), "secret");
 
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_ollama_base_url(format!("http://{addr}"))
             .with_auto_model(Some(AutoModelSettings {
                 classifier: Some(DecisionBackendRef {
@@ -499,7 +500,7 @@ async fn cold_ollama_classifier_uses_deterministic_and_warms_in_background_respe
                     model: "tev1:4b-q4_K_M".to_string(),
                 }),
                 deadline_ms: SafeU64::new(400),
-                tiers: windagent_protocol::v3::ModelTiers {
+                tiers: windagent_gateway_api::ModelTiers {
                     light: vec![model_ref("p", "light-free:free")],
                     standard: vec![model_ref("p", "std-model")],
                     strong: vec![model_ref("p", "strong-model")],
@@ -599,7 +600,7 @@ async fn quality_guard_tries_same_tier_auto_fallback_before_other_catalog_models
         keys.insert(&ProviderId::from(provider), "secret");
     }
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev)
+        GatewayConfig::new(path, windagent_types::Profile::Dev)
             .with_routing(Some(RoutingSettings {
                 free_first: true,
                 fallback_chain: Vec::new(),

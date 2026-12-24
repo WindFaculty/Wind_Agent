@@ -17,14 +17,21 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use windagent_protocol::v3::{
-    CallId, ChangeSetId, ChangeSource, CheckpointKind, ContentBlock, ContentRef, HookOutcome,
-    HunkId, ItemId, MemoryAction, MemoryScope, ModeSource, ModelId, ModelRef, ModelTier,
+use windagent_extension_api::{HookOutcome, SkillSource};
+use windagent_gateway_api::{ModelTier, Protocol, RoutingCause, RoutingSource};
+use windagent_memory_api::{MemoryAction, MemoryScope};
+use windagent_policy_api::{
     PermissionCategory, PermissionDecision, PermissionExpiry, PermissionResolvedBy,
-    PlanExecutePlace, Protocol, ProviderId, RequestId, ReviewNote, RewindScope, RoutingCause,
-    RoutingSource, SearchCitation, SessionId, SessionMode, SkillSource, SpecTask, TodoItem,
-    ToolCallId, ToolKind, ToolStatus, TurnId, TurnState, WorkspaceId,
 };
+use windagent_session_api::{
+    CheckpointKind, ContentBlock, ModeSource, PlanExecutePlace, RewindScope, SearchCitation,
+    SessionMode, SpecTask, TodoItem, ToolKind, ToolStatus, TurnState,
+};
+use windagent_types::{
+    CallId, ChangeSetId, ContentRef, HunkId, ItemId, ModelId, ModelRef, ProviderId, RequestId,
+    SessionId, ToolCallId, TurnId, WorkspaceId,
+};
+use windagent_workspace_api::{ChangeSource, ReviewNote};
 
 use crate::{Result, StoreError};
 
@@ -49,7 +56,7 @@ fn redact_record(mut record: EventRecord) -> EventRecord {
 fn redact_registered_value(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::String(text) => {
-            let (clean, _) = windagent_protocol::redaction::redact_registered_secrets(text);
+            let (clean, _) = windagent_redaction::redact_registered_secrets(text);
             *text = clean;
         }
         serde_json::Value::Array(items) => {
@@ -145,6 +152,10 @@ pub struct UserMessage {
     /// so replay and UI do not treat them as human-typed prompts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<bool>,
+    /// Readable title when the host started the turn itself (e.g. an
+    /// orchestration wake batch); the model still receives `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity_title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -252,10 +263,10 @@ pub struct SafetyVerdict {
     pub tool_call_id: ToolCallId,
     pub tool: String,
     pub summary: String,
-    pub verdict: windagent_protocol::v3::VerdictKind,
+    pub verdict: windagent_policy_api::VerdictKind,
     pub category: String,
     pub reason: String,
-    pub backend: windagent_protocol::v3::SafetyBackend,
+    pub backend: windagent_policy_api::SafetyBackend,
     pub model: String,
     pub latency_ms: u64,
     pub cached: bool,
@@ -1498,7 +1509,7 @@ fn set_failure_message(failure: &Arc<Mutex<Option<String>>>, message: String) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{CallId, ModelId, ProviderId, TurnId};
+    use windagent_types::{CallId, ModelId, ProviderId, TurnId};
 
     fn model_ref() -> ModelRef {
         ModelRef {

@@ -86,6 +86,7 @@ string_id!(
     TaskId,
     GateId,
     MessageId,
+    /// Slug: `[a-z0-9][a-z0-9_-]{0,47}`.
     TriggerId,
     AttentionId,
     InsightId,
@@ -97,4 +98,14 @@ string_id!(
 );
 
 // Names of protocol v3; they go away with it.
-string_id!(ChangeSetId, ContentRef, ClientRequestId);
+string_id!(
+    ChangeSetId,
+    ContentRef,
+    ClientRequestId,
+    OrchRunId,
+    OrchTaskId,
+    OrchDispatchId,
+    OrchMessageId,
+    OrchGateId,
+    ReviewNoteId,
+);

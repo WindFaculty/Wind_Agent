@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windagent_platform::cred;
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 struct Target(String);
 

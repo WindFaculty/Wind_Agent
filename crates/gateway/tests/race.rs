@@ -22,10 +22,8 @@ use windagent_gateway::{
     BudgetLedger, Gateway, GatewayConfig, GatewayError, GatewayPolicy, MemoryBudgetLedger,
     MemoryCredentials, Message, ModelEvent, ModelRequest, NoopUsageSink, Part, Role, ToolChoice,
 };
-use windagent_protocol::v3::{
-    BreakerSettings, Budget, BudgetPeriod, BudgetScope, CallId, ModelId, ModelRef, ProviderId,
-    RoutingSettings, SafeU64,
-};
+use windagent_gateway_api::{BreakerSettings, Budget, BudgetPeriod, BudgetScope, RoutingSettings};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 // ---------------------------------------------------------------------------
 // Mock provider with named scenarios and an inspectable gate
@@ -230,7 +228,7 @@ fn gateway_with(
         credentials.insert(&ProviderId::from(*provider), key);
     }
     let gateway = Gateway::new(
-        configure(GatewayConfig::new(path, windagent_protocol::Profile::Dev)),
+        configure(GatewayConfig::new(path, windagent_types::Profile::Dev)),
         credentials,
         Arc::new(NoopUsageSink),
     )

@@ -31,7 +31,7 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
-use crate::rpc::HostEvent;
+use crate::base::notify::HostEvent;
 
 pub(super) use self::convert::not_session;
 use self::store::{
@@ -89,7 +89,7 @@ impl Vm {
     pub fn open(state: &crate::state::HostState) -> io::Result<Self> {
         let root = state.profile_root.root();
         let machines = Arc::new(Machines::open(root));
-        let activities = Some(store::open_activities(state)?);
+        let activities = Some(Arc::clone(&state.vm_activities));
         let metrics = Arc::new(Recorder::new(RecorderOptions::default()));
         metrics.add(
             "host",
@@ -454,8 +454,7 @@ pub(super) async fn overview_machines(bridge: &Bridge) -> Vec<MachineLoadInfo> {
                     reading.memory_total_bytes.unwrap_or(0) / MIB,
                 )
             });
-            // The host reading has no cumulative processor time, so the share
-            // stays 0 until the recorder has two samples.
+            // The share needs two readings, so it stays 0 until then.
             MachineLoadInfo {
                 vm_id: None,
                 name: "Máy của bạn".to_string(),
@@ -593,6 +592,7 @@ pub(super) fn activity_of(activity: Activity) -> q::VmActivity {
         ok: activity.ok,
         tool_call_id: activity.tool_call_id.map(Into::into),
         exec_id: activity.exec_id.map(ExecId::from),
+        exit_code: activity.exit_code,
     }
 }
 
@@ -836,6 +836,7 @@ fn command_activity(vm_id: &str, info: &q::VmExec) -> NewActivity {
         ok: Some(info.exit_code == Some(0)),
         tool_call_id: info.tool_call_id.as_ref().map(|id| id.0.clone()),
         exec_id: Some(info.exec_id.0.clone()),
+        exit_code: info.exit_code,
     }
 }
 
@@ -1066,6 +1067,53 @@ mod tests {
         let activity = command_activity("m", &exec(q::VmExecState::Exited, Some(1)));
         assert_eq!(activity.ok, Some(false));
         assert_eq!(activity.exec_id.as_deref(), Some("e1"));
+        assert_eq!(activity.exit_code, Some(1));
+    }
+
+    #[tokio::test]
+    async fn host_cpu_ratio_is_between_zero_and_one_between_two_samples() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut load = Vec::new();
+        for _ in 0..2 {
+            let stop = Arc::clone(&stop);
+            load.push(std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    std::hint::black_box(());
+                    std::hint::spin_loop();
+                }
+            }));
+        }
+        let tmp = tempfile::tempdir().expect("temp");
+        let recorder = Arc::new(Recorder::new(RecorderOptions {
+            interval: Duration::from_millis(100),
+            ..RecorderOptions::default()
+        }));
+        recorder.add(
+            "host",
+            store::HostSource {
+                root: tmp.path().to_path_buf(),
+            },
+        );
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let ratio = loop {
+            if let Some(sample) = recorder
+                .history("host", None)
+                .iter()
+                .find(|sample| sample.cpu_ratio.is_some())
+                .copied()
+            {
+                break sample.cpu_ratio.expect("ratio");
+            }
+            assert!(tokio::time::Instant::now() < deadline, "no host CPU ratio");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        stop.store(true, Ordering::Relaxed);
+        for thread in load {
+            let _ = thread.join();
+        }
+        assert!(ratio > 0.0 && ratio <= 1.0, "host cpu_ratio {ratio}");
     }
 
     #[test]

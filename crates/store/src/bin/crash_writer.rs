@@ -8,8 +8,8 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use windagent_protocol::v3::SessionId;
 use windagent_store::eventlog::{EventRecord, append_batch};
+use windagent_types::SessionId;
 
 fn main() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);

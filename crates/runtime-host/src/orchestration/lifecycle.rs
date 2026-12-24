@@ -24,14 +24,14 @@ use windagent_protocol::v3::{
 };
 
 use super::mailbox::{MailboxError, SendMessage, SendOptions, send_message_tx};
-use super::store::{
+use super::tokens::{self, WorkerToken};
+use crate::work::orchestration::{
     OrchReceipt, bare, fetch_orch_dispatch, fetch_orch_dispatches, fetch_orch_dispatches_for_task,
     fetch_orch_receipt, fetch_orch_run, fetch_orch_task, fetch_orch_tasks, fetch_orch_worker,
     insert_orch_dispatch_row, insert_orch_receipt_row, insert_orch_task_row, new_orch_dispatch_id,
     new_orch_task_id, to_i64, touch_orch_run_row,
 };
-use super::tokens::{self, WorkerToken};
-use crate::scheduler::store::{SchedulerStore, StoreError};
+use crate::work::{StoreError, WorkStore};
 
 /// `from` used on host-generated Run messages (escalation, stuck); `system`
 /// is reserved for the host and must not be accepted from tool/RPC callers.
@@ -339,7 +339,7 @@ pub struct NewOrchTask {
 /// Tasks with no unmet dependency start `ready`, the rest `pending`, with
 /// `attempt = 0`. Returns the created tasks in batch order.
 pub fn create_orch_tasks(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run_id: &OrchRunId,
     batch: &[NewOrchTask],
     now_ms: SafeU64,
@@ -480,7 +480,7 @@ fn illegal_edge<T: std::fmt::Debug>(kind: &str, id: &str, from: T, to: T) -> Lif
 /// pending task of the Run whose deps are all `completed` to `ready` inside
 /// the same transaction (DES-ORCH-003).
 pub fn transition_task(
-    store: &SchedulerStore,
+    store: &WorkStore,
     task_id: &OrchTaskId,
     to: OrchTaskState,
     now_ms: SafeU64,
@@ -584,7 +584,7 @@ fn promote_ready_tasks(
 /// Transitions a dispatch to `to` in one transaction; same-state is an
 /// idempotent no-op.
 pub fn transition_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     to: OrchDispatchState,
     now_ms: SafeU64,
@@ -644,7 +644,7 @@ fn transition_dispatch_tx(
 /// Transitions the worker of `dispatch_id` to `to` in one transaction;
 /// same-state is an idempotent no-op.
 pub fn transition_worker(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     to: OrchWorkerState,
 ) -> Result<OrchWorker, LifecycleError> {
@@ -931,7 +931,7 @@ fn retry_payload(request: &RetryDispatchRequest) -> Value {
 /// same payload returns the stored result (`replayed = true`) even if the
 /// dispatch has since moved on.
 pub fn complete_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &CompleteDispatchRequest,
     breaker_threshold: u32,
     now_ms: SafeU64,
@@ -1142,11 +1142,7 @@ pub(crate) fn apply_complete_dispatch(
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
     // Terminal dispatch: the worker token is no longer valid.
     tokens::revoke_tx(tx, &updated_dispatch.id, now_ms)?;
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(
-        tx,
-        &updated_dispatch,
-        now_ms,
-    )?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &updated_dispatch, now_ms)?;
     Ok(DispatchCompletion {
         dispatch: updated_dispatch,
         task: updated_task,
@@ -1188,7 +1184,7 @@ fn escalation_draft(dispatch: &OrchDispatch, task: &OrchTask, failures: u64) -> 
 /// task `ready -> dispatched` and re-arms stuck detection — all in one
 /// transaction wrapped in a receipt on `(method, request_id)`.
 pub fn retry_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &RetryDispatchRequest,
     now_ms: SafeU64,
 ) -> Result<ReceiptOutcome<RetryOutcome>, LifecycleError> {
@@ -1200,7 +1196,7 @@ pub fn retry_dispatch(
 /// the new dispatch (PH12). A replayed receipt returns `None` and does not
 /// issue a new token.
 pub fn retry_dispatch_issued(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &RetryDispatchRequest,
     now_ms: SafeU64,
 ) -> Result<(ReceiptOutcome<RetryOutcome>, Option<WorkerToken>), LifecycleError> {
@@ -1304,8 +1300,8 @@ fn apply_retry_dispatch(
         updated_ms: now_ms,
     };
     insert_orch_dispatch_row(tx, &next)?;
-    let parent = super::store::orch_dispatch_parent(tx, &previous.id)?;
-    super::store::set_orch_dispatch_parent(tx, &next.id, parent.as_ref())?;
+    let parent = crate::work::orchestration::orch_dispatch_parent(tx, &previous.id)?;
+    crate::work::orchestration::set_orch_dispatch_parent(tx, &next.id, parent.as_ref())?;
     let changed = tx.execute(
         "UPDATE orch_tasks SET state=?1, attempt=?2, updated_ms=?3 WHERE id=?4 AND state=?5",
         params![
@@ -1344,7 +1340,7 @@ fn apply_retry_dispatch(
 /// not `dispatched` or the worker is already unknown/terminal (idempotent
 /// across repeated restarts).
 pub fn mark_worker_unknown(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     reason: &str,
     now_ms: SafeU64,
@@ -1427,7 +1423,7 @@ fn mark_worker_unknown_tx(
     } else {
         "Không xác nhận được việc dừng worker"
     };
-    super::store::set_worker_activity(tx, dispatch_id, text)?;
+    crate::work::orchestration::set_worker_activity(tx, dispatch_id, text)?;
     super::worker_log::append_worker_log_tx(tx, dispatch_id, &dispatch.run_id, text, now_ms)?;
     Ok(Some(message))
 }
@@ -1458,7 +1454,7 @@ pub struct AbandonOutcome {
 /// `failed`), plus one `status` mail and an `escalation` mail on breaker trip,
 /// in one receipted transaction keyed by `(method, request_id)`.
 pub fn abandon_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &AbandonDispatchRequest,
     breaker_threshold: u32,
     now_ms: SafeU64,
@@ -1684,11 +1680,7 @@ fn apply_abandon_dispatch(
     touch_orch_run_row(tx, &updated_dispatch.run_id, now_ms)?;
     let stuck = stuck_step(tx, &updated_dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(
-        tx,
-        &updated_dispatch,
-        now_ms,
-    )?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &updated_dispatch, now_ms)?;
     super::worker_log::finish_worker_tx(
         tx,
         &updated_dispatch.id,
@@ -1720,7 +1712,7 @@ fn apply_abandon_dispatch(
 /// runnable task again (`ready`/`dispatched` task or active dispatch), so a
 /// later stuck episode emits a fresh message.
 pub fn detect_stuck(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run_id: &OrchRunId,
     now_ms: SafeU64,
 ) -> Result<Option<OrchMessage>, LifecycleError> {
@@ -1914,13 +1906,13 @@ mod tests {
         OrchWorkerState::Abandoned,
     ];
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, id: &str) -> OrchRunId {
+    fn insert_run(store: &WorkStore, id: &str) -> OrchRunId {
         let run_id = OrchRunId::from(id);
         store
             .insert_orch_run(&OrchRun {
@@ -2573,18 +2565,18 @@ mod ph05_tests {
 
     use super::*;
     use crate::orchestration::mailbox::{ack_batch, receive_batch, run_mailbox};
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
 
     const TASK_METHOD: &str = "orch_done";
     const RETRY_METHOD: &str = "orch/worker.retry";
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, id: &str) -> OrchRunId {
+    fn insert_run(store: &WorkStore, id: &str) -> OrchRunId {
         let run_id = OrchRunId::from(id);
         store
             .insert_orch_run(&OrchRun {
@@ -2599,7 +2591,7 @@ mod ph05_tests {
     }
 
     fn seed_task(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         id: &str,
         state: OrchTaskState,
@@ -2625,7 +2617,7 @@ mod ph05_tests {
     }
 
     fn seed_dispatch(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         task_id: &OrchTaskId,
         id: &str,
@@ -2706,7 +2698,7 @@ mod ph05_tests {
         }
     }
 
-    fn activate(store: &SchedulerStore, dispatch: &OrchDispatch, now: u64) -> OrchDispatch {
+    fn activate(store: &WorkStore, dispatch: &OrchDispatch, now: u64) -> OrchDispatch {
         transition_dispatch(
             store,
             &dispatch.id,
@@ -2719,7 +2711,7 @@ mod ph05_tests {
     }
 
     fn messages_of(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         kind: OrchMessageKind,
     ) -> Vec<OrchMessage> {
@@ -2731,16 +2723,16 @@ mod ph05_tests {
             .collect()
     }
 
-    fn escalations(store: &SchedulerStore, run_id: &OrchRunId) -> Vec<OrchMessage> {
+    fn escalations(store: &WorkStore, run_id: &OrchRunId) -> Vec<OrchMessage> {
         messages_of(store, run_id, OrchMessageKind::Escalation)
     }
 
-    fn stucks(store: &SchedulerStore, run_id: &OrchRunId) -> Vec<OrchMessage> {
+    fn stucks(store: &WorkStore, run_id: &OrchRunId) -> Vec<OrchMessage> {
         messages_of(store, run_id, OrchMessageKind::Stuck)
     }
 
     fn run_in_tx<T>(
-        store: &SchedulerStore,
+        store: &WorkStore,
         action: impl FnOnce(&Transaction<'_>) -> Result<T, LifecycleError>,
     ) -> Result<T, LifecycleError> {
         store.with_conn(|conn| {
@@ -3420,7 +3412,7 @@ mod ph05_tests {
             )
             .unwrap();
         }
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         let columns: Vec<String> = store
             .with_conn(|conn| {
                 let mut stmt = conn.prepare("PRAGMA table_info(orch_runs)")?;
@@ -3702,16 +3694,16 @@ mod abandon_tests {
     use super::*;
     use crate::orchestration::commands::{self, WorkerSpec};
     use crate::orchestration::mailbox::{receive_batch, run_mailbox};
-    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
+    use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn setup(store: &SchedulerStore, title: &str) -> (OrchRun, OrchTask, OrchDispatch) {
+    fn setup(store: &WorkStore, title: &str) -> (OrchRun, OrchTask, OrchDispatch) {
         let run = OrchRun {
             id: new_orch_run_id(),
             objective: "abandon test".to_string(),
@@ -3755,7 +3747,7 @@ mod abandon_tests {
         (run, task, dispatch)
     }
 
-    fn make_unknown(store: &SchedulerStore, dispatch_id: &OrchDispatchId, state: OrchWorkerState) {
+    fn make_unknown(store: &WorkStore, dispatch_id: &OrchDispatchId, state: OrchWorkerState) {
         transition_dispatch(
             store,
             dispatch_id,

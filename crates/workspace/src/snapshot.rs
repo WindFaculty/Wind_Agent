@@ -11,8 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use windagent_protocol::v3::{ChangeSource, SafeU64, VersionToken, WorkspaceId};
-use windagent_store::cas::Sha256Hex;
+use windagent_store::Sha256Hex;
+use windagent_types::{SafeU64, WorkspaceId};
+use windagent_workspace_api::{ChangeSource, VersionToken};
 
 use crate::changeset::compile::diff_hunks;
 use crate::changeset::{ChangeSet, ChangeSetMeta, ChangeSetOp, OpKind};

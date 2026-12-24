@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-gateway-api = { path = "../services/gateway/api" }
 futures-util.workspace = true
 lsp-types.workspace = true
 percent-encoding.workspace = true

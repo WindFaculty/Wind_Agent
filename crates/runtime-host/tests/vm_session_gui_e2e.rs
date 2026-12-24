@@ -46,8 +46,11 @@ use windagent_runtime_host::actors::SessionActor;
 use windagent_runtime_host::agent_vm::AgentVmService;
 use windagent_runtime_host::guestd::ExecEvent;
 use windagent_runtime_host::memory::HostPaths;
-use windagent_runtime_host::state::{HostState, WorkspaceRecord, default_settings};
 use windagent_runtime_host::vm_display::{DisplayLeaseHolder, display_guest_script_shared};
+use windagent_runtime_host::{
+    base::settings::{WorkspaceRecord, default_settings},
+    state::HostState,
+};
 use windagent_store::eventlog::{StoredEvent, read_log};
 use windagent_vm::{VmManager, VmRoot};
 
@@ -274,6 +277,7 @@ async fn open_host(
     state
         .gateway
         .upsert_model(CatalogModel {
+            kind: None,
             provider_id: provider_id.clone(),
             model_id,
             display_name: "Mock G7 P9a".to_string(),

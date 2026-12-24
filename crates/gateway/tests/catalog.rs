@@ -7,11 +7,12 @@ use serde_json::json;
 use windagent_gateway::{
     Gateway, GatewayConfig, MemoryCredentials, ModelCatalogEntry, NoopUsageSink, Provider,
 };
-use windagent_protocol::v3::{AuthKind, ModelId, Protocol, ProviderId};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_types::{ModelId, ProviderId};
 
 fn build_gateway(catalog_path: std::path::PathBuf, keys: Arc<MemoryCredentials>) -> Gateway {
     Gateway::new(
-        GatewayConfig::new(catalog_path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(catalog_path, windagent_types::Profile::Dev),
         keys,
         Arc::new(NoopUsageSink),
     )
@@ -186,14 +187,14 @@ fn unknown_model_is_reported_as_a_provider_error_and_still_records_usage() {
     let keys = Arc::new(MemoryCredentials::new());
     let usage = Arc::new(common::RecordingSink::default());
     let gateway = Gateway::new(
-        GatewayConfig::new(path, windagent_protocol::Profile::Dev),
+        GatewayConfig::new(path, windagent_types::Profile::Dev),
         keys,
         usage.clone(),
     )
     .unwrap();
     let request = windagent_gateway::ModelRequest {
-        call_id: windagent_protocol::v3::CallId::new("unknown-call"),
-        model: windagent_protocol::v3::ModelRef {
+        call_id: windagent_types::CallId::new("unknown-call"),
+        model: windagent_types::ModelRef {
             provider_id: ProviderId::new("nvidia"),
             model_id: ModelId::new("does-not-exist"),
         },

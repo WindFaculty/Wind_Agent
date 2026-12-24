@@ -61,7 +61,7 @@ async fn update(bridge: &Bridge, params: SettingUpdateParams) -> Result<Setting>
     }
     convert::apply_patch(&mut next, params)?;
     check_settings(state, &next).await.map_err(error::from_v3)?;
-    crate::state::save_settings(&state.profile_root, &next).map_err(error::internal)?;
+    crate::base::settings::save_settings(&state.profile_root, &next).map_err(error::internal)?;
     apply_settings(state, next.clone())
         .await
         .map_err(error::from_v3)?;

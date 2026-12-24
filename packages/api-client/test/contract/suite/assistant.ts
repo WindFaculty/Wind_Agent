@@ -60,7 +60,7 @@ export const assistantScenarios: Scenario[] = [
       expect(voice.watermark.seq).toBeGreaterThanOrEqual(0);
       await expect(
         api.voice.call.start({ target: { kind: "session", session_id: "ses_contract" } }),
-      ).rejects.toMatchObject({ code: "unsupported" });
+      ).rejects.toMatchObject({ code: "not_found" });
       expect((await api.voice.call.get({})).active).toBeUndefined();
     },
   },

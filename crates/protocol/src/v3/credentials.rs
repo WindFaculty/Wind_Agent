@@ -6,6 +6,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
+pub use windagent_gateway_api::CredentialStatus;
 
 pub const CREDENTIALS_PROMPT: &str = "credentials/prompt";
 pub const CREDENTIALS_DELETE: &str = "credentials/delete";
@@ -45,13 +46,6 @@ pub struct CredentialsDeleteResult {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CredentialsStatusParams {}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CredentialStatus {
-    pub provider_id: ProviderId,
-    pub has_key: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

@@ -10,19 +10,16 @@
 //! It does not report all of them: notify 8.2 ignores a `ReadDirectoryChangesW`
 //! overflow, so a consumer that must be exact also has to re-check the disk.
 
-use std::fs;
 use std::path::Path;
 use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
-use windagent_protocol::v3::ChangeSource;
+use windagent_workspace_api::ChangeSource;
 
 use crate::error::WorkspaceError;
 use crate::paths::path_string;
-use crate::registry::Workspace;
-use crate::util::sha256_hex;
 
 /// Debounce window for file system events.
 pub const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -75,8 +72,17 @@ pub(crate) struct WatcherHandle {
     _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
 }
 
+/// Workspace operations the file watcher needs.
+pub(crate) trait WatcherHost: Send + Sync + 'static {
+    fn watcher_slot(&self) -> MutexGuard<'_, Option<WatcherHandle>>;
+    fn root(&self) -> &Path;
+    fn emit(&self, event: WorkspaceEvent);
+    fn relative_of(&self, path: &Path) -> Option<std::path::PathBuf>;
+    fn is_own_write(&self, display: &str) -> bool;
+}
+
 /// Starts the watcher for `workspace`. Idempotent.
-pub(crate) fn start(workspace: &Arc<Workspace>) -> Result<(), WorkspaceError> {
+pub(crate) fn start<W: WatcherHost>(workspace: &Arc<W>) -> Result<(), WorkspaceError> {
     let mut slot: MutexGuard<'_, Option<WatcherHandle>> = workspace.watcher_slot();
     if slot.is_some() {
         return Ok(());
@@ -143,27 +149,6 @@ fn is_internal_path(display: &str) -> bool {
         || display == ".git"
         || display.strip_prefix(".windagent/").is_some()
         || display == ".windagent"
-}
-
-impl Workspace {
-    /// True when `display` (relative) is an echo of a write from our own
-    /// commit within the last two seconds and the file still has the recorded
-    /// post-image hash.
-    fn is_own_write(&self, display: &str) -> bool {
-        let now = Instant::now();
-        let mut writes = self.own_writes();
-        writes.retain(|_, write| now.duration_since(write.at) < WRITE_ECHO_WINDOW);
-        let Some(write) = writes.get(&display.to_lowercase()) else {
-            return false;
-        };
-        let absolute = self.root().join(Path::new(&write.path));
-        match &write.post_hash {
-            Some(hash) => fs::read(&absolute)
-                .map(|bytes| sha256_hex(&bytes) == *hash)
-                .unwrap_or(false),
-            None => !absolute.exists(),
-        }
-    }
 }
 
 #[cfg(test)]

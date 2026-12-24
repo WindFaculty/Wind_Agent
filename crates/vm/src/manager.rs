@@ -50,6 +50,8 @@ use crate::winproc::{
     list_processes, quota_decision, terminate_process,
 };
 
+mod manifest_ops;
+
 /// Giới hạn thu thập output trong một exec VM (khớp sink 50 MiB của host).
 pub const MAX_COLLECT_BYTES: usize = 50 * 1024 * 1024;
 const BOOT_READY_TIMEOUT: Duration = Duration::from_secs(180);
@@ -72,8 +74,6 @@ pub fn service_spec_with_env(name: &str, script: &str, env: &[(String, String)])
     spec
 }
 
-/// PATH cho mọi lệnh exec trong guest (chuẩn Debian, có `/usr/local/bin`).
-pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// Chuỗi đánh dấu dòng lệnh của probe tiến trình để loại chính nó khỏi kết quả.
 pub const PROCESS_PROBE_MARKER: &str = "WINDAGENT_PROC_PROBE";
 /// Kích thước một khối RAM của guest (OpenVMM hotplug dùng bội 128 MiB).

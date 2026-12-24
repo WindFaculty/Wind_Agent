@@ -8,7 +8,6 @@
 //! automatic approval is audited as `AuditKind::Permission`.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use serde_json::{Value, json};
 use windagent_agent::Session;
@@ -17,10 +16,10 @@ use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_blo
 use windagent_protocol::v3::{AutonomyLevel, PendingApproval, PermissionCategory};
 use windagent_store::{AuditKind, AuditRecord};
 
+use crate::base::Base;
 use crate::orchestration::approvals::{ApprovalScope, approval_scope};
 use crate::safety::describe;
 use crate::scheduler::executor::pending_for_action;
-use crate::state::HostState;
 
 /// How employee autonomy resolves one pending approval ask.
 pub(crate) enum AutonomyRoute {
@@ -342,7 +341,7 @@ pub(crate) fn judge_audit_value(verdict: &SafetyVerdict) -> Value {
 /// approval. Returns `false` when the audit could not be persisted (the
 /// caller must fall back to a human decision).
 pub(crate) async fn audit_company_auto_allow(
-    state: &Arc<HostState>,
+    state: &Base,
     base: &AutoAllowAudit<'_>,
     autonomy: AutonomyLevel,
     verdict: &SafetyVerdict,

@@ -17,6 +17,7 @@ use std::{
 
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
+use windagent_agent::wire::WireCode as _;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
 use windagent_protocol::v3::{
     ChangeSetId, ChangeSource, ErrorCode, SessionId, SessionMode, SessionUpdate,
@@ -30,8 +31,12 @@ use windagent_store::{
 };
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
 
+use crate::base::Base;
 use crate::session_config::{SessionConfig, SessionPermission};
-use crate::state::{HostState, context_window_of, protocol_of};
+use crate::{
+    models::{context_window_of, protocol_of},
+    state::HostState,
+};
 
 /// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
 /// đường này; unset/không hợp lệ = `None` (mặc định của provider, hành vi
@@ -369,7 +374,7 @@ impl Drop for WorkspaceActor {
 }
 
 /// Rebuilds the in-memory review registry from persisted index metadata.
-async fn restore_changesets(state: &Arc<HostState>, workspace: &Arc<Workspace>) {
+async fn restore_changesets(state: &Base, workspace: &Arc<Workspace>) {
     let Some(access) = state.index.try_access().await else {
         return;
     };
@@ -711,7 +716,9 @@ impl SessionActor {
                 .await;
         }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
-            Arc::clone(&state),
+            Arc::clone(state.base()),
+            Arc::clone(&state.hook_approvals),
+            Arc::clone(&state.supervisor),
             workspace.id().clone(),
             workspace.display_root().to_path_buf(),
             &session,
@@ -720,12 +727,13 @@ impl SessionActor {
         if let Some(company_context) = company_context {
             session.set_company_context(company_context);
         }
-        crate::safety::install(&session, &state);
+        crate::safety::install(&session, state.models());
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
-                state: Arc::downgrade(&state),
+                state: Arc::downgrade(state.base()),
+                manager: Arc::clone(&state.checkpoints),
                 workspace: Arc::clone(&workspace),
             }));
         }
@@ -836,7 +844,9 @@ impl SessionActor {
             );
         }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
-            Arc::clone(&state),
+            Arc::clone(state.base()),
+            Arc::clone(&state.hook_approvals),
+            Arc::clone(&state.supervisor),
             workspace.workspace.id().clone(),
             workspace.workspace.display_root().to_path_buf(),
             &session,
@@ -854,12 +864,13 @@ impl SessionActor {
                 })
                 .await;
         }
-        crate::safety::install(&session, &state);
+        crate::safety::install(&session, state.models());
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
-                state: Arc::downgrade(&state),
+                state: Arc::downgrade(state.base()),
+                manager: Arc::clone(&state.checkpoints),
                 workspace: Arc::clone(&workspace.workspace),
             }));
         }
@@ -876,8 +887,7 @@ impl SessionActor {
         });
         let config = actor
             .state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| Ok(crate::session_config::load(conn, actor.session.id())?))
             .map_err(|_| ErrorCode::Internal)?;
         actor.apply_config(config);
@@ -890,8 +900,7 @@ impl SessionActor {
     pub fn configure(&self, change: SessionConfig) -> Result<(), ErrorCode> {
         let config = self.config().with(change);
         self.state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| {
                 Ok(crate::session_config::save(
                     conn,
@@ -915,7 +924,7 @@ impl SessionActor {
                 .set_read_only(permission == SessionPermission::ReadOnly);
             crate::safety::install_with_mode(
                 &self.session,
-                &self.state,
+                self.state.models(),
                 Some(permission.host_mode()),
             );
         }
@@ -1170,6 +1179,24 @@ pub async fn commit_user_changeset(
         .await
         .map_err(|error| error.error_code())?;
     Ok(committed.id)
+}
+
+impl crate::codegraph::GraphOwner for WorkspaceActor {
+    fn workspace(&self) -> &Arc<Workspace> {
+        &self.workspace
+    }
+
+    fn cache_root(&self) -> &std::path::Path {
+        self.state.profile_root.root()
+    }
+
+    fn supervisor(&self) -> &Arc<crate::supervisor::ProcessSupervisor> {
+        &self.state.supervisor
+    }
+
+    fn publish(&self, update: WorkspaceUpdate) -> BoxFuture<'_, ()> {
+        Box::pin(async move { self.emit(update).await })
+    }
 }
 
 #[cfg(test)]

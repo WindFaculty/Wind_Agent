@@ -47,6 +47,8 @@ import { settingScenarios } from "./suite/setting";
 import { codeScenarios } from "./suite/code";
 import { browserScenarios } from "./suite/browser";
 import { overviewScenarios } from "./suite/overview";
+import { orchestrationScenarios } from "./suite/orchestration";
+import { runScenarios } from "./suite/run";
 
 /** What the fake model of a real host has to react to. */
 export const PROMPTS = {
@@ -62,7 +64,7 @@ export const PROMPTS = {
  * `orchestration`: the workspace has a run with at least two workers that stay
  * running long enough to be paused and reassigned.
  */
-export type ContractNeed = keyof typeof PROMPTS | "orchestration" | "checkpoint";
+export type ContractNeed = keyof typeof PROMPTS | "orchestration" | "checkpoint" | "run";
 
 export interface ContractHost {
   transport: Transport;
@@ -451,6 +453,8 @@ const SCENARIOS: Scenario[] = [
   ...modelScenarios,
   ...settingScenarios,
   ...overviewScenarios,
+  ...orchestrationScenarios,
+  ...runScenarios,
   ...extensionScenarios,
   ...memoryScenarios,
   {

@@ -18,11 +18,11 @@ use chromiumoxide::page::Page;
 use futures_util::StreamExt;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use windagent_desktop_api::BrowserStatusResult;
+use windagent_desktop_api::{BrowserRunInfo, BrowserRunState, BrowserUpdate};
 use windagent_platform::job::Job;
 use windagent_policy::BrowserTargetFacts;
-use windagent_protocol::v3::{
-    BrowserRunInfo, BrowserRunState, BrowserStatusResult, BrowserUpdate, SessionId,
-};
+use windagent_types::{ContentRef, SessionId};
 
 use crate::actions::{self, ACTION_TIMEOUT, ScrollInfo};
 use crate::activity::{self, Activity, ReadyInfo, SettleReport};
@@ -31,23 +31,13 @@ use crate::process::{
     LaunchOptions, SpawnedBrowser, resolve_plain_profile_dir, spawn_edge_cdp, spawn_open_profile,
 };
 use crate::screencast::{
-    FrameRing, FrameStore, NoopFrameStore, ScreencastHandle, remove_unreferenced, start_screencast,
+    FrameRing, FrameStore, NoopFrameStore, ScreencastHandle, ScreencastRun, remove_unreferenced,
+    start_screencast,
 };
 use crate::snapshot::{self, Snapshot};
+use crate::update::{BrowserUpdateSink, NoopBrowserUpdateSink};
 
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// Sink for ephemeral `browser/update` notifications (not persisted to event log).
-pub trait BrowserUpdateSink: Send + Sync {
-    fn send(&self, update: BrowserUpdate);
-}
-
-#[derive(Default)]
-pub struct NoopBrowserUpdateSink;
-
-impl BrowserUpdateSink for NoopBrowserUpdateSink {
-    fn send(&self, _update: BrowserUpdate) {}
-}
 
 #[derive(Debug, Clone)]
 pub struct DownloadRecord {
@@ -218,6 +208,54 @@ impl RunHandle {
     }
 }
 
+impl ScreencastRun for RunHandle {
+    fn cancel_token(&self) -> &CancellationToken {
+        &self.run_cancel
+    }
+
+    fn state(&self) -> BrowserRunState {
+        RunHandle::state(self)
+    }
+
+    fn record_frame(&self, content_ref: ContentRef, now: Instant) -> Vec<ContentRef> {
+        self.frames
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record(content_ref, now)
+    }
+
+    fn contains_frame(&self, content_ref: &ContentRef) -> bool {
+        self.frames
+            .lock()
+            .map(|ring| ring.contains(content_ref))
+            .unwrap_or(false)
+    }
+
+    fn frame_update(&self, content_ref: ContentRef) -> Option<BrowserUpdate> {
+        let meta = self
+            .meta
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(
+            meta.state,
+            BrowserRunState::Paused | BrowserRunState::Closed
+        ) {
+            return None;
+        }
+        Some(BrowserUpdate {
+            session_id: meta.session_id.clone(),
+            run_id: meta.run_id.clone(),
+            url: meta
+                .url
+                .clone()
+                .unwrap_or_else(|| "about:blank".to_string()),
+            title: meta.title.clone(),
+            frame: Some(content_ref),
+            state: meta.state,
+        })
+    }
+}
+
 /// Outcome of checking whether a run was paused by `browser/takeover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunWaitOutcome {
@@ -313,7 +351,7 @@ pub struct BrowserManager {
     sink: Arc<Mutex<Arc<dyn BrowserUpdateSink>>>,
     frame_store: Arc<Mutex<Arc<dyn FrameStore>>>,
     frame_store_enabled: AtomicBool,
-    runs_snapshot: Arc<Mutex<Vec<Arc<RunHandle>>>>,
+    runs_snapshot: Arc<Mutex<Vec<Arc<dyn ScreencastRun>>>>,
     idle_watcher_started: AtomicBool,
     shutting_down: AtomicBool,
     research_tabs: Arc<AtomicUsize>,
@@ -368,7 +406,9 @@ impl BrowserManager {
     fn track_run_snapshot(&self, run: &Arc<RunHandle>) {
         if let Ok(mut guard) = self.runs_snapshot.lock() {
             guard.retain(|existing| existing.state() != BrowserRunState::Closed);
-            guard.push(Arc::clone(run));
+            let handle: Arc<RunHandle> = Arc::clone(run);
+            let run: Arc<dyn ScreencastRun> = handle;
+            guard.push(run);
         }
     }
 
@@ -403,9 +443,11 @@ impl BrowserManager {
         if let Some(old) = old {
             old.stop().await;
         }
+        let handle: Arc<RunHandle> = Arc::clone(run);
+        let run_view: Arc<dyn ScreencastRun> = handle;
         if let Some(handle) = start_screencast(
             page,
-            Arc::clone(run),
+            run_view,
             Arc::clone(&self.sink),
             Arc::clone(&self.frame_store),
             Arc::clone(&self.runs_snapshot),

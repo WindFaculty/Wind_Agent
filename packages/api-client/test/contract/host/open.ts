@@ -318,7 +318,7 @@ export const openHost =
     };
     try {
       const profile = join(root, "profile");
-      const orchestration = need === "orchestration";
+      const orchestration = need === "orchestration" || need === "run";
       await writeProfile(profile, model.baseUrl, orchestration);
       const workspaceId = await register(binary, profile, await makeWorkspace(root), {
         checkpointTurn: need === "checkpoint",
@@ -337,7 +337,7 @@ export const openHost =
       reader.releaseLock();
       // The first line of the dev port is its address and token.
       const { url, token } = JSON.parse(line) as { url: string; token: string };
-      if (orchestration) {
+      if (need === "orchestration") {
         await within(seedOrchestration(url, token, workspaceId), START_MS, "dựng lần điều phối");
       }
       return {

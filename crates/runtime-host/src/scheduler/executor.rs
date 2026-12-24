@@ -846,7 +846,7 @@ impl windagent_agent::CompanyReviewService for HostCompanyReviewService {
             });
         let mut binding = self.binding.clone();
         binding.reviewer_model = reviewer_model;
-        company::submit_review(state.scheduler.store(), &binding, &review, &company, now)
+        company::submit_review(&state.work, &binding, &review, &company, now)
     }
 }
 
@@ -874,8 +874,7 @@ fn owns_claim_and_renew_task_lease(
         return true;
     };
     state
-        .scheduler
-        .store()
+        .work
         .renew_task_lease(&attempt.task.id, token, now_ms() + 30 * 60 * 1_000)
         .unwrap_or(false)
 }
@@ -981,11 +980,10 @@ impl BackgroundExecutor {
             }
         }
         if !consumed_budget_keys.is_empty()
-            && let Err(error) = state.scheduler.store().consume_preapproved_keys(
-                &run.id,
-                &token,
-                &consumed_budget_keys,
-            )
+            && let Err(error) =
+                state
+                    .work
+                    .consume_preapproved_keys(&run.id, &token, &consumed_budget_keys)
         {
             state.log.log(
                 "budget_approval_consume_failed",
@@ -1063,7 +1061,7 @@ impl BackgroundExecutor {
                     });
                 }
                 let task = match company::claimable_task_for_employee(
-                    state.scheduler.store(),
+                    &state.work,
                     &employee,
                     &run.id,
                     &token,
@@ -1727,7 +1725,7 @@ impl BackgroundExecutor {
         let mut company_handled = false;
         if let Some(attempt) = &company_attempt {
             company_handled = true;
-            let store = state.scheduler.store();
+            let store = &state.work;
             let now_u64 = u64::try_from(now_ms().max(0)).unwrap_or(0);
             match attempt.task.kind {
                 TaskKind::Work => {
@@ -2558,16 +2556,14 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
         0
     } else {
         state
-            .scheduler
-            .store()
+            .work
             .list_company_approvals(None)
             .map(|entries| entries.len() as u64)
             .unwrap_or(0)
     };
     let orch_count = state
-        .scheduler
-        .store()
-        .with_conn(crate::orchestration::store::count_pending_orch_approvals)
+        .work
+        .with_conn(crate::work::orchestration::count_pending_orch_approvals)
         .unwrap_or(0);
     notifier
         .notify_approvals_changed(
@@ -2645,8 +2641,8 @@ pub(crate) async fn discard_worktree_by_id(
         && let Some(record) = state.record(ws_id)
     {
         let _worktree_lock =
-            crate::subagents::lock_worktree_repo(state, Path::new(&record.root)).await;
-        let _ = crate::subagents::run_git(
+            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let _ = crate::git::repo::run_git(
             Path::new(&record.root),
             &["worktree", "prune"],
             CancellationToken::new(),
@@ -2723,8 +2719,8 @@ async fn git_worktree_inventory(
             continue;
         };
         let _worktree_lock =
-            crate::subagents::lock_worktree_repo(state, Path::new(&record.root)).await;
-        let Ok(list) = crate::subagents::run_git(
+            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let Ok(list) = crate::git::repo::run_git(
             Path::new(&record.root),
             &["worktree", "list", "--porcelain", "-z"],
             state.shutdown.child_token(),

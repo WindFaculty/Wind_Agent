@@ -5,12 +5,14 @@ use std::net::IpAddr;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use windagent_protocol::v3::{MemoryScope, PermissionCategory};
+use windagent_memory_api::MemoryScope;
+use windagent_policy_api::PermissionCategory;
 
 use crate::action::{Action, BrowserActionKind, BrowserTargetFacts, CanonicalPath, Shell};
 use crate::command::{
     CommandContext, CommandMatch, DYNAMIC_COMMAND_REASON, classify, expand_statements,
 };
+use crate::git_guard::GitGuard;
 use crate::net::{IpClass, classify_ip};
 
 /// Remembered "always allow" key for an MCP tool (DES-G5-107, SEC-G5-004).
@@ -19,22 +21,6 @@ pub struct McpApprovalKey {
     pub server: String,
     pub tool: String,
     pub schema_hash: String,
-}
-
-/// Session-scoped Git policy enforced by [`evaluate`] for AI Git sessions
-/// (TASK-ORCH-019). `None` keeps ordinary sessions unchanged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum GitGuard {
-    #[default]
-    None,
-    /// Hook-fix sessions: no hook bypass, no commit/push, no destructive cleanup.
-    HookFix,
-    /// Company workers: same rule set as [`GitGuard::HookFix`] (no hook bypass,
-    /// no commit/push, no protected hook path writes) with company wording.
-    CompanyWorker,
-    /// Conflict-resolution sessions: inspect and `git add`/`git rm` only; the
-    /// user clicks Continue themselves.
-    ConflictResolve,
 }
 
 /// User-configurable deny list plus remembered MCP tool approvals.

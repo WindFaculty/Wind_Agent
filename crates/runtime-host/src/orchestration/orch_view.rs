@@ -18,10 +18,12 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::{StoredEvent, read_log};
 
 use super::lifecycle::LifecycleError;
-use super::store::{fetch_orch_tasks, fetch_orch_worker_meta};
 use super::workers::ExecutorPhase;
-use crate::scheduler::store::SchedulerStore;
+use crate::base::Base;
+use crate::models::Models;
 use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{fetch_orch_tasks, fetch_orch_worker_meta};
 
 /// State of a worker as the v4 screen shows it. Unlike the v3 enum this one
 /// has `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.
@@ -157,7 +159,7 @@ pub struct OrchRunView {
 }
 
 /// Workspace of a run: the one of its coordinator session, when indexed.
-pub async fn run_workspace(state: &Arc<HostState>, coordinator: &SessionId) -> Option<WorkspaceId> {
+pub async fn run_workspace(state: &Base, coordinator: &SessionId) -> Option<WorkspaceId> {
     let id = coordinator.clone();
     state
         .index
@@ -270,7 +272,7 @@ impl SessionFacts {
     /// Advances the facts by one session update from the host feed. Returns
     /// whether the worker view (calls, usage, cost or progress) changed;
     /// streaming text updates cost nothing.
-    pub fn apply_update(&mut self, state: &HostState, seq: u64, update: &SessionUpdate) -> bool {
+    pub fn apply_update(&mut self, state: &Models, seq: u64, update: &SessionUpdate) -> bool {
         if seq <= self.last_seq {
             return false;
         }
@@ -328,7 +330,7 @@ impl SessionFacts {
 
     fn add_cost(
         &mut self,
-        state: &HostState,
+        state: &Models,
         provider_id: &ProviderId,
         model_id: &ModelId,
         input_tokens: u64,
@@ -355,10 +357,10 @@ fn live_phase(state: &HostState, worker_id: &OrchDispatchId) -> Option<OrchWorke
     let executor = state.orchestration_workers.lookup_dispatch(worker_id)?;
     match executor.phase() {
         ExecutorPhase::Starting => Some(OrchWorkerViewState::Starting),
-        ExecutorPhase::Running => Some(OrchWorkerViewState::Running),
-        ExecutorPhase::WaitingAnswer
-        | ExecutorPhase::WaitingHelpers
-        | ExecutorPhase::WaitingApproval => Some(OrchWorkerViewState::WaitingUser),
+        ExecutorPhase::Running | ExecutorPhase::WaitingAnswer | ExecutorPhase::WaitingHelpers => {
+            Some(OrchWorkerViewState::Running)
+        }
+        ExecutorPhase::WaitingApproval => Some(OrchWorkerViewState::WaitingUser),
         ExecutorPhase::Stopping => Some(OrchWorkerViewState::Stopping),
         ExecutorPhase::Done => None,
     }
@@ -409,7 +411,7 @@ fn worker_view_state(
     }
 }
 
-async fn files_of(state: &Arc<HostState>, dispatch: &OrchDispatch) -> Vec<OrchFileChange> {
+async fn files_of(state: &Base, dispatch: &OrchDispatch) -> Vec<OrchFileChange> {
     if let Some(changeset_id) = dispatch.changeset_id.clone() {
         let rows = state
             .index
@@ -447,7 +449,7 @@ async fn files_of(state: &Arc<HostState>, dispatch: &OrchDispatch) -> Vec<OrchFi
         .collect()
 }
 
-fn pending_approval(store: &SchedulerStore, worker_id: &OrchDispatchId) -> Option<String> {
+fn pending_approval(store: &WorkStore, worker_id: &OrchDispatchId) -> Option<String> {
     store
         .with_conn(|conn| {
             Ok(conn
@@ -477,7 +479,7 @@ async fn read_worker_with(
     task: Option<&windagent_protocol::v3::OrchTask>,
     facts_map: &HashMap<SessionId, SessionFacts>,
 ) -> OrchWorkerView {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let meta = store
         .with_conn(|conn| fetch_orch_worker_meta(conn, &dispatch.id))
         .ok()
@@ -536,7 +538,7 @@ pub async fn read_worker_with_facts(
     worker_id: &OrchDispatchId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchWorkerView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(dispatch) = store
         .get_orch_dispatch(worker_id)
         .map_err(LifecycleError::from)?
@@ -567,7 +569,7 @@ async fn build_tasks(
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Vec<OrchTaskView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let tasks = store
         .with_conn(|conn| fetch_orch_tasks(conn, run_id, None))
         .map_err(LifecycleError::from)?;
@@ -612,8 +614,10 @@ async fn build_tasks(
             }
         })
         .collect();
-    // Progress: completed tasks are done; a parent averages its children; a
-    // leaf takes its latest worker's todo progress; otherwise it stays empty.
+    views = in_plan_tree_order(views);
+    // Progress: completed tasks are done; a parent averages all its children
+    // (a child without a number counts as zero); a leaf takes its latest
+    // worker's todo progress; otherwise it stays empty.
     fn progress_of(views: &[OrchTaskView], view: &OrchTaskView) -> Option<f64> {
         if view.state == OrchTaskViewState::Completed {
             return Some(1.0);
@@ -625,17 +629,76 @@ async fn build_tasks(
         if children.is_empty() {
             return view.workers.last().and_then(|worker| worker.progress);
         }
-        let values: Vec<f64> = children
+        let total: f64 = children
             .iter()
-            .filter_map(|child| progress_of(views, child))
-            .collect();
-        (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+            .map(|child| progress_of(views, child).unwrap_or(0.0))
+            .sum();
+        Some(round_progress(total / children.len() as f64))
     }
     for index in 0..views.len() {
         let progress = progress_of(&views, &views[index]);
         views[index].progress = progress;
     }
     Ok(views)
+}
+
+/// Two decimals, matching what the management screen shows (1/6 -> 0.17).
+fn round_progress(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// Top-level tasks in plan order, each followed by its children in plan
+/// order; a malformed parent link still leaves its task visible.
+fn in_plan_tree_order(views: Vec<OrchTaskView>) -> Vec<OrchTaskView> {
+    let ids: std::collections::HashSet<String> = views
+        .iter()
+        .map(|view| view.task_id.as_str().to_string())
+        .collect();
+    let mut children: std::collections::HashMap<String, Vec<usize>> =
+        std::collections::HashMap::new();
+    let mut roots: Vec<usize> = Vec::new();
+    for (index, view) in views.iter().enumerate() {
+        match &view.parent_id {
+            Some(parent)
+                if ids.contains(parent.as_str()) && parent.as_str() != view.task_id.as_str() =>
+            {
+                children
+                    .entry(parent.as_str().to_string())
+                    .or_default()
+                    .push(index);
+            }
+            _ => roots.push(index),
+        }
+    }
+    let mut order = Vec::with_capacity(views.len());
+    let mut visited = vec![false; views.len()];
+    for root in roots {
+        let mut stack = vec![root];
+        while let Some(index) = stack.pop() {
+            if visited[index] {
+                continue;
+            }
+            visited[index] = true;
+            order.push(index);
+            if let Some(kids) = children.get(views[index].task_id.as_str()) {
+                for &kid in kids.iter().rev() {
+                    if !visited[kid] {
+                        stack.push(kid);
+                    }
+                }
+            }
+        }
+    }
+    for (index, seen) in visited.iter().enumerate() {
+        if !seen {
+            order.push(index);
+        }
+    }
+    let mut slots: Vec<Option<OrchTaskView>> = views.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .filter_map(|index| slots[index].take())
+        .collect()
 }
 
 /// All tasks of a run, oldest first, using the caller's cached session facts.
@@ -661,7 +724,7 @@ pub async fn read_task_with_facts(
     task_id: &OrchTaskId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchTaskView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(task) = store.get_orch_task(task_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };
@@ -684,7 +747,7 @@ pub async fn read_run_with_facts(
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchRunView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(run) = store.get_orch_run(run_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };
@@ -696,6 +759,13 @@ pub async fn read_run_with_facts(
                     "SELECT 1 FROM orch_approvals WHERE run_id=?1 \
                      AND state IN ('pending','deciding')",
                 )?
+                .exists(rusqlite::params![run.id.as_str()])?)
+        })
+        .unwrap_or(false);
+    let gate_pending = store
+        .with_conn(|conn| {
+            Ok(conn
+                .prepare("SELECT 1 FROM orch_gates WHERE run_id=?1 AND state='pending'")?
                 .exists(rusqlite::params![run.id.as_str()])?)
         })
         .unwrap_or(false);
@@ -725,6 +795,7 @@ pub async fn read_run_with_facts(
     {
         OrchRunViewState::Completed
     } else if approval_pending
+        || gate_pending
         || all_workers
             .iter()
             .any(|w| w.state == OrchWorkerViewState::WaitingUser)
@@ -746,13 +817,13 @@ pub async fn read_run_with_facts(
     } else {
         None
     };
-    let progress_values: Vec<f64> = top.iter().filter_map(|task| task.progress).collect();
     let progress = if state_view == OrchRunViewState::Completed {
         Some(1.0)
-    } else if progress_values.is_empty() {
+    } else if top.is_empty() {
         None
     } else {
-        Some(progress_values.iter().sum::<f64>() / progress_values.len() as f64)
+        let total: f64 = top.iter().map(|task| task.progress.unwrap_or(0.0)).sum();
+        Some(round_progress(total / top.len() as f64))
     };
     Ok(Some(OrchRunView {
         run_id: run.id,

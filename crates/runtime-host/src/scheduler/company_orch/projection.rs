@@ -6,7 +6,7 @@ use windagent_protocol::v3::{
     ProjectId, SafeU64, TaskKind,
 };
 
-use super::store::CompanyTaskMeta;
+use crate::work::company_runs::CompanyTaskMeta;
 
 #[must_use]
 pub fn new_company_task_id() -> CompanyTaskId {

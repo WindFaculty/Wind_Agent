@@ -267,7 +267,7 @@ impl RpcError {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::v3::*;
 
     #[test]
     fn rpc_codes_are_unique_and_match_the_documented_table() {

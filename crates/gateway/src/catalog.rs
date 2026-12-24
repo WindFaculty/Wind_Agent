@@ -6,9 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{
-    AuthKind, ModelHealth, ModelId, ModelPrice, ModelRateLimit, ModelRef, Protocol, ProviderId,
-};
+use windagent_gateway_api::{AuthKind, ModelHealth, ModelPrice, ModelRateLimit, Protocol};
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::budget::{format_usd, parse_usd_micros, usd_per_token_to_micros_per_mtok};
 use crate::credentials::CredentialSource;
@@ -21,6 +20,27 @@ pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 
 const STATIC_CATALOG: &str = include_str!("models.json");
 const MAX_MODEL_LIST_BYTES: usize = 8 * 1024 * 1024;
+
+/// What a model is for. Only [`ModelKind::Chat`] models are turned on
+/// automatically when they are free; the other kinds wait for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    Chat,
+    Embedding,
+    Moderation,
+    Rerank,
+    Vision,
+    Voice,
+    Decision,
+}
+
+impl ModelKind {
+    #[must_use]
+    pub fn is_chat(self) -> bool {
+        matches!(self, Self::Chat)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,11 +75,15 @@ pub struct CatalogModel {
         deserialize_with = "optional_price::deserialize"
     )]
     pub price: Option<ModelPrice>,
+    /// Kind the provider declared (or, failing that, the name suggests).
+    /// Absent falls back to the name when deciding whether the model chats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ModelKind>,
 }
 
 mod optional_price {
     use serde::{Deserialize, Deserializer};
-    use windagent_protocol::v3::ModelPrice;
+    use windagent_gateway_api::ModelPrice;
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
@@ -69,6 +93,23 @@ mod optional_price {
 }
 
 impl CatalogModel {
+    /// Whether this model is used for conversation. The protocol of the call
+    /// wins (`gemini_live` and `gemini_decisions` never chat), then the kind
+    /// the provider declared, then the model name.
+    #[must_use]
+    pub fn is_chat(&self, effective_protocol: Protocol) -> bool {
+        if matches!(
+            effective_protocol,
+            Protocol::GeminiLive | Protocol::GeminiDecisions
+        ) {
+            return false;
+        }
+        match self.kind {
+            Some(kind) => kind.is_chat(),
+            None => !is_non_chat_model_name(self.model_id.as_str(), &self.display_name),
+        }
+    }
+
     #[must_use]
     pub fn context_window_or_default(&self) -> u64 {
         self.context_window.unwrap_or(DEFAULT_CONTEXT_WINDOW)
@@ -542,6 +583,7 @@ impl ModelCatalog {
                     supports_reasoning: explicit_reasoning.unwrap_or(false),
                     protocol: default_protocol,
                     price: None,
+                    kind: None,
                 });
             if let Some(protocol) = explicit_protocol {
                 entry.protocol = Some(protocol);
@@ -570,6 +612,7 @@ impl ModelCatalog {
             if let Some(price) = model.price() {
                 entry.price = Some(price);
             }
+            entry.kind = model.declared_kind();
             self.models.insert(key.clone(), entry.clone());
             self.user_models.insert(key, entry);
             changed += 1;
@@ -668,6 +711,20 @@ pub(crate) struct RemoteModel {
     endpoint: Option<String>,
     #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
+    architecture: Option<RemoteArchitecture>,
+    #[serde(default, alias = "type")]
+    model_type: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RemoteArchitecture {
+    #[serde(default)]
+    modality: Option<String>,
+    #[serde(default)]
+    input_modalities: Option<Vec<String>>,
+    #[serde(default)]
+    output_modalities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -713,6 +770,153 @@ fn is_non_tool_model_id(model_id: &str) -> bool {
         "-decision",
     ];
     NON_TOOL_TOKENS.iter().any(|token| lower.contains(token))
+}
+
+/// Model-name fallback for kinds providers did not declare: embeddings,
+/// guard/moderation, rerank, image/video and voice models never chat.
+pub(crate) fn is_non_chat_model_name(model_id: &str, display_name: &str) -> bool {
+    let haystack = format!("{model_id} {display_name}").to_ascii_lowercase();
+    const TOKENS: &[&str] = &[
+        "embedding",
+        "embed-",
+        "-embed",
+        "/embed",
+        "_embed",
+        "embed_",
+        "bge-",
+        "e5-",
+        "gte-",
+        "voyage-",
+        "moderation",
+        "llama-guard",
+        "guard-",
+        "-guard",
+        "shieldgemma",
+        "rerank",
+        "re-rank",
+        "dall-e",
+        "dall·e",
+        "gpt-image",
+        "imagen",
+        "stable-diffusion",
+        "sdxl",
+        "veo-",
+        "sora-",
+        "whisper",
+        "tts-",
+        "-tts",
+        "speech-",
+        "transcribe",
+        "transcription",
+        "native-audio",
+        "-audio",
+        "audio-",
+        "realtime",
+        "-live",
+        "voice-",
+        "-voice",
+        "stt-",
+        "asr-",
+        "-decision",
+        "decision-",
+        "clip-",
+        "-clip",
+        "video-",
+        "-video",
+        "image-",
+        "-image",
+    ];
+    TOKENS.iter().any(|token| haystack.contains(token))
+}
+
+/// Kind of a discovered Ollama model: its `/api/show` capabilities first,
+/// then the name.
+#[must_use]
+pub(crate) fn ollama_model_kind(info: &crate::providers::OllamaModelInfo) -> ModelKind {
+    if !info.capabilities.is_empty() {
+        let has = |needle: &str| {
+            info.capabilities
+                .iter()
+                .any(|capability| capability.eq_ignore_ascii_case(needle))
+        };
+        if has("embedding") || has("embed") {
+            return ModelKind::Embedding;
+        }
+        if has("completion") || has("chat") || has("tools") || has("insert") {
+            return ModelKind::Chat;
+        }
+        return ModelKind::Vision;
+    }
+    if is_non_chat_model_name(&info.name, &info.name) {
+        ModelKind::Embedding
+    } else {
+        ModelKind::Chat
+    }
+}
+
+fn kind_from_modality_part(part: &str) -> Option<ModelKind> {
+    let lower = part.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "" => None,
+        "text" | "chat" | "completion" | "language" => Some(ModelKind::Chat),
+        "image" | "images" | "video" | "videos" => Some(ModelKind::Vision),
+        "audio" | "voice" | "speech" | "sound" => Some(ModelKind::Voice),
+        "embedding" | "embeddings" | "embed" => Some(ModelKind::Embedding),
+        "moderation" | "guard" => Some(ModelKind::Moderation),
+        "rerank" | "reranking" => Some(ModelKind::Rerank),
+        "decision" | "decisions" => Some(ModelKind::Decision),
+        _ => None,
+    }
+}
+
+fn kind_from_capability_name(name: &str) -> Option<ModelKind> {
+    let lower = name.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "completion" | "completions" | "completion_chat" | "chat_completion" | "chat"
+        | "generate" | "text_generation" | "language" | "llm" | "tools" | "tool_use"
+        | "function_calling" | "reasoning" | "thinking" | "vision" | "insert"
+        | "vision_language" => Some(ModelKind::Chat),
+        "embedding" | "embeddings" | "embed" | "embed_content" | "embed_text" => {
+            Some(ModelKind::Embedding)
+        }
+        "moderation" | "guard" | "safety" => Some(ModelKind::Moderation),
+        "rerank" | "reranking" => Some(ModelKind::Rerank),
+        "image_generation" | "video_generation" | "image_gen" | "video_gen" | "images"
+        | "videos" | "image_recognition" | "video_recognition" => Some(ModelKind::Vision),
+        "tts" | "text_to_speech" | "speech" | "audio" | "transcription" | "transcribe" | "stt"
+        | "asr" | "voice" | "realtime" | "live" | "audio_generation" => Some(ModelKind::Voice),
+        "decision" | "decisions" => Some(ModelKind::Decision),
+        _ => None,
+    }
+}
+
+/// Kind named by a free-form type string, such as `embedding` or `chat`.
+fn kind_from_type_text(text: &str) -> Option<ModelKind> {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "model" || lower == "object" {
+        return None;
+    }
+    if let Some(kind) = kind_from_capability_name(&lower) {
+        return Some(kind);
+    }
+    if lower.contains("embed") {
+        Some(ModelKind::Embedding)
+    } else if lower.contains("moderation") || lower.contains("guard") {
+        Some(ModelKind::Moderation)
+    } else if lower.contains("rerank") {
+        Some(ModelKind::Rerank)
+    } else if lower.contains("audio") || lower.contains("speech") || lower.contains("tts") {
+        Some(ModelKind::Voice)
+    } else {
+        None
+    }
+}
+
+fn split_modalities(text: &str) -> Vec<String> {
+    text.split(['+', ','])
+        .map(|part| part.trim().to_string())
+        .filter(|part| !part.is_empty())
+        .collect()
 }
 
 fn value_as_string(value: Option<&serde_json::Value>) -> Option<String> {
@@ -892,6 +1096,121 @@ impl RemoteModel {
             .or(self.thinking)
             .or_else(|| self.capability_flag(&["reasoning", "thinking"]))
             .or_else(|| self.supported_param_flag(&["reasoning", "include_reasoning"]))
+    }
+
+    /// Kind the provider declared: type first, then modalities, then
+    /// capabilities and generation methods. `None` leaves it to the name.
+    fn declared_kind(&self) -> Option<ModelKind> {
+        if let Some(kind) = self.model_type.as_deref().and_then(kind_from_type_text) {
+            return Some(kind);
+        }
+        if let Some(architecture) = &self.architecture {
+            let (left, right) = architecture
+                .modality
+                .as_deref()
+                .and_then(|text| text.split_once("->"))
+                .map_or((None, None), |(left, right)| (Some(left), Some(right)));
+            let outputs: Vec<String> = architecture
+                .output_modalities
+                .clone()
+                .or_else(|| right.map(split_modalities))
+                .unwrap_or_default();
+            let inputs: Vec<String> = architecture
+                .input_modalities
+                .clone()
+                .or_else(|| left.map(split_modalities))
+                .unwrap_or_default();
+            let output_kinds: Vec<ModelKind> = outputs
+                .iter()
+                .filter_map(|part| kind_from_modality_part(part))
+                .collect();
+            let output_has_text = output_kinds.iter().any(|kind| kind.is_chat());
+            let output_other: Vec<ModelKind> = output_kinds
+                .iter()
+                .copied()
+                .filter(|kind| !kind.is_chat())
+                .collect();
+            // Text + image stays a non-chat kind; text + audio is still chat.
+            if let Some(kind) = output_other
+                .iter()
+                .copied()
+                .find(|kind| *kind != ModelKind::Voice)
+            {
+                return Some(kind);
+            }
+            if !output_has_text && let Some(kind) = output_other.first().copied() {
+                return Some(kind);
+            }
+            let input_kinds: Vec<ModelKind> = inputs
+                .iter()
+                .filter_map(|part| kind_from_modality_part(part))
+                .collect();
+            if let Some(kind) = input_kinds.iter().copied().find(|kind| !kind.is_chat())
+                && !input_kinds.iter().any(|kind| kind.is_chat())
+            {
+                return Some(kind);
+            }
+            if output_has_text || !output_kinds.is_empty() || !input_kinds.is_empty() {
+                return Some(ModelKind::Chat);
+            }
+        }
+        if let Some(kind) = self.kind_from_capabilities() {
+            return Some(kind);
+        }
+        if let Some(methods) = &self.supported_generation_methods {
+            let has = |needle: &str| {
+                methods
+                    .iter()
+                    .any(|method| method.eq_ignore_ascii_case(needle))
+            };
+            let generates = has("generateContent")
+                || has("bidiGenerateContent")
+                || has("decide")
+                || has("generateDecision")
+                || has("decisions");
+            if !generates
+                && methods
+                    .iter()
+                    .any(|method| method.to_ascii_lowercase().contains("embed"))
+            {
+                return Some(ModelKind::Embedding);
+            }
+        }
+        None
+    }
+
+    fn kind_from_capabilities(&self) -> Option<ModelKind> {
+        let names: Vec<String> = match self.capabilities.as_ref()? {
+            serde_json::Value::Array(items) => items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(|item| item.to_ascii_lowercase())
+                .collect(),
+            serde_json::Value::Object(map) => map
+                .iter()
+                .filter(|(_, value)| match value {
+                    serde_json::Value::Bool(flag) => *flag,
+                    serde_json::Value::Null => false,
+                    _ => true,
+                })
+                .map(|(key, _)| key.to_ascii_lowercase())
+                .collect(),
+            _ => return None,
+        };
+        let mut chat = false;
+        let mut other = None;
+        for name in names {
+            if let Some(kind) = kind_from_capability_name(&name) {
+                if kind.is_chat() {
+                    chat = true;
+                } else if other.is_none() {
+                    other = Some(kind);
+                }
+            }
+        }
+        // A chat capability wins: a chat model that can also hear audio is
+        // still a chat model. Only when nothing chats does another kind apply.
+        if chat { Some(ModelKind::Chat) } else { other }
     }
 
     fn explicit_protocol(&self) -> Option<Protocol> {
@@ -1107,7 +1426,7 @@ pub(crate) async fn fetch_remote_models_for_protocol(
     }
 }
 
-pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> Vec<RemoteModel> {
+pub(crate) fn remote_from_ollama(models: &[crate::providers::OllamaModelInfo]) -> Vec<RemoteModel> {
     models
         .iter()
         .map(|model| RemoteModel {
@@ -1131,13 +1450,16 @@ pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> V
             reasoning: None,
             thinking: None,
             supported_parameters: None,
-            capabilities: None,
+            capabilities: (!model.capabilities.is_empty())
+                .then(|| serde_json::json!(model.capabilities)),
             protocol: Some("ollama".to_string()),
             api: None,
             sdk: None,
             npm: None,
             endpoint: None,
             path: None,
+            architecture: None,
+            model_type: None,
         })
         .collect()
 }
@@ -1170,6 +1492,7 @@ mod tests {
             supports_reasoning: false,
             protocol: None,
             price: None,
+            kind: None,
         }
     }
 
@@ -1293,13 +1616,14 @@ mod tests {
 
     #[test]
     fn remote_from_ollama_marks_models_free_with_ollama_protocol() {
-        let remote = remote_from_ollama(&[crate::ollama::OllamaModelInfo {
+        let remote = remote_from_ollama(&[crate::providers::OllamaModelInfo {
             name: "qwen3:8b".to_string(),
             context_length: Some(32_768),
             supports_tools: true,
             supports_vision: false,
             supports_thinking: true,
             vram_mib: Some(4096),
+            capabilities: vec!["completion".to_string(), "tools".to_string()],
         }]);
         assert_eq!(remote.len(), 1);
         assert_eq!(remote[0].id, "qwen3:8b");
@@ -1307,5 +1631,64 @@ mod tests {
         assert_eq!(remote[0].protocol.as_deref(), Some("ollama"));
         assert_eq!(remote[0].supports_tools, Some(true));
         assert_eq!(remote[0].supports_reasoning, Some(true));
+    }
+
+    #[test]
+    fn declared_kind_table_prefers_chat_and_keeps_text_image_out() {
+        let kind = |value: serde_json::Value| {
+            serde_json::from_value::<RemoteModel>(value)
+                .expect("remote model json")
+                .declared_kind()
+        };
+        let cases = [
+            (
+                serde_json::json!({"architecture": {"modality": "text->text+audio"}}),
+                Some(ModelKind::Chat),
+            ),
+            (
+                serde_json::json!({"architecture": {"output_modalities": ["text", "audio"]}}),
+                Some(ModelKind::Chat),
+            ),
+            (
+                serde_json::json!({"architecture": {"output_modalities": ["text", "image"]}}),
+                Some(ModelKind::Vision),
+            ),
+            (
+                serde_json::json!({"architecture": {"output_modalities": ["audio"]}}),
+                Some(ModelKind::Voice),
+            ),
+            (
+                serde_json::json!({"architecture": {"output_modalities": ["text"], "input_modalities": ["image"]}}),
+                Some(ModelKind::Vision),
+            ),
+            (
+                serde_json::json!({"capabilities": ["chat", "audio"]}),
+                Some(ModelKind::Chat),
+            ),
+            (
+                serde_json::json!({"capabilities": {"completion": true, "audio": true}}),
+                Some(ModelKind::Chat),
+            ),
+            (
+                serde_json::json!({"capabilities": {"audio": true}}),
+                Some(ModelKind::Voice),
+            ),
+            (
+                serde_json::json!({"capabilities": {"embedding": true}}),
+                Some(ModelKind::Embedding),
+            ),
+            (
+                serde_json::json!({"capabilities": ["completion_chat", "tts"]}),
+                Some(ModelKind::Chat),
+            ),
+            (
+                serde_json::json!({"type": "embedding"}),
+                Some(ModelKind::Embedding),
+            ),
+            (serde_json::json!({}), None),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(kind(input.clone()), expected, "{input}");
+        }
     }
 }

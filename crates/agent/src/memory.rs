@@ -1596,7 +1596,7 @@ async fn call_model_with_fallback<G>(
 where
     G: ModelGateway + ?Sized,
 {
-    match crate::loop_::collect_summary(gateway, primary_req.clone(), cancel).await {
+    match crate::loop_::summary::collect_summary(gateway, primary_req.clone(), cancel).await {
         Ok(text) => Ok((text, false)),
         Err(primary_err) => {
             if cancel.is_cancelled() {
@@ -1608,7 +1608,7 @@ where
             let mut retry_req = primary_req;
             retry_req.call_id = new_call_id();
             retry_req.model = fb.clone();
-            let text = crate::loop_::collect_summary(gateway, retry_req, cancel)
+            let text = crate::loop_::summary::collect_summary(gateway, retry_req, cancel)
                 .await
                 .map_err(|fb_err| format!("primary: {primary_err}; fallback: {fb_err}"))?;
             Ok((text, true))
