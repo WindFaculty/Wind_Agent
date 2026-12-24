@@ -398,7 +398,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-001" href="ui-rebuild.html#TASK-UI-001">UI1</a>, nhóm A và B của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-005" class="entity" data-type="task" data-status="draft">
-<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Mới thử phần máy của bạn, còn màn hình trực tiếp</span></div>
+<div class="entity-head"><h3>TASK-UI-005 · UI5 · Máy ảo</h3><span class="chip" data-state="planned">Đủ chức năng, chưa thử với máy ảo thật</span></div>
 <p>Xem worker đang làm gì trên máy.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -413,7 +413,8 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Mỗi dòng nhật ký giao diện mở đúng ảnh chụp của thao tác đó.</li>
   <li>Worker chạy trên máy của người dùng chỉ hiện lệnh, không có hình màn hình.</li>
 </ul>
-<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: danh sách worker và thông số ở «Máy của bạn». Trên host tại <code>4fca1237</code>: lệnh của agent chính và của worker trên máy của bạn vào nhật ký, kèm báo lỗi. Chưa thử: mọi thao tác với máy ảo thật, vì máy thử không có máy ảo nào.</p>
+<p><strong>Đã thử trên host thật</strong> ngày 24/12/2026, host tại <code>67d4afac</code>, model giả: danh sách worker và thông số ở «Máy của bạn». Trên host tại <code>4fca1237</code>: lệnh của agent chính và của worker trên máy của bạn vào nhật ký, kèm báo lỗi. Chưa thử: mọi thao tác với máy ảo thật, vì máy thử không có máy ảo nào. Vì vậy màn hình trực tiếp mới được thử với một máy chủ màn hình giả.</p>
+<p><strong>Màn hình trực tiếp</strong> dùng noVNC 1.7.0, chỉ xem. Máy chủ màn hình giả nói đúng giao thức RFB và đếm từng loại gói: bấm chuột, cuộn và gõ phím lên hình không gửi gì vào máy. Đứt kết nối thì tự nối lại bằng vé mới; chuyển sang «Xem lại» hoặc rời trang thì đóng kết nối ở host. Mặc định là «Trực tiếp» khi máy có worker đang chạy, còn lại là «Xem lại».</p>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-UI-003" href="ui-rebuild.html#TASK-UI-003">UI3</a>, nhóm D của <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a></li></ul>
 </section>
 <section id="TASK-UI-006" class="entity" data-type="task" data-status="draft">
