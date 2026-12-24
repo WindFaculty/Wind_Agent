@@ -5,10 +5,9 @@
 mod common;
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code};
 use serde_json::{Value, json};
@@ -16,6 +15,8 @@ use windagent_protocol::v3::{
     BackgroundSettings, Budget, BudgetPeriod, BudgetScope, CompanySettings, HostSettings,
     OrchestrationSettings, SafeU64,
 };
+use windagent_testkit::git_repo;
+use windagent_testkit::wait_for_value as wait_until;
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
@@ -111,48 +112,6 @@ fn seed_org(host: &mut HostProcess, provider: &str) {
         }
         let res = host.request("company/employee/upsert", json!({ "employee": employee }));
         assert!(res.get("error").is_none(), "{res}");
-    }
-}
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
-
-fn wait_until<T>(label: &str, timeout: Duration, mut probe: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(value) = probe() {
-            return value;
-        }
-        if Instant::now() >= deadline {
-            panic!("timed out waiting for {label}");
-        }
-        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

@@ -340,11 +340,8 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
         }),
     );
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
+    let addr = server.base_url.trim_start_matches("http://").to_string();
 
     let temp = TempDir::new();
     let path = temp.path.join("catalog").join("models.user.json");
@@ -436,5 +433,5 @@ async fn refresh_parses_pricing_free_hints_and_capabilities_and_supports_auto_ro
         .expect("refreshed custom model should be auto-eligible with tools");
     assert_eq!(resolved.chosen.provider_id.as_str(), "kiraai");
 
-    task.abort();
+    drop(server);
 }

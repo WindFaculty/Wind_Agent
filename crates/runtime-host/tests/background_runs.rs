@@ -13,7 +13,6 @@ mod common;
 use std::{
     collections::BTreeSet,
     fs,
-    os::windows::process::CommandExt,
     path::PathBuf,
     sync::{
         Arc,
@@ -32,6 +31,7 @@ use windagent_protocol::v3::{
     McpTransport, RoutingSettings, SafeU64, WorktreeState,
 };
 use windagent_runtime_host::work::WorkStore;
+use windagent_testkit::git_repo;
 
 fn set_credential(host: &mut HostProcess) {
     let res = host.request(
@@ -39,35 +39,6 @@ fn set_credential(host: &mut HostProcess) {
         json!({ "provider_id": "mock", "value": "mock-key" }),
     );
     assert!(res.get("error").is_none(), "{res}");
-}
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let status = std::process::Command::new("git")
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
-            .expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
 }
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {

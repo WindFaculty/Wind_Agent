@@ -6,7 +6,6 @@
 mod common;
 
 use std::fs;
-use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +16,8 @@ use serde_json::{Value, json};
 use windagent_protocol::v3::{
     BackgroundSettings, Budget, BudgetPeriod, BudgetScope, HostSettings, OrchestrationSettings,
 };
+use windagent_testkit::git_repo;
+use windagent_testkit::wait_until;
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
@@ -58,35 +59,6 @@ fn set_credentials(host: &mut HostProcess, providers: &[&str]) {
     }
 }
 
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com");
-        let status = command.status().expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
-
 fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     let seen = mock.requests().len();
     let mut all: Vec<MockStep> = (0..seen)
@@ -94,17 +66,6 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
         .collect();
     all.extend(steps);
     mock.set_steps(all);
-}
-
-fn wait_until(timeout: Duration, mut predicate: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if predicate() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    predicate()
 }
 
 fn spawn_orch(

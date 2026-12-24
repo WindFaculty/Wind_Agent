@@ -77,32 +77,11 @@ impl RaceMock {
     }
 }
 
-struct Server {
-    base_url: String,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn start_mock(mock: RaceMock) -> Server {
+async fn start_mock(mock: RaceMock) -> windagent_testkit::TestServer {
     let app = Router::new()
         .route("/m/{scenario}/chat/completions", post(chat))
         .with_state(mock);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind mock");
-    let address = listener.local_addr().expect("mock address");
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    });
-    Server {
-        base_url: format!("http://{address}"),
-        task,
-    }
+    windagent_testkit::TestServer::start(app).await
 }
 
 fn sse(value: &Value) -> String {

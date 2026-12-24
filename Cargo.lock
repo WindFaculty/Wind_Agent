@@ -6178,6 +6178,7 @@ dependencies = [
  "windagent-policy-api",
  "windagent-redaction",
  "windagent-session-api",
+ "windagent-testkit",
  "windagent-types",
  "zeroize",
 ]
@@ -6210,6 +6211,7 @@ dependencies = [
  "windagent-policy",
  "windagent-protocol",
  "windagent-store",
+ "windagent-testkit",
  "windagent-workspace",
 ]
 
@@ -6297,6 +6299,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "windagent-code-api",
+ "windagent-testkit",
  "windagent-types",
  "windows-sys 0.61.2",
  "zeroize",
@@ -6436,6 +6439,7 @@ dependencies = [
  "windagent-rpc",
  "windagent-runtime-host",
  "windagent-store",
+ "windagent-testkit",
  "windagent-vm",
  "windagent-vm-activity",
  "windagent-vm-metrics",
@@ -6500,6 +6504,17 @@ dependencies = [
  "windagent-session-api",
  "windagent-types",
  "windagent-workspace-api",
+]
+
+[[package]]
+name = "windagent-testkit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -8,7 +8,6 @@ mod common;
 
 use std::{
     fs,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
 };
 
@@ -24,35 +23,7 @@ use windagent_runtime_host::scheduler::company_orch::ensure_migrated;
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::worktrees::WorktreeRow;
 use windagent_store::ProfileRoot;
-
-fn git_repo(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("repo temp");
-    let root = dir.path();
-    for (path, content) in files {
-        let target = root.join(path);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).expect("fixture dir");
-        }
-        fs::write(&target, content).expect("fixture file");
-    }
-    let run = |args: &[&str]| {
-        let status = std::process::Command::new("git")
-            .creation_flags(0x08000000)
-            .args(args)
-            .current_dir(root)
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
-            .expect("git");
-        assert!(status.success(), "git {args:?} failed");
-    };
-    run(&["init", "--quiet"]);
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "init"]);
-    dir
-}
+use windagent_testkit::git_repo;
 
 fn store_for(profile: &ProfileFixture) -> WorkStore {
     WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())

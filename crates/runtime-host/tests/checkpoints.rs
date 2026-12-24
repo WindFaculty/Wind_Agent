@@ -3,7 +3,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,21 +24,9 @@ use windagent_workspace::WorkspaceRegistry;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn run_git(dir: &Path, args: &[&str]) -> std::process::Output {
-    let mut cmd = Command::new("git");
-    cmd.arg("--no-pager")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_PAGER", "cat")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd.output().expect("run git")
+    let mut all = vec!["--no-pager"];
+    all.extend_from_slice(args);
+    windagent_testkit::git::output(dir, &all)
 }
 
 fn sha256_bytes(bytes: &[u8]) -> String {

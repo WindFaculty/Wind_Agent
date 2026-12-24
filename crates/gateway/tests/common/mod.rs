@@ -68,13 +68,7 @@ impl Mock {
 pub struct MockServer {
     pub base_url: String,
     pub mock: Mock,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Drop for MockServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _server: windagent_testkit::TestServer,
 }
 
 pub async fn start_mock() -> MockServer {
@@ -89,15 +83,11 @@ pub async fn start_mock() -> MockServer {
         .route("/exa/search", post(exa_search))
         .with_state(mock.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
+    let server = windagent_testkit::TestServer::start(app).await;
     MockServer {
-        base_url: format!("http://{address}"),
+        base_url: server.base_url.clone(),
         mock,
-        task,
+        _server: server,
     }
 }
 
@@ -937,28 +927,7 @@ impl UsageSink for RecordingSink {
     }
 }
 
-pub struct TempDir {
-    pub path: PathBuf,
-}
-
-impl TempDir {
-    pub fn new() -> Self {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "windagent-gateway-test-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        Self { path }
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
-}
+pub use windagent_testkit::TempDir;
 
 pub async fn fixture(adapter: Adapter, scenario: &str, idle_timeout: Duration) -> Fixture {
     fixture_with_config(adapter, scenario, |config| {

@@ -28,4 +28,5 @@ windagent-store.workspace = true
 windagent-workspace.workspace = true
 
 [dev-dependencies]
+windagent-testkit.workspace = true
 axum.workspace = true
