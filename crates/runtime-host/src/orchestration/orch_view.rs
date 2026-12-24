@@ -509,7 +509,10 @@ async fn read_worker_with(
         title: task.map(|task| task.title.clone()).unwrap_or_default(),
         runner: dispatch.worker.agent.clone(),
         model_ref: dispatch.worker.model_ref.clone(),
-        place: OrchWorkerPlace::Host,
+        place: match meta.vm_name {
+            Some(vm_id) => OrchWorkerPlace::Vm { vm_id },
+            None => OrchWorkerPlace::Host,
+        },
         state: state_view,
         activity: meta.activity,
         started_ms: meta.started_ms,

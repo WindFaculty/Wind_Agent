@@ -24,11 +24,11 @@ use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};
 use crate::orchestration::Orchestrator;
+use crate::ports::extension::ExtensionPort;
 use crate::ports::memory::MemoryPort;
 use crate::runs::Runs;
 use crate::scheduler::Schedules;
 use crate::sessions::Sessions;
-use crate::skills::SkillManager;
 use crate::state::{HostState, RecoveryView};
 use crate::vm::Machines;
 use crate::{
@@ -43,6 +43,7 @@ use crate::{
     settings_check::validate_settings,
     supervisor::ProcessSupervisor,
 };
+use windagent_extension::skills::SkillManager;
 
 struct BrowserQueue(mpsc::UnboundedSender<BrowserUpdate>);
 
@@ -94,7 +95,6 @@ impl HostState {
             Arc::new(usage::UsageQueue { tx: usage_tx }),
         )?;
 
-        let skills = Arc::new(skill_manager(&profile_root));
         let mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore> =
             if test_credentials.is_some() {
                 Arc::new(crate::mcp::credentials::MemoryMcpCredentialStore::new())
@@ -182,6 +182,14 @@ impl HostState {
         let vm_activities =
             crate::vm::activity::open(models.profile_root.root(), models.objects.clone())?;
 
+        let git = windagent_scm::Scm::open(Arc::clone(&models));
+        let extension_port = Arc::new(ExtensionPort::default());
+        let extension = windagent_extension::Extension::open_with_skills(
+            profile_root.clone(),
+            Arc::clone(&extension_port) as Arc<dyn windagent_extension::ExtensionHost>,
+            skill_manager(&profile_root),
+        )
+        .map_err(io::Error::other)?;
         let sessions = Arc::new(Sessions {
             models,
             registry,
@@ -193,15 +201,16 @@ impl HostState {
             browser_search,
             lsp,
             codegraph: Default::default(),
-            skills,
             checkpoints,
-            git: Arc::new(crate::git::GitService::new()),
+            git,
+            extension,
             supervisor,
             hook_approvals,
             mcp_credentials,
             mcp,
             hooks: std::sync::OnceLock::new(),
         });
+        extension_port.attach(&sessions);
         let machines = Arc::new(Machines {
             layer: sessions,
             vm_activities,

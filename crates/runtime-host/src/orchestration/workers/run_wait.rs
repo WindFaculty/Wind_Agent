@@ -6,7 +6,6 @@ use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use windagent_agent::SessionError;
 use windagent_orchestration_api::OrchDispatch;
-use windagent_session_api::ContentBlock;
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
@@ -188,11 +187,7 @@ async fn handle_wake_item(
 ) -> Result<WorkerStep, String> {
     let store = &state.work;
     actor.session.reset_worker_turn_flags();
-    match actor
-        .session
-        .prompt_with_parent(vec![ContentBlock::Text { text: item.content }], None, None)
-        .await
-    {
+    match super::run_turn::start(state, run, actor, item.content).await {
         Ok(next_turn) => {
             let mailbox_name = dispatch_mailbox(&dispatch.id);
             if let Err(error) = mailbox::ack_batch(store, &mailbox_name, &item.batch_id, now_safe())

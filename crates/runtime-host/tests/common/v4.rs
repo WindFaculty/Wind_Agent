@@ -22,6 +22,20 @@ impl Client {
         Self::with_host(HostProcess::spawn_with_env(profile, true, extra))
     }
 
+    /// Keeps what the host writes to stderr in `log`.
+    pub fn open_logged(
+        profile: &ProfileFixture,
+        extra: &[(&str, String)],
+        log: &std::path::Path,
+    ) -> (Self, Value) {
+        Self::with_host(HostProcess::spawn_with_env_and_stderr(
+            profile,
+            true,
+            extra,
+            Some(log),
+        ))
+    }
+
     fn with_host(host: HostProcess) -> (Self, Value) {
         let mut client = Self { host, next_id: 1 };
         let hello = client.call(

@@ -1,0 +1,21 @@
+[package]
+name = "windagent-vm-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Virtual machine service building blocks: guestd hub, live display relay, autoscale policy, feature list and GUI session state."
+
+[dependencies]
+axum = { workspace = true, features = ["ws"] }
+futures-util.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+windagent-guestd-proto = { path = "../guestd-proto" }
+windagent-vm = { path = "../manager" }
+windagent-vm-api = { path = "../api" }
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true

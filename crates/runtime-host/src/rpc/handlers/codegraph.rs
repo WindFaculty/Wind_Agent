@@ -3,7 +3,6 @@
 // `register_detailed` fixes `RpcError` as the error type.
 #![allow(clippy::result_large_err)]
 
-use crate::git::uncommitted_files;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -165,7 +164,11 @@ async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
         let actor = require_workspace(ctx.state(), &params.workspace_id)
             .await
             .map_err(RpcError::from_code)?;
-        let changed = uncommitted_files(ctx.state(), actor.workspace.display_root()).await;
+        let changed = ctx
+            .state()
+            .git
+            .uncommitted_files(actor.workspace.display_root())
+            .await;
         let indexed: HashSet<&str> = view.graph.files.iter().map(|f| f.path.as_str()).collect();
         params.targets = changed
             .into_iter()

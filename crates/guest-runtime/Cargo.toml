@@ -28,6 +28,7 @@ windagent-workspace.workspace = true
 windagent-redaction = { path = "../foundation/redaction" }
 windagent-agent-api = { path = "../domains/agent/api" }
 windagent-gateway-api = { path = "../services/gateway/api" }
+windagent-orchestration-api = { path = "../domains/orchestration/api" }
 windagent-session-api = { path = "../domains/session/api" }
 windagent-types = { path = "../foundation/types" }
 windagent-workspace-api = { path = "../domains/workspace/api" }

@@ -49,7 +49,7 @@ impl Schedules {
         let _guard = self.schedule_lock.lock().await;
         let settings = self.settings_snapshot();
         let slots = self.scheduler.slots();
-        slots.set_cap(crate::runs::slots::effective_parallel_cap(&settings));
+        slots.set_cap(windagent_run::effective_parallel_cap(&settings));
         let background_enabled = settings.background.clone().unwrap_or_default().enabled;
         let busy = |workspace_id: &WorkspaceId| {
             self.workspace(workspace_id)
@@ -96,7 +96,7 @@ impl Schedules {
                 }
                 (Some((dispatch, holder)), Some(run_ms)) => {
                     let worker_ms = i64::try_from(dispatch.created_ms.get()).unwrap_or(i64::MAX);
-                    if crate::runs::slots::fifo_worker_wins(worker_ms, run_ms) {
+                    if windagent_run::fifo_worker_wins(worker_ms, run_ms) {
                         self.launch_worker_slot(dispatch, holder);
                     } else {
                         drop(holder);
@@ -311,9 +311,9 @@ impl Schedules {
             self.orchestration_workers.release_scheduled(&dispatch_id);
             return;
         };
-        crate::runs::slots::ParallelSlots::bind(
+        windagent_run::ParallelSlots::bind(
             &mut guard,
-            crate::runs::slots::SlotKey::Worker(dispatch_id.clone()),
+            windagent_run::SlotKey::Worker(dispatch_id.clone()),
         );
         self.orchestration_workers.clear_disk_blocked(&dispatch_id);
         let state = Arc::clone(self);
@@ -340,10 +340,7 @@ impl Schedules {
         match self.scheduler.claim_next(workspace_busy) {
             Ok(Some(claimed)) => {
                 let run_id = claimed.run.id.clone();
-                crate::runs::slots::ParallelSlots::bind(
-                    &mut guard,
-                    crate::runs::slots::SlotKey::Run(run_id),
-                );
+                windagent_run::ParallelSlots::bind(&mut guard, windagent_run::SlotKey::Run(run_id));
                 self.scheduler.spawn_executor(claimed, Some(guard));
                 true
             }

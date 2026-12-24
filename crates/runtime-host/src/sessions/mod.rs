@@ -8,7 +8,6 @@ pub(crate) mod checkpoint_ops;
 pub(crate) mod hooks_ops;
 pub(crate) mod mcp_ops;
 mod session;
-pub(crate) mod skills_ops;
 mod workspace;
 
 use std::{
@@ -75,11 +74,11 @@ pub struct Sessions {
     pub browser_search: Arc<dyn windagent_gateway::search::BrowserSearchBackend>,
     pub(crate) lsp: Arc<crate::lsp::LspManager>,
     pub codegraph: crate::codegraph::CodegraphService,
-    pub skills: Arc<crate::skills::SkillManager>,
     pub checkpoints: Arc<crate::checkpoints::CheckpointManager>,
     /// Host-side Git coordination: per-root mutation locks and last commit
     /// failure cache for Fix with AI (PH19).
-    pub git: Arc<crate::git::GitService>,
+    pub git: Arc<windagent_scm::Scm>,
+    pub(crate) extension: Arc<windagent_extension::Extension>,
     pub supervisor: Arc<ProcessSupervisor>,
     pub hook_approvals: Arc<HookApprovalStore>,
     pub mcp_credentials: Arc<dyn crate::mcp::credentials::McpCredentialStore>,

@@ -13,13 +13,20 @@
 //! Migrations and [`Db::immediate`] use `BEGIN IMMEDIATE` so two processes
 //! opening the same file cannot run the same migration twice.
 
+mod column;
+
 use std::fmt;
 use std::path::Path;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
+pub use column::{
+    enum_text, json_or_default, opt_u64, parse_enum, parse_json, to_i64, to_safe, to_u64,
+};
 pub use rusqlite;
 
 /// Default `busy_timeout` for a new connection.
@@ -92,6 +99,10 @@ pub enum DbError {
     },
     /// The connection mutex was poisoned by a panic.
     Poisoned,
+    /// A value could not be turned into the JSON its column holds.
+    Json(serde_json::Error),
+    /// The caller's own reason to give up and roll back.
+    Rejected(String),
 }
 
 impl fmt::Display for DbError {
@@ -115,6 +126,8 @@ impl fmt::Display for DbError {
                 "domain {domain} schema version {found} is newer than supported {supported}"
             ),
             Self::Poisoned => formatter.write_str("database connection lock is poisoned"),
+            Self::Json(error) => write!(formatter, "json error: {error}"),
+            Self::Rejected(reason) => formatter.write_str(reason),
         }
     }
 }
@@ -126,6 +139,14 @@ impl From<rusqlite::Error> for DbError {
         Self::Sqlite(error)
     }
 }
+
+impl From<serde_json::Error> for DbError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+pub type DbResult<T> = Result<T, DbError>;
 
 const VERSION_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -148,7 +169,7 @@ impl Db {
     pub fn open_with(path: impl AsRef<Path>, options: DbOptions) -> Result<Self, DbError> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(options.busy_timeout)?;
-        let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+        let mode = enter_wal(&conn, options.busy_timeout)?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(DbError::NotWal(mode));
         }
@@ -163,7 +184,9 @@ impl Db {
         })
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, DbError> {
+    /// The connection itself, for a store that runs several statements. The
+    /// guard must not be held across an await.
+    pub fn lock(&self) -> Result<MutexGuard<'_, Connection>, DbError> {
         self.conn.lock().map_err(|_| DbError::Poisoned)
     }
 
@@ -261,6 +284,22 @@ impl Db {
             }
             Ok(supported)
         })
+    }
+}
+
+/// SQLite does not wait out `busy_timeout` when a new file changes to WAL
+/// while another process does the same; it reports the file busy at once.
+fn enter_wal(conn: &Connection, patience: Duration) -> Result<String, DbError> {
+    let deadline = Instant::now() + patience;
+    loop {
+        match conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0)) {
+            Err(rusqlite::Error::SqliteFailure(cause, _))
+                if cause.code == ErrorCode::DatabaseBusy && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            mode => return Ok(mode?),
+        }
     }
 }
 

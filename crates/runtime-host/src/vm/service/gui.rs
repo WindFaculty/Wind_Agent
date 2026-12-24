@@ -319,7 +319,7 @@ impl VmService {
             GuiSessionState::Off
         };
         let (guestd, guestd_limitation) = self.guestd_feature_state(session_id, &spec);
-        let inputs = crate::vm::features::FeatureInputs {
+        let inputs = windagent_vm_service::features::FeatureInputs {
             state: status.state,
             root: status.root,
             processors: spec.processors,
@@ -333,7 +333,7 @@ impl VmService {
             guestd_limitation,
             network: status.preset,
         };
-        crate::vm::features::vm_features(&inputs)
+        windagent_vm_service::features::vm_features(&inputs)
     }
 
     /// Trạng thái phiên GUI hiện tại của phiên (`Off` nếu chưa khởi động).
@@ -399,7 +399,7 @@ impl VmService {
             let ops = ServiceGuiOps {
                 service: Arc::clone(&service),
             };
-            let state = crate::vm::gui::run_gui_session(
+            let state = windagent_vm_service::gui::run_gui_session(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,

@@ -1,7 +1,6 @@
 //! `skill.*`: skills seen from a workspace, their versions, installation and
 //! per-workspace switches.
 
-use windagent_agent::skills::discover_skills;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::extension::{
     ExtensionEvent, ExtensionTopic, Skill, SkillBinding, SkillBindingSet, SkillBindingSetParams,
@@ -12,12 +11,12 @@ use windagent_api_v4::ns::extension::{
     SkillVersionListResult, SkillVersionRestore, SkillVersionRestoreParams,
 };
 use windagent_api_v4::value::{Empty, JobAccepted, WorkspaceId};
+use windagent_extension::skills::{SkillManager, discover_skills};
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, convert, error};
 use super::{known_workspaces, publish, workspace_root};
-use crate::sessions::skills_ops;
 
 /// Shown when `source_url` is not an https Git address.
 const SOURCE_URL_HINT: &str = "Địa chỉ skill phải là liên kết https:// trỏ tới kho Git (ví dụ https://github.com/to-chuc/skill.git).";
@@ -152,7 +151,7 @@ fn find_skill(
 
 async fn list(bridge: &Bridge, params: SkillListParams) -> Result<SkillListResult> {
     let workspace_id = v3::WorkspaceId::from(params.workspace_id.0);
-    skills_ops::list(&bridge.state, &workspace_id).await;
+    bridge.state.extension.list_skills(&workspace_id).await;
     bridge.settled().await;
     let items = sync_workspace(bridge, &workspace_id);
     let watermark = bridge.hub.watermark::<ExtensionTopic>(None);
@@ -163,14 +162,17 @@ fn install_start(
     bridge: std::sync::Arc<Bridge>,
     params: SkillInstallStartParams,
 ) -> Result<JobAccepted> {
-    if crate::skills::SkillManager::validate_source_url(&params.source_url, false).is_err() {
+    if SkillManager::validate_source_url(&params.source_url, false).is_err() {
         return Err(error::invalid("source_url", SOURCE_URL_HINT));
     }
     let host = std::sync::Arc::clone(&bridge);
     Ok(bridge
         .jobs
         .start::<SkillInstallStart, _, _>("Tải skill", move |_| async move {
-            let preview = skills_ops::install_preview(&host.state, &params.source_url)
+            let preview = host
+                .state
+                .extension
+                .preview_skill_install(&params.source_url)
                 .await
                 .map_err(|code| {
                     let failure = error::from_code(code);
@@ -205,12 +207,15 @@ fn preview_view(preview: v3::SkillInstallPreview) -> SkillInstallPreview {
 }
 
 async fn confirm(bridge: &Bridge, params: SkillInstallConfirmParams) -> Result<Skill> {
-    let name = bridge.state.skills.staged_skill_name(&params.staging_id);
+    let name = bridge.state.extension.staged_skill_name(&params.staging_id);
     let targets = known_workspaces(&bridge.state);
     ensure_targets(bridge, &targets);
-    skills_ops::confirm_install(&bridge.state, &params.staging_id, params.replace)
+    bridge
+        .state
+        .extension
+        .confirm_skill_install(&params.staging_id, params.replace)
         .await
-        .map_err(|failure| error::from_v3(failure.into_rpc()))?;
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let views = sync_targets(bridge, &targets);
     let Some(name) = name else {
@@ -221,7 +226,11 @@ async fn confirm(bridge: &Bridge, params: SkillInstallConfirmParams) -> Result<S
 }
 
 async fn versions_of(bridge: &Bridge, name: &str) -> Result<Vec<v3::SkillVersion>> {
-    skills_ops::versions(&bridge.state, name).map_err(error::from_code)
+    bridge
+        .state
+        .extension
+        .skill_versions(name)
+        .map_err(error::from_code)
 }
 
 fn version_view(version: v3::SkillVersion) -> SkillVersion {
@@ -237,14 +246,12 @@ fn version_view(version: v3::SkillVersion) -> SkillVersion {
 async fn upsert(bridge: &Bridge, params: SkillUpsertParams) -> Result<SkillVersion> {
     let targets = known_workspaces(&bridge.state);
     ensure_targets(bridge, &targets);
-    skills_ops::upsert(
-        &bridge.state,
-        &params.name,
-        &params.description,
-        &params.body,
-    )
-    .await
-    .map_err(error::from_code)?;
+    bridge
+        .state
+        .extension
+        .upsert_skill(&params.name, &params.description, &params.body)
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
     let _ = sync_targets(bridge, &targets);
     let latest = versions_of(bridge, &params.name)
@@ -258,7 +265,10 @@ async fn upsert(bridge: &Bridge, params: SkillUpsertParams) -> Result<SkillVersi
 async fn remove(bridge: &Bridge, params: SkillRemoveParams) -> Result<Empty> {
     let targets = known_workspaces(&bridge.state);
     ensure_targets(bridge, &targets);
-    skills_ops::remove(&bridge.state, &params.name)
+    bridge
+        .state
+        .extension
+        .remove_skill(&params.name)
         .await
         .map_err(error::from_code)?;
     bridge.settled().await;
@@ -277,15 +287,17 @@ async fn set_enabled(bridge: &Bridge, params: SkillEnabledSetParams) -> Result<S
     };
     ensure_targets(bridge, &targets);
     let source = params.source;
-    let name = skills_ops::set_enabled(
-        &bridge.state,
-        &params.name,
-        convert::v3_skill_source(source),
-        requested.clone(),
-        params.enabled,
-    )
-    .await
-    .map_err(error::from_code)?;
+    let name = bridge
+        .state
+        .extension
+        .set_skill_enabled(
+            &params.name,
+            convert::v3_skill_source(source),
+            requested.clone(),
+            params.enabled,
+        )
+        .await
+        .map_err(error::from_code)?;
     bridge.settled().await;
     let views = sync_targets(bridge, &targets);
     find_skill(&bridge.state, &views, requested.as_ref(), &name, &source)
@@ -316,9 +328,9 @@ async fn restore(bridge: &Bridge, params: SkillVersionRestoreParams) -> Result<S
     };
     let head = bridge
         .state
-        .work
-        .get_skill_head(&params.name)
-        .map_err(error::internal)?;
+        .extension
+        .skill_head(&params.name)
+        .map_err(|_| error::internal("skill head"))?;
     if head.as_deref() != Some(params.expected_version.as_str()) {
         return Err(ApiError::new(
             ErrorCode::Conflict,
@@ -327,28 +339,28 @@ async fn restore(bridge: &Bridge, params: SkillVersionRestoreParams) -> Result<S
     }
     let targets = known_workspaces(&bridge.state);
     ensure_targets(bridge, &targets);
-    skills_ops::restore(
-        &bridge.state,
-        &params.name,
-        &params.version,
-        &params.expected_version,
-    )
-    .await
-    .map_err(|failure| error::from_v3(failure.into_rpc()))?;
+    bridge
+        .state
+        .extension
+        .restore_skill(&params.name, &params.version, &params.expected_version)
+        .await
+        .map_err(error::from_failure)?;
     bridge.settled().await;
     let _ = sync_targets(bridge, &targets);
     Ok(version_view(saved))
 }
 
 async fn set_binding(bridge: &Bridge, params: SkillBindingSetParams) -> Result<SkillBinding> {
-    let binding = skills_ops::set_binding(
-        &bridge.state,
-        &v3::EmployeeId::from(params.employee_id.0.as_str()),
-        &params.skill,
-        &params.version,
-        params.override_reason.as_deref().unwrap_or_default(),
-    )
-    .map_err(|failure| error::from_v3(failure.into_rpc()))?;
+    let binding = bridge
+        .state
+        .extension
+        .set_skill_binding(
+            &v3::EmployeeId::from(params.employee_id.0.as_str()),
+            &params.skill,
+            &params.version,
+            params.override_reason.as_deref().unwrap_or_default(),
+        )
+        .map_err(error::from_failure)?;
     let reason = binding.override_reason.trim();
     Ok(SkillBinding {
         employee_id: binding.employee_id.as_str().into(),

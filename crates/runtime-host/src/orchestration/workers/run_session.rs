@@ -6,7 +6,8 @@ use std::time::Duration;
 use windagent_agent::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundOptions, ModelCallOptions};
-use windagent_session_api::{ContentBlock, SessionMode};
+use windagent_gateway::ReasoningEffort;
+use windagent_session_api::SessionMode;
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
@@ -188,10 +189,6 @@ pub(super) async fn configure(
         .session
         .set_worker_orchestration_service(worker_service)
         .map_err(|error| format!("worker service bind failed: {error}"))?;
-    actor
-        .session
-        .set_orchestration_service(service)
-        .map_err(|error| format!("orchestration service bind failed: {error}"))?;
     // Kind was validated at dispatch time; a stored value this build does not
     // know fails the launch instead of silently widening the tool set.
     let kind = dispatch
@@ -201,6 +198,13 @@ pub(super) async fn configure(
         .map(WorkerKind::parse)
         .transpose()?;
     run.kind = kind;
+    if run.vm_name.is_some() {
+        return super::run_vm::configure(state, executor, run).await;
+    }
+    actor
+        .session
+        .set_orchestration_service(service)
+        .map_err(|error| format!("orchestration service bind failed: {error}"))?;
     let settings = state.settings_snapshot();
     let desktop_ready =
         session_mode == SessionMode::Normal && settings.effective_worker_desktop_enabled();
@@ -229,7 +233,7 @@ pub(super) async fn configure(
         .set_tools(registry)
         .map_err(|error| format!("worker tools bind failed: {error}"))?;
     let reasoning_effort = dispatch.worker.effort.as_deref().and_then(|effort| {
-        let parsed = super::reasoning_effort_from(effort);
+        let parsed = ReasoningEffort::parse(effort);
         if parsed.is_none() {
             state.log.log(
                 "worker_effort_ignored",
@@ -335,7 +339,7 @@ pub(super) async fn prompt(
         }
     };
     actor.session.reset_worker_turn_flags();
-    if run.kind == Some(WorkerKind::Code) && !report_only(&task.spec) {
+    if run.vm_name.is_none() && run.kind == Some(WorkerKind::Code) && !report_only(&task.spec) {
         actor.session.watch_for_draft(
             deadline.into_std(),
             Duration::from_secs(run.cap_timeout_secs.max(1)),
@@ -347,9 +351,7 @@ pub(super) async fn prompt(
     actor
         .session
         .set_stream_retry_backoff(Duration::from_secs(5), Duration::from_secs(20));
-    let turn = actor
-        .session
-        .prompt_with_parent(vec![ContentBlock::Text { text: prompt_text }], None, None)
+    let turn = super::run_turn::start(state, run, &actor, prompt_text)
         .await
         .map_err(|error| format!("worker prompt failed: {error}"))?;
     actor.index_now().await;

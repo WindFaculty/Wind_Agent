@@ -32,7 +32,6 @@ use windagent_agent::orchestration::{
 };
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
-use windagent_gateway::ReasoningEffort;
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome,
     OrchRun, OrchTask, OrchTaskState, OrchWorkerState,
@@ -88,12 +87,13 @@ mod run_load;
 mod run_session;
 mod run_state;
 mod run_turn;
+mod run_vm;
 mod run_wait;
 use crate::orchestration::Orchestrator;
-use crate::runs::slots::SlotGuard;
 use crate::runs::worktrees::discard_worktree_by_id;
 use crate::subagents::{Worktree, merge_worktree_changes};
 use crate::work::WorkStore;
+use windagent_run::SlotGuard;
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -2758,6 +2758,7 @@ async fn abort_launch(
         actor.close().await;
     }
     if let Some(session_id) = cleanup.session_id.take() {
+        state.vm_sessions.close_session(&session_id, false).await;
         state.unregister_session(&session_id);
         state.orchestration_workers.unbind_session(&session_id);
     }
@@ -2791,6 +2792,7 @@ async fn finish_worker(
         actor.close().await;
     }
     if let Some(session_id) = session_id {
+        state.vm_sessions.close_session(session_id, true).await;
         state.unregister_session(session_id);
         state.orchestration_workers.unbind_session(session_id);
     }
@@ -3214,6 +3216,7 @@ async fn finalize_paused(
     drop(executor.worktree.lock().await.take());
     let _ = actor.session.flush().await;
     actor.index_now().await;
+    state.vm_sessions.park_session(session_id).await;
     actor.close().await;
     state.unregister_session(session_id);
     state.orchestration_workers.unbind_session(session_id);
@@ -3383,16 +3386,6 @@ fn record_worker_error(store: &WorkStore, dispatch_id: &OrchDispatchId, reason: 
         )?;
         Ok(())
     });
-}
-
-/// `effort` của dispatch (low/medium/high) thành giá trị gửi cho model.
-fn reasoning_effort_from(effort: &str) -> Option<ReasoningEffort> {
-    match effort.trim().to_ascii_lowercase().as_str() {
-        "low" => Some(ReasoningEffort::Low),
-        "medium" => Some(ReasoningEffort::Medium),
-        "high" => Some(ReasoningEffort::High),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

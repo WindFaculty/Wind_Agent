@@ -99,20 +99,22 @@ async fn guestd_bo_qua_preset_offline_va_thieu_binary_voi_ly_do() {
         };
         let (state, _) = service.guestd_feature_state("s1", &spec);
         assert_eq!(state, None);
-        let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
-            state: VmState::Running,
-            root: true,
-            processors: 2,
-            memory_mib: 2048,
-            memory_capacity_mib: Some(4096),
-            gui: false,
-            gui_template_ready: false,
-            gui_session: GuiSessionState::Off,
-            display_connected: false,
-            guestd: state,
-            guestd_limitation: None,
-            network,
-        });
+        let features = windagent_vm_service::features::vm_features(
+            &windagent_vm_service::features::FeatureInputs {
+                state: VmState::Running,
+                root: true,
+                processors: 2,
+                memory_mib: 2048,
+                memory_capacity_mib: Some(4096),
+                gui: false,
+                gui_template_ready: false,
+                gui_session: GuiSessionState::Off,
+                display_connected: false,
+                guestd: state,
+                guestd_limitation: None,
+                network,
+            },
+        );
         let guestd = features
             .iter()
             .find(|feature| feature.name == windagent_vm_api::VmFeatureName::Guestd)
@@ -129,20 +131,22 @@ async fn guestd_bo_qua_preset_offline_va_thieu_binary_voi_ly_do() {
         missing_binary.contains("Không tìm thấy binary"),
         "{missing_binary}"
     );
-    let features = crate::vm::features::vm_features(&crate::vm::features::FeatureInputs {
-        state: VmState::Running,
-        root: true,
-        processors: 2,
-        memory_mib: 2048,
-        memory_capacity_mib: Some(4096),
-        gui: false,
-        gui_template_ready: false,
-        gui_session: GuiSessionState::Off,
-        display_connected: false,
-        guestd: None,
-        guestd_limitation: Some(missing_binary),
-        network: VmNetworkPreset::Default,
-    });
+    let features = windagent_vm_service::features::vm_features(
+        &windagent_vm_service::features::FeatureInputs {
+            state: VmState::Running,
+            root: true,
+            processors: 2,
+            memory_mib: 2048,
+            memory_capacity_mib: Some(4096),
+            gui: false,
+            gui_template_ready: false,
+            gui_session: GuiSessionState::Off,
+            display_connected: false,
+            guestd: None,
+            guestd_limitation: Some(missing_binary),
+            network: VmNetworkPreset::Default,
+        },
+    );
     let guestd = features
         .iter()
         .find(|feature| feature.name == windagent_vm_api::VmFeatureName::Guestd)

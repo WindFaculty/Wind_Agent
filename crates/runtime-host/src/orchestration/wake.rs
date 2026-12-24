@@ -800,6 +800,7 @@ mod tests {
             kind: None,
             isolation: OrchIsolation::Shared,
             worktree_id: None,
+            vm_name: None,
         }
     }
 

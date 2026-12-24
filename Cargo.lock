@@ -5999,6 +5999,7 @@ dependencies = [
  "windagent-company-api",
  "windagent-desktop-api",
  "windagent-disk",
+ "windagent-extension",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
@@ -6157,7 +6158,10 @@ name = "windagent-db"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6213,6 +6217,27 @@ name = "windagent-events"
 version = "0.1.0"
 dependencies = [
  "tokio",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-extension"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "windagent-clock",
+ "windagent-db",
+ "windagent-disk",
+ "windagent-extension-api",
+ "windagent-platform",
+ "windagent-testkit",
+ "windagent-text",
  "windagent-types",
 ]
 
@@ -6280,6 +6305,7 @@ dependencies = [
  "windagent-agent-api",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-orchestration-api",
  "windagent-policy",
  "windagent-redaction",
  "windagent-session-api",
@@ -6481,6 +6507,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-run"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windagent-db",
+ "windagent-orchestration-api",
+ "windagent-run-api",
+ "windagent-scm-api",
+ "windagent-session-api",
+ "windagent-setting-api",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-run-api"
 version = "0.1.0"
 dependencies = [
@@ -6530,10 +6572,12 @@ dependencies = [
  "windagent-code-api",
  "windagent-codegraph",
  "windagent-company-api",
+ "windagent-db",
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-disk",
  "windagent-events",
+ "windagent-extension",
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
@@ -6551,9 +6595,11 @@ dependencies = [
  "windagent-protocol",
  "windagent-redaction",
  "windagent-rpc",
+ "windagent-run",
  "windagent-run-api",
  "windagent-runtime-host",
  "windagent-schedule-api",
+ "windagent-scm",
  "windagent-scm-api",
  "windagent-session-api",
  "windagent-setting-api",
@@ -6565,6 +6611,7 @@ dependencies = [
  "windagent-vm-activity",
  "windagent-vm-api",
  "windagent-vm-metrics",
+ "windagent-vm-service",
  "windagent-voice-call",
  "windagent-workspace",
  "windagent-workspace-api",
@@ -6582,6 +6629,23 @@ dependencies = [
  "windagent-orchestration-api",
  "windagent-run-api",
  "windagent-session-api",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-scm"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-clock",
+ "windagent-platform",
+ "windagent-scm-api",
  "windagent-types",
 ]
 
@@ -6717,6 +6781,22 @@ name = "windagent-vm-metrics"
 version = "0.1.0"
 dependencies = [
  "tokio",
+]
+
+[[package]]
+name = "windagent-vm-service"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "getrandom 0.4.3",
+ "serde",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "windagent-guestd-proto",
+ "windagent-vm",
+ "windagent-vm-api",
 ]
 
 [[package]]

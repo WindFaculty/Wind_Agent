@@ -704,17 +704,10 @@ async fn wire(
     if let Some(hooks) = state.hooks() {
         hooks.equip(session, workspace, settings)?;
     }
-    if state
-        .skills
-        .check_workspace_changed(workspace.id(), workspace.display_root())
-    {
-        state
-            .events
-            .emit(windagent_extension_api::SkillsChangedNotification {
-                workspace_id: workspace.id().clone(),
-            })
-            .await;
-    }
+    state
+        .extension
+        .workspace_skills_changed(workspace.id(), workspace.display_root())
+        .await;
     session.set_tool_hook_runner(Arc::new(crate::hooks::HostHookRunner::new(
         Arc::clone(state.base()),
         Arc::clone(&state.hook_approvals),

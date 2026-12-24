@@ -98,7 +98,7 @@ pub(super) struct TerminalSlot {
 
 /// Chờ terminal hết hạn/đóng: đọc event của guestd vào bộ đệm vòng.
 pub(super) async fn terminal_reader(
-    mut handle: crate::vm::guestd::ExecHandle,
+    mut handle: windagent_vm_service::guestd::ExecHandle,
     buffer: Arc<StdMutex<TerminalBuffer>>,
 ) {
     while let Some(event) = handle.next_event().await {

@@ -1,0 +1,21 @@
+[package]
+name = "windagent-run"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Background runs: their ledger, their worktrees and the slots they share with workers."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+windagent-db.workspace = true
+windagent-orchestration-api = { path = "../../orchestration/api" }
+windagent-run-api = { path = "../api" }
+windagent-scm-api = { path = "../../scm/api" }
+windagent-session-api = { path = "../../session/api" }
+windagent-setting-api = { path = "../../setting/api" }
+windagent-types = { path = "../../../foundation/types" }
+
+[dev-dependencies]
+tempfile.workspace = true

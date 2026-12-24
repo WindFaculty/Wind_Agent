@@ -914,25 +914,30 @@ impl Session {
             guest_mode: AtomicBool::new(false),
         });
         if !preserve_running_turns {
-            let interrupted: Vec<TurnId> = session
-                .inner()?
-                .turns
-                .iter()
-                .filter(|turn| {
-                    matches!(
-                        turn.state,
-                        TurnState::Queued | TurnState::Running | TurnState::CancelRequested
-                    )
-                })
-                .map(|turn| turn.turn_id.clone())
-                .collect();
-            for turn_id in interrupted {
-                session
-                    .finish_turn(&turn_id, TurnState::Interrupted, "interrupted", None)
-                    .await?;
-            }
+            session.interrupt_open_turns().await?;
         }
         Ok(session)
+    }
+
+    /// Ends every turn whose runner is gone, and says which ones those were.
+    pub async fn interrupt_open_turns(self: &Arc<Self>) -> Result<Vec<TurnId>, SessionError> {
+        let open: Vec<TurnId> = self
+            .inner()?
+            .turns
+            .iter()
+            .filter(|turn| {
+                matches!(
+                    turn.state,
+                    TurnState::Queued | TurnState::Running | TurnState::CancelRequested
+                )
+            })
+            .map(|turn| turn.turn_id.clone())
+            .collect();
+        for turn_id in &open {
+            self.finish_turn(turn_id, TurnState::Interrupted, "interrupted", None)
+                .await?;
+        }
+        Ok(open)
     }
 
     pub fn id(&self) -> &SessionId {

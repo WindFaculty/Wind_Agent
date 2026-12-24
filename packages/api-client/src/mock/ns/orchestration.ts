@@ -16,6 +16,7 @@ import type {
   OrchestrationWorker,
   OrchestrationWorkerState,
   WorkerLogEntry,
+  WorkerPlace,
 } from "../../generated/types";
 import type { Clock } from "../clock";
 import type { EventBus } from "../events";
@@ -24,6 +25,7 @@ import { newestFirst, pageSize } from "../page";
 import type { Handlers } from "../server";
 import type { Store } from "../state";
 import { currentSetting } from "./setting";
+import { SHARED_NAME } from "./vm";
 
 const TICK_MS = 2500;
 /** Share of its todo list a worker finishes in one tick. */
@@ -418,6 +420,23 @@ function requireLatest(task: OrchestrationTask, worker: OrchestrationWorker): vo
   }
 }
 
+/** Only the built-in runner works in a VM, and only in the shared one. */
+function nextPlace(
+  worker: OrchestrationWorker,
+  runner: string,
+  place: WorkerPlace | undefined,
+): WorkerPlace {
+  const inside = runner === "internal";
+  if (place === undefined) return inside ? worker.place : { type: "host" };
+  if (place.type === "host") return place;
+  const refuse = (reason: string) => fail("unsupported", reason, { field: "place" });
+  if (place.vm_id !== SHARED_NAME) refuse("Worker chỉ chạy được trong máy ảo dùng chung.");
+  if (!inside) {
+    refuse("Trong máy ảo chỉ chạy được worker nội bộ; hãy chọn trình chạy nội bộ.");
+  }
+  return place;
+}
+
 export const orchestrationHandlers = {
   "orchestration.run.list": (params, { host }) =>
     newestFirst(
@@ -514,13 +533,14 @@ export const orchestrationHandlers = {
     requireState(worker, new Set([...OPEN, ...RESTARTABLE]));
     requireLatest(task, worker);
     if (runner !== undefined && !runner.trim()) invalid("runner", "Thiếu trình chạy.");
+    const at = nextPlace(worker, runner?.trim() ?? worker.runner, place);
     if (OPEN.has(worker.state)) {
       host.orchestration.end(record, worker, "stopped", "Giao lại cho worker khác");
     }
     const next = host.orchestration.replace(record, task, worker, {
       ...(runner !== undefined && { runner }),
       ...(model_ref !== undefined && { model_ref }),
-      ...(place !== undefined && { place }),
+      place: at,
     });
     host.orchestration.commit(record);
     return next;

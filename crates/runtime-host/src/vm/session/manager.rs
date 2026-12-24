@@ -10,6 +10,8 @@ pub type TestTransportFactory =
 /// Quản lý toàn bộ [`VmSessionProxy`] của các phiên đang mở trên host.
 #[derive(Default)]
 pub struct VmSessionManager {
+    /// Mỗi lúc chỉ một lần gắn lại, để hai lệnh cùng đến không chạy hai tiến trình.
+    reconnecting: Mutex<()>,
     pub(super) proxies: RwLock<HashMap<SessionId, Arc<VmSessionProxy>>>,
     #[cfg(test)]
     pub(super) test_transport: StdMutex<Option<TestTransportFactory>>,
@@ -18,11 +20,7 @@ pub struct VmSessionManager {
 impl VmSessionManager {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            proxies: RwLock::new(HashMap::new()),
-            #[cfg(test)]
-            test_transport: StdMutex::new(None),
-        }
+        Self::default()
     }
 
     #[cfg(test)]
@@ -58,6 +56,38 @@ impl VmSessionManager {
         self.proxies.read().await.get(session_id).cloned()
     }
 
+    /// Kết nối còn sống của phiên, không bật máy ảo lên để có nó.
+    pub async fn live(&self, session_id: &SessionId) -> Option<Arc<VmSessionProxy>> {
+        let proxy = self.get(session_id).await?;
+        (!proxy.is_gone().await).then_some(proxy)
+    }
+
+    /// Phiên đang nối với máy ảo dùng chung. Máy đã tắt thì bật lại và chạy tiếp
+    /// phiên trong đó. `None` khi phiên không thuộc máy ảo dùng chung.
+    pub async fn connected(
+        &self,
+        state: &crate::vm::Machines,
+        actor: &Arc<SessionActor>,
+    ) -> Result<Option<Arc<VmSessionProxy>>, String> {
+        let session_id = actor.session.id();
+        if let Some(proxy) = self.get(session_id).await {
+            if !proxy.is_gone().await {
+                return Ok(Some(proxy));
+            }
+        } else if !has_proxy_metadata(actor.session.log_path()) {
+            return Ok(None);
+        }
+        let _one = self.reconnecting.lock().await;
+        if let Some(proxy) = self.get(session_id).await {
+            if !proxy.is_gone().await {
+                return Ok(Some(proxy));
+            }
+            self.proxies.write().await.remove(session_id);
+            proxy.detach_host_only().await;
+        }
+        self.reattach_session(state, actor).await
+    }
+
     pub async fn is_loaded(&self, session_id: &SessionId) -> bool {
         self.proxies.read().await.contains_key(session_id)
     }
@@ -74,15 +104,38 @@ impl VmSessionManager {
         requested_model: &ModelRef,
         session_vm: Option<&VmSettings>,
     ) -> Result<Arc<VmSessionProxy>, String> {
+        let gui_enabled = session_vm
+            .or(state.settings_snapshot().vm.as_ref())
+            .is_some_and(|vm| vm.gui);
+        self.open_session(state, actor, requested_model, gui_enabled, false)
+            .await
+    }
+
+    /// Như [`Self::create_session`], cho phiên của một worker: không màn hình,
+    /// và bộ điều phối quyết định lúc nào lấy thay đổi về.
+    pub async fn create_worker_session(
+        &self,
+        state: &crate::vm::Machines,
+        actor: &Arc<SessionActor>,
+        requested_model: &ModelRef,
+    ) -> Result<Arc<VmSessionProxy>, String> {
+        self.open_session(state, actor, requested_model, false, true)
+            .await
+    }
+
+    async fn open_session(
+        &self,
+        state: &crate::vm::Machines,
+        actor: &Arc<SessionActor>,
+        requested_model: &ModelRef,
+        gui_enabled: bool,
+        worker: bool,
+    ) -> Result<Arc<VmSessionProxy>, String> {
         let settings = state.settings_snapshot();
         let vm_name = Self::default_vm_name(&settings);
         let session_id = actor.session.id().clone();
         let workspace = Arc::clone(actor.session.workspace());
         let workspace_actor = state.workspace(&actor.workspace_id);
-        let gui_enabled = session_vm
-            .or(settings.vm.as_ref())
-            .map(|vm| vm.gui)
-            .unwrap_or(false);
 
         #[cfg(test)]
         let test_factory = self
@@ -121,6 +174,7 @@ impl VmSessionManager {
                     pack_manifest: PackManifest::default(),
                     auto_import_on_turn_end: false,
                     gui_enabled,
+                    worker,
                 },
             )
             .await?;
@@ -244,8 +298,9 @@ impl VmSessionManager {
                 lease: Some(lease),
                 context_files: Vec::new(),
                 pack_manifest,
-                auto_import_on_turn_end: true,
+                auto_import_on_turn_end: !worker,
                 gui_enabled,
+                worker,
             },
         )
         .await
@@ -288,15 +343,12 @@ impl VmSessionManager {
     }
 
     /// Gắn lại phiên máy ảo dùng chung sau khi host khởi động lại (`ensure_session`).
-    pub async fn reattach_session(
+    async fn reattach_session(
         &self,
         state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
     ) -> Result<Option<Arc<VmSessionProxy>>, String> {
         let session_id = actor.session.id().clone();
-        if let Some(existing) = self.get(&session_id).await {
-            return Ok(Some(existing));
-        }
         let Some(meta) = read_proxy_metadata(actor.session.log_path())? else {
             return Ok(None);
         };
@@ -339,7 +391,7 @@ impl VmSessionManager {
             guest_settings,
             gateway_cfg,
             Some(lease),
-            true,
+            !meta.worker,
         )
         .await?;
 
@@ -413,6 +465,35 @@ impl VmSessionManager {
                 "windagent-runtime-host: đóng phiên máy ảo dùng chung {session_id} lỗi: {error}"
             );
         }
+    }
+
+    /// Tắt tiến trình guest của phiên nhưng giữ phiên để [`Self::connected`] mở lại.
+    pub async fn park_session(&self, session_id: &SessionId) {
+        let removed = self.proxies.write().await.remove(session_id);
+        if let Some(proxy) = removed
+            && let Err(error) = proxy.stop(true).await
+        {
+            eprintln!(
+                "windagent-runtime-host: tạm cất phiên máy ảo dùng chung {session_id} lỗi: {error}"
+            );
+        }
+    }
+
+    /// Tắt các worker trong máy ảo khi host đóng: không còn ai nhận câu hỏi hay
+    /// kết quả của chúng.
+    pub async fn stop_workers(&self) {
+        let workers: Vec<SessionId> = self
+            .proxies
+            .read()
+            .await
+            .values()
+            .filter(|proxy| proxy.is_worker())
+            .map(|proxy| proxy.session_id().clone())
+            .collect();
+        let stopping = workers
+            .iter()
+            .map(|session_id| self.park_session(session_id));
+        futures_util::future::join_all(stopping).await;
     }
 
     /// Ngắt toàn bộ proxy phía host khi ứng dụng đóng mà KHÔNG dừng lượt trong guest.

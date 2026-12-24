@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use windagent_agent::TurnOutcome;
+use windagent_agent::{SessionError, TurnOutcome};
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun};
-use windagent_session_api::TurnState;
+use windagent_session_api::{ContentBlock, TurnState};
 use windagent_types::{SessionId, TurnId};
 
 use crate::orchestration::Orchestrator;
@@ -14,6 +14,7 @@ use crate::orchestration::worker_log::record_worker_activity;
 use crate::sessions::SessionActor;
 
 use super::run_state::{WaitingKind, WorkerRun, WorkerStep, missing, require};
+use super::run_vm;
 use super::{
     ACTIVITY_WORKING, ExecutorPhase, SharedLockOutcome, WorkerCleanup, WorkerExecutor,
     acquire_shared_write_lock, finalize_stopped, finish_worker, flush_orch_updates,
@@ -28,11 +29,29 @@ enum LockTurn {
     Exit,
 }
 
-struct TurnRun {
-    outcome: Result<TurnOutcome, String>,
-    cancelled_by_stop: bool,
-    stop_unconfirmed: bool,
-    timed_out: bool,
+pub(super) struct TurnRun {
+    pub(super) outcome: Result<TurnOutcome, String>,
+    pub(super) cancelled_by_stop: bool,
+    pub(super) stop_unconfirmed: bool,
+    pub(super) timed_out: bool,
+}
+
+/// Mở lượt mới của worker, ở nơi worker đang chạy.
+pub(super) async fn start(
+    state: &Arc<Orchestrator>,
+    run: &mut WorkerRun,
+    actor: &Arc<SessionActor>,
+    text: String,
+) -> Result<TurnId, SessionError> {
+    if run.vm_name.is_some() {
+        return run_vm::start_turn(state, run, text)
+            .await
+            .map_err(SessionError::Internal);
+    }
+    actor
+        .session
+        .prompt_with_parent(vec![ContentBlock::Text { text }], None, None)
+        .await
 }
 
 /// Bước `RunTurn`: pause trước vòng, shared lock, chạy lượt với hủy/deadline,
@@ -76,7 +95,13 @@ pub(super) async fn run_turn(
     if record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe()) {
         flush_orch_updates(state).await;
     }
-    let turn_run = execute_turn(state, executor, &actor, &session_id, &turn, deadline).await;
+    let turn_run = if let Some(guest) = &run.guest {
+        let turn_run = run_vm::execute_turn(state, executor, guest, &turn, deadline).await;
+        run_vm::keep_changes(state, guest, &actor, &turn).await;
+        turn_run
+    } else {
+        execute_turn(state, executor, &actor, &session_id, &turn, deadline).await
+    };
     run.outcome = Some(turn_run.outcome);
     let _ = actor.session.flush().await;
     actor.index_now().await;
@@ -161,7 +186,7 @@ pub(super) async fn run_turn(
 }
 
 /// How long a cancelled turn may take to end.
-const CANCEL_GRACE: Duration = Duration::from_secs(5);
+pub(super) const CANCEL_GRACE: Duration = Duration::from_secs(5);
 
 #[allow(clippy::too_many_arguments)]
 async fn lock_shared_workspace(

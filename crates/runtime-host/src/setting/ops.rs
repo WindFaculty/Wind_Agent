@@ -170,7 +170,7 @@ pub(crate) async fn apply_settings(
     }
     let skills_changed = settings.skills != previous_skills;
     if skills_changed {
-        crate::sessions::skills_ops::notify_all_workspaces_skills_changed(state).await;
+        crate::ports::extension::notify_all_workspaces_skills_changed(state).await;
     }
     // PH10: apply a new parallel cap / disk threshold right away.
     state.on_parallel_slot_freed();

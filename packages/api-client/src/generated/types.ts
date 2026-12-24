@@ -4504,7 +4504,8 @@ export interface OrchestrationWorkerReassignParams {
    */
   model_ref?: ModelRef;
   /**
-   * New place; omitted keeps the current place.
+   * New place; omitted keeps the current place. In a VM only the shared one
+   * and the runner `internal` work; anything else is `unsupported`.
    */
   place?: WorkerPlace;
   /**

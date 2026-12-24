@@ -41,8 +41,6 @@ use windagent_guestd_proto::Stream;
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::vm::agent::AgentVmService;
-use windagent_runtime_host::vm::display::{DisplayLeaseHolder, display_guest_script_shared};
-use windagent_runtime_host::vm::guestd::ExecEvent;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
@@ -53,6 +51,8 @@ use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
+use windagent_vm_service::display::{DisplayLeaseHolder, display_guest_script_shared};
+use windagent_vm_service::guestd::ExecEvent;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-gui";
@@ -343,10 +343,10 @@ async fn wait_gui_ready(service: &Arc<AgentVmService>, vm: &str, sid: &str, time
     let deadline = Instant::now() + timeout_dur;
     loop {
         let state = service.gui_session_state(sid);
-        if state == windagent_runtime_host::vm::gui::GuiSessionState::Ready {
+        if state == windagent_vm_service::gui::GuiSessionState::Ready {
             return;
         }
-        if let windagent_runtime_host::vm::gui::GuiSessionState::Failed { message } = &state {
+        if let windagent_vm_service::gui::GuiSessionState::Failed { message } = &state {
             let (_, _, log) = run_in_session(
                 service,
                 vm,

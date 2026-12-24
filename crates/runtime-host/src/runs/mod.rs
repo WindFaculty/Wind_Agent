@@ -7,11 +7,12 @@ use std::sync::{Arc, OnceLock};
 
 use futures_util::future::BoxFuture;
 
+use windagent_run::ParallelSlots;
+
 use crate::vm::Machines;
 
 pub mod approvals;
 pub mod cleanup;
-pub mod slots;
 pub mod worktrees;
 
 /// Hands free slots to whatever waits for one. Set by the layer that knows
@@ -24,7 +25,7 @@ pub(crate) trait SlotPump: Send + Sync {
 
 pub struct Runs {
     pub(crate) layer: Arc<Machines>,
-    pub slots: Arc<slots::ParallelSlots>,
+    pub slots: Arc<ParallelSlots>,
     pub(crate) pump: OnceLock<Arc<dyn SlotPump>>,
     /// One-shot preview tokens for `worktree/cleanup_apply` (PH17).
     pub worktree_cleanup: cleanup::WorktreeCleanupState,

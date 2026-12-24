@@ -1,5 +1,6 @@
 //! `assistant.*`: trợ lý ảo trên màn hình và lịch sử hội thoại của nó.
 
+mod spoken;
 mod voice;
 mod voice_audio;
 mod voice_live;
@@ -19,6 +20,8 @@ use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
+pub(super) use self::spoken::Spoken;
+use self::voice_live::merge_transcript;
 use super::{Bridge, Result, convert, error};
 
 pub use self::voice::Voice;
@@ -34,6 +37,8 @@ const MAX_HISTORY: usize = 2000;
 pub struct Assistant {
     inner: Mutex<Inner>,
     screen: Arc<ScreenFrames>,
+    /// Tin nhắn của các phiên trò chuyện đã đi qua cuộc gọi thoại.
+    pub(super) spoken: Spoken,
 }
 
 struct Inner {
@@ -41,6 +46,12 @@ struct Inner {
     history: VecDeque<q::AssistantHistoryEntry>,
     next_id: u64,
     pending: Option<q::AssistantConfirm>,
+    pending_transcript: Option<PendingTranscript>,
+}
+
+struct PendingTranscript {
+    speaker: q::AssistantSpeaker,
+    text: String,
 }
 
 struct FrameJob {
@@ -85,6 +96,7 @@ impl Assistant {
             );",
         )
         .map_err(std::io::Error::other)?;
+        let spoken = Spoken::open(profile)?;
         let mut history = VecDeque::new();
         let mut next_id = 0u64;
         {
@@ -138,8 +150,10 @@ impl Assistant {
                 history,
                 next_id,
                 pending: None,
+                pending_transcript: None,
             }),
             screen: Arc::new(ScreenFrames::default()),
+            spoken,
         })
     }
 
@@ -208,6 +222,63 @@ impl Assistant {
             .hub
             .publish::<q::AssistantTopic>(None, &q::AssistantEvent::HistoryAdded(entry));
     }
+
+    fn flush_transcript_locked(bridge: &Bridge, inner: &mut Inner) {
+        let Some(pending) = inner.pending_transcript.take() else {
+            return;
+        };
+        let text = pending.text.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let entry = Self::append_locked(inner, pending.speaker, text, true);
+        bridge
+            .hub
+            .publish::<q::AssistantTopic>(None, &q::AssistantEvent::HistoryAdded(entry));
+    }
+
+    fn record_transcript(
+        &self,
+        bridge: &Bridge,
+        speaker: q::AssistantSpeaker,
+        text: &str,
+        finished: bool,
+    ) {
+        let mut inner = self.lock();
+        if inner
+            .pending_transcript
+            .as_ref()
+            .is_some_and(|pending| pending.speaker != speaker)
+        {
+            Self::flush_transcript_locked(bridge, &mut inner);
+        }
+        if !text.is_empty() {
+            match &mut inner.pending_transcript {
+                Some(pending) if pending.speaker == speaker => {
+                    merge_transcript(&mut pending.text, text);
+                }
+                _ => {
+                    inner.pending_transcript = Some(PendingTranscript {
+                        speaker,
+                        text: text.to_owned(),
+                    });
+                }
+            }
+        }
+        if finished {
+            Self::flush_transcript_locked(bridge, &mut inner);
+        }
+    }
+
+    fn flush_transcript(&self, bridge: &Bridge) {
+        let mut inner = self.lock();
+        Self::flush_transcript_locked(bridge, &mut inner);
+    }
+}
+
+/// Ghi nốt các mảnh chép lời đang gom khi cuộc gọi/trợ lý dừng.
+pub(super) fn flush_pending_transcript(bridge: &Bridge) {
+    bridge.assistant.flush_transcript(bridge);
 }
 
 fn store_now() -> u64 {
@@ -453,35 +524,40 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
         return;
     };
     match update {
-        p::AssistantUpdate::StateChanged { state, .. } => publish_status(
-            bridge,
-            matches!(state, p::AssistantState::Idle | p::AssistantState::Error),
-        ),
-        p::AssistantUpdate::Interrupted => bridge
-            .hub
-            .publish::<q::AssistantTopic>(None, &q::AssistantEvent::AudioInterrupted(Empty {})),
+        p::AssistantUpdate::StateChanged { state, .. } => {
+            let stopped = matches!(state, p::AssistantState::Idle | p::AssistantState::Error);
+            if stopped {
+                bridge.assistant.flush_transcript(bridge);
+            }
+            publish_status(bridge, stopped);
+        }
+        p::AssistantUpdate::Interrupted => {
+            bridge.assistant.flush_transcript(bridge);
+            bridge
+                .hub
+                .publish::<q::AssistantTopic>(None, &q::AssistantEvent::AudioInterrupted(Empty {}));
+        }
         p::AssistantUpdate::InputTranscript { text, finished } => {
             transcript(bridge, q::AssistantSpeaker::User, text, *finished);
-            if *finished && !text.trim().is_empty() {
-                bridge
-                    .assistant
-                    .add_history(bridge, q::AssistantSpeaker::User, text.clone(), true);
-            }
+            bridge
+                .assistant
+                .record_transcript(bridge, q::AssistantSpeaker::User, text, *finished);
         }
         p::AssistantUpdate::OutputTranscript { text, finished } => {
             transcript(bridge, q::AssistantSpeaker::Assistant, text, *finished);
-            if *finished && !text.trim().is_empty() {
-                bridge.assistant.add_history(
-                    bridge,
-                    q::AssistantSpeaker::Assistant,
-                    text.clone(),
-                    true,
-                );
-            }
+            bridge.assistant.record_transcript(
+                bridge,
+                q::AssistantSpeaker::Assistant,
+                text,
+                *finished,
+            );
         }
-        p::AssistantUpdate::TurnComplete => bridge
-            .hub
-            .publish::<q::AssistantTopic>(None, &q::AssistantEvent::TurnCompleted(Empty {})),
+        p::AssistantUpdate::TurnComplete => {
+            bridge.assistant.flush_transcript(bridge);
+            bridge
+                .hub
+                .publish::<q::AssistantTopic>(None, &q::AssistantEvent::TurnCompleted(Empty {}));
+        }
         p::AssistantUpdate::ScreenFrame {
             mime_type,
             data_base64,

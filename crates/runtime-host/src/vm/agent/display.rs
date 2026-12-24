@@ -224,6 +224,12 @@ impl AgentVmService {
                 return;
             }
         };
+        if let Some(proxy) = proxy {
+            self.gui_waiting
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(session_id.to_string(), proxy);
+        }
         let start = {
             let mut states = self
                 .gui_sessions
@@ -238,11 +244,8 @@ impl AgentVmService {
             }
         };
         if !start {
-            if self.gui_session_state(session_id) == GuiSessionState::Ready
-                && let Some(proxy) = proxy
-            {
-                self.notify_gui_ready(vm, session_id, display_number, &proxy)
-                    .await;
+            if self.gui_session_state(session_id) == GuiSessionState::Ready {
+                self.notify_gui_ready(session_id, display_number).await;
             }
             return;
         }
@@ -291,7 +294,7 @@ impl AgentVmService {
                 timeout: Duration::from_secs(600),
                 interval: GuiPoll::default().interval,
             };
-            let state = crate::vm::gui::run_gui_session_with_script(
+            let state = windagent_vm_service::gui::run_gui_session_with_script(
                 &ops,
                 &sid,
                 windagent_vm::gui_session::GUI_SESSION_WIDTH,
@@ -303,24 +306,48 @@ impl AgentVmService {
             if let GuiSessionState::Failed { message } = &state {
                 eprintln!("windagent-runtime-host: phiên GUI của {sid} lỗi: {message}");
             }
-            service.set_gui_session_state(&sid, state.clone());
-            if state == GuiSessionState::Ready
-                && let Some(proxy) = proxy
-            {
-                service
-                    .notify_gui_ready(&vm, &sid, display_number, &proxy)
-                    .await;
+            let ready = state == GuiSessionState::Ready;
+            if ready {
+                // Báo trước khi nói sẵn sàng: ai chờ xong là dùng được ngay.
+                service.notify_gui_ready(&sid, display_number).await;
+            }
+            service.set_gui_session_state(&sid, state);
+            if ready {
+                // Phiên có thể vừa nối lại trong lúc báo.
+                service.notify_gui_ready(&sid, display_number).await;
             }
         });
     }
 
-    pub(super) async fn notify_gui_ready(
-        &self,
-        vm: &str,
-        session_id: &str,
-        display_number: u32,
-        proxy: &Arc<crate::vm::session::VmSessionProxy>,
-    ) {
+    /// Màn hình của các phiên mất theo lần chạy trước của máy: lần mở sau phải
+    /// kiểm tra gói cài và dựng lại từ đầu.
+    pub(super) fn forget_screens(&self, vm: &str) {
+        let sessions: Vec<String> = self
+            .gui_displays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(vm)
+            .map(|registry| registry.sessions.keys().cloned().collect())
+            .unwrap_or_default();
+        self.gui_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|session, _| !sessions.contains(session));
+        self.gui_templates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(vm);
+    }
+
+    async fn notify_gui_ready(&self, session_id: &str, display_number: u32) {
+        let waiting = self
+            .gui_waiting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(session_id);
+        let Some(proxy) = waiting else {
+            return;
+        };
         let display = format!(":{display_number}");
         let socket = format!("/agents/{session_id}/run/cua-driver.sock");
         if let Err(error) = proxy.set_gui(true, Some(display), Some(socket)).await {
@@ -333,7 +360,6 @@ impl AgentVmService {
         if let Err(error) = proxy.set_gui_lease(holder).await {
             eprintln!("windagent-runtime-host: gửi lease GUI cho phiên {session_id} lỗi: {error}");
         }
-        let _ = vm;
     }
 
     pub(crate) fn set_gui_session_state(&self, session_id: &str, state: GuiSessionState) {
@@ -344,7 +370,7 @@ impl AgentVmService {
     }
 
     /// Trạng thái template GUI cho máy ảo dùng chung: kiểm tra marker trong
-    /// guest (`/opt/windagent/gui-template`); `build = true` cài nền.
+    /// guest (`/opt/windagent/gui-installed`, chỉ có khi đã cài xong); `build = true` cài nền.
     pub async fn shared_gui_template(
         self: &Arc<Self>,
         vm: &str,
@@ -360,7 +386,7 @@ impl AgentVmService {
         if known.is_none() {
             let mut ready = false;
             if self.guestd.status(vm).connected {
-                let script = "if [ -r /opt/windagent/gui-template ]; then cat /opt/windagent/gui-template; fi";
+                let script = "cat /opt/windagent/gui-installed 2>/dev/null || true";
                 if let Ok(Ok(output)) = tokio::time::timeout(
                     Duration::from_secs(5),
                     self.run_guest_command(vm, script, Duration::from_secs(5)),

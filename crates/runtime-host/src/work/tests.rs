@@ -1,7 +1,5 @@
 use super::company::*;
-use super::runs::*;
 use super::schedules::*;
-use super::skills::*;
 use super::*;
 use rusqlite::params;
 use std::sync::Arc;
@@ -10,8 +8,8 @@ use windagent_company_api::{
     EvalSuite, Goal, GoalState, ModelPolicy, Project, ProjectState, ReviewVerdict,
     ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
-use windagent_extension_api::SkillBinding;
 use windagent_policy_api::PermissionCategory;
+use windagent_run::*;
 use windagent_run_api::{ApprovalEntry, RunIsolation};
 use windagent_schedule_api::{SchedulePolicy, ScheduleTrigger, SessionReuse};
 use windagent_types::{
@@ -436,7 +434,7 @@ fn reconcile_returns_task_to_ready_when_run_finished() {
         runs_today: 0,
         runs_day_key: None,
     };
-    let run = RunRow::from_schedule(&schedule, RunId::new("run-1"), 1_000, false, 1_000);
+    let run = schedule.queued_run(RunId::new("run-1"), 1_000, false, 1_000);
     store.insert_schedule(&schedule).unwrap();
     store.insert_run(&run).unwrap();
 
@@ -527,7 +525,7 @@ fn project_crud_round_trip_and_goal_filter() {
 }
 
 fn raw_sql(store: &WorkStore, sql: &str, task_id: &str) {
-    let conn = store.conn.lock().unwrap();
+    let conn = store.db.lock().unwrap();
     conn.execute(sql, rusqlite::params![task_id]).unwrap();
 }
 
@@ -1105,91 +1103,8 @@ fn task_resolved_model_round_trips_and_clears() {
 }
 
 #[test]
-fn skill_version_store_records_heads_orders_and_cas_restores() {
+fn eval_runs_track_passing_gate() {
     let (store, _dir) = open_store();
-    store
-        .record_skill_version("rust", "v1", "body-1", "upsert", 100)
-        .unwrap();
-    store
-        .record_skill_version("rust", "v2", "body-2", "upsert", 200)
-        .unwrap();
-    store
-        .record_skill_version("rust", "v3", "body-3", "install", 200)
-        .unwrap();
-    let versions = store.list_skill_versions("rust").unwrap();
-    assert_eq!(
-        versions
-            .iter()
-            .map(|version| version.version.as_str())
-            .collect::<Vec<_>>(),
-        vec!["v3", "v2", "v1"]
-    );
-    assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v3"));
-    let (meta, body) = store.get_skill_version("rust", "v1").unwrap().unwrap();
-    assert_eq!((meta.version.as_str(), body.as_str()), ("v1", "body-1"));
-
-    assert_eq!(
-        store.restore_skill_head("rust", "v1", "v2", 300).unwrap(),
-        SkillRestoreOutcome::StaleHead {
-            head: Some("v3".to_string())
-        }
-    );
-    match store.restore_skill_head("rust", "v1", "v3", 300).unwrap() {
-        SkillRestoreOutcome::Restored { version, body } => {
-            assert_eq!(version.version, "v1");
-            assert_eq!(body, "body-1");
-        }
-        other => panic!("expected restored, got {other:?}"),
-    }
-    assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v1"));
-    // Same-hash content keeps the immutable row and still moves the head.
-    store
-        .record_skill_version("rust", "v1", "body-1", "ignored", 400)
-        .unwrap();
-    assert_eq!(store.get_skill_head("rust").unwrap().as_deref(), Some("v1"));
-    let versions = store.list_skill_versions("rust").unwrap();
-    assert_eq!(versions.len(), 3);
-    let v1 = versions
-        .iter()
-        .find(|version| version.version == "v1")
-        .unwrap();
-    assert_eq!(v1.created_ms, SafeU64::new(100));
-    assert_eq!(v1.note, "upsert");
-    assert_eq!(
-        store
-            .restore_skill_head("rust", "missing", "v1", 500)
-            .unwrap(),
-        SkillRestoreOutcome::NotFound
-    );
-}
-
-#[test]
-fn skill_binding_round_trips_and_eval_runs_track_passing_gate() {
-    let (store, _dir) = open_store();
-    let binding = SkillBinding {
-        employee_id: EmployeeId::from("emp-1"),
-        skill: "rust".to_string(),
-        version: "v1".to_string(),
-        override_reason: "owner".to_string(),
-    };
-    store.upsert_skill_binding(&binding).unwrap();
-    assert_eq!(
-        store
-            .get_skill_binding(&EmployeeId::from("emp-1"), "rust")
-            .unwrap(),
-        Some(binding.clone())
-    );
-    let mut updated = binding.clone();
-    updated.version = "v2".to_string();
-    updated.override_reason = String::new();
-    store.upsert_skill_binding(&updated).unwrap();
-    assert_eq!(
-        store
-            .get_skill_binding(&EmployeeId::from("emp-1"), "rust")
-            .unwrap(),
-        Some(updated.clone())
-    );
-
     let suite = EvalSuite {
         id: "suite-1".to_string(),
         name: "Smoke".to_string(),
@@ -1355,46 +1270,4 @@ fn promotion_gate_requires_exact_snapshotted_case_coverage() {
         .unwrap();
     }
     assert!(!store.has_passing_eval_run(&employee, "v2").unwrap());
-}
-
-#[test]
-fn consume_preapproved_keys_removes_only_consumed_keys_of_claimed_run() {
-    let (store, _dir) = open_store();
-    let schedule = sample_schedule("sched-budget");
-    store.insert_schedule(&schedule).unwrap();
-    let mut run = RunRow::from_schedule(&schedule, RunId::new("run-budget"), 1_000, false, 1_000);
-    run.preapproved_keys = vec!["budget-key".to_string(), "perm-key".to_string()];
-    store.insert_run(&run).unwrap();
-    assert!(store.claim_run(&run.id, "tok", 1_000, 9_999).unwrap());
-
-    let consumed = vec!["budget-key".to_string()];
-    assert!(
-        !store
-            .consume_preapproved_keys(&run.id, "wrong", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["budget-key", "perm-key"]
-    );
-
-    assert!(
-        store
-            .consume_preapproved_keys(&run.id, "tok", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["perm-key"]
-    );
-    // A future attempt sees the permission approval but not the budget one.
-    assert!(
-        store
-            .consume_preapproved_keys(&run.id, "tok", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["perm-key"]
-    );
 }

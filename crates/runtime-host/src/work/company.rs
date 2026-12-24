@@ -406,6 +406,34 @@ pub(super) fn write_connector(
     Ok(())
 }
 
+fn approval_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalEntry> {
+    let category_text: String = row.get("category")?;
+    Ok(ApprovalEntry {
+        action_key: row.get("action_key")?,
+        run_id: RunId::new(row.get::<_, String>("run_id")?),
+        session_id: row
+            .get::<_, Option<String>>("session_id")?
+            .map(SessionId::new),
+        schedule_id: row
+            .get::<_, Option<String>>("schedule_id")?
+            .map(ScheduleId::new),
+        category: parse_company_enum(&category_text)?,
+        reason: row.get("reason")?,
+        details: row.get("details")?,
+        dispatch_id: None,
+        task_id: row
+            .get::<_, Option<String>>("task_id")?
+            .map(CompanyTaskId::new),
+        review_of: row
+            .get::<_, Option<String>>("review_of")?
+            .map(CompanyTaskId::new),
+        requested_by: row
+            .get::<_, Option<String>>("requested_by")?
+            .map(EmployeeId::new),
+        since_at_ms: num(to_u64(row.get::<_, i64>("since_at_ms")?)),
+    })
+}
+
 impl WorkStore {
     pub fn upsert_department(&self, dept: &Department) -> StoreResult<()> {
         let conn = self.lock()?;
@@ -1088,7 +1116,7 @@ impl WorkStore {
         )?;
         let rows = stmt.query_map(
             params![workspace_id.map(WorkspaceId::as_str)],
-            Self::approval_from_row,
+            approval_from_row,
         )?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
@@ -1100,7 +1128,7 @@ impl WorkStore {
              task_id, review_of, requested_by, since_at_ms \
              FROM company_approvals WHERE action_key=?1",
             params![action_key],
-            Self::approval_from_row,
+            approval_from_row,
         )
         .optional()
         .map_err(Into::into)

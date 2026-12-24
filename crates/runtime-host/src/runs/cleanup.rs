@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_agent::RunStatus;
+use windagent_scm::RunStatus;
 use windagent_scm_api::{
     WorktreeCleanupApplyParams, WorktreeCleanupApplyResult, WorktreeCleanupEntry,
     WorktreeCleanupPreviewParams, WorktreeCleanupPreviewResult, WorktreeCleanupRules,
@@ -26,10 +26,10 @@ use windagent_scm_api::{
 };
 use windagent_types::{ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, RunState, SafeU64};
 
-use crate::git::repo::run_git;
 use crate::runs::Runs;
 use crate::work::WorkStore;
-use crate::work::worktrees::WorktreeRow;
+use windagent_run::WorktreeRow;
+use windagent_scm::repo::run_git;
 
 /// Preview tokens expire after ten minutes and are single-use.
 pub const PREVIEW_TTL_MS: u64 = 10 * 60 * 1000;

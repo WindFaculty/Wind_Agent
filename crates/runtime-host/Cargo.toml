@@ -12,7 +12,10 @@ g2-test-directives = []
 [dependencies]
 windagent-clock.workspace = true
 windagent-disk.workspace = true
+windagent-db.workspace = true
 windagent-memory.workspace = true
+windagent-extension.workspace = true
+windagent-run.workspace = true
 windagent-text.workspace = true
 axum = { workspace = true, features = ["ws"] }
 async-tungstenite.workspace = true
@@ -56,6 +59,7 @@ windagent-redaction.workspace = true
 windagent-rpc.workspace = true
 windagent-store.workspace = true
 windagent-vm.workspace = true
+windagent-vm-service.workspace = true
 windagent-vm-activity.workspace = true
 windagent-vm-metrics.workspace = true
 windagent-voice-call.workspace = true
@@ -72,6 +76,7 @@ windagent-orchestration-api = { path = "../domains/orchestration/api" }
 windagent-policy-api = { path = "../domains/policy/api" }
 windagent-run-api = { path = "../domains/run/api" }
 windagent-schedule-api = { path = "../domains/schedule/api" }
+windagent-scm.workspace = true
 windagent-scm-api = { path = "../domains/scm/api" }
 windagent-session-api = { path = "../domains/session/api" }
 windagent-setting-api = { path = "../domains/setting/api" }

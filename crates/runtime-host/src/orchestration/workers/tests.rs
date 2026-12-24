@@ -9,6 +9,7 @@ use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
 use windagent_agent::orchestration::{
     OrchPlanParams, OrchPlanTask, OrchStartParams, OrchestrationWorkerContext,
 };
+use windagent_gateway::ReasoningEffort;
 
 fn open_store() -> (WorkStore, tempfile::TempDir) {
     let dir = tempdir().unwrap();
@@ -52,6 +53,7 @@ fn worker_spec(isolation: OrchIsolation) -> commands::WorkerSpec {
         kind: None,
         isolation,
         worktree_id: None,
+        vm_name: None,
     }
 }
 
@@ -797,11 +799,11 @@ fn external_mcp_preamble_uses_ask_note_done_without_helpers_and_mentions_approva
 
 #[test]
 fn dispatch_effort_maps_to_reasoning_effort_and_ignores_unknown() {
-    assert_eq!(reasoning_effort_from("low"), Some(ReasoningEffort::Low));
+    assert_eq!(ReasoningEffort::parse("low"), Some(ReasoningEffort::Low));
     assert_eq!(
-        reasoning_effort_from(" Medium "),
+        ReasoningEffort::parse(" Medium "),
         Some(ReasoningEffort::Medium)
     );
-    assert_eq!(reasoning_effort_from("high"), Some(ReasoningEffort::High));
-    assert_eq!(reasoning_effort_from("xhigh"), None);
+    assert_eq!(ReasoningEffort::parse("high"), Some(ReasoningEffort::High));
+    assert_eq!(ReasoningEffort::parse("xhigh"), None);
 }

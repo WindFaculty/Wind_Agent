@@ -371,6 +371,7 @@ fn worker_spec_from_params(agent: &str, params: &OrchStartParams) -> Result<Work
             .map(str::trim)
             .filter(|worktree| !worktree.is_empty())
             .map(str::to_string),
+        vm_name: None,
     })
 }
 
