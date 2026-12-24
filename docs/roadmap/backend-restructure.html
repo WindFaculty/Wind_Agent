@@ -350,6 +350,7 @@
 <ul>
   <li><strong>Ba test trên là danh sách chập chờn ban đầu:</strong> mỗi test lỗi đúng một trong bốn lượt.</li>
   <li><strong>Sáu test chỉ lỗi khi máy tải nặng, chạy riêng thì đạt:</strong> <code>deterministic_classifier_…_under_1ms</code>, <code>rollback_refuses_active_…</code>, <code>a_query_during_the_first_scan_…</code>, <code>…_commit_echo</code> của watcher, <code>timeout_kills_process_tree_…</code> và <code>nfr_m3a_006_echo_call_overhead_under_5ms</code>.</li>
+  <li><strong>Thấy thêm trong lúc làm BE2 và BE3, cũng chỉ khi máy tải nặng:</strong> <code>cancelled_worktree_attempt_stops_model_and_discards_registry_entry</code>, <code>progress_counts_every_child_with_missing_as_zero</code>, <code>build_output_ignored_files_and_rewrites_publish_nothing</code>, <code>f13_12_hard_deny…</code> và các test kết nối agent ngoài qua ACP.</li>
   <li><strong>Bốn test <code>session_new_*</code> chiếm 120–130 giây mỗi test,</strong> nên quyết định gần hết thời gian của cả bộ. Hai test chậm tiếp theo là <code>diagnostic_event_ring…</code> 75 giây và <code>orchestration_parallel f10_1</code> 44 giây.</li>
   <li><strong>67 test bị bỏ qua mặc định:</strong> 24 cần máy ảo, 20 cần kho mã mẫu, 14 cần khóa, mạng hoặc CLI thật, 6 đo hiệu năng, 3 là test phụ trợ.</li>
   <li>Build toàn bộ test từ đầu mất 334 giây. Lượt chạy đầu sau khi build cộng thêm khoảng 3 phút để liệt kê test của các tệp chạy mới.</li>
@@ -492,7 +493,7 @@ packages/
     </tbody>
   </table>
 </div>
-<p>Ở BE3, <code>HostState</code> được chia thành các lớp chồng lên nhau: <code>Base</code> (hồ sơ, cài đặt, chỉ mục, nhật ký), <code>Models</code> (gateway, khóa, danh mục model) rồi tới phần còn lại. Lớp trên dùng được lớp dưới qua <code>Deref</code>, và mỗi hàm chỉ nhận lớp thấp nhất nó cần. Đây là bước chuyển tiếp để cắt vòng từng phần mà không sửa mọi nơi gọi; tới cuối BE5, các lớp này nhường chỗ cho nhóm phụ thuộc của từng miền.</p>
+<p>Ở BE3, <code>HostState</code> được chia thành các lớp chồng lên nhau: <code>Base</code> (hồ sơ, cài đặt, chỉ mục, nhật ký), <code>Models</code> (gateway, khóa, danh mục model), <code>Sessions</code> (workspace, phiên, công cụ), <code>Machines</code> (máy ảo), <code>Runs</code> (chỗ chạy nền, worktree), <code>Orchestrator</code> (điều phối worker), <code>Schedules</code> (lịch, trigger, công ty), và trên cùng là <code>HostState</code>. Lớp trên dùng được lớp dưới qua <code>Deref</code>, và mỗi hàm chỉ nhận lớp thấp nhất nó cần. Lớp dưới cần gọi lên thì gọi qua trait do lớp trên cài: <code>SessionHooks</code>, <code>SlotPump</code>, <code>CompanyTasks</code>. Đây là bước chuyển tiếp để cắt vòng từng phần mà không sửa mọi nơi gọi; tới cuối BE5, các lớp này nhường chỗ cho nhóm phụ thuộc của từng miền.</p>
 <h3 id="nut-that">Bốn nút thắt phải gỡ trước</h3>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-9">
   <table>
@@ -669,6 +670,7 @@ packages/
 <section id="TASK-BE-003" class="entity" data-type="task" data-status="in-review">
 <div class="entity-head"><h3>TASK-BE-003 · BE3 · Tầng nền và gỡ nút thắt</h3><span class="chip" data-state="in-review">Đang làm</span></div>
 <p>Claude làm trực tiếp vì cần nhất quán. Chưa đổi hành vi.</p>
+<p>Tiến độ ngày 24/12/2026: vòng giữa các module giảm từ 78 cạnh xuống 0, <code>arch-baseline.json</code> đã rỗng. <code>drive_turn</code> và <code>run_worker_inner</code> đã chia thành các bước, <code>ToolContext</code> đã hẹp. Còn lại: <code>foundation/events</code> và bỏ <code>protocol::v3</code> khỏi các crate ngoài <code>edge</code>.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
   <li>Tạo <code>foundation/{types,ipc,db,events,testkit}</code>; chuyển ID và giá trị chung khỏi v3.</li>
