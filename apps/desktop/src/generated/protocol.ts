@@ -598,6 +598,9 @@ export type ErrorCode =
     }
   | {
       code: "answer_conflict";
+    }
+  | {
+      code: "service_unavailable";
     };
 export type PlanNotExecutableReason = "not_found" | "already_executed" | "superseded";
 export type TreeEntryKind = "file" | "directory";

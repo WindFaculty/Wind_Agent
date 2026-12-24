@@ -9,7 +9,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::error::IpcError;
 use crate::message::Message;
 
-pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+/// Both ends are the same build and have proved who they are, so the limit only
+/// stops a broken length. It has to hold a picture, a file on its way into a
+/// machine or the output of a command in one message.
+pub const MAX_FRAME_BYTES: usize = 128 * 1024 * 1024;
 
 /// Encodes one complete frame: `[u32 BE length][JSON payload]`.
 pub fn encode_frame(message: &Message) -> Result<Vec<u8>, IpcError> {

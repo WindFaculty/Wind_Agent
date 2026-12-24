@@ -40,6 +40,7 @@ pub const ERROR_RPC_CODES: &[(&str, i32)] = &[
     ("stale_dispatch", -32032),
     ("request_conflict", -32033),
     ("answer_conflict", -32034),
+    ("service_unavailable", -32035),
 ];
 
 pub use windagent_types::{ErrorCode, PlanNotExecutableReason};
@@ -85,6 +86,7 @@ impl RpcCode for ErrorCode {
             Self::StaleDispatch => -32032,
             Self::RequestConflict => -32033,
             Self::AnswerConflict => -32034,
+            Self::ServiceUnavailable => -32035,
         }
     }
 }
@@ -194,6 +196,7 @@ mod tests {
                 "stale_dispatch" => ErrorCode::StaleDispatch,
                 "request_conflict" => ErrorCode::RequestConflict,
                 "answer_conflict" => ErrorCode::AnswerConflict,
+                "service_unavailable" => ErrorCode::ServiceUnavailable,
                 other => panic!("undocumented code {other}"),
             };
             assert_eq!(variant.as_str(), *code);

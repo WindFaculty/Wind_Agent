@@ -10,11 +10,14 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
 use futures_util::{FutureExt as _, StreamExt as _};
+use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::timeout;
 use windagent_platform::supervisor::{ManagedEnv, ProcessSupervisor};
-use windagent_service::{CallError, service};
-use windagent_service_process::{Service, ServiceConfig, ServiceState, ServiceStatus, Start, run};
+use windagent_service::{CallError, Failure, Handler, service};
+use windagent_service_process::{
+    Service, ServiceConfig, ServiceState, ServiceStatus, Start, main_detached, run,
+};
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -69,6 +72,32 @@ impl From<CallError> for Refused {
 struct RealWork {
     host: HostClient,
     words: Mutex<Vec<String>>,
+}
+
+/// Busy while its last word is `busy`.
+struct Detached(Arc<RealWork>, WorkHandler);
+
+impl Handler for Detached {
+    fn call(
+        &self,
+        method: &str,
+        params: &Value,
+    ) -> Option<BoxFuture<'static, Result<Value, Failure>>> {
+        self.1.call(method, params)
+    }
+
+    fn post(&self, method: &str, params: &Value) -> bool {
+        self.1.post(method, params)
+    }
+
+    fn busy(&self) -> bool {
+        self.0
+            .words
+            .lock()
+            .unwrap()
+            .last()
+            .is_some_and(|word| word == "busy")
+    }
 }
 
 /// Tells the host when it is dropped.
@@ -177,6 +206,22 @@ fn service_main() {
         .unwrap();
 }
 
+/// The service process that outlives its hosts.
+#[test]
+#[ignore = "started by the other tests"]
+fn detached_main() {
+    if std::env::var_os("SERVICE_PROCESS_TEST").is_none() {
+        return;
+    }
+    let _ = main_detached(Duration::from_millis(400), |link| {
+        let work = Arc::new(RealWork {
+            host: HostClient(link),
+            words: Mutex::default(),
+        });
+        Arc::new(Detached(Arc::clone(&work), WorkHandler(work)))
+    });
+}
+
 struct RealHost(watch::Sender<Vec<String>>);
 
 impl Host for RealHost {
@@ -199,10 +244,17 @@ struct Fixture {
 
 fn fixture(start: Start) -> Fixture {
     let processes = Arc::new(ProcessSupervisor::new());
+    let detached = matches!(start, Start::Detached { .. });
+    let main = if detached {
+        "detached_main"
+    } else {
+        "service_main"
+    };
     let config = ServiceConfig {
         name: "work",
         program: std::env::current_exe().unwrap(),
-        args: ["--exact", "service_main", "--ignored", "--nocapture"]
+        // Behind `--` the test program takes the door for names of tests.
+        args: ["--exact", "--ignored", "--nocapture", "--", main]
             .map(String::from)
             .to_vec(),
         env: ManagedEnv::new().plain("SERVICE_PROCESS_TEST", "1"),
@@ -395,4 +447,96 @@ async fn an_unused_service_is_stopped_and_comes_back() {
     assert_eq!((stopped.crashes, stopped.error), (0, None));
     let second = fixture.work.pid().await.unwrap();
     assert_ne!(first, second);
+}
+
+fn detached(folder: &std::path::Path) -> Fixture {
+    fixture(Start::Detached {
+        door: folder.join("work.door"),
+        inherit: &[],
+    })
+}
+
+/// The host goes away without a word, as when it is killed.
+fn vanish(fixture: Fixture) {
+    drop(fixture);
+}
+
+fn is_running(pid: u32) -> bool {
+    windagent_platform::job::is_process_alive(pid)
+}
+
+async fn ends(pid: u32) {
+    timeout(LIMIT, async {
+        while is_running(pid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the process ends");
+}
+
+#[tokio::test]
+async fn a_detached_service_goes_on_with_the_next_host() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = detached(folder.path());
+    let pid = timeout(LIMIT, first.work.pid()).await.unwrap().unwrap();
+    first.work.remember("busy".into());
+    assert_eq!(
+        first.work.join(String::new(), String::new()).await.unwrap(),
+        "[run 1,busy]"
+    );
+    vanish(first);
+
+    // Longer than it stays without a host when it has nothing to do.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let second = detached(folder.path());
+    let joined = second.work.join(String::new(), String::new());
+    assert_eq!(
+        timeout(LIMIT, joined).await.unwrap().unwrap(),
+        "[run 1,busy,run 1]",
+        "the same process, told again by its new host"
+    );
+    assert_eq!(second.service.status().borrow().pid, Some(pid));
+    assert_eq!(
+        second.work.ask_host("new".into()).await.unwrap(),
+        "new? yes"
+    );
+
+    // A stopping host leaves a busy service and ends one with nothing to do.
+    second.work.remember("busy".into());
+    second.work.pid().await.unwrap();
+    second.service.stop().await;
+    assert!(is_running(pid));
+    let third = detached(folder.path());
+    assert_eq!(third.work.pid().await.unwrap(), pid);
+    third.service.stop().await;
+    assert!(!is_running(pid));
+    assert!(!folder.path().join("work.door").exists());
+}
+
+#[tokio::test]
+async fn a_detached_service_without_host_and_work_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let fixture = detached(folder.path());
+    let pid = timeout(LIMIT, fixture.work.pid()).await.unwrap().unwrap();
+    vanish(fixture);
+    ends(pid).await;
+}
+
+#[tokio::test]
+async fn a_detached_service_that_crashes_is_started_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let fixture = detached(folder.path());
+    let mut status = fixture.service.status();
+    fixture.service.keep_running();
+    let first = until(&mut status, |status| status.state == ServiceState::Running).await;
+    let error = fixture.work.crash().await.unwrap_err();
+    assert!(matches!(error, CallError::Lost(_)), "{error:?}");
+    let second = until(&mut status, |status| {
+        status.state == ServiceState::Running && status.pid != first.pid
+    })
+    .await;
+    assert_eq!(second.error.as_deref(), Some("it ended with code 7"));
+    fixture.service.stop().await;
+    assert!(!is_running(second.pid.unwrap()));
 }

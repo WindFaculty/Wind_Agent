@@ -42,6 +42,7 @@ fn sandbox_limits() -> JobLimits {
         active_process_limit: Some(sandbox::ACTIVE_PROCESS_LIMIT),
         job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     }
 }
 

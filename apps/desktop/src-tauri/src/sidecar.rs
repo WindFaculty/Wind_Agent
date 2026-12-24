@@ -74,6 +74,8 @@ pub(crate) fn spawn_sidecar(
     #[cfg(windows)]
     let job = Job::create(JobLimits {
         kill_on_close: true,
+        // The machine service outlives the host.
+        allow_breakaway: true,
         ..JobLimits::default()
     })
     .ok();

@@ -7378,6 +7378,7 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "windagent-types",
 ]
 
 [[package]]
@@ -7387,6 +7388,7 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
  "windagent-ipc",

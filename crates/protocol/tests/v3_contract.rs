@@ -2474,6 +2474,7 @@ fn orch_error_codes_round_trip_with_documented_rpc_codes() {
         (ErrorCode::StaleDispatch, "stale_dispatch", -32032),
         (ErrorCode::RequestConflict, "request_conflict", -32033),
         (ErrorCode::AnswerConflict, "answer_conflict", -32034),
+        (ErrorCode::ServiceUnavailable, "service_unavailable", -32035),
     ] {
         assert_eq!(error.as_str(), name);
         assert_eq!(error.rpc_code(), rpc_code);

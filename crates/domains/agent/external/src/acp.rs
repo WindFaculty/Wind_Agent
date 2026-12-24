@@ -425,6 +425,7 @@ impl AcpSession {
             active_process_limit: Some(64),
             job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
             ui_restrictions: true,
+            ..JobLimits::default()
         })
         .map_err(|error| error.to_string())?;
         let mut child = acp_spawn(&spec, &job, &environment).map_err(|error| error.0)?;
@@ -875,6 +876,7 @@ pub fn probe_agent(config: &AcpAgentConfig, cwd: &std::path::Path) -> AcpProbeOu
         active_process_limit: Some(16),
         job_memory_limit_bytes: Some(1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     }) {
         Ok(job) => job,
         Err(error) => return unreachable(error.to_string()),
@@ -1654,6 +1656,7 @@ pub(super) async fn run(ctx: &ExternalContext) -> Result<ExternalRunResult, Stri
         active_process_limit: Some(64),
         job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     })
     .map_err(|error| error.to_string())?;
     let mut child = acp_spawn(&spec, &job, &environment).map_err(|error| error.0)?;

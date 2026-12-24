@@ -16,6 +16,9 @@ pub struct JobLimits {
     pub job_memory_limit_bytes: Option<u64>,
     /// Block desktop switching and global atoms.
     pub ui_restrictions: bool,
+    /// Let a process in the job start one outside it when it asks for that;
+    /// everything else stays in the job.
+    pub allow_breakaway: bool,
 }
 
 /// A process to start inside a job. Windows-only concept, but the spec is
@@ -76,7 +79,7 @@ mod imp {
         mem::size_of,
         os::windows::ffi::OsStrExt,
         os::windows::io::{FromRawHandle, RawHandle},
-        path::Path,
+        path::{Path, PathBuf},
         ptr,
     };
 
@@ -94,24 +97,27 @@ mod imp {
             },
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
-                JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY,
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
-                JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_GLOBALATOMS,
-                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_UI_RESTRICTIONS,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
-                JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation,
-                QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+                JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+                JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_UILIMIT_DESKTOP,
+                JOB_OBJECT_UILIMIT_GLOBALATOMS, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+                JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JobObjectBasicAccountingInformation, JobObjectBasicUIRestrictions,
+                JobObjectExtendedLimitInformation, QueryInformationJobObject,
+                SetInformationJobObject, TerminateJobObject,
             },
             Pipes::CreatePipe,
             Threading::{
-                CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-                CreateProcessAsUserW, CreateProcessW, CreateProcessWithTokenW,
-                DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+                CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+                CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
+                CreateProcessWithTokenW, DeleteProcThreadAttributeList,
+                EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
                 InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
-                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
-                ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
-                UpdateProcThreadAttribute, WaitForSingleObject,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE,
+                PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, STARTF_USESTDHANDLES,
+                STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute,
+                WaitForSingleObject,
             },
         },
     };
@@ -132,6 +138,9 @@ mod imp {
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         if limits.kill_on_close {
             info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        if limits.allow_breakaway {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         }
         if let Some(limit) = limits.active_process_limit {
             info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
@@ -524,6 +533,87 @@ mod imp {
             // SAFETY: process is a valid handle owned by self.
             unsafe { WaitForSingleObject(self.process.0, timeout_ms) };
             self.try_wait()
+        }
+    }
+
+    impl SpawnedProcess {
+        /// The running process `pid` if it is `program`: after its end the
+        /// number may belong to any other process.
+        pub fn open(pid: u32, program: &Path) -> Option<Self> {
+            let access =
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE;
+            // SAFETY: OpenProcess takes no pointers.
+            let handle = unsafe { OpenProcess(access, 0, pid) };
+            if handle.is_null() {
+                return None;
+            }
+            let process = OwnedKernelHandle(handle);
+            let mut name = [0u16; 1024];
+            let mut length = name.len() as u32;
+            // SAFETY: `name` holds `length` units and both outlive the call.
+            let ok = unsafe {
+                QueryFullProcessImageNameW(process.0, 0, name.as_mut_ptr(), &raw mut length)
+            };
+            let image = PathBuf::from(String::from_utf16_lossy(
+                name.get(..length as usize).unwrap_or_default(),
+            ));
+            let same = ok != 0
+                && image
+                    .file_name()
+                    .zip(program.file_name())
+                    .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right));
+            let process = Self { pid, process };
+            (same && process.is_running()).then_some(process)
+        }
+    }
+
+    /// Starts `spec` outside every job of this process, without a window and
+    /// without any of its handles, so it lives on when this process ends. A job
+    /// that does not allow that keeps it; `outside` is false then.
+    pub fn spawn_outside_jobs(
+        spec: &CommandSpec,
+        environment: &[(OsString, OsString)],
+    ) -> Result<(SpawnedProcess, bool), PlatformError> {
+        let block = environment_block(environment);
+        let current_dir = spec.current_dir.as_ref().map(|path| wide_path(path));
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            ..STARTUPINFOW::default()
+        };
+        let flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
+        let start = |flags: u32| {
+            let mut command_line = build_command_line(spec);
+            let mut info = PROCESS_INFORMATION::default();
+            // SAFETY: the command line, environment and optional directory are
+            // live, NUL-terminated buffers.
+            let ok = unsafe {
+                CreateProcessW(
+                    ptr::null(),
+                    command_line.as_mut_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                    flags,
+                    block.as_ptr().cast(),
+                    current_dir
+                        .as_ref()
+                        .map_or(ptr::null(), |directory| directory.as_ptr()),
+                    &startup,
+                    &mut info,
+                )
+            };
+            if ok == 0 {
+                return Err(PlatformError::from_last_error("CreateProcessW"));
+            }
+            drop(OwnedKernelHandle(info.hThread));
+            Ok(SpawnedProcess {
+                pid: info.dwProcessId,
+                process: OwnedKernelHandle(info.hProcess),
+            })
+        };
+        match start(flags | CREATE_BREAKAWAY_FROM_JOB) {
+            Ok(process) => Ok((process, true)),
+            Err(_) => start(flags).map(|process| (process, false)),
         }
     }
 
@@ -1234,6 +1324,19 @@ mod imp {
         })
     }
 
+    impl SpawnedProcess {
+        pub fn open(_pid: u32, _program: &std::path::Path) -> Option<Self> {
+            None
+        }
+    }
+
+    pub fn spawn_outside_jobs(
+        _spec: &CommandSpec,
+        _environment: &[(OsString, OsString)],
+    ) -> Result<(SpawnedProcess, bool), PlatformError> {
+        Err(PlatformError::unsupported("spawn_outside_jobs"))
+    }
+
     pub fn descendant_pids(_root_pid: u32) -> Result<Vec<u32>, PlatformError> {
         Ok(Vec::new())
     }
@@ -1331,5 +1434,5 @@ mod imp {
 pub(crate) use imp::spawn_piped_with_token;
 pub use imp::{
     ChildPipes, Job, SpawnedProcess, descendant_pids, is_process_alive, spawn_in_job,
-    spawn_in_job_piped, spawn_in_job_piped_stdin, spawn_process_in_job,
+    spawn_in_job_piped, spawn_in_job_piped_stdin, spawn_outside_jobs, spawn_process_in_job,
 };

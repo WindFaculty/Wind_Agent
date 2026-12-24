@@ -83,6 +83,7 @@ pub fn from_failure(failure: impl Into<Failure>) -> ApiError {
         Cause::Cancelled => ErrorCode::Cancelled,
         Cause::FrameTooLarge => ErrorCode::FrameTooLarge,
         Cause::Internal => ErrorCode::Internal,
+        Cause::ServiceUnavailable => ErrorCode::ServiceUnavailable,
         Cause::HashMismatch | Cause::DownloadFailed | Cause::RegistryUnavailable { .. } => {
             ErrorCode::DownloadFailed
         }

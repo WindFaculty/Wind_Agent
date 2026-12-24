@@ -231,6 +231,7 @@ fn run_clone_in_job(
         active_process_limit: Some(windagent_platform::sandbox::ACTIVE_PROCESS_LIMIT),
         job_memory_limit_bytes: None,
         ui_restrictions: true,
+        ..JobLimits::default()
     })
     .map_err(|_| ErrorCode::DownloadFailed)?;
     let mut child = windagent_platform::job::spawn_in_job_piped(spec, &job, Some(env))

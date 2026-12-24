@@ -748,6 +748,7 @@ fn supervisor_job_limits(kind: ProcessKind) -> JobLimits {
         active_process_limit: (!service).then_some(ACTIVE_PROCESS_LIMIT),
         job_memory_limit_bytes: None,
         ui_restrictions: !service,
+        ..JobLimits::default()
     }
 }
 

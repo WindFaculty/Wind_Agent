@@ -36,6 +36,22 @@ impl From<CallError> for String {
     }
 }
 
+/// The person reads that the service is away; the log keeps why.
+impl From<CallError> for windagent_types::Failure {
+    fn from(error: CallError) -> Self {
+        use windagent_types::ErrorCode;
+        eprintln!("windagent-service: {error}");
+        match error {
+            CallError::Unavailable(_) => ErrorCode::ServiceUnavailable.into(),
+            CallError::Lost(_) => Self::new(
+                ErrorCode::ServiceUnavailable,
+                "Dịch vụ nền dừng giữa chừng. Việc này có thể đã làm được một phần; hãy kiểm tra trước khi thử lại.",
+            ),
+            CallError::Broken(_) => ErrorCode::Internal.into(),
+        }
+    }
+}
+
 /// What a call ends with when it does not succeed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failure {

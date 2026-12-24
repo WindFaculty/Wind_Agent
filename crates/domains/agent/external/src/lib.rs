@@ -979,6 +979,7 @@ fn run_capture(
         active_process_limit: Some(16),
         job_memory_limit_bytes: Some(1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     })
     .map_err(|error| ExternalError(error.to_string()))?;
     let spec = command_spec(found, args, cwd);
@@ -2009,6 +2010,7 @@ async fn run_lines_async(
         active_process_limit: Some(64),
         job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     })
     .map_err(|error| ExternalError(error.to_string()))?;
     let mut environment = scrubbed_environment_vars();

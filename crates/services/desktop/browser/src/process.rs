@@ -197,6 +197,7 @@ pub async fn spawn_edge_cdp(options: &LaunchOptions) -> Result<SpawnedBrowser, B
         active_process_limit: None,
         job_memory_limit_bytes: None,
         ui_restrictions: false,
+        ..JobLimits::default()
     })
     .map_err(crate::error::platform)?;
 

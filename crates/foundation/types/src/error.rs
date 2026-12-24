@@ -85,6 +85,9 @@ pub enum ErrorCode {
     StaleDispatch,
     RequestConflict,
     AnswerConflict,
+    /// A service with a process of its own is not running or stopped before it
+    /// answered.
+    ServiceUnavailable,
 }
 
 impl ErrorCode {
@@ -124,6 +127,7 @@ impl ErrorCode {
             Self::StaleDispatch => "stale_dispatch",
             Self::RequestConflict => "request_conflict",
             Self::AnswerConflict => "answer_conflict",
+            Self::ServiceUnavailable => "service_unavailable",
         }
     }
 
@@ -165,6 +169,7 @@ impl ErrorCode {
             Self::StaleDispatch => "Dispatch đã cũ hoặc không còn hiệu lực.",
             Self::RequestConflict => "request_id đã được dùng cho một yêu cầu khác.",
             Self::AnswerConflict => "Câu trả lời không khớp với quyết định đã ghi.",
+            Self::ServiceUnavailable => "Dịch vụ nền đang khởi động lại. Hãy thử lại sau ít giây.",
         }
     }
 }

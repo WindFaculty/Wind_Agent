@@ -476,6 +476,7 @@ pub async fn run_command(
         active_process_limit: Some(ACTIVE_PROCESS_LIMIT),
         job_memory_limit_bytes: Some(spec.job_memory_limit_bytes),
         ui_restrictions: true,
+        ..JobLimits::default()
     };
     let job = Job::create(limits).map_err(platform_error)?;
 

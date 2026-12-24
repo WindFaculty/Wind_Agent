@@ -1,6 +1,5 @@
 //! The user's side of a service that runs in a process of its own.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -11,11 +10,13 @@ use futures_util::stream::BoxStream;
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
+use windagent_platform::job::SpawnedProcess;
 use windagent_platform::supervisor::{
-    LongLivedSpec, ManagedEnv, ManagedProcess, ProcessKey, ProcessState, ProcessStateEvent,
-    ProcessSupervisor,
+    LongLivedSpec, ManagedProcess, ProcessKey, ProcessState, ProcessStateEvent, ProcessSupervisor,
 };
 
+use crate::config::{Connected, ServiceConfig, Start, described};
+use crate::detached;
 use crate::peer::{self, Peer};
 use windagent_service::{CallError, Caller, Failure, Handler};
 
@@ -34,26 +35,6 @@ const STABLE_AFTER: Duration = Duration::from_secs(60);
 const WAIT_FOR_RESTART: Duration = Duration::from_secs(3);
 /// From here on the service counts as failed, though it is still tried.
 const FAILED_AFTER: u32 = 5;
-
-/// When the process runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Start {
-    /// From [`Service::keep_running`] until [`Service::stop`].
-    Always,
-    /// From the first call until nothing has used it for `idle`.
-    OnDemand { idle: Duration },
-}
-
-#[derive(Clone, Debug)]
-pub struct ServiceConfig {
-    /// Short and stable, such as `code`.
-    pub name: &'static str,
-    pub program: PathBuf,
-    pub args: Vec<String>,
-    /// Added to the few variables every child gets.
-    pub env: ManagedEnv,
-    pub start: Start,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceState {
@@ -100,6 +81,8 @@ pub struct Service {
 #[derive(Clone)]
 struct Run {
     peer: Arc<Peer>,
+    /// The process when it is not a child the supervisor owns.
+    detached: Option<Arc<SpawnedProcess>>,
     started: Instant,
 }
 
@@ -177,7 +160,7 @@ impl Service {
         self.status.subscribe()
     }
 
-    /// Keeps the process running, for [`Start::Always`]: a crash is followed by
+    /// Keeps the process running, unless it runs on demand: a crash is followed by
     /// a new start without waiting for a call.
     pub fn keep_running(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
@@ -202,7 +185,8 @@ impl Service {
         });
     }
 
-    /// Ends the process for good.
+    /// Ends the process for good. A detached one that is busy is left alone:
+    /// the next host takes it over.
     pub async fn stop(&self) {
         self.stopped.cancel();
         let _turn = self.turn.lock().await;
@@ -242,12 +226,21 @@ impl Service {
             return Err(self.unavailable("it was stopped"));
         }
         // It ended a moment ago and `watch` has not come to it yet.
-        if let Some(run) = lock(&self.live).take() {
-            self.ended(&mut trouble, &run, "the connection closed");
+        let run = lock(&self.live).take();
+        if let Some(run) = run {
+            let end = self.end_of(run.detached.as_deref(), std::future::pending());
+            let limit = match run.detached {
+                Some(_) => Duration::from_secs(1),
+                None => Duration::ZERO,
+            };
+            let reason = tokio::time::timeout(limit, end)
+                .await
+                .unwrap_or_else(|_| "the connection closed".into());
+            self.ended(&mut trouble, &run, &reason);
         }
         if let Some(retry_at) = trouble.retry_at {
             let left = retry_at.saturating_duration_since(Instant::now());
-            if left > WAIT_FOR_RESTART && self.config.start != Start::Always {
+            if left > WAIT_FOR_RESTART && matches!(self.config.start, Start::OnDemand { .. }) {
                 let reason = self.status.borrow().error.clone().unwrap_or_default();
                 return Err(self.unavailable(&format!(
                     "it starts again in {} s; it ended because: {reason}",
@@ -260,9 +253,10 @@ impl Service {
             }
         }
         match self.start().await {
-            Ok((peer, pid)) => {
+            Ok((peer, detached, pid)) => {
                 *lock(&self.live) = Some(Run {
                     peer: Arc::clone(&peer),
+                    detached: detached.clone(),
                     started: Instant::now(),
                 });
                 trouble.retry_at = None;
@@ -270,7 +264,7 @@ impl Service {
                     status.state = ServiceState::Running;
                     status.pid = Some(pid);
                 });
-                tokio::spawn(watch(Arc::downgrade(self), Arc::clone(&peer)));
+                tokio::spawn(watch(Arc::downgrade(self), Arc::clone(&peer), detached));
                 Ok(peer)
             }
             Err(reason) => {
@@ -285,13 +279,38 @@ impl Service {
         CallError::Unavailable(format!("{}: {reason}", self.config.name))
     }
 
+    /// Resolves with the reason when the process of a run has ended;
+    /// `supervised` says it for a child of the supervisor.
+    async fn end_of(
+        &self,
+        detached: Option<&SpawnedProcess>,
+        supervised: impl Future<Output = String>,
+    ) -> String {
+        match (detached, &self.config.start) {
+            (Some(process), Start::Detached { door, .. }) => {
+                detached::ended(process).await;
+                detached::reason(process, door)
+            }
+            _ => supervised.await,
+        }
+    }
+
     /// A run ended by itself.
     fn ended(&self, trouble: &mut Trouble, run: &Run, reason: &str) {
-        self.processes.close(&self.key());
+        self.kill(run);
         if run.started.elapsed() >= STABLE_AFTER {
             *trouble = Trouble::default();
         }
         self.crashed(trouble, reason);
+    }
+
+    fn kill(&self, run: &Run) {
+        self.processes.close(&self.key());
+        if let Some(process) = &run.detached
+            && process.is_running()
+        {
+            let _ = process.terminate(1);
+        }
     }
 
     fn crashed(&self, trouble: &mut Trouble, reason: &str) {
@@ -310,8 +329,21 @@ impl Service {
         });
     }
 
-    async fn start(self: &Arc<Self>) -> Result<(Arc<Peer>, u32), String> {
+    async fn start(self: &Arc<Self>) -> Result<Started, String> {
         self.set(|status| status.state = ServiceState::Starting);
+        if let Start::Detached { door, inherit } = &self.config.start {
+            let connect = async {
+                let (connected, starting) = detached::reach(&self.config, door, inherit).await?;
+                let peer = self.meet(connected).await?;
+                let pid = starting.pid().unwrap_or_default();
+                Ok::<_, String>((peer, starting.done(), pid))
+            };
+            return tokio::select! {
+                result = connect => result,
+                () = tokio::time::sleep(START_LIMIT) => Err("it did not start in time".into()),
+                () = self.stopped.cancelled() => Err("it was stopped".into()),
+            };
+        }
         let mut events = self.processes.subscribe();
         let program = self.config.program.to_string_lossy().into_owned();
         let spec = LongLivedSpec::service(self.config.name, program, self.config.args.clone())
@@ -319,11 +351,8 @@ impl Service {
         let key = spec.key.clone();
         let connect = async {
             let (process, connecting) = self.launch(spec)?;
-            let (connection, incoming) = connecting.await?;
-            let peer = Peer::new(connection);
-            tokio::spawn(Arc::clone(&peer).serve(incoming, Arc::clone(&self.handler)));
-            (self.introduce)(Arc::clone(&peer)).await?;
-            Ok::<_, String>((peer, process.pid()))
+            let peer = self.meet(connecting.await?).await?;
+            Ok::<_, String>((peer, None, process.pid()))
         };
         tokio::select! {
             result = connect => result,
@@ -331,6 +360,14 @@ impl Service {
             () = tokio::time::sleep(START_LIMIT) => Err("it did not start in time".into()),
             () = self.stopped.cancelled() => Err("it was stopped".into()),
         }
+    }
+
+    /// The first words on a new connection.
+    async fn meet(&self, (connection, incoming): Connected) -> Result<Arc<Peer>, String> {
+        let peer = Peer::new(connection);
+        tokio::spawn(Arc::clone(&peer).serve(incoming, Arc::clone(&self.handler)));
+        (self.introduce)(Arc::clone(&peer)).await?;
+        Ok(peer)
     }
 
     /// Starts the program and hands it the pipe and token on stdin.
@@ -345,7 +382,7 @@ impl Service {
         ),
         String,
     > {
-        let listener = windagent_ipc::PipeListener::bind(crate::build_id())
+        let listener = windagent_ipc::PipeListener::bind(crate::config::build_id())
             .map_err(|error| error.to_string())?;
         let mut process = self
             .processes
@@ -380,15 +417,26 @@ impl Service {
     /// Ends the running process: asks first, kills what is left.
     async fn end(&self) {
         let run = lock(&self.live).take();
-        if let Some(peer) = run.map(|run| run.peer).filter(|peer| !peer.is_closed()) {
-            let _ = tokio::time::timeout(STOP_LIMIT, async {
+        if let Some(run) = run {
+            let peer = &run.peer;
+            let ended = tokio::time::timeout(STOP_LIMIT, async {
+                if run.detached.is_some() && !matches!(peer.ping().await, Ok(false)) {
+                    return false;
+                }
                 peer.ask_to_stop().await;
                 peer.closed().await;
+                if let Some(process) = &run.detached {
+                    detached::ended(process).await;
+                }
+                true
             })
             .await;
             peer.close();
+            // Whether a detached one that does not answer is busy is not known.
+            if ended == Ok(true) || run.detached.is_none() {
+                self.kill(&run);
+            }
         }
-        self.processes.close(&self.key());
         self.set(|status| {
             status.state = ServiceState::Stopped;
             status.pid = None;
@@ -429,14 +477,14 @@ impl Service {
 impl Drop for Service {
     fn drop(&mut self) {
         self.stopped.cancel();
+        if let Some(run) = lock(&self.live).take() {
+            run.peer.close();
+        }
         self.processes.close(&self.key());
     }
 }
 
-type Connected = (
-    windagent_ipc::Connection,
-    tokio::sync::mpsc::UnboundedReceiver<windagent_ipc::Incoming>,
-);
+type Started = (Arc<Peer>, Option<Arc<SpawnedProcess>>, u32);
 
 /// Resolves when the process ends, with what it left on stderr.
 async fn exited(events: &mut broadcast::Receiver<ProcessStateEvent>, key: &ProcessKey) -> String {
@@ -457,16 +505,9 @@ async fn exited(events: &mut broadcast::Receiver<ProcessStateEvent>, key: &Proce
     }
 }
 
-fn described(reason: &str, stderr: &str) -> String {
-    match stderr.lines().rev().find(|line| !line.trim().is_empty()) {
-        Some(last) => format!("{reason}: {}", last.trim()),
-        None => reason.to_string(),
-    }
-}
-
 /// Follows one run of the process: notices its end, a hang, and that nobody
 /// uses it any more.
-async fn watch(service: Weak<Service>, peer: Arc<Peer>) {
+async fn watch(service: Weak<Service>, peer: Arc<Peer>, detached: Option<Arc<SpawnedProcess>>) {
     let mut events = match service.upgrade() {
         Some(service) => service.processes.subscribe(),
         None => return,
@@ -477,7 +518,7 @@ async fn watch(service: Weak<Service>, peer: Arc<Peer>) {
                 let Some(service) = service.upgrade() else { return };
                 // The exit code and stderr follow a moment after the pipe.
                 let key = service.key();
-                break tokio::time::timeout(Duration::from_secs(1), exited(&mut events, &key))
+                break tokio::time::timeout(Duration::from_secs(1), service.end_of(detached.as_deref(), exited(&mut events, &key)))
                     .await
                     .unwrap_or_else(|_| "the connection closed".into());
             }
@@ -488,7 +529,7 @@ async fn watch(service: Weak<Service>, peer: Arc<Peer>) {
                 let Some(service) = service.upgrade() else {
                     return;
                 };
-                if let Start::OnDemand { idle } = service.config.start
+                if let &Start::OnDemand { idle } = &service.config.start
                     && !busy
                     && service.unused_for() >= idle
                     && service.end_if_unused(idle).await
@@ -514,7 +555,7 @@ async fn watch(service: Weak<Service>, peer: Arc<Peer>) {
     }
     let retry_at = trouble.retry_at;
     drop(trouble);
-    if let (Start::OnDemand { .. }, Some(retry_at)) = (service.config.start, retry_at) {
+    if let (Start::OnDemand { .. }, Some(retry_at)) = (&service.config.start, retry_at) {
         let service = Arc::downgrade(&service);
         tokio::time::sleep_until(retry_at.into()).await;
         if let Some(service) = service.upgrade() {

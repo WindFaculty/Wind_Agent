@@ -5075,6 +5075,20 @@
             "code"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A service with a process of its own is not running or stopped before it\nanswered.",
+          "properties": {
+            "code": {
+              "const": "service_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "type": "object"
         }
       ]
     },

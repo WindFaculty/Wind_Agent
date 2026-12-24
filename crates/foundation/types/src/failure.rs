@@ -1,11 +1,13 @@
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::ErrorCode;
 
 /// Why an operation was refused: a code the client can act on and one
 /// sentence for the person. Domains return this; each API turns it into its
 /// own error at the edge.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failure {
     pub code: ErrorCode,
     pub message: Box<str>,

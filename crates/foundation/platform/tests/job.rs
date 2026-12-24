@@ -10,6 +10,7 @@ fn sandbox_limits() -> JobLimits {
         active_process_limit: Some(64),
         job_memory_limit_bytes: Some(4 * 1024 * 1024 * 1024),
         ui_restrictions: true,
+        ..JobLimits::default()
     }
 }
 
@@ -108,4 +109,24 @@ fn terminating_the_job_kills_the_command_and_its_children() {
         "job still reported active processes after termination"
     );
     assert!(!job::is_process_alive(pid), "cmd survived job termination");
+}
+
+fn sleeper() -> (CommandSpec, Vec<(OsString, OsString)>) {
+    let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+    let ping = std::path::Path::new(&root).join(r"System32\PING.EXE");
+    let spec = CommandSpec::new(ping).args(["-n", "60", "127.0.0.1"]);
+    (spec, vec![("SystemRoot".into(), root)])
+}
+
+#[test]
+fn a_process_started_outside_the_jobs_is_found_again_by_its_program() {
+    let (spec, environment) = sleeper();
+    let (process, _) = job::spawn_outside_jobs(&spec, &environment).expect("spawn");
+    let found = job::SpawnedProcess::open(process.pid, &spec.program).expect("same program");
+    assert_eq!(found.pid, process.pid);
+    let other = std::path::Path::new(r"C:\other.exe");
+    assert!(job::SpawnedProcess::open(process.pid, other).is_none());
+    found.terminate(3).expect("terminate");
+    assert_eq!(process.wait_timeout(5000).expect("wait"), Some(3));
+    assert!(job::SpawnedProcess::open(process.pid, &spec.program).is_none());
 }

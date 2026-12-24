@@ -16,3 +16,6 @@ windagent-ipc.workspace = true
 windagent-platform.workspace = true
 windagent-service.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
