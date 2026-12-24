@@ -2670,6 +2670,7 @@ pub(crate) async fn finish_stop(
             ) {
                 notify_settlement_messages(state, &settled);
             }
+            close_paused_session(state, &current).await;
             flush_orch_updates(state).await;
             return Ok(store
                 .get_orch_dispatch(&current.id)
@@ -2695,6 +2696,14 @@ pub(crate) async fn finish_stop(
         let _ = tokio::time::timeout(Duration::from_secs(30), executor.wait_finished()).await;
     }
     Ok(current)
+}
+
+/// Ends what a paused worker left running in the shared machine once nobody will
+/// continue it.
+pub(super) async fn close_paused_session(state: &Orchestrator, dispatch: &OrchDispatch) {
+    if let Some(session_id) = &dispatch.worker.session_id {
+        state.vm_sessions.close_session(session_id, true).await;
+    }
 }
 
 /// RPC `orch/worker.stop`: same stop as `orch_stop` but without a coordinator
@@ -3226,8 +3235,10 @@ async fn finalize_stopped(
 
 /// Parks a paused worker after its turn stopped: cancels pending approvals,
 /// keeps the worktree registry row for resume/reassign, closes the session
-/// actor (its log stays on disk and indexed) and frees the parallel slot. The
-/// durable `paused_ms` flag was already set by `pause_worker`.
+/// actor (its log stays on disk and indexed) and frees the parallel slot. In
+/// the shared machine the worker's process and screen stay as they are, for the
+/// user to look at and for the resumed worker to go on with. The durable
+/// `paused_ms` flag was already set by `pause_worker`.
 async fn finalize_paused(
     state: &Arc<Orchestrator>,
     executor: &Arc<WorkerExecutor>,
@@ -3242,7 +3253,6 @@ async fn finalize_paused(
     drop(executor.worktree.lock().await.take());
     let _ = actor.session.flush().await;
     actor.index_now().await;
-    state.vm_sessions.park_session(session_id).await;
     actor.close().await;
     state.unregister_session(session_id);
     state.orchestration_workers.unbind_session(session_id);

@@ -185,12 +185,21 @@ pub fn bind(
         .map(WorkerKind::parse)
         .transpose()
         .map_err(RpcError::invalid_params)?;
+    let failed = |error| RpcError::internal(format!("Không gắn được worker: {error}"));
     let mut tools = ToolRegistry::guest();
     tools.register_worker_orch_tools();
+    // Worker chạy tiếp được gắn lại vào phiên đang sống, màn hình đã sẵn sàng.
+    if session
+        .tool_registry()
+        .map_err(failed)?
+        .get("gui_observe")
+        .is_some()
+    {
+        tools.register_gui_tools();
+    }
     if let Some(kind) = kind {
         kind.apply(&mut tools);
     }
-    let failed = |error| RpcError::internal(format!("Không gắn được worker: {error}"));
     session
         .set_worker_context(OrchestrationWorkerContext {
             run_id: params.run_id.clone(),

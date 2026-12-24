@@ -143,7 +143,7 @@ impl VmSessionProxy {
                     RPC_SHUTDOWN_TIMEOUT,
                 )
                 .await;
-            client.abort_reader();
+            client.disconnect().await;
         }
         self.end_open_turns().await;
         let detach_res = self
@@ -161,7 +161,7 @@ impl VmSessionProxy {
     /// hay lượt đang chạy trong máy ảo (REQ-G7-011).
     pub async fn detach_host_only(&self) {
         if let Some(client) = self.rpc.lock().await.take() {
-            client.abort_reader();
+            client.disconnect().await;
         }
         // Không gọi `shutdown`, không gọi `detach_session`: tiến trình trong guest
         // tiếp tục chạy tới xong và chờ host mở lại gắn lại.

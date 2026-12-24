@@ -63,7 +63,8 @@ impl VmSessionManager {
     }
 
     /// Phiên đang nối với máy ảo dùng chung. Máy đã tắt thì bật lại và chạy tiếp
-    /// phiên trong đó. `None` khi phiên không thuộc máy ảo dùng chung.
+    /// phiên trong đó; phiên đã được host nạp lại thì gắn lại tiến trình guest
+    /// đang sống vào bản mới. `None` khi phiên không thuộc máy ảo dùng chung.
     pub async fn connected(
         &self,
         state: &crate::vm::Machines,
@@ -71,7 +72,7 @@ impl VmSessionManager {
     ) -> Result<Option<Arc<VmSessionProxy>>, String> {
         let session_id = actor.session.id();
         if let Some(proxy) = self.get(session_id).await {
-            if !proxy.is_gone().await {
+            if proxy.serves(&actor.session).await {
                 return Ok(Some(proxy));
             }
         } else if !has_proxy_metadata(actor.session.log_path()) {
@@ -79,7 +80,7 @@ impl VmSessionManager {
         }
         let _one = self.reconnecting.lock().await;
         if let Some(proxy) = self.get(session_id).await {
-            if !proxy.is_gone().await {
+            if proxy.serves(&actor.session).await {
                 return Ok(Some(proxy));
             }
             self.proxies.write().await.remove(session_id);

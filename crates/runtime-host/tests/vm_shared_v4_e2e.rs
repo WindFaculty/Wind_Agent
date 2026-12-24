@@ -526,8 +526,16 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
         MockStep::ToolCallsWhen(Arc::clone(&screen_ready)),
         MockStep::ToolCallsWhen(Arc::clone(&go_on)),
         MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": "pgrep Xvfb > sau.txt" }),
+        )]),
+        MockStep::ToolCalls(vec![tool(
             "orch_done",
-            json!({ "outcome": "succeeded", "summary": "Đã ghi may.txt.", "files_modified": ["may.txt", "ban-sao.txt"] }),
+            json!({
+                "outcome": "succeeded",
+                "summary": "Đã ghi may.txt.",
+                "files_modified": ["may.txt", "ban-sao.txt", "truoc.txt", "sau.txt"],
+            }),
         )]),
     ]);
     let next = client.reply_within(
@@ -582,14 +590,18 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
     assert_eq!(paused["state"], "pausing", "{paused}");
     *go_on.lock().expect("bước kế tiếp") = Some(vec![tool(
         "run_command",
-        json!({ "command": "cat may.txt > ban-sao.txt" }),
+        json!({ "command": "cat may.txt > ban-sao.txt; pgrep Xvfb > truoc.txt" }),
     )]);
     worker_when(&mut client, &run_id, Duration::from_secs(60), |worker| {
         worker["state"] == "paused"
     });
-    // Worker làm xong bước dở rồi dừng, không gọi model thêm lần nào; tiến trình
-    // trong máy ảo đã tắt nên chạy tiếp là nối lại phiên.
+    // Worker làm xong bước dở rồi dừng, không gọi model thêm lần nào; màn hình
+    // vẫn mở để người dùng xem.
     assert_eq!(worker_model.requests().len(), asked.len());
+    client.call(
+        "vm.display.open",
+        json!({ "vm_id": VM, "session_id": worker_session }),
+    );
     client.call("orchestration.worker.resume", worker);
     let done = worker_when(&mut client, &run_id, Duration::from_secs(300), |worker| {
         !matches!(
@@ -603,10 +615,19 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
         json!({ "type": "vm", "vm_id": VM }),
         "{done}"
     );
+    let merged = |name: &str| {
+        std::fs::read_to_string(workspace.path().join(name))
+            .expect(name)
+            .trim()
+            .to_owned()
+    };
     for name in ["may.txt", "ban-sao.txt"] {
-        let merged = std::fs::read_to_string(workspace.path().join(name)).expect(name);
-        assert_eq!(merged.trim(), "Linux", "{name}");
+        assert_eq!(merged(name), "Linux", "{name}");
     }
+    assert!(!merged("truoc.txt").is_empty(), "màn hình đang chạy");
+    assert_eq!(merged("truoc.txt"), merged("sau.txt"), "vẫn màn hình đó");
+    let offered = worker_model.requests().last().expect("lời gọi").to_string();
+    assert!(offered.contains("gui_observe"), "chạy tiếp vẫn có GUI");
 
     client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
     client.close();

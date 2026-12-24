@@ -668,6 +668,9 @@ async fn finish_reassignment(
         super::approvals::cancel_pending_for_dispatch(state, &old.id, "worker reassigned", now)
             .await;
     }
+    if takeover == Takeover::Paused {
+        workers::close_paused_session(state, &old).await;
+    }
     workers::enqueue(
         state,
         replacement.dispatch.id.clone(),

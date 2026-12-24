@@ -237,6 +237,7 @@ impl GuestRuntimeTransport for LocalProcessTransport {
                     stdin: Arc::clone(&live.stdin),
                 }),
                 events: rx,
+                released: None,
             }))
         })
     }
@@ -320,6 +321,7 @@ impl GuestRuntimeTransport for LocalProcessTransport {
                 existing: false,
                 writer: Arc::new(LocalStdinWriter { stdin }),
                 events: rx,
+                released: None,
             })
         })
     }

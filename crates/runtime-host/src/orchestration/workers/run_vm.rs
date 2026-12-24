@@ -28,11 +28,6 @@ pub(super) async fn configure(
     if record_worker_activity(&state.work, &dispatch_id, ACTIVITY_PREPARING, now_safe()) {
         flush_orch_updates(state).await;
     }
-    if run.resumed_session.is_some() {
-        // Ai đó có thể đã mở phiên này để xem lúc worker tạm dừng.
-        let session_id = require(&run.session_id, "session_id")?;
-        state.vm_sessions.park_session(session_id).await;
-    }
     connect(state, run).await?;
     if executor.cancel.is_cancelled() {
         return Ok(WorkerStep::Finish);

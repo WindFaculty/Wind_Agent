@@ -1103,6 +1103,7 @@ mod tests {
                         init_calls: Arc::clone(&self.init_calls),
                     }),
                     events: rx,
+                    released: None,
                 })
             })
         }
