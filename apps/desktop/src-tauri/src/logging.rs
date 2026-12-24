@@ -6,7 +6,7 @@ use std::{
 use tracing_subscriber::{
     Layer, filter::filter_fn, fmt::MakeWriter, layer::SubscriberExt, util::SubscriberInitExt,
 };
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 
 const MAX_LOG_BYTES: u64 = 256 * 1024;
 const MAX_EVENT_BYTES: usize = 2048;

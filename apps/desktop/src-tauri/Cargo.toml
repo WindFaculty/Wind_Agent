@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
@@ -19,18 +20,17 @@ tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 uuid.workspace = true
+windagent-api-v4.workspace = true
 windagent-platform.workspace = true
-windagent-protocol.workspace = true
+windagent-redaction.workspace = true
+windagent-rpc.workspace = true
+windagent-types.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "=0.6.1"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-
-[[test]]
-name = "probe_faults"
-harness = false
 
 [[test]]
 name = "api_bridge"

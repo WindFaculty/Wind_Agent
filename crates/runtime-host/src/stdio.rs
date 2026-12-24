@@ -5,7 +5,10 @@ use std::io;
 use std::sync::Arc;
 
 use tokio::io::AsyncReadExt as _;
+use windagent_api_v4::error::ApiError;
+use windagent_api_v4::frame::{Request, Response};
 use windagent_protocol::MAX_V2_FRAME_BYTES;
+use windagent_rpc::{MAX_FRAME_BYTES, frame};
 
 use crate::host::{HostRuntime, serve_async};
 use crate::{rpc, v4};
@@ -35,6 +38,22 @@ pub async fn serve(runtime: Arc<HostRuntime>) -> io::Result<()> {
     } else {
         serve_async(input, tokio::io::stdout(), runtime).await
     }
+}
+
+/// Answers the first request of a v4 client with `error` instead of serving it,
+/// so that the interface can say why there is no host.
+pub async fn refuse(error: ApiError) -> io::Result<()> {
+    let mut input = tokio::io::stdin();
+    let Some(first) = frame::read(&mut input, MAX_FRAME_BYTES).await? else {
+        return Ok(());
+    };
+    if v4::is_first_frame(&first)
+        && let Ok(request) = serde_json::from_slice::<Request>(&first)
+    {
+        let body = serde_json::to_vec(&Response::new(request.id, Err(error)))?;
+        frame::write(&mut tokio::io::stdout(), &body).await?;
+    }
+    Ok(())
 }
 
 /// v2 clients start with `handshake`; every other method belongs to v3. In

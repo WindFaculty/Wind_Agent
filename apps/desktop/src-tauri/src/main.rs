@@ -2,120 +2,21 @@
 
 mod api_bridge;
 mod logging;
-mod probe;
 mod profile;
-mod rpc_v3;
 mod sidecar;
 mod tray;
 mod window_state;
 
 use api_bridge::{ApiBridge, ApiOpenResult, BridgeOutput, BridgeOutputSink};
-use probe::RuntimeProbe;
 use profile::ProfilePaths;
-use rpc_v3::{RpcErrorDto, RpcV3Host, UpdateHub};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use tauri::{
-    Emitter, Manager, RunEvent, State,
+    Manager, RunEvent, State,
     ipc::{Channel, InvokeResponseBody},
     webview::PageLoadEvent,
 };
 use tauri_plugin_dialog::DialogExt;
-use windagent_protocol::{
-    AppInfo, CancelAck, CancelTaskRequest, ErrorCode, Health, PROTOCOL_VERSION, ProbeStatus,
-    Profile, StartTaskRequest, SubmitApprovalRequest, SubmitApprovalResult, TaskHandle,
-    v3::{BACKGROUND_SET_ENABLED, SETTINGS_UPDATE},
-};
-
-#[tauri::command]
-fn get_app_info(profile: State<'_, ProfilePaths>) -> AppInfo {
-    AppInfo {
-        contract_version: PROTOCOL_VERSION,
-        version: env!("CARGO_PKG_VERSION"),
-        build: if tauri::is_dev() { "debug" } else { "release" },
-        profile: profile.profile,
-        bridge: ProbeStatus::Ready,
-    }
-}
-
-#[tauri::command]
-async fn health_check(probe: State<'_, Arc<RuntimeProbe>>) -> Result<Health, ()> {
-    Ok(probe.health().await)
-}
-
-#[tauri::command]
-async fn start_task(
-    req: StartTaskRequest,
-    probe: State<'_, Arc<RuntimeProbe>>,
-) -> Result<TaskHandle, String> {
-    req.validate().map_err(|code| code.as_str().to_string())?;
-    probe
-        .start_task(req)
-        .await
-        .map_err(|code| code.as_str().to_string())
-}
-
-#[tauri::command]
-async fn cancel_task(
-    req: CancelTaskRequest,
-    probe: State<'_, Arc<RuntimeProbe>>,
-) -> Result<CancelAck, String> {
-    let tid = req.task_id.trim();
-    if tid.is_empty() || tid.len() > 128 || req.task_id.contains('\0') {
-        return Err(ErrorCode::InvalidResponse.as_str().to_string());
-    }
-    probe
-        .cancel_task(req)
-        .await
-        .map_err(|code| code.as_str().to_string())
-}
-
-#[tauri::command]
-async fn submit_approval(
-    req: SubmitApprovalRequest,
-    probe: State<'_, Arc<RuntimeProbe>>,
-) -> Result<SubmitApprovalResult, String> {
-    let aid = req.approval_id.trim();
-    if aid.is_empty() || aid.len() > 128 || req.approval_id.contains('\0') {
-        return Err(ErrorCode::InvalidResponse.as_str().to_string());
-    }
-    probe
-        .submit_approval(req)
-        .await
-        .map_err(|code| code.as_str().to_string())
-}
-
-/// Single allowlisted entry point for protocol v3 calls from the WebView.
-#[tauri::command]
-async fn rpc_call(
-    method: String,
-    params: serde_json::Value,
-    window: tauri::WebviewWindow,
-    host: State<'_, Arc<RpcV3Host>>,
-    shell: State<'_, tray::Shell>,
-) -> Result<serde_json::Value, RpcErrorDto> {
-    // The WebView cannot choose the owner of the credential dialog.
-    #[cfg(windows)]
-    let parent_hwnd = window
-        .hwnd()
-        .map(|hwnd| hwnd.0 as usize as u64)
-        .unwrap_or(0);
-    #[cfg(not(windows))]
-    let parent_hwnd = 0u64;
-    let result = host.rpc_call(&method, params, parent_hwnd).await;
-    if result.is_ok() && matches!(method.as_str(), SETTINGS_UPDATE | BACKGROUND_SET_ENABLED) {
-        shell.settings_changed();
-    }
-    result
-}
-
-#[tauri::command]
-fn subscribe_updates(
-    channel: tauri::ipc::Channel<serde_json::Value>,
-    hub: State<'_, Arc<UpdateHub>>,
-) -> Result<(), String> {
-    hub.subscribe(channel);
-    Ok(())
-}
+use windagent_types::Profile;
 
 /// Opens one API v4 connection: a fresh host process whose frames reach the
 /// WebView through `channel`, in order, as the host wrote them.
@@ -246,49 +147,18 @@ fn main() {
                     paths.log_dir.to_string_lossy().into_owned(),
                 ],
             };
-            let app_handle = app.handle().clone();
-            let sink: probe::EventSink = Arc::new(move |event| {
-                let _ = app_handle.emit("windagent://runtime-event", &event);
-            });
-            let probe = Arc::new(RuntimeProbe::new_v2(
-                executable.clone(),
-                Duration::from_secs(2),
-                launch_args.clone(),
-                Some(sink),
-            ));
-
-            let update_hub = Arc::new(UpdateHub::default());
-            let hub_sink = Arc::clone(&update_hub);
             let tray_events = tray::setup(app.handle())?;
             let app_handle = app.handle().clone();
-            let notification_sink: rpc_v3::NotificationSink = Arc::new(move |value| {
-                app_handle.state::<tray::Shell>().on_notification(&value);
-                hub_sink.broadcast(value);
-            });
-            let v3_host = Arc::new(RpcV3Host::new(
-                executable.clone(),
-                launch_args.clone(),
-                notification_sink,
+            let api_bridge = Arc::new(ApiBridge::new(executable, launch_args).with_shell(
+                Arc::new(move |event| app_handle.state::<tray::Shell>().on_host(event)),
             ));
-            let api_bridge = Arc::new(ApiBridge::new(executable, launch_args));
 
             app.manage(paths);
-            app.manage(Arc::clone(&probe));
-            app.manage(Arc::clone(&update_hub));
-            app.manage(Arc::clone(&v3_host));
             app.manage(Arc::clone(&api_bridge));
-            tauri::async_runtime::spawn(async move { probe.health().await });
-            tray::start(app.handle(), v3_host, tray_events);
+            tray::start(app.handle(), api_bridge, tray_events);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_app_info,
-            health_check,
-            start_task,
-            cancel_task,
-            submit_approval,
-            rpc_call,
-            subscribe_updates,
             pick_folder,
             api_open,
             api_send,
@@ -309,9 +179,6 @@ fn main() {
                     shell.stop_worker().await;
                     // API v4 hosts get system.shutdown, then a bounded wait.
                     handle.state::<Arc<ApiBridge>>().shutdown_all().await;
-                    // GAP-22: the v3 host gets 3 s before its Job is terminated.
-                    handle.state::<Arc<RpcV3Host>>().stop().await;
-                    handle.state::<Arc<RuntimeProbe>>().stop().await;
                 });
             }
             _ => {}

@@ -14,13 +14,6 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
   expect(capability.remote).toBeUndefined();
   expect(capability.windows).toEqual(["main"]);
   expect(capability.permissions).toEqual([
-    "allow-get-app-info",
-    "allow-health-check",
-    "allow-start-task",
-    "allow-cancel-task",
-    "allow-submit-approval",
-    "allow-rpc-call",
-    "allow-subscribe-updates",
     "allow-pick-folder",
     "allow-api-open",
     "allow-api-send",

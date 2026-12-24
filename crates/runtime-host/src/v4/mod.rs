@@ -256,6 +256,15 @@ impl Host {
     }
 }
 
+/// What a client is told when another host already works on the profile.
+#[must_use]
+pub fn profile_in_use() -> ApiError {
+    ApiError::new(
+        ErrorCode::InvalidState,
+        "WindAgent đang chạy ở một nơi khác với cùng dữ liệu. Hãy đóng nơi đó rồi mở lại.",
+    )
+}
+
 /// Whether the first frame of a connection comes from a v4 client.
 #[must_use]
 pub fn is_first_frame(body: &[u8]) -> bool {

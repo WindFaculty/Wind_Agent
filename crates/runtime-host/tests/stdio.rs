@@ -1,19 +1,41 @@
 use std::{
     io::{Read, Write},
-    process::{Command, Stdio},
+    path::Path,
+    process::{Child, Command, Stdio},
 };
 use windagent_protocol::{
     Handshake, JSON_RPC, Method, PROBE_VERSION, PROTOCOL_VERSION, ProbeHealth, ProbeStatus,
     Request, Response,
 };
 
-#[test]
-fn packaged_probe_contract_and_shutdown() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"))
+fn host(profile_root: &Path) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"))
+        .arg("--profile-root")
+        .arg(profile_root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .unwrap();
+        .unwrap()
+}
+
+fn write_frame(input: &mut impl Write, body: &[u8]) {
+    input.write_all(&(body.len() as u32).to_le_bytes()).unwrap();
+    input.write_all(body).unwrap();
+    input.flush().unwrap();
+}
+
+fn read_frame(output: &mut impl Read) -> Vec<u8> {
+    let mut header = [0; 4];
+    output.read_exact(&mut header).unwrap();
+    let mut body = vec![0; u32::from_le_bytes(header) as usize];
+    output.read_exact(&mut body).unwrap();
+    body
+}
+
+#[test]
+fn packaged_probe_contract_and_shutdown() {
+    let profile = tempfile::tempdir().unwrap();
+    let mut child = host(profile.path());
     let mut input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();
     let mut exchange = |id, method| {
@@ -24,15 +46,9 @@ fn packaged_probe_contract_and_shutdown() {
             params: None,
         })
         .unwrap();
-        input.write_all(&(body.len() as u32).to_le_bytes()).unwrap();
-        input.write_all(&body).unwrap();
-        input.flush().unwrap();
-        let mut header = [0; 4];
-        output.read_exact(&mut header).unwrap();
-        let size = u32::from_le_bytes(header) as usize;
-        assert!((1..=windagent_protocol::MAX_FRAME_BYTES).contains(&size));
-        let mut response = vec![0; size];
-        output.read_exact(&mut response).unwrap();
+        write_frame(&mut input, &body);
+        let response = read_frame(&mut output);
+        assert!((1..=windagent_protocol::MAX_FRAME_BYTES).contains(&response.len()));
         response
     };
     let handshake: Response<Handshake> =
@@ -56,10 +72,39 @@ fn packaged_probe_contract_and_shutdown() {
 
 #[test]
 fn probe_exits_on_parent_pipe_eof() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"))
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let mut child = host(profile.path());
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn one_host_per_profile() {
+    let hello = br#"{"jsonrpc":"2.0","id":7,"method":"system.handshake","params":{"api_version":4,"client":{"name":"test","version":"0"}}}"#;
+    let profile = tempfile::tempdir().unwrap();
+    let mut first = host(profile.path());
+    write_frame(first.stdin.as_mut().unwrap(), hello);
+    let answer: serde_json::Value =
+        serde_json::from_slice(&read_frame(first.stdout.as_mut().unwrap())).unwrap();
+    assert_eq!(answer["result"]["api_version"], 4, "{answer}");
+
+    // The second host gives up and says why; the first one is not disturbed.
+    let mut second = host(profile.path());
+    write_frame(second.stdin.as_mut().unwrap(), hello);
+    let answer: serde_json::Value =
+        serde_json::from_slice(&read_frame(second.stdout.as_mut().unwrap())).unwrap();
+    assert_eq!(answer["id"], 7);
+    assert_eq!(answer["error"]["data"]["code"], "invalid_state", "{answer}");
+    assert!(!second.wait().unwrap().success());
+
+    // A host that starts while the previous one stops gets the profile.
+    let mut third = host(profile.path());
+    write_frame(third.stdin.as_mut().unwrap(), hello);
+    drop(first.stdin.take());
+    assert!(first.wait().unwrap().success());
+    let answer: serde_json::Value =
+        serde_json::from_slice(&read_frame(third.stdout.as_mut().unwrap())).unwrap();
+    assert_eq!(answer["result"]["api_version"], 4, "{answer}");
+    drop(third.stdin.take());
+    assert!(third.wait().unwrap().success());
 }

@@ -1,6 +1,5 @@
-//! Host sidecar processes shared by the v2 probe, the v3 bridge and the v4
-//! bridge: where the host binary lives, how it is spawned inside a Job Object,
-//! and how it is stopped within a deadline.
+//! The host process: where its binary lives, how it is spawned inside a Job
+//! Object, and how it is stopped within a deadline.
 
 use std::{
     io,
@@ -15,7 +14,6 @@ use tokio::{
 };
 #[cfg(windows)]
 use windagent_platform::job::{Job, JobLimits};
-use windagent_protocol::ErrorCode;
 
 /// Name of the runtime host next to the desktop executable.
 pub(crate) const RUNTIME_HOST_BINARY: &str = "windagent-runtime-host.exe";
@@ -62,7 +60,7 @@ impl ProcessControl {
 pub(crate) fn spawn_sidecar(
     executable: &Path,
     launch_args: &[String],
-) -> Result<SidecarProcess, ErrorCode> {
+) -> io::Result<SidecarProcess> {
     let mut command = Command::new(executable);
     command
         .args(launch_args)
@@ -80,18 +78,16 @@ pub(crate) fn spawn_sidecar(
     })
     .ok();
 
-    let mut child = command.spawn().map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => ErrorCode::ProbeMissing,
-        _ => ErrorCode::ProbeSpawnFailed,
-    })?;
+    let mut child = command.spawn()?;
 
     #[cfg(windows)]
     if let (Some(j), Some(handle)) = (&job, child.raw_handle()) {
         let _ = j.assign_process_handle(handle);
     }
 
-    let input = child.stdin.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
-    let output = child.stdout.take().ok_or(ErrorCode::ProbeSpawnFailed)?;
+    let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(io::Error::other("host has no pipes"));
+    };
     Ok(SidecarProcess {
         process: ProcessControl {
             child,

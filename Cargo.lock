@@ -6214,8 +6214,11 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windagent-api-v4",
  "windagent-platform",
- "windagent-protocol",
+ "windagent-redaction",
+ "windagent-rpc",
+ "windagent-types",
  "windows-registry",
 ]
 

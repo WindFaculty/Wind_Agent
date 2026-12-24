@@ -1,6 +1,7 @@
 use std::{io, path::PathBuf, sync::Arc};
 use windagent_runtime_host::{
-    host::HostRuntime, memory::HostPaths, stdio, win32::WindowsCredentialManagerStore,
+    host::HostRuntime, memory::HostPaths, profile_lock, profile_lock::ProfileLock, stdio,
+    win32::WindowsCredentialManagerStore,
 };
 use windagent_types::Profile;
 
@@ -178,6 +179,17 @@ async fn run() -> io::Result<()> {
                 io::ErrorKind::InvalidInput,
                 "--config-dir, --data-dir, and --log-dir must all be provided together, or use --profile-root",
             ));
+        }
+    };
+    // Before anything reads the profile: opening the stores already takes
+    // unfinished work for work that a crash left behind.
+    let _lock = match ProfileLock::acquire(&paths.data_dir, profile_lock::WAIT).await {
+        Ok(lock) => lock,
+        Err(error) => {
+            if error.kind() == io::ErrorKind::ResourceBusy {
+                stdio::refuse(windagent_runtime_host::v4::profile_in_use()).await?;
+            }
+            return Err(error);
         }
     };
     let runtime = Arc::new(HostRuntime::with_defaults(

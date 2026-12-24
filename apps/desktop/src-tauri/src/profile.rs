@@ -1,6 +1,6 @@
 use std::{env, fs, io, path::PathBuf};
 use tauri::{AppHandle, Manager};
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 /// Overrides the profile location for acceptance and measurement runs.
 ///

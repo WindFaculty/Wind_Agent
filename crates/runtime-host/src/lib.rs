@@ -23,6 +23,7 @@ pub mod model;
 pub mod models;
 pub mod orchestration;
 pub mod ports;
+pub mod profile_lock;
 pub mod provider_probes;
 mod recovery;
 pub mod rpc;
