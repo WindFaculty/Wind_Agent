@@ -83,8 +83,7 @@ test("a call moves between running, waiting and gone", () => {
   expect(back).toEqual({ active: call("a") });
 });
 
-// Skipped until the host takes calls with a conversation; now it only takes the assistant.
-test.skip("calling the assistant pauses the agent's call, which goes on afterwards", async () => {
+test("calling the assistant pauses the agent's call, which goes on afterwards", async () => {
   const { client, run, settle } = await setup("chat");
   const { items } = await settle(client.session.list({ workspace_id: MOCK_WORKSPACE_ID }));
   const session_id = items[0]?.session_id ?? "";
@@ -105,7 +104,7 @@ test.skip("calling the assistant pauses the agent's call, which goes on afterwar
   expect(calls().paused).toBeUndefined();
 });
 
-test.skip("speaking over the agent is noticed in a call with a conversation", async () => {
+test("speaking over the agent is noticed in a call with a conversation", async () => {
   const { client, run, settle } = await setup("chat");
   const { items } = await settle(client.session.list({ workspace_id: MOCK_WORKSPACE_ID }));
   const target = { kind: "session" as const, session_id: items[0]?.session_id ?? "" };

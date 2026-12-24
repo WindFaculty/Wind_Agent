@@ -36,6 +36,9 @@ const STATES = {
   cancelled: "failed",
 } as const;
 
+/** What workers tell the main agent. */
+const NEWS = "Worker báo";
+
 const CHANGES = { created: "Viết", modified: "Sửa", deleted: "Xóa", renamed: "Đổi tên" } as const;
 
 /** Hosts write "Đọc a.ts" as the title; the verb already has its own column. */
@@ -81,7 +84,7 @@ function stepsOf({ item_id: id, body, complete }: Item): Step[] | undefined {
     case "rewind":
       return done("Quay lại", "Khôi phục một mốc đã lưu");
     case "activity":
-      return [{ id, verb: "Ghi nhận", text: body.title, state: body.ok ? "done" : "failed" }];
+      return [{ id, verb: body.kind === "orchestration" ? NEWS : "Ghi nhận", text: body.title, state: body.ok ? "done" : "failed" }];
     case "user_message":
       // Written by the host for the agent, such as what workers report.
       return body.origin === "system" ? done("Nhận", "Tin báo của hệ thống") : undefined;
@@ -94,10 +97,12 @@ function stepsOf({ item_id: id, body, complete }: Item): Step[] | undefined {
   }
 }
 
-/** The step in progress, or a count per verb: "Đọc 2, chạy 1". */
+/** The step in progress, else the latest news of a worker, else a count per verb: "Đọc 2, chạy 1". */
 export function summarize(steps: Step[]): string {
   const now = steps.findLast((step) => step.state === "running" || step.state === "waiting");
   if (now) return [now.verb, now.text].filter(Boolean).join(" ");
+  const news = steps.findLast((step) => step.verb === NEWS);
+  if (news) return news.text;
   const counts = new Map<string, number>();
   for (const { verb } of steps) counts.set(verb, (counts.get(verb) ?? 0) + 1);
   const text = [...counts].map(([verb, count]) => `${verb.toLowerCase()} ${count}`).join(", ");

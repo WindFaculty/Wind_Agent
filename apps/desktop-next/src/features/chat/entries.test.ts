@@ -39,6 +39,11 @@ test("what the host tells the agent is not shown as said by the user", () => {
   expect(timeline([said("user"), said("system")]).map((entry) => entry.type)).toEqual(["user", "work"]);
 });
 
+test("a group names what a worker reported last", () => {
+  const news = (title: string) => item({ type: "activity", kind: "orchestration", title, ok: true });
+  expect(timeline([news("A đang hỏi"), tool("exec", "z"), news("B đã xong"), tool("exec", "y")])[0]).toMatchObject({ summary: "B đã xong" });
+});
+
 test("a change lists each file", () => {
   const change = item({
     type: "change",
