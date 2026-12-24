@@ -58,7 +58,7 @@ function WorkerFacts({ worker, view }: { worker: OrchestrationWorker; view: Orch
 /** Where work runs: the machines, what happens on one of them, and its numbers. */
 export function MachinesPage({ workspaceId }: { workspaceId: string }) {
   const narrow = useMedia("(max-width: 1000px)");
-  const { plan } = useCurrentPlan(workspaceId);
+  const { runs, runsError, runId, plan } = useCurrentPlan(workspaceId);
   const view = plan.status === "ready" ? plan.data : undefined;
   const { jobs, job, pickTask } = useCurrentJob(view);
   const machines = useMachineList();
@@ -70,6 +70,16 @@ export function MachinesPage({ workspaceId }: { workspaceId: string }) {
   const machineId = machine ?? (worker ? placeId(worker.place) : (machines[0]?.vm_id ?? HOST_ID));
   const name = placeName(machineId, machines);
   const [stateName, tone] = workerState(worker);
+  const planSettled =
+    (runs !== undefined || runsError !== undefined) && (runId === undefined || plan.status !== "loading");
+  const runningWorker = planSettled
+    ? jobs.some(
+        ({ worker: entry }) =>
+          entry !== undefined &&
+          placeId(entry.place) === machineId &&
+          (entry.state === "starting" || entry.state === "running"),
+      )
+    : undefined;
 
   const places = (
     <MachineList
@@ -93,6 +103,7 @@ export function MachinesPage({ workspaceId }: { workspaceId: string }) {
       machineId={machineId}
       title={worker?.title ?? name}
       worker={worker}
+      runningWorker={runningWorker}
     />
   );
   const facts = (

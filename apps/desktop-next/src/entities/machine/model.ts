@@ -1,4 +1,13 @@
-import type { HostMachine, VmActivity, VmEvent, VmMetricSample, VmsEvent, VmStatus, WorkerPlace } from "@/shared/api";
+import type {
+  HostMachine,
+  VmActivity,
+  VmDisplayStatus,
+  VmEvent,
+  VmMetricSample,
+  VmsEvent,
+  VmStatus,
+  WorkerPlace,
+} from "@/shared/api";
 
 /** Id of the user's own computer where the API asks for a machine. */
 export const HOST_ID = "host";
@@ -33,6 +42,11 @@ export function applyActivityEvent(list: VmActivity[], event: VmEvent): VmActivi
 const KEPT_SAMPLES = 90;
 export const applyMetricsEvent = (samples: VmMetricSample[], event: VmEvent): VmMetricSample[] =>
   event.type === "vm.measured" ? [...samples, event.data].slice(-KEPT_SAMPLES) : samples;
+
+export const applyDisplayEvent = (
+  status: VmDisplayStatus | undefined,
+  event: VmEvent,
+): VmDisplayStatus | undefined => (event.type === "display.updated" ? event.data : status);
 
 export const machineName = (machine: VmStatus): string => machine.name ?? machine.vm_id;
 export const placeId = (place: WorkerPlace): string => (place.type === "vm" ? place.vm_id : HOST_ID);
