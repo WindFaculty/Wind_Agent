@@ -27,6 +27,7 @@ members = [
     "crates/domains/setting/api",
     "crates/domains/voice/core",
     "crates/domains/workspace/api",
+    "crates/domains/workspace/checkpoint",
     "crates/domains/workspace/core",
     "crates/edge/api-macros",
     "crates/edge/api-v4",
@@ -46,6 +47,7 @@ members = [
     "crates/guest-runtime",
     "crates/guestd",
     "crates/services/vm/guestd-proto",
+    "crates/foundation/log",
     "crates/foundation/platform",
     "crates/protocol",
     "crates/runtime-host",
@@ -116,6 +118,8 @@ url = "=2.5.9"
 windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
 windagent-audit = { path = "crates/foundation/audit" }
+windagent-log = { path = "crates/foundation/log" }
+windagent-checkpoint = { path = "crates/domains/workspace/checkpoint" }
 windagent-browser = { path = "crates/browser" }
 windagent-clock = { path = "crates/foundation/clock" }
 windagent-code = { path = "crates/services/code/core" }

@@ -6,13 +6,13 @@ use windagent_setting_api::HostSettings;
 use windagent_store::ProfileRoot;
 use windagent_types::WorkspaceId;
 
-use crate::base::log::HostLog;
 use crate::base::settings::save_settings;
 use crate::scheduler::company_orch::{
     ApprovalsMigrationOutcome, MigrationOutcome, PendingRestoreOutcome, apply_pending_restore,
     ensure_approvals_migrated, ensure_migrated,
 };
 use crate::work::WorkStore;
+use windagent_log::HostLog;
 
 /// PH22 follow-up: a scheduled rollback is applied before anything opens the
 /// scheduler database, and it switches the new core off.

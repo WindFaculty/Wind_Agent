@@ -6099,6 +6099,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-checkpoint"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-audit",
+ "windagent-clock",
+ "windagent-disk",
+ "windagent-log",
+ "windagent-session-api",
+ "windagent-testkit",
+ "windagent-types",
+ "windagent-workspace",
+]
+
+[[package]]
 name = "windagent-clock"
 version = "0.1.0"
 dependencies = [
@@ -6373,6 +6394,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-log"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windagent-clock",
+ "windagent-redaction",
+]
+
+[[package]]
 name = "windagent-memory"
 version = "0.1.0"
 dependencies = [
@@ -6605,6 +6635,7 @@ dependencies = [
  "windagent-api-v4",
  "windagent-assistant-api",
  "windagent-browser",
+ "windagent-checkpoint",
  "windagent-clock",
  "windagent-code",
  "windagent-code-api",
@@ -6621,6 +6652,7 @@ dependencies = [
  "windagent-gateway-api",
  "windagent-guest-runtime",
  "windagent-guestd-proto",
+ "windagent-log",
  "windagent-memory",
  "windagent-memory-api",
  "windagent-net",

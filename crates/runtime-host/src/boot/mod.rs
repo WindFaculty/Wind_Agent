@@ -124,7 +124,7 @@ impl HostState {
             settings.agent_vm.as_ref(),
             profile_root.root(),
         ));
-        let checkpoints = Arc::new(crate::checkpoints::CheckpointManager::new(
+        let checkpoints = Arc::new(windagent_checkpoint::CheckpointManager::new(
             profile_root.clone(),
             Arc::clone(&audit),
             Arc::clone(&base.log),

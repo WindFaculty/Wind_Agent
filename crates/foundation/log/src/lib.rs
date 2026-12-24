@@ -35,7 +35,7 @@ impl HostLog {
 
     /// Appends one redacted JSON line. Logging never fails the caller.
     pub fn log(&self, event: &str, fields: serde_json::Value) {
-        let mut entry = json!({ "ts": windagent_store::now_ms(), "event": event });
+        let mut entry = json!({ "ts": windagent_clock::now_ms(), "event": event });
         if let (Some(target), Some(source)) = (entry.as_object_mut(), fields.as_object()) {
             for (key, value) in source {
                 target.insert(key.clone(), value.clone());
@@ -83,23 +83,13 @@ fn writeln_line(file: &mut fs::File, line: &str) -> io::Result<()> {
     file.flush()
 }
 
-/// UTC `YYYY-MM-DD` from days since the Unix epoch.
+/// Today's UTC date as `YYYY-MM-DD`.
 fn date_stamp() -> String {
-    let days = windagent_store::now_ms().max(0) as u64 / 86_400_000;
-    civil_date(days)
+    civil_date(windagent_clock::now_ms().max(0) / 86_400_000)
 }
 
-fn civil_date(days_since_epoch: u64) -> String {
-    // Howard Hinnant's civil_from_days.
-    let z = days_since_epoch as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+fn civil_date(days_since_epoch: i64) -> String {
+    let (year, month, day) = windagent_clock::cron::civil_from_days(days_since_epoch);
     format!("{year:04}-{month:02}-{day:02}")
 }
 

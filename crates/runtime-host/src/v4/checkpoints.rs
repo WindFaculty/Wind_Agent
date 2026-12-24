@@ -11,7 +11,7 @@ use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::checkpoints::ops;
+use crate::checkpoints as ops;
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<CheckpointList, _, _>(

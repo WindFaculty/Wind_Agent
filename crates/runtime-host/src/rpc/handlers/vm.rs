@@ -792,7 +792,7 @@ async fn import(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn import_failed(log: &crate::base::log::HostLog, session_id: &str, reason: &str) -> ErrorCode {
+fn import_failed(log: &windagent_log::HostLog, session_id: &str, reason: &str) -> ErrorCode {
     log.log(
         "vm_import_failed",
         serde_json::json!({"method": VM_IMPORT, "session_id": session_id, "reason": import_reason(reason)}),
@@ -1008,7 +1008,7 @@ mod tests {
     #[test]
     fn import_loi_ghi_log_gioi_han_2_kib_giu_ma_internal() {
         let tmp = tempfile::tempdir().expect("tmp");
-        let log = crate::base::log::HostLog::new(tmp.path().to_owned());
+        let log = windagent_log::HostLog::new(tmp.path().to_owned());
         let prefix = "import_plan: host-manifest.json";
         let reason = format!("{prefix}{}ỗ", " ".repeat(2047 - prefix.len()));
         assert!(matches!(

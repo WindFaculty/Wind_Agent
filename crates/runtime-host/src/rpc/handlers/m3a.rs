@@ -250,7 +250,7 @@ async fn checkpoint_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let workspace = state.ensure_workspace(&params.workspace_id).await?;
     let limit = params.limit.map(|value| value.get() as usize);
     let checkpoints =
-        crate::checkpoints::ops::list(&state.checkpoints, &workspace.workspace, limit).await?;
+        crate::checkpoints::list(&state.checkpoints, &workspace.workspace, limit).await?;
     to_value(CheckpointListResult { checkpoints })
 }
 
@@ -259,7 +259,7 @@ async fn checkpoint_diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let state = ctx.state();
     state.wait_journals().await;
     let workspace = state.ensure_workspace(&params.workspace_id).await?;
-    let files = crate::checkpoints::ops::diff(
+    let files = crate::checkpoints::diff(
         &state.checkpoints,
         state.models().base().as_ref(),
         &workspace.workspace,
@@ -282,7 +282,7 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
     state.wait_journals().await;
     let outcome = crate::sessions::checkpoint_ops::restore(
         state,
-        crate::checkpoints::ops::RestoreInput {
+        crate::checkpoints::RestoreInput {
             workspace_id: params.workspace_id,
             checkpoint_id: params.checkpoint_id,
             scope: params.scope,
