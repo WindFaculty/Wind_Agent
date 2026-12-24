@@ -10,6 +10,7 @@ mod core;
 mod display;
 mod misc;
 mod ops;
+mod relay;
 mod resources;
 mod shared;
 mod store;
@@ -504,6 +505,8 @@ pub fn spawn(bridge: Arc<Bridge>) {
     }
     tokio::spawn(metrics_relay(bridge.clone()));
     tokio::spawn(activity_relay(bridge.clone()));
+    tokio::spawn(relay::output_relay(bridge.clone()));
+    tokio::spawn(relay::sync_relay(bridge.clone()));
     tokio::spawn(watch(bridge));
 }
 

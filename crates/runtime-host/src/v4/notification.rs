@@ -25,6 +25,7 @@ use windagent_rpc::Router;
 
 use super::{Bridge, Result, approval, convert, error, session};
 use crate::base::notify::HostEvent;
+use crate::orchestration::outcome;
 
 /// Longer texts are cut: the row is a pointer, not the thing itself.
 const MAX_TEXT: usize = 300;
@@ -213,6 +214,13 @@ fn worker_changed(bridge: &Bridge, dispatch: &OrchDispatch) {
     }
     let store = &bridge.state.work;
     let task = store.get_orch_task(&dispatch.task_id).ok().flatten();
+    let ending = outcome::WorkerEnding::from_dispatch(dispatch);
+    let level = if ending.is_error() {
+        Level::Error
+    } else {
+        Level::Warning
+    };
+    let title = format!("Worker {}", ending.notification_word());
     add(
         bridge,
         NewNotification {
@@ -224,11 +232,8 @@ fn worker_changed(bridge: &Bridge, dispatch: &OrchDispatch) {
                 worker_id: dispatch.id.0.clone(),
             }),
             ..NewNotification::new(
-                Level::Error,
-                named(
-                    "Worker bị lỗi",
-                    task.as_ref().map(|task| task.title.as_str()),
-                ),
+                level,
+                named(&title, task.as_ref().map(|task| task.title.as_str())),
             )
         },
     );

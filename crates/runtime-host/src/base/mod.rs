@@ -106,4 +106,14 @@ impl Base {
             notifier.notify_host(update).await;
         }
     }
+
+    pub(crate) async fn notify_notice(
+        &self,
+        level: self::notify::HostNoticeLevel,
+        message: impl Into<String>,
+    ) {
+        if let Some(notifier) = self.notifier() {
+            notifier.notify_notice(level, message);
+        }
+    }
 }

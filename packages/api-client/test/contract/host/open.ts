@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createClient } from "../../../src";
+import type { Transport } from "../../../src/transport";
 import { devTransport } from "../../../src/transports/dev";
 import type { OpenHost } from "../suite";
 import { MODEL_IDS, ORCH_SETUP_PROMPT, PROVIDER_ID, startModelServer } from "./model";
@@ -35,6 +36,30 @@ const spawnHost = (binary: string, profile: string, extra: string[]) =>
   });
 
 type Host = ReturnType<typeof spawnHost>;
+
+interface DevTarget {
+  url: string;
+  token: string;
+}
+
+/** Reads the first line of the dev port: its address and token. */
+async function devTarget(host: Host): Promise<DevTarget> {
+  const reader = host.stdout.getReader();
+  const buffered = { bytes: Buffer.alloc(0) };
+  try {
+    const line = await within(
+      read(reader, buffered, () => {
+        const end = buffered.bytes.indexOf("\n");
+        return end < 0 ? undefined : buffered.bytes.subarray(0, end).toString();
+      }),
+      START_MS,
+      "in địa chỉ cổng dev",
+    );
+    return JSON.parse(line) as DevTarget;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /** Why the suite cannot run against this file, or nothing if it can. */
 export async function unusable(binary: string): Promise<string | undefined> {
@@ -308,42 +333,48 @@ export const openHost =
   (binary: string): OpenHost =>
   async (need) => {
     const root = await mkdtemp(join(tmpdir(), "wa-contract-"));
+    const profile = join(root, "profile");
     const model = startModelServer();
     let host: Host | undefined;
+    let target: DevTarget | undefined;
+    // Each open uses the dev port of the host running now, also after a restart.
+    const transport: Transport = {
+      open: async (handlers) => {
+        if (!target) throw new Error("Host chưa sẵn sàng.");
+        return devTransport(target).open(handlers);
+      },
+    };
     const cleanup = async () => {
       if (host) await stop(host);
       model.stop();
       // Windows lets go of the files of a finished process a moment later.
       await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     };
+    const restart = async (): Promise<void> => {
+      if (host) await stop(host);
+      host = spawnHost(binary, profile, ["--dev-api", "0"]);
+      target = await devTarget(host);
+    };
     try {
-      const profile = join(root, "profile");
       const orchestration = need === "orchestration" || need === "run";
       await writeProfile(profile, model.baseUrl, orchestration);
       const workspaceId = await register(binary, profile, await makeWorkspace(root), {
         checkpointTurn: need === "checkpoint",
       });
       host = spawnHost(binary, profile, ["--dev-api", "0"]);
-      const reader = host.stdout.getReader();
-      const buffered = { bytes: Buffer.alloc(0) };
-      const line = await within(
-        read(reader, buffered, () => {
-          const end = buffered.bytes.indexOf("\n");
-          return end < 0 ? undefined : buffered.bytes.subarray(0, end).toString();
-        }),
-        START_MS,
-        "in địa chỉ cổng dev",
-      );
-      reader.releaseLock();
-      // The first line of the dev port is its address and token.
-      const { url, token } = JSON.parse(line) as { url: string; token: string };
+      target = await devTarget(host);
       if (need === "orchestration") {
-        await within(seedOrchestration(url, token, workspaceId), START_MS, "dựng lần điều phối");
+        await within(
+          seedOrchestration(target.url, target.token, workspaceId),
+          START_MS,
+          "dựng lần điều phối",
+        );
       }
       return {
-        transport: devTransport({ url, token }),
+        transport,
         workspaceId,
         modelRef: { provider_id: PROVIDER_ID, model_id: MODEL_IDS[0] },
+        restart,
         cleanup,
       };
     } catch (error) {

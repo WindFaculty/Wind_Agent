@@ -210,6 +210,13 @@ pub struct ApprovalsDecideParams {
         deserialize_with = "optional::deserialize"
     )]
     pub dispatch_id: Option<OrchDispatchId>,
+    /// Optional message for the run, stored in its log like a session steer.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

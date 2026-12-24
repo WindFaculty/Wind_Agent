@@ -60,6 +60,9 @@ export const PROMPTS = {
   approval: "Đẩy nhánh lên remote",
 } as const;
 
+/** Prompt that makes the fake coordinator give a worker a task that fails. */
+export const WORKER_FAIL_PROMPT = "Giao việc nhập dữ liệu";
+
 /**
  * `orchestration`: the workspace has a run with at least two workers that stay
  * running long enough to be paused and reassigned.
@@ -70,6 +73,8 @@ export interface ContractHost {
   transport: Transport;
   workspaceId: string;
   modelRef: ModelRef;
+  /** Stops the host and starts it again on the same profile; the client reconnects. */
+  restart(): Promise<void>;
   cleanup(): void | Promise<void>;
 }
 

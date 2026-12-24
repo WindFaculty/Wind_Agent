@@ -683,6 +683,7 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
             "run_id": run_id,
             "action_key": action_key,
             "decision": "allow",
+            "comment": "đồng ý gộp nhé",
         }),
     );
     assert!(decided.get("error").is_none(), "{decided}");
@@ -734,7 +735,7 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
             .unwrap();
         assert_eq!(state, "allowed");
         assert_eq!(decided_by.as_deref(), Some("human"));
-        assert_eq!(decision_reason.as_deref(), Some("approved by human"));
+        assert_eq!(decision_reason.as_deref(), Some("đồng ý gộp nhé"));
         assert!(decided_ms.is_some());
     }
     assert_eq!(host.shutdown().code(), Some(0));

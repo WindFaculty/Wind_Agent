@@ -450,6 +450,11 @@ async fn fail_stream_call(
                 usage: acc.usage,
                 stop_reason: "error".to_string(),
                 error: Some(message.clone()),
+                error_code: Some(
+                    crate::wire::WireCode::error_code(&error)
+                        .as_str()
+                        .to_string(),
+                ),
                 started,
                 ended: windagent_store::now_ms(),
                 first_byte_ms: acc.first_byte_ms,
@@ -560,6 +565,7 @@ async fn finish_stream_call(
             acc.stop_reason.clone()
         },
         error: None,
+        error_code: None,
         started,
         ended: windagent_store::now_ms(),
         first_byte_ms: acc.first_byte_ms,

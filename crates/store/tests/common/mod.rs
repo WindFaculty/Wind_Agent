@@ -70,6 +70,7 @@ pub fn user_message(
             content: Vec::new(),
             system: None,
             activity_title: None,
+            activity_ok: None,
         }),
         ts,
     )
@@ -185,6 +186,7 @@ pub fn model_call_finished(session: &SessionId, seq: u64, turn: &TurnId, ts: i64
             cache_write_tokens: Some(7),
             stop_reason: Some("stop".to_string()),
             error: None,
+            error_code: None,
             source: None,
             caller: None,
             task_kind: None,

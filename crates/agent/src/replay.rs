@@ -1232,6 +1232,7 @@ mod tests {
                 }],
                 system: None,
                 activity_title: None,
+                activity_ok: None,
             }),
         );
         record.turn_id = Some(turn.clone());
@@ -1288,6 +1289,7 @@ mod tests {
                 cache_write_tokens: None,
                 stop_reason: Some("stop".to_string()),
                 error: None,
+                error_code: None,
                 source: None,
                 caller: None,
                 task_kind: None,

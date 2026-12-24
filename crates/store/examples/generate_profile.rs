@@ -153,6 +153,7 @@ fn session_events(
                 content: Vec::<ContentBlock>::new(),
                 system: None,
                 activity_title: None,
+                activity_ok: None,
             }),
             &mut events,
         );

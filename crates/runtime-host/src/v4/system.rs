@@ -1,13 +1,13 @@
 //! `system.*` and `blob.*`.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::system::{
-    BlobEncoding, BlobRead, BlobReadParams, BlobReadResult, HostPhase, Progress, ServiceName,
-    ServiceState, ServiceStatus, SystemEvent, SystemHealth, SystemShutdown, SystemStatus,
-    SystemStatusResult, SystemTopic,
+    BlobEncoding, BlobRead, BlobReadParams, BlobReadResult, HostPhase, NoticeLevel, Progress,
+    ServiceName, ServiceState, ServiceStatus, SystemEvent, SystemHealth, SystemShutdown,
+    SystemStatus, SystemStatusResult, SystemTopic,
 };
 use windagent_api_v4::value::{Empty, SafeU64};
 use windagent_protocol::v3::HostUpdate;
@@ -15,11 +15,28 @@ use windagent_rpc::Router;
 use windagent_store::Sha256Hex;
 
 use super::{Bridge, Result, error};
-use crate::base::notify::HostEvent;
+use crate::base::notify::{HostEvent, HostNoticeLevel};
 
 const MAX_BLOB_BYTES: u64 = 512 * 1024;
 /// Time for the reply of `system.shutdown` to reach the client.
 const LAST_REPLY: Duration = Duration::from_millis(200);
+/// How often service availability is checked without an event to trigger it.
+const SERVICE_CHECK: Duration = Duration::from_secs(5);
+
+/// Last published service list, so `service.changed` follows actual changes.
+#[derive(Default)]
+pub struct SystemFeed {
+    services: Mutex<Vec<ServiceStatus>>,
+}
+
+impl SystemFeed {
+    #[must_use]
+    pub fn new(state: &crate::vm::Machines) -> Self {
+        Self {
+            services: Mutex::new(services(state)),
+        }
+    }
+}
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<SystemHealth, _, _>(|_, _| async { Ok(Empty {}) });
@@ -38,13 +55,78 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 pub fn project(bridge: &Bridge, event: &HostEvent) {
-    if let HostEvent::Host(HostUpdate::RecoveryProgress { .. } | HostUpdate::IndexRebuild { .. }) =
-        event
-    {
+    match event {
+        HostEvent::Host(HostUpdate::RecoveryProgress { .. } | HostUpdate::IndexRebuild { .. }) => {
+            sync_services(bridge);
+            bridge
+                .hub
+                .publish::<SystemTopic>(None, &SystemEvent::StatusChanged(status(bridge)));
+        }
+        HostEvent::Notice { level, message } => {
+            bridge.hub.publish::<SystemTopic>(
+                None,
+                &SystemEvent::Notice {
+                    level: notice_level(*level),
+                    message: message.clone(),
+                },
+            );
+        }
+        _ => {}
+    }
+}
+
+fn notice_level(level: HostNoticeLevel) -> NoticeLevel {
+    match level {
+        HostNoticeLevel::Info => NoticeLevel::Info,
+        HostNoticeLevel::Warning => NoticeLevel::Warning,
+        HostNoticeLevel::Error => NoticeLevel::Error,
+    }
+}
+
+fn same_service(left: &ServiceStatus, right: &ServiceStatus) -> bool {
+    left.name == right.name && left.state == right.state && left.reason == right.reason
+}
+
+fn changed_services(previous: &[ServiceStatus], current: &[ServiceStatus]) -> Vec<ServiceStatus> {
+    current
+        .iter()
+        .filter(|service| !previous.iter().any(|old| same_service(old, service)))
+        .cloned()
+        .collect()
+}
+
+/// Publishes the services whose state or reason changed since the last check.
+pub fn sync_services(bridge: &Bridge) {
+    let current = services(&bridge.state);
+    let changed = {
+        let mut previous = bridge
+            .system
+            .services
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let changed = changed_services(&previous, &current);
+        *previous = current;
+        changed
+    };
+    for service in changed {
         bridge
             .hub
-            .publish::<SystemTopic>(None, &SystemEvent::StatusChanged(status(bridge)));
+            .publish::<SystemTopic>(None, &SystemEvent::ServiceChanged(service));
     }
+}
+
+/// Checks service state on events and every few seconds while the host runs.
+pub fn spawn(bridge: Arc<Bridge>) {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(SERVICE_CHECK);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = bridge.stop.cancelled() => break,
+                _ = ticks.tick() => sync_services(&bridge),
+            }
+        }
+    });
 }
 
 /// Version plus the time the program was built.
@@ -86,6 +168,7 @@ pub fn services(state: &crate::vm::Machines) -> Vec<ServiceStatus> {
 }
 
 fn status(bridge: &Bridge) -> SystemStatusResult {
+    sync_services(bridge);
     let state = &bridge.state;
     let recovery = state.recovery_view();
     let (index, percent) = state.index.state();

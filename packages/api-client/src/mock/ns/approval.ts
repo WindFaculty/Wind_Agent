@@ -14,7 +14,7 @@ export const approvalHandlers = {
       watermark: host.bus.watermark("approval"),
     };
   },
-  "approval.decide": ({ approval_id, decision, remember }, { host }) => {
+  "approval.decide": ({ approval_id, decision, remember, comment }, { host }) => {
     const approval = host.store.approvals.get(approval_id);
     if (!approval) fail("not_found", "Không tìm thấy yêu cầu duyệt.");
     if (approval.state !== "pending") {
@@ -27,6 +27,19 @@ export const approvalHandlers = {
     }
     host.store.resolveApproval(approval, decision === "allow" ? "allowed" : "denied");
     run?.decided(approval, decision);
+    const text = comment?.trim();
+    const sessionId = approval.source.session_id;
+    if (text && sessionId !== undefined) {
+      const record = host.store.sessions.get(sessionId);
+      if (record) {
+        host.store.addItem(
+          record,
+          { type: "user_message", content: [{ type: "text", text }], origin: "user", spoken: false },
+          true,
+          approval.source.turn_id,
+        );
+      }
+    }
     return {};
   },
 } satisfies Handlers;

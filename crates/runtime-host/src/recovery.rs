@@ -17,6 +17,7 @@ use windagent_store::{
 };
 use windagent_workspace::changeset::cleanup_terminal_journals;
 
+use crate::base::notify::HostNoticeLevel;
 use crate::state::{HostState, RecoveryView};
 use crate::{base::index::IndexAccess, models::test_credentials_enabled, sessions::SessionActor};
 
@@ -120,12 +121,22 @@ impl HostState {
                     "recovery_journals_failed",
                     json!({ "error": error.to_string() }),
                 );
+                self.notify_notice(
+                    HostNoticeLevel::Error,
+                    "Không khôi phục được nhật ký thay đổi; hãy kiểm tra dung lượng đĩa rồi khởi động lại.",
+                )
+                .await;
             }
             Err(error) => {
                 self.log.log(
                     "recovery_journals_failed",
                     json!({ "error": error.to_string() }),
                 );
+                self.notify_notice(
+                    HostNoticeLevel::Error,
+                    "Không khôi phục được nhật ký thay đổi; hãy kiểm tra dung lượng đĩa rồi khởi động lại.",
+                )
+                .await;
             }
         }
         let profile_root = self.profile_root.clone();
@@ -204,6 +215,11 @@ impl HostState {
                         json!({ "error": error.to_string() }),
                     );
                     self.index.set_failed(error.to_string());
+                    self.notify_notice(
+                        HostNoticeLevel::Error,
+                        "Không dựng lại được chỉ mục tìm kiếm; lịch sử và nội dung tìm kiếm có thể chưa sẵn sàng.",
+                    )
+                    .await;
                 }
                 Err(error) => {
                     self.log.log(
@@ -211,6 +227,11 @@ impl HostState {
                         json!({ "error": error.to_string() }),
                     );
                     self.index.set_failed(error.to_string());
+                    self.notify_notice(
+                        HostNoticeLevel::Error,
+                        "Không dựng lại được chỉ mục tìm kiếm; lịch sử và nội dung tìm kiếm có thể chưa sẵn sàng.",
+                    )
+                    .await;
                 }
             }
         } else if self.index.try_access().await.is_none() {
