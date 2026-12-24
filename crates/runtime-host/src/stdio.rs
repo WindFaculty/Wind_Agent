@@ -17,7 +17,7 @@ pub async fn serve(runtime: Arc<HostRuntime>) -> io::Result<()> {
         return Ok(());
     };
     if v4::is_first_frame(&first) {
-        let host = v4::Host::start(&runtime)?;
+        let host = v4::Host::start(runtime.v3_state()?)?;
         let served = host.serve(Some(first), input, tokio::io::stdout()).await;
         host.shutdown().await;
         return served;

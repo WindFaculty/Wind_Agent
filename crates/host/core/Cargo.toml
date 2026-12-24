@@ -1,0 +1,61 @@
+[package]
+name = "windagent-host-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+windagent-agent.workspace = true
+windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
+windagent-assistant.workspace = true
+windagent-browser.workspace = true
+windagent-checkpoint.workspace = true
+windagent-clock.workspace = true
+windagent-desktop-api = { path = "../../services/desktop/api" }
+windagent-desktop-control.workspace = true
+windagent-disk.workspace = true
+windagent-events.workspace = true
+windagent-extension.workspace = true
+windagent-extension-api = { path = "../../domains/extension/api" }
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-host-base.workspace = true
+windagent-host-machines.workspace = true
+windagent-host-orchestration.workspace = true
+windagent-host-schedules.workspace = true
+windagent-host-sessions.workspace = true
+windagent-log.workspace = true
+windagent-memory.workspace = true
+windagent-orchestration.workspace = true
+windagent-orchestration-api = { path = "../../domains/orchestration/api" }
+windagent-platform.workspace = true
+windagent-policy.workspace = true
+windagent-policy-api = { path = "../../domains/policy/api" }
+windagent-redaction.workspace = true
+windagent-scm.workspace = true
+windagent-session-api = { path = "../../domains/session/api" }
+windagent-session-store.workspace = true
+windagent-setting-api = { path = "../../domains/setting/api" }
+windagent-trigger.workspace = true
+windagent-types.workspace = true
+windagent-vm.workspace = true
+windagent-vm-api = { path = "../../services/vm/api" }
+windagent-vm-service.workspace = true
+windagent-workspace.workspace = true
+windagent-workspace-api = { path = "../../domains/workspace/api" }
+futures-util.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+windagent-host-machines = { workspace = true, features = ["testkit"] }
+windagent-audit.workspace = true
+windagent-code.workspace = true
+windagent-code-api.workspace = true
+windagent-testkit.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
