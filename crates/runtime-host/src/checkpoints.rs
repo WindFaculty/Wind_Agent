@@ -24,6 +24,8 @@ use windagent_workspace::Workspace;
 
 use crate::base::log::HostLog;
 
+pub(crate) mod ops;
+
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 

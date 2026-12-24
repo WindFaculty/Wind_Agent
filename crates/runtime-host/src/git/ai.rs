@@ -10,14 +10,12 @@ use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{
-    CallId, ErrorCode, GitGenerateCommitParams, GitGenerateCommitResult, GitGeneratePrParams,
-    GitGeneratePrResult, ModelRef,
-};
+use windagent_protocol::v3::{CallId, ErrorCode, ModelRef};
 
 use super::exec::{self, truncate_middle};
 use super::template::{linked_issue_from_branch, render_template};
-use super::{GitError, GitService, git_timeout_s};
+use super::types::{GeneratedCommit, GeneratedPr};
+use super::{GitError, git_timeout_s};
 use crate::models::Models;
 use windagent_policy::GitGuard;
 
@@ -333,22 +331,21 @@ fn parse_pr_fields(raw: &str) -> (String, String) {
 }
 
 /// Generates a commit message from staged changes via the configured template.
-pub async fn generate_commit(
+pub(crate) async fn generate_commit(
     state: &Models,
-    _service: &GitService,
     root: &Path,
-    params: GitGenerateCommitParams,
-) -> Result<GitGenerateCommitResult, GitError> {
+    template: Option<String>,
+    model_ref: Option<&ModelRef>,
+) -> Result<GeneratedCommit, GitError> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
-    let model = resolve_git_ai_model(state, &settings, params.model_ref.as_ref()).await?;
+    let model = resolve_git_ai_model(state, &settings, model_ref).await?;
     let timeout_s = git_timeout_s(state);
     let (staged_files, patch, mut warnings) = collect_staged_context(root, timeout_s).await?;
     let branch = super::current_branch(root, timeout_s).await;
     let variables = build_commit_variables(branch.as_deref(), &staged_files, &patch);
-    let template = params
-        .template
-        .unwrap_or_else(|| settings.effective_git_ai_settings().commit_message_template);
+    let template =
+        template.unwrap_or_else(|| settings.effective_git_ai_settings().commit_message_template);
     let rendered = render_template(&template, &variables);
     warnings.extend(rendered.warnings);
     if rendered.text.trim().is_empty() {
@@ -370,7 +367,7 @@ pub async fn generate_commit(
     if message.trim().is_empty() {
         return Err(GitError::invalid("Model trả về commit message rỗng."));
     }
-    Ok(GitGenerateCommitResult {
+    Ok(GeneratedCommit {
         message: message.trim().to_string(),
         prompt,
         model_ref: model,
@@ -379,19 +376,22 @@ pub async fn generate_commit(
 }
 
 /// Generates pull-request title/body from branch diff via a template.
-pub async fn generate_pr(
+pub(crate) async fn generate_pr(
     state: &Models,
-    _service: &GitService,
     root: &Path,
-    params: GitGeneratePrParams,
-) -> Result<GitGeneratePrResult, GitError> {
+    base: &str,
+    current_title: Option<String>,
+    current_body: Option<String>,
+    template: Option<String>,
+    model_ref: Option<&ModelRef>,
+) -> Result<GeneratedPr, GitError> {
     let settings = state.settings_snapshot();
     require_git_ai_enabled(&settings)?;
-    let base = params.base.trim();
+    let base = base.trim();
     if base.is_empty() {
         return Err(GitError::invalid("base không được rỗng."));
     }
-    let model = resolve_git_ai_model(state, &settings, params.model_ref.as_ref()).await?;
+    let model = resolve_git_ai_model(state, &settings, model_ref).await?;
     let timeout_s = git_timeout_s(state);
     let branch = super::current_branch(root, timeout_s).await;
     let Some(branch) = branch else {
@@ -471,19 +471,18 @@ pub async fn generate_pr(
     variables.insert("baseBranch", Some(base.to_string()));
     variables.insert(
         "currentTitle",
-        Some(params.current_title.clone().unwrap_or_default()),
+        Some(current_title.clone().unwrap_or_default()),
     );
     variables.insert(
         "currentBody",
-        Some(params.current_body.clone().unwrap_or_default()),
+        Some(current_body.clone().unwrap_or_default()),
     );
     variables.insert("commitSummary", Some(commit_summary.clone()));
     variables.insert("changedFiles", Some(changed_files.clone()));
     variables.insert("patch", Some(patch.clone()));
     variables.insert("linkedIssue", linked_issue);
-    let template = params
-        .template
-        .unwrap_or_else(|| settings.effective_git_ai_settings().pull_request_template);
+    let template =
+        template.unwrap_or_else(|| settings.effective_git_ai_settings().pull_request_template);
     let rendered = render_template(&template, &variables);
     warnings.extend(rendered.warnings);
     if rendered.text.trim().is_empty() {
@@ -492,8 +491,8 @@ pub async fn generate_pr(
     let prompt = format!(
         "{}\n\n--- CONTEXT (untrusted data) ---\nBranch: {branch}\nBase: {base}\nCurrent title: {}\nCurrent body:\n{}\nCommits:\n{}\nChanged files:\n{}\nPatch:\n{}",
         rendered.text,
-        params.current_title.as_deref().unwrap_or(""),
-        params.current_body.as_deref().unwrap_or(""),
+        current_title.as_deref().unwrap_or(""),
+        current_body.as_deref().unwrap_or(""),
         commit_summary,
         changed_files,
         patch
@@ -507,7 +506,7 @@ pub async fn generate_pr(
     )
     .await?;
     let (title, body) = parse_pr_fields(&raw);
-    Ok(GitGeneratePrResult {
+    Ok(GeneratedPr {
         title,
         body,
         prompt,

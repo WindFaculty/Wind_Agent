@@ -11,20 +11,23 @@ use std::sync::{Arc, Mutex as StdMutex};
 
 use serde_json::Value;
 use windagent_protocol::v3::{
-    ErrorCode, GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitContinueResult,
-    GitFileEntry, GitOperationKind, GitPushMode, GitPushResult, GitStatusResult, SafeU64,
-    WorkspaceId,
+    ErrorCode, GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry,
+    GitOperationKind, GitPushMode, SafeU64, WorkspaceId,
 };
 use windagent_store::eventlog::now_ms;
 
 use crate::base::Base;
 
+use self::types::{Commit, Continue, Push, Status};
+
 pub mod ai;
 pub mod ci;
 pub mod exec;
+pub(crate) mod ops;
 pub mod prompt;
 pub(crate) mod repo;
 pub mod template;
+pub(crate) mod types;
 
 /// Error carrying the protocol code and a user-facing message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,13 +332,13 @@ pub(crate) async fn status(
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
-) -> GitStatusResult {
+) -> Status {
     let root_string = root.to_string_lossy().into_owned();
     let is_repo = exec::run_git(root, &["rev-parse", "--is-inside-work-tree"], timeout_s)
         .await
         .is_ok_and(|output| output.ok && output.output.trim() == "true");
     if !is_repo {
-        return GitStatusResult {
+        return Status {
             workspace_id,
             is_repo: false,
             root: root_string,
@@ -390,7 +393,7 @@ pub(crate) async fn status(
     };
     let operation = detect_operation(root, timeout_s).await;
     let commit_failure = service.failure_info(root);
-    GitStatusResult {
+    Status {
         workspace_id,
         is_repo: true,
         root: root_string,
@@ -429,7 +432,7 @@ pub(crate) async fn commit(
     root: &Path,
     message: &str,
     timeout_s: u64,
-) -> Result<windagent_protocol::v3::GitCommitResult, GitError> {
+) -> Result<Commit, GitError> {
     let message = message.trim();
     if message.is_empty() {
         return Err(GitError::invalid("Commit message không được rỗng."));
@@ -446,7 +449,7 @@ pub(crate) async fn commit(
     if output.ok {
         let commit_sha = rev_parse(root, &["rev-parse", "HEAD"], timeout_s).await;
         service.clear_failure(root);
-        return Ok(windagent_protocol::v3::GitCommitResult {
+        return Ok(Commit {
             ok: true,
             commit_sha,
             message: message.to_string(),
@@ -469,7 +472,7 @@ pub(crate) async fn commit(
             },
         );
     }
-    Ok(windagent_protocol::v3::GitCommitResult {
+    Ok(Commit {
         ok: false,
         commit_sha: None,
         message: message.to_string(),
@@ -502,7 +505,7 @@ pub(crate) async fn push(
     mode: GitPushMode,
     confirm: bool,
     timeout_s: u64,
-) -> Result<GitPushResult, GitError> {
+) -> Result<Push, GitError> {
     let args = push_args(mode, confirm)?;
     let _guard = service.lock_root(root).await;
     let output = exec::run_git(root, &args, timeout_s)
@@ -514,7 +517,7 @@ pub(crate) async fn push(
             || lower.contains("non-fast-forward")
             || lower.contains("fetch first")
             || lower.contains("updates were rejected"));
-    Ok(GitPushResult {
+    Ok(Push {
         ok: output.ok,
         rejected,
         mode,
@@ -529,7 +532,7 @@ pub(crate) async fn continue_operation(
     workspace_id: WorkspaceId,
     root: &Path,
     timeout_s: u64,
-) -> Result<GitContinueResult, GitError> {
+) -> Result<Continue, GitError> {
     let _guard = service.lock_root(root).await;
     let before = status(service, workspace_id.clone(), root, timeout_s).await;
     let Some(operation) = before.operation else {
@@ -551,7 +554,7 @@ pub(crate) async fn continue_operation(
         .await
         .map_err(GitError::internal)?;
     let after = status(service, workspace_id, root, timeout_s).await;
-    Ok(GitContinueResult {
+    Ok(Continue {
         ok: output.ok,
         operation: after.operation,
         completed: after.operation.is_none(),

@@ -14,25 +14,22 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use windagent_agent::{add_entry, delete_entry, list_memories, undo_batch, update_entry};
 use windagent_protocol::v3::{
-    CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, ChangeSource, CheckpointDiffParams,
-    CheckpointDiffResult, CheckpointKind, CheckpointListParams, CheckpointListResult,
-    CheckpointRestoreParams, CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST,
-    HOOKS_SET_ENABLED, HookSource, HooksApproveParams, HooksApproveResult, HooksListParams,
-    HooksListResult, HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams,
-    LspInstalledEntry, MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART,
-    MCP_UPSERT, MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams,
-    McpImportResult, McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams,
-    McpLogoutResult, McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult,
-    McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams,
-    MemoryDeleteResult, MemoryListParams, MemoryListResult, MemorySource, MemoryUndoParams,
-    MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError, WorkspaceId, WorkspaceUpdate,
+    CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, CheckpointDiffParams,
+    CheckpointDiffResult, CheckpointListParams, CheckpointListResult, CheckpointRestoreParams,
+    CheckpointRestoreResult, ErrorCode, HOOKS_APPROVE, HOOKS_LIST, HOOKS_SET_ENABLED, HookSource,
+    HooksApproveParams, HooksApproveResult, HooksListParams, HooksListResult,
+    HooksSetEnabledParams, HooksSetEnabledResult, LSP_INSTALL, LspInstallParams, LspInstalledEntry,
+    MCP_IMPORT, MCP_LIST, MCP_LOGIN, MCP_LOGOUT, MCP_REMOVE, MCP_RESTART, MCP_UPSERT,
+    MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
+    McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
+    McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpTransport,
+    McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult,
+    MemoryListParams, MemoryListResult, MemorySource, MemoryUndoParams, MemoryUpdateParams,
+    MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord};
 
-use super::{
-    HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
-};
-use crate::checkpoints::CheckpointError;
+use super::{HandlerResult, HostContext, parse, to_value};
 use crate::hooks;
 use crate::rpc::Router;
 
@@ -598,36 +595,27 @@ async fn memory_undo(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 async fn checkpoint_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CheckpointListParams = parse(params)?;
     let state = ctx.state();
-    let workspace = require_workspace(state, &params.workspace_id).await?;
+    state.wait_journals().await;
+    let workspace = state.ensure_workspace(&params.workspace_id).await?;
     let limit = params.limit.map(|value| value.get() as usize);
-    let checkpoints = state
-        .checkpoints
-        .list(workspace.workspace.id(), limit)
-        .await
-        .map_err(CheckpointError::into_error_code)?;
+    let checkpoints =
+        crate::checkpoints::ops::list(&state.checkpoints, &workspace.workspace, limit).await?;
     to_value(CheckpointListResult { checkpoints })
 }
 
 async fn checkpoint_diff(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: CheckpointDiffParams = parse(params)?;
     let state = ctx.state();
-    let workspace = require_workspace(state, &params.workspace_id).await?;
-    let max_untracked_bytes = state
-        .settings_snapshot()
-        .checkpoints
-        .unwrap_or_default()
-        .max_untracked_bytes
-        .get();
-    let files = state
-        .checkpoints
-        .diff(
-            &workspace.workspace,
-            &params.checkpoint_id,
-            params.against.as_deref(),
-            max_untracked_bytes,
-        )
-        .await
-        .map_err(CheckpointError::into_error_code)?;
+    state.wait_journals().await;
+    let workspace = state.ensure_workspace(&params.workspace_id).await?;
+    let files = crate::checkpoints::ops::diff(
+        &state.checkpoints,
+        state.models().base().as_ref(),
+        &workspace.workspace,
+        &params.checkpoint_id,
+        params.against.as_deref(),
+    )
+    .await?;
     to_value(CheckpointDiffResult { files })
 }
 
@@ -636,130 +624,25 @@ async fn checkpoint_restore(ctx: Arc<HostContext>, params: Value) -> HandlerResu
     if params.files.is_some() && params.scope != RewindScope::Files {
         return Err(ErrorCode::InvalidParams);
     }
-    if matches!(params.scope, RewindScope::Conversation | RewindScope::Both)
-        && params.session_id.is_none()
-    {
+    if params.scope != RewindScope::Files && params.session_id.is_none() {
         return Err(ErrorCode::InvalidParams);
     }
-
     let state = ctx.state();
-    let workspace = require_workspace(state, &params.workspace_id).await?;
-    let target_meta = state
-        .checkpoints
-        .get_meta(&params.workspace_id, &params.checkpoint_id)
-        .await
-        .map_err(CheckpointError::into_error_code)?;
-
-    let session_actor = if let Some(ref session_id) = params.session_id {
-        let actor = require_session(state, session_id).await?;
-        if actor.workspace_id != params.workspace_id {
-            return Err(ErrorCode::InvalidParams);
-        }
-        if let Ok(Some(turn_id)) = actor.session.active_turn() {
-            return Err(ErrorCode::WorkspaceBusy { turn_id });
-        }
-        Some(actor)
-    } else {
-        None
-    };
-
-    if let Some(turn_id) = workspace.busy_turn() {
-        return Err(ErrorCode::WorkspaceBusy { turn_id });
-    }
-
-    let rescue_actor = session_actor
-        .clone()
-        .or_else(|| state.session(&target_meta.session_id));
-    let rescue_session_id = rescue_actor
-        .as_ref()
-        .map(|actor| actor.session.id().clone())
-        .unwrap_or_else(|| target_meta.session_id.clone());
-    let rescue_seq = rescue_actor
-        .as_ref()
-        .map(|actor| actor.session.current_seq())
-        .unwrap_or(target_meta.seq);
-
-    let max_untracked_bytes = state
-        .settings_snapshot()
-        .checkpoints
-        .unwrap_or_default()
-        .max_untracked_bytes
-        .get();
-    let restore_files_to_disk = matches!(params.scope, RewindScope::Files | RewindScope::Both);
-
-    let outcome = state
-        .checkpoints
-        .restore_files(
-            &workspace.workspace,
-            &params.checkpoint_id,
-            &rescue_session_id,
-            rescue_seq,
-            params.files.as_deref(),
-            restore_files_to_disk,
-            max_untracked_bytes,
-        )
-        .await
-        .map_err(CheckpointError::into_error_code)?;
-
-    if !outcome.restored_paths.is_empty() {
-        workspace
-            .emit(WorkspaceUpdate::FilesChanged {
-                paths: outcome.restored_paths.clone(),
-                source: ChangeSource::Revert,
-            })
-            .await;
-        let loaded_sessions: Vec<Arc<crate::sessions::SessionActor>> = state
-            .sessions
-            .read()
-            .map(|sessions| {
-                sessions
-                    .values()
-                    .filter(|actor| actor.workspace_id == params.workspace_id)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        for actor in loaded_sessions {
-            actor
-                .session
-                .forget_versions(outcome.restored_paths.iter().map(String::as_str));
-        }
-    }
-
-    if let Some(ref actor) = rescue_actor {
-        let _ = actor
-            .session
-            .emit_checkpoint_created(
-                outcome.rescue.checkpoint_id.clone(),
-                outcome.rescue.turn_id.clone(),
-                CheckpointKind::Rescue,
-                outcome.rescue.files_changed,
-            )
-            .await;
-    }
-
-    let cutoff_seq = if matches!(params.scope, RewindScope::Conversation | RewindScope::Both) {
-        let actor = session_actor.ok_or(ErrorCode::InvalidParams)?;
-        let cutoff = target_meta.seq;
-        actor
-            .session
-            .record_rewound(
-                &params.checkpoint_id,
-                params.scope,
-                Some(cutoff),
-                Some(&outcome.rescue.checkpoint_id),
-            )
-            .await
-            .map_err(|error| error.code())?;
-        actor.index_now().await;
-        Some(safe(cutoff))
-    } else {
-        None
-    };
-
+    state.wait_journals().await;
+    let outcome = crate::sessions::checkpoint_ops::restore(
+        state,
+        crate::checkpoints::ops::RestoreInput {
+            workspace_id: params.workspace_id,
+            checkpoint_id: params.checkpoint_id,
+            scope: params.scope,
+            session_id: params.session_id,
+            files: params.files,
+        },
+    )
+    .await?;
     to_value(CheckpointRestoreResult {
-        rescue_checkpoint_id: outcome.rescue.checkpoint_id,
-        cutoff_seq,
+        rescue_checkpoint_id: outcome.rescue_checkpoint_id,
+        cutoff_seq: outcome.cutoff_seq,
     })
 }
 
