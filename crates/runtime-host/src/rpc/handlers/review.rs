@@ -15,7 +15,7 @@ use windagent_protocol::v3::{
     ReviewNoteListResult, ReviewNoteResolveParams, ReviewNoteResolveResult, ReviewNoteSide,
     ReviewNoteUpdateParams, ReviewNoteUpdateResult, SafeU64, SessionId,
 };
-use windagent_store::cas::Sha256Hex;
+use windagent_store::Sha256Hex;
 use windagent_store::eventlog::{ReviewNoteEvent, ReviewNoteReceipt};
 use windagent_workspace::paths::path_string;
 use windagent_workspace::review_notes::{make_anchor, relocate_anchor};

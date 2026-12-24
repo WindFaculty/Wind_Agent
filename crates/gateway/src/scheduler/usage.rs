@@ -3,34 +3,6 @@
 use super::candidates::*;
 use super::*;
 
-/// Origin of a gateway call for usage accounting and audit (DES-G4-022).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UsageSource {
-    #[default]
-    Internal,
-    ExternalAgent,
-}
-
-impl UsageSource {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Internal => "internal",
-            Self::ExternalAgent => "external_agent",
-        }
-    }
-}
-
-/// Optional attribution attached to a gateway call (used by the loopback
-/// gateway to attribute external-agent calls to a child session and turn).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CallMeta {
-    pub source: UsageSource,
-    pub session_id: Option<SessionId>,
-    pub turn_id: Option<TurnId>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageRecord {
     pub call_id: CallId,

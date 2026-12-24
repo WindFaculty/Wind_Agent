@@ -24,6 +24,9 @@ pub const NVX_PINNED_REV: &str = "e4854584a9a4";
 /// Tên thư mục gói nvx đã ghim dưới `<data_root>/runtime/`.
 pub const NVX_PACKAGE_DIRNAME: &str = "nvx-v0.1.0-dev.e4854584a9a4";
 
+/// PATH cho mọi lệnh exec trong guest (chuẩn Debian, có `/usr/local/bin`).
+pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
 /// Tệp đĩa của một phiên G6 (mỗi phiên một VM).
 pub const SESSION_DISK_FILE: &str = "scratch.img";
 /// Tệp đĩa cố định của máy ảo dùng chung (ADR-G7-004): `vms/<vm>/disk.img`.

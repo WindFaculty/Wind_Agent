@@ -22,7 +22,7 @@ use windagent_types::SafeU64;
 
 use crate::adapters::{Flow, StreamTimeouts};
 use crate::error::GatewayError;
-use crate::providers::Provider;
+use crate::providers::{OllamaModelInfo, Provider};
 use crate::types::{
     FinishReason, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolKindIr, ToolSpec,
     Usage,
@@ -52,19 +52,6 @@ const GPU_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// Discovered local Ollama model metadata from `/api/tags` + `/api/show`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OllamaModelInfo {
-    pub name: String,
-    pub context_length: Option<u64>,
-    pub supports_tools: bool,
-    pub supports_vision: bool,
-    pub supports_thinking: bool,
-    pub vram_mib: Option<u64>,
-    /// Capabilities named by `/api/show` (such as `completion`, `embedding`).
-    pub capabilities: Vec<String>,
-}
 
 /// Progress update emitted for each NDJSON frame of `POST /api/pull`.
 #[derive(Debug, Clone, PartialEq, Eq)]

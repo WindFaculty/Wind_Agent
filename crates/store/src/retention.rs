@@ -17,7 +17,8 @@ use crate::Result;
 pub const DEFAULT_MAX_AGE_DAYS: u32 = 30;
 /// DES-G3-045: at most 2 GiB of CAS objects per profile.
 pub const DEFAULT_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-use crate::cas::{ObjectStore, Sha256Hex};
+use crate::Sha256Hex;
+use crate::cas::ObjectStore;
 use crate::index::IndexWriter;
 
 /// Outcome of one garbage-collection pass.

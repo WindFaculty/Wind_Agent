@@ -56,14 +56,15 @@ use windagent_types::{CallId, ModelRef, SessionId, TurnId};
 use zeroize::Zeroizing;
 
 use crate::error::GatewayError;
-use crate::scheduler::{CallMeta, Gateway, UsageSource};
+use crate::scheduler::Gateway;
 use crate::search::{SearchClient, SearchError, SearchOutput, SearchRequest};
 use crate::translate::errors::ErrorProtocol;
 use crate::translate::{
     DecodeContext, DecodedRequest, Frame, ResponseContext, chat, errors, messages, responses,
 };
 use crate::types::{
-    Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolKindIr, ToolSpec, Usage,
+    CallMeta, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice, ToolKindIr, ToolSpec,
+    Usage, UsageSource,
 };
 
 /// Maximum accepted request body size (DES-G4-022: 16 MiB).

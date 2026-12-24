@@ -75,7 +75,7 @@ pub mod retention;
 
 pub use audit::{AuditKind, AuditLog, AuditRecord, AuditSink};
 pub use budget::BudgetLedger;
-pub use cas::{ObjectMeta, ObjectStore, Sha256Hex};
+pub use cas::{ObjectMeta, ObjectStore};
 pub use eventlog::{
     BatchWriter, Compaction, CompactionStarted, ContextBreakdown, ContextMeasure, EventRecord,
     ItemCompleted, ItemDelta, LogRead, ModelCallStarted, ModelChanged, PermissionRequested,
@@ -88,7 +88,7 @@ pub use index::{
     SCHEMA_VERSION, SearchHit, SessionRow, TurnRow, UsageDetailRow, UsageRow, WorkspaceInfo,
     needs_rebuild, rebuild,
 };
-pub use paths::{ProfileRoot, ensure_workspace_gitignore};
+pub use paths::{ProfileRoot, Sha256Hex, ensure_workspace_gitignore};
 pub use retention::{DEFAULT_MAX_AGE_DAYS, DEFAULT_MAX_BYTES, GcReport, delete_session, gc};
 
 use std::fmt;

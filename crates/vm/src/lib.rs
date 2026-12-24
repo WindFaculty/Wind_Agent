@@ -11,6 +11,7 @@ pub mod admission;
 pub mod agent_template;
 pub mod error;
 pub mod export;
+pub mod gui_build;
 pub mod gui_session;
 pub mod gui_template;
 pub mod manager;
@@ -30,6 +31,7 @@ pub use admission::{
 };
 pub use error::{VmError, VmResult};
 pub use export::ShareSpec;
+pub use gui_build::build_template;
 pub use manager::{
     ExecCommand, ExecCommandResult, ExecHooks, ExecOutcome, MEMORY_BLOCK_BYTES, MemoryPlanStep,
     ProcessInfo, VmManager, VmResourceState, memory_plan, memory_plugged_target,
@@ -42,7 +44,7 @@ pub use nvx::host::agent::{
 };
 pub use nvx::host::vmm::{MemoryState, expansion_ranges};
 pub use orphans::{Orphan, OrphanHost, OrphanKind};
-pub use paths::{SessionPaths, VmRoot};
+pub use paths::{GUEST_PATH, SessionPaths, VmRoot};
 pub use saved::{SavedFile, load_saved_vm, save_saved_vm};
 pub use spec::{
     AGENT_VM_DEFAULT_DISK_GIB, AGENT_VM_DEFAULT_NAME, AgentVmSpec, VmNetworkPreset,

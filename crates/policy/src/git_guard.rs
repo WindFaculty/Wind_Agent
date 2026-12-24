@@ -9,7 +9,22 @@
 
 use crate::action::{Action, Shell, normalize_path};
 use crate::command::{canonical_command_name, parsed_commands};
-use crate::decision::GitGuard;
+
+/// Session-scoped Git policy enforced by [`crate::decision::evaluate`] for AI Git sessions
+/// (TASK-ORCH-019). `None` keeps ordinary sessions unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GitGuard {
+    #[default]
+    None,
+    /// Hook-fix sessions: no hook bypass, no commit/push, no destructive cleanup.
+    HookFix,
+    /// Company workers: same rule set as [`GitGuard::HookFix`] (no hook bypass,
+    /// no commit/push, no protected hook path writes) with company wording.
+    CompanyWorker,
+    /// Conflict-resolution sessions: inspect and `git add`/`git rm` only; the
+    /// user clicks Continue themselves.
+    ConflictResolve,
+}
 
 /// A parsed `git` invocation: global `-c` config overrides, the subcommand and
 /// the remaining arguments. `subcommand` is `None` for malformed/global-only

@@ -148,7 +148,7 @@ pub fn gui_service_script_shared(
     script.push_str(&format!("mkdir -p {runtime_dir}\n"));
     script.push_str(&format!("echo $$ > {service_pid_file}\n"));
     script.push_str(&format!("exec >> {log_file} 2>&1\n"));
-    script.push_str(&format!("export PATH={}\n", crate::manager::GUEST_PATH));
+    script.push_str(&format!("export PATH={}\n", crate::paths::GUEST_PATH));
     script.push_str(&shared_gui_install_function());
     script.push_str("if ! install_shared_gui; then\n");
     script.push_str(&format!(
@@ -215,7 +215,7 @@ pub fn shared_gui_install_function() -> String {
 pub fn shared_gui_install_script() -> String {
     format!(
         "set -eu\nexport PATH={}\n{}install_shared_gui\necho '@@gui-template-ready'\n",
-        crate::manager::GUEST_PATH,
+        crate::paths::GUEST_PATH,
         shared_gui_install_function()
     )
 }
@@ -236,7 +236,7 @@ fn render_gui_service_script(
     script.push_str("set -u\n");
     // Dịch vụ nền không nhận PATH layering của exec: thêm /usr/local/bin nơi
     // template đặt cua-driver (giống GUEST_PATH của exec).
-    script.push_str(&format!("export PATH={}\n", crate::manager::GUEST_PATH));
+    script.push_str(&format!("export PATH={}\n", crate::paths::GUEST_PATH));
     for (key, value) in gui_exec_env_for(display, runtime_dir, dbus_address) {
         script.push_str(&format!("export {key}={value}\n"));
     }

@@ -13,7 +13,26 @@ use std::path::{Component, Path, PathBuf};
 
 use windagent_types::WorkspaceId;
 
-use crate::registry::Workspace;
+/// What path resolution needs from an open workspace.
+pub trait PathWorkspace: Send + Sync {
+    fn root(&self) -> &Path;
+    fn relative_of(&self, path: &Path) -> Option<PathBuf>;
+    fn id(&self) -> &WorkspaceId;
+}
+
+impl<T: PathWorkspace + ?Sized> PathWorkspace for std::sync::Arc<T> {
+    fn root(&self) -> &Path {
+        (**self).root()
+    }
+
+    fn relative_of(&self, path: &Path) -> Option<PathBuf> {
+        (**self).relative_of(path)
+    }
+
+    fn id(&self) -> &WorkspaceId {
+        (**self).id()
+    }
+}
 
 /// Directories whose `*.sqlite3` files are treated as secret (SEC-G3-004).
 ///
@@ -113,8 +132,8 @@ pub struct ResolvedPath {
 }
 
 /// Resolves `input` (relative or absolute) for `workspace`.
-pub fn resolve(
-    workspace: &Workspace,
+pub fn resolve<W: PathWorkspace + ?Sized>(
+    workspace: &W,
     input: &str,
     approval: Option<&OutsideApproval>,
 ) -> Result<ResolvedPath, PathError> {
