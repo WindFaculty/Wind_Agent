@@ -234,6 +234,7 @@
       "pages": [
         { "path": "docs/contributing/agent-workflow.html", "title": "Quy trình agent" },
         { "path": "docs/contributing/style-guide.html", "title": "Quy chuẩn tài liệu" },
+        { "path": "docs/contributing/new-domain.html", "title": "Thêm một miền backend" },
         { "path": "docs/contributing/template.html", "title": "Mẫu trang" },
         { "path": "docs/records/index.html", "title": "Nhật ký công việc" },
         { "path": "docs/records/git-local-branch.html", "title": "Tạo nhánh Git local" },

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="winddoc:id" content="DOC-GOV-104">
+  <meta name="winddoc:type" content="guide">
+  <meta name="winddoc:status" content="draft">
+  <meta name="winddoc:owner" content="project-owner">
+  <meta name="winddoc:revision" content="1">
+  <title>Thêm hoặc tách một miền backend · Tài liệu WindAgent V2</title>
+  <link rel="stylesheet" href="../assets/docs.css">
+</head>
+<body>
+  <a class="skip" href="#content">Chuyển đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">W</span>WindAgent V2<small>Docs</small></a>
+    <!-- winddoc:sync crumbs -->
+    <nav class="crumbs" aria-label="Vị trí trang">
+      <ol>
+        <li><a href="../index.html">Tài liệu</a></li>
+        <li><a href="agent-workflow.html">Đóng góp</a></li>
+        <li aria-current="page">Thêm một miền backend</li>
+      </ol>
+    </nav>
+    <!-- /winddoc:sync crumbs -->
+    <a class="menu-link" href="#site-nav">Danh mục</a>
+  </header>
+  <div class="shell">
+    <!-- winddoc:sync nav -->
+    <nav id="site-nav" class="site-nav" aria-label="Danh mục tài liệu">
+      <h2>Bắt đầu</h2>
+      <ul>
+        <li><a href="../index.html">Trang chủ tài liệu</a></li>
+        <li><a href="../../README.html">Giới thiệu dự án</a></li>
+        <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
+        <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+      </ul>
+      <h2>Bản đồ dự án</h2>
+      <ul>
+        <li><a href="../atlas/index.html">Tổng quan bằng sơ đồ</a></li>
+        <li><a href="../atlas/architecture.html">Kiến trúc qua sơ đồ</a></li>
+        <li><a href="../atlas/flows.html">Luồng chạy từng bước</a></li>
+        <li><a href="../atlas/traceability.html">Truy vết yêu cầu</a></li>
+        <li><a href="../atlas/tools.html">Bản tương tác và video</a></li>
+        <li><a href="../guides/code-map.html">Bản đồ mã (code map)</a></li>
+      </ul>
+      <h2>G0 · Nền tảng</h2>
+      <ul>
+        <li><a href="../G0/plan.html">Kế hoạch G0</a></li>
+        <li><a href="../G0/environment.html">Môi trường kiểm thử</a></li>
+        <li><a href="../G0/test-plan.html">Kế hoạch kiểm thử</a></li>
+        <li><a href="../G0/test-report.html">Kết quả kiểm thử</a></li>
+        <li><a href="../G0/implementation-report.html">Báo cáo triển khai</a></li>
+        <li><a href="../G0/gate.html">Quyết định exit gate</a></li>
+      </ul>
+      <h2>G1 · Kiến trúc</h2>
+      <ul>
+        <li><a href="../G1/index.html">Tổng quan G1</a></li>
+        <li><a href="../G1/system-architecture.html">Kiến trúc hệ thống</a></li>
+        <li><a href="../G1/module-charters.html">Charter 7 module</a></li>
+        <li><a href="../G1/contracts-and-ipc.html">Hợp đồng IPC và sự kiện</a></li>
+        <li><a href="../G1/security-and-requirements.html">Yêu cầu và bảo mật</a></li>
+      </ul>
+      <h2>G2 · Vertical slice</h2>
+      <ul>
+        <li><a href="../G2/implementation-report.html">Báo cáo triển khai G2</a></li>
+      </ul>
+      <h2>Sản phẩm</h2>
+      <ul>
+        <li><a href="../product/agent-workbench.html">Ứng dụng lập trình đa model</a></li>
+        <li><a href="../product/assistant-desktop-control.html">Trợ lý ảo điều khiển desktop (Freefall-style)</a></li>
+      </ul>
+      <h2>G3 · Kiến trúc M1</h2>
+      <ul>
+        <li><a href="../G3/index.html">Tổng quan kiến trúc M1</a></li>
+        <li><a href="../G3/system-architecture.html">Kiến trúc hệ thống M1</a></li>
+        <li><a href="../G3/modules.html">Crate và module M1</a></li>
+        <li><a href="../G3/protocol-v3.html">Protocol v3</a></li>
+        <li><a href="../G3/agent-runtime.html">Agent runtime</a></li>
+        <li><a href="../G3/workspace-and-storage.html">Workspace Engine và lưu trữ</a></li>
+        <li><a href="../G3/model-gateway.html">Model gateway</a></li>
+        <li><a href="../G3/desktop-ui.html">Giao diện desktop</a></li>
+        <li><a href="../G3/security.html">Bảo mật và quyền M1</a></li>
+        <li><a href="../G3/implementation-plan.html">Kế hoạch triển khai M1</a></li>
+        <li><a href="../G3/implementation-report.html">Báo cáo triển khai M1</a></li>
+        <li><a href="../G3/oss-research.html">Nghiên cứu OSS và câu hỏi</a></li>
+        <li><a href="../G3/poc-results.html">Kết quả PoC</a></li>
+      </ul>
+      <h2>G4 · Kiến trúc M2</h2>
+      <ul>
+        <li><a href="../G4/index.html">Tổng quan kiến trúc M2</a></li>
+        <li><a href="../G4/oss-research.html">Nghiên cứu OSS và câu hỏi M2</a></li>
+        <li><a href="../G4/poc-results.html">Kết quả PoC M2</a></li>
+        <li><a href="../G4/protocol-v3-m2.html">Bổ sung giao thức v3</a></li>
+        <li><a href="../G4/model-gateway-m2.html">Model gateway M2</a></li>
+        <li><a href="../G4/gateway-resilience.html">Chống lỗi và tự chuyển provider</a></li>
+        <li><a href="../G4/web-and-browser.html">Web search và trình duyệt</a></li>
+        <li><a href="../G4/sandbox-m2.html">Sandbox và bảo mật M2</a></li>
+        <li><a href="../G4/desktop-ui-m2.html">Giao diện desktop M2</a></li>
+        <li><a href="../G4/implementation-plan.html">Kế hoạch triển khai M2</a></li>
+        <li><a href="../G4/implementation-report.html">Báo cáo triển khai M2</a></li>
+      </ul>
+      <h2>G5 · Kiến trúc M3</h2>
+      <ul>
+        <li><a href="../G5/index.html">Tổng quan kiến trúc M3a</a></li>
+        <li><a href="../G5/oss-research.html">Nghiên cứu thị trường, OSS và câu hỏi M3</a></li>
+        <li><a href="../G5/poc-results.html">Kết quả PoC M3a</a></li>
+        <li><a href="../G5/protocol-v3-m3a.html">Bổ sung giao thức v3 cho M3a</a></li>
+        <li><a href="../G5/extensions-m3a.html">Tiến trình, skills, MCP và hooks</a></li>
+        <li><a href="../G5/agent-quality-m3a.html">Plan, memory, LSP và checkpoint</a></li>
+        <li><a href="../G5/security-m3a.html">Bảo mật M3a</a></li>
+        <li><a href="../G5/desktop-ui-m3a.html">Giao diện desktop M3a</a></li>
+        <li><a href="../G5/baseline-swebench.html">Baseline benchmark giữ năng lực</a></li>
+        <li><a href="../G5/implementation-plan.html">Kế hoạch triển khai M3a</a></li>
+        <li><a href="../G5/implementation-report.html">Báo cáo triển khai M3a</a></li>
+        <li><a href="../G5/manager-m3b.html">Agent manager, lịch chạy và ACP (M3b)</a></li>
+        <li><a href="../G5/security-ui-m3b.html">Bảo mật và giao diện M3b</a></li>
+        <li><a href="../G5/implementation-plan-m3b.html">Kế hoạch triển khai M3b</a></li>
+        <li><a href="../G5/implementation-report-m3b.html">Báo cáo triển khai M3b</a></li>
+      </ul>
+      <h2>G6 · Máy ảo agent</h2>
+      <ul>
+        <li><a href="../G6/vm-poc-plan.html">Kế hoạch PoC máy ảo agent (NVX)</a></li>
+        <li><a href="../G6/poc-results.html">Kết quả PoC máy ảo agent</a></li>
+        <li><a href="../G6/agent-in-vm-plan.html">Kế hoạch áp dụng agent trong máy ảo</a></li>
+        <li><a href="../G6/implementation-report.html">Báo cáo triển khai máy ảo agent (V1–V5)</a></li>
+        <li><a href="../G6/hotplug-display-report.html">Báo cáo cắm nóng tài nguyên và màn hình trực tiếp</a></li>
+        <li><a href="../G6/agent-vm-report.html">Báo cáo hoàn thiện agent trong máy ảo</a></li>
+      </ul>
+      <h2>G7 · Hai chế độ chạy</h2>
+      <ul>
+        <li><a href="../G7/index.html">Tổng quan kiến trúc G7</a></li>
+        <li><a href="../G7/implementation-plan.html">Kế hoạch triển khai G7</a></li>
+        <li><a href="../G7/implementation-report.html">Báo cáo triển khai G7</a></li>
+      </ul>
+      <h2>Agent tự chủ</h2>
+      <ul>
+        <li><a href="../roadmap/long-running-agents.html">Kế hoạch chạy nhiều ngày và tự cải thiện</a></li>
+        <li><a href="../roadmap/context-token-budget.html">Kế hoạch thu gọn ngữ cảnh và kiểm soát token</a></li>
+        <li><a href="../roadmap/orca-adoption.html">Nghiên cứu Orca và kế hoạch orchestration</a></li>
+        <li><a href="../roadmap/orchestration-roadmap.html">Roadmap orchestration, worktree, review và triggers</a></li>
+        <li><a href="../roadmap/orchestration-design.html">Thiết kế orchestration, hộp thư và quyền coordinator</a></li>
+        <li><a href="../roadmap/orchestration-report.html">Báo cáo triển khai orchestration (PH01–PH22)</a></li>
+        <li><a href="../roadmap/fast-worker.html">Kế hoạch worker nhanh 131k token</a></li>
+      </ul>
+      <h2>Tổ chức lại backend</h2>
+      <ul>
+        <li><a href="../roadmap/backend-restructure.html">Kế hoạch tổ chức lại backend</a></li>
+        <li><a href="../roadmap/api-v4.html">Hợp đồng API v4 cho giao diện mới</a></li>
+        <li><a href="../roadmap/ui-rebuild.html">Kế hoạch làm lại giao diện</a></li>
+      </ul>
+      <h2>Quyết định kiến trúc</h2>
+      <ul>
+        <li><a href="../adr/index.html">Sổ ADR</a></li>
+        <li><a href="../adr/ADR-G0-001-stack-and-monorepo.html">G0-001 · Stack và monorepo</a></li>
+        <li><a href="../adr/ADR-G0-002-profile-isolation.html">G0-002 · Cô lập profile</a></li>
+        <li><a href="../adr/ADR-G0-003-ipc-sidecar.html">G0-003 · Probe và IPC v1</a></li>
+        <li><a href="../adr/ADR-G0-004-packaging.html">G0-004 · Installer NSIS</a></li>
+        <li><a href="../adr/ADR-DOC-001-html-canonical.html">DOC-001 · HTML chuẩn tắc</a></li>
+        <li><a href="../adr/ADR-DOC-002-id-and-relations.html">DOC-002 · ID và quan hệ</a></li>
+        <li><a href="../adr/ADR-DOC-003-workspace-and-ir.html">DOC-003 · Workspace và IR</a></li>
+        <li><a href="../adr/ADR-DOC-004-local-first-artifacts.html">DOC-004 · Artifact local-first</a></li>
+        <li><a href="../adr/ADR-DOC-005-readonly-context-mcp.html">DOC-005 · Context read-only</a></li>
+        <li><a href="../adr/ADR-DOC-006-quality-gates-lifecycle.html">DOC-006 · Quality gates</a></li>
+        <li><a href="../adr/ADR-DOC-007-facts-and-generated-regions.html">DOC-007 · Lớp sự thật</a></li>
+        <li><a href="../adr/ADR-DOC-008-code-doc-linking.html">DOC-008 · Nối mã và tài liệu</a></li>
+        <li><a href="../adr/ADR-DOC-009-ai-proposals.html">DOC-009 · Đề xuất do AI viết</a></li>
+        <li><a href="../adr/ADR-DOC-010-generated-diagrams.html">DOC-010 · Sơ đồ sinh tự động</a></li>
+        <li><a href="../adr/ADR-G1-001-ipc-transport-and-lifecycle.html">G1-001 · IPC v2</a></li>
+        <li><a href="../adr/ADR-G1-002-cancellation-and-state-ownership.html">G1-002 · Hủy và trạng thái</a></li>
+        <li><a href="../adr/ADR-G1-003-policy-approval-and-credential-boundary.html">G1-003 · Phê duyệt và credential</a></li>
+        <li><a href="../adr/ADR-G3-001-protocol-v3-acp.html">G3-001 · Protocol v3 (ACP)</a></li>
+        <li><a href="../adr/ADR-G3-002-session-turn-item.html">G3-002 · Session, Turn, Item</a></li>
+        <li><a href="../adr/ADR-G3-003-event-log-sqlite.html">G3-003 · Nhật ký và chỉ mục</a></li>
+        <li><a href="../adr/ADR-G3-004-rust-model-gateway.html">G3-004 · Model gateway Rust</a></li>
+        <li><a href="../adr/ADR-G3-005-auto-permission-policy.html">G3-005 · Quyền tự động</a></li>
+        <li><a href="../adr/ADR-G3-006-workspace-engine-changeset.html">G3-006 · Workspace Engine</a></li>
+        <li><a href="../adr/ADR-G3-007-monaco-editor-csp.html">G3-007 · Monaco và CSP</a></li>
+        <li><a href="../adr/ADR-G3-008-concurrency-and-locking.html">G3-008 · Đồng thời và khóa sửa</a></li>
+        <li><a href="../adr/ADR-G3-009-schema-and-ts-types.html">G3-009 · Schema và kiểu TS</a></li>
+        <li><a href="../adr/ADR-G4-001-loopback-gateway-translation.html">G4-001 · Cổng loopback và dịch giao thức</a></li>
+        <li><a href="../adr/ADR-G4-002-routing-failover-budgets.html">G4-002 · Định tuyến, failover, ngân sách</a></li>
+        <li><a href="../adr/ADR-G4-003-local-models-auto-model.html">G4-003 · Model cục bộ và auto model</a></li>
+        <li><a href="../adr/ADR-G4-004-web-search.html">G4-004 · Web search đa backend</a></li>
+        <li><a href="../adr/ADR-G4-005-browser-control-cdp.html">G4-005 · Trình duyệt qua CDP gốc</a></li>
+        <li><a href="../adr/ADR-G4-006-command-sandbox.html">G4-006 · Sandbox cho lệnh chạy</a></li>
+        <li><a href="../adr/ADR-G4-007-desktop-shell-m2.html">G4-007 · Giao diện M2</a></li>
+        <li><a href="../adr/ADR-G5-001-host-process-substrate.html">G5-001 · Nền tiến trình do Host sở hữu</a></li>
+        <li><a href="../adr/ADR-G5-002-agent-skills.html">G5-002 · Agent Skills</a></li>
+        <li><a href="../adr/ADR-G5-003-mcp-client.html">G5-003 · Client MCP</a></li>
+        <li><a href="../adr/ADR-G5-004-hooks.html">G5-004 · Hooks</a></li>
+        <li><a href="../adr/ADR-G5-005-plan-mode-specs.html">G5-005 · Plan mode và spec</a></li>
+        <li><a href="../adr/ADR-G5-006-memory.html">G5-006 · Memory</a></li>
+        <li><a href="../adr/ADR-G5-007-lsp.html">G5-007 · LSP cho agent</a></li>
+        <li><a href="../adr/ADR-G5-008-checkpoint-rewind.html">G5-008 · Checkpoint và tua lại</a></li>
+        <li><a href="../adr/ADR-G5-009-m2-leftovers.html">G5-009 · Vết còn lại của M2</a></li>
+        <li><a href="../adr/ADR-G5-010-background-runs-scheduler.html">G5-010 · Lần chạy nền và lịch</a></li>
+        <li><a href="../adr/ADR-G5-011-acp-client-registry.html">G5-011 · Client ACP và registry</a></li>
+        <li><a href="../adr/ADR-G5-012-background-permissions-tray-shell.html">G5-012 · Quyền chạy nền, khay hệ thống</a></li>
+        <li><a href="../adr/ADR-G6-001-agent-in-microvm.html">G6-001 · Agent chạy trong microVM NVX</a></li>
+        <li><a href="../adr/ADR-G7-001-execution-modes.html">G7-001 · Hai chế độ chạy</a></li>
+        <li><a href="../adr/ADR-G7-002-safety-judge.html">G7-002 · Bộ phán xét an toàn</a></li>
+        <li><a href="../adr/ADR-G7-003-decision-provider.html">G7-003 · Decision provider</a></li>
+        <li><a href="../adr/ADR-G7-004-shared-agent-vm.html">G7-004 · Máy ảo dùng chung</a></li>
+        <li><a href="../adr/ADR-G7-005-guest-agent-runtime.html">G7-005 · Runtime agent trong guest</a></li>
+        <li><a href="../adr/ADR-ORCH-001-async-orchestration-core.html">ORCH-001 · Lõi orchestration bất đồng bộ</a></li>
+        <li><a href="../adr/ADR-ORCH-002-mcp-orch-worker-bridge.html">ORCH-002 · MCP windagent-orch cho worker ngoài</a></li>
+        <li><a href="../adr/ADR-ORCH-003-coordinator-limited-approval.html">ORCH-003 · Coordinator duyệt quyền có giới hạn</a></li>
+        <li><a href="../adr/ADR-CI-001-code-graph.html">CI-001 · Bản đồ mã từ cú pháp</a></li>
+        <li><a href="../adr/ADR-BE-001-modular-backend.html">BE-001 · Backend theo miền</a></li>
+        <li><a href="../adr/ADR-BE-002-api-v4.html">BE-002 · API v4</a></li>
+      </ul>
+      <h2>WindDoc</h2>
+      <ul>
+        <li><a href="../winddoc/master-plan.html">Master plan</a></li>
+        <li><a href="../winddoc/project-intelligence.html">Nghiên cứu Project Intelligence</a></li>
+        <li><a href="../winddoc/index.html">Hồ sơ D0</a></li>
+        <li><a href="../winddoc/source-ledger.html">Source ledger</a></li>
+        <li><a href="../winddoc/candidate-lock.html">Candidate lock</a></li>
+        <li><a href="../winddoc/poc-and-fixtures.html">PoC và fixture</a></li>
+        <li><a href="../winddoc/poc-results.html">Kết quả PoC</a></li>
+        <li><a href="../winddoc/d0-review.html">Đánh giá D0</a></li>
+        <li><a href="../winddoc/d1-report.html">Báo cáo D1</a></li>
+        <li><a href="../winddoc/d1-review.html">Nghiệm thu D1</a></li>
+      </ul>
+      <h2>Đóng góp</h2>
+      <ul>
+        <li><a href="agent-workflow.html">Quy trình agent</a></li>
+        <li><a href="style-guide.html">Quy chuẩn tài liệu</a></li>
+        <li><a href="new-domain.html" aria-current="page">Thêm một miền backend</a></li>
+        <li><a href="template.html">Mẫu trang</a></li>
+        <li><a href="../records/index.html">Nhật ký công việc</a></li>
+        <li><a href="../records/git-local-branch.html">Tạo nhánh Git local</a></li>
+        <li><a href="../records/commit-agent-workflow.html">Commit quy trình agent</a></li>
+        <li><a href="../records/html-docs-migration.html">Chuyển tài liệu sang HTML</a></li>
+        <li><a href="../records/github-connection.html">Kết nối GitHub</a></li>
+      </ul>
+    </nav>
+    <!-- /winddoc:sync nav -->
+    <main id="content" class="main" tabindex="-1">
+      <article id="DOC-GOV-104" data-type="document" data-status="draft">
+        <header class="page-head">
+          <p class="kicker">Đóng góp</p>
+          <h1>Thêm hoặc tách một miền backend</h1>
+          <p class="lede">Dành cho người và AI worker viết backend Rust. Làm theo trang này để thêm một miền mới, hoặc chuyển một phần của <code>runtime-host</code> thành miền riêng, mà không phải đọc cả host.</p>
+          <!-- winddoc:sync meta -->
+          <dl class="page-meta">
+            <div><dt>Document ID</dt><dd><code>DOC-GOV-104</code></dd></div>
+            <div><dt>Loại</dt><dd>guide</dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="draft">Draft</span></dd></div>
+            <div><dt>Owner</dt><dd>project-owner</dd></div>
+            <div><dt>Revision</dt><dd>1</dd></div>
+          </dl>
+          <!-- /winddoc:sync meta -->
+        </header>
+        <div class="prose">
+          <p>Mẫu để đối chiếu là miền <code>memory</code>: <code>crates/domains/memory/core</code> và <code>crates/runtime-host/src/ports/memory.rs</code>. Lý do của cách chia này nằm ở <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>.</p>
+
+          <section id="cau-truc">
+            <h2>Một miền gồm những gì</h2>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cau-truc-caption">
+              <table>
+                <caption id="cau-truc-caption">Các phần của một miền</caption>
+                <thead><tr><th scope="col">Phần</th><th scope="col">Chứa gì</th><th scope="col">Được phụ thuộc</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>domains/x/api</code></th><td>Kiểu dữ liệu mà crate khác cần. Không có logic hay thư viện nặng.</td><td><code>api</code> khác, <code>foundation/types</code></td></tr>
+                  <tr><th scope="row"><code>domains/x/core</code></th><td>Toàn bộ nghiệp vụ, dữ liệu và test của miền. Một kiểu chính, ví dụ <code>Memory</code>, là lối vào duy nhất cho host.</td><td><code>api</code> bất kỳ, <code>foundation/*</code></td></tr>
+                  <tr><th scope="row"><code>core/src/host.rs</code></th><td>Trait <code>XHost</code>: những gì miền cần từ bên ngoài, viết bằng ngôn ngữ của miền.</td><td>Như trên</td></tr>
+                  <tr><th scope="row"><code>runtime-host/src/ports/x.rs</code></th><td>Nơi duy nhất cài <code>XHost</code> bằng các lớp của host.</td><td>Host và <code>core</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Miền không gọi <code>core</code> của miền khác. Cần dữ liệu hay việc của miền khác thì thêm một hàm vào <code>XHost</code>; phần cài trong <code>ports/x.rs</code> sẽ gọi miền kia.</p>
+          </section>
+
+          <section id="tao-khung">
+            <h2>Tạo khung</h2>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>bun run new:domain goal
+cargo test -p windagent-goal</code></pre>
+            </figure>
+            <p>Lệnh sinh <code>core</code>, sinh <code>api</code> nếu chưa có, và khai cả hai vào <code>Cargo.toml</code>. Khung biên dịch và qua test ngay.</p>
+          </section>
+
+          <section id="doi-ma">
+            <h2>Dời mã</h2>
+            <ol class="steps">
+              <li><strong>Liệt kê lời gọi ra ngoài.</strong> Tìm mọi chỗ mã của miền dùng <code>crate::</code>, <code>windagent_agent</code>, <code>windagent_gateway</code>, <code>windagent_store</code> hoặc <code>windagent_workspace</code>. Danh sách này quyết định trait <code>XHost</code>.</li>
+              <li><strong>Viết <code>XHost</code> theo nhu cầu.</strong> Một hàm cho một câu hỏi, ví dụ “thư mục gốc của workspace này”. Không đưa kiểu của host hay của crate cũ vào chữ ký. Trên khoảng 15 hàm thì chia trait theo nhóm việc.</li>
+              <li><strong>Chuyển tệp bằng <code>git mv</code>, rồi sửa lời gọi.</strong> Giữ nguyên hành vi, câu chữ, thứ tự khóa và sự kiện. Chia tệp lớn theo trách nhiệm.</li>
+              <li><strong>Gom trạng thái vào kiểu chính.</strong> Khóa, hàng đợi và bộ đếm của miền rời <code>HostState</code> vào <code>X</code>. Host chỉ giữ <code>Arc&lt;X&gt;</code>.</li>
+              <li><strong>Cài <code>XHost</code> trong <code>ports/x.rs</code>.</strong> Nhận lớp thấp nhất đủ dùng, ví dụ <code>Arc&lt;Sessions&gt;</code>. Nếu lớp đó cũng giữ miền này, trực tiếp hay gián tiếp, thì giữ <code>Weak</code> để không tạo vòng sở hữu.</li>
+              <li><strong>Đổi handler.</strong> Handler v3 và v4 đổi kiểu dữ liệu rồi gọi thẳng <code>X</code>. Không để logic trong handler.</li>
+              <li><strong>Khai phụ thuộc.</strong> Thêm <code>windagent-x</code> vào <code>Cargo.toml</code> của <code>runtime-host</code> và vào danh sách của crate đó trong mục <code>[legacy]</code> của <code>arch.toml</code>.</li>
+              <li><strong>Chuyển test.</strong> Test chỉ kiểm nghiệp vụ của miền thì về <code>core/tests</code> với một host giả. Test đi qua RPC ở lại <code>runtime-host/tests</code>.</li>
+            </ol>
+          </section>
+
+          <section id="du-lieu">
+            <h2>Dữ liệu của miền</h2>
+            <p>Mỗi bảng có đúng một miền ghi. Miền mở tệp SQLite riêng trong thư mục profile bằng <code>windagent-db</code>; xem <code>memory/core/src/reports.rs</code>. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở tệp đó.</p>
+          </section>
+
+          <section id="loi-hay-gap">
+            <h2>Lỗi hay gặp khi tách</h2>
+            <ul>
+              <li><strong>Host không được giải phóng.</strong> Miền giữ <code>Arc</code> tới lớp host đang giữ chính miền đó. Dùng <code>Weak</code>.</li>
+              <li><strong>Trả lời theo trạng thái cũ.</strong> Phần cài trong <code>ports</code> nhớ lại workspace hay phiên, nên khi nó đã đóng miền vẫn thấy đang mở. Mỗi lần gọi phải hỏi lại chủ dữ liệu.</li>
+              <li><strong>Mất phân biệt giữa hai lần mở.</strong> Thay <code>Arc::ptr_eq</code> bằng so đường dẫn làm hai lần mở cùng thư mục thành một. Đưa một mã nhận dạng lần mở vào kiểu của miền.</li>
+              <li><strong>Khóa ngắn hơn trước.</strong> Bản cũ giữ khóa từ lúc kiểm tới lúc ghi thì bản mới cũng phải vậy.</li>
+              <li><strong>Treo khi hủy.</strong> Không chờ <code>cancel()</code> trong khi tương lai đang bị hủy không còn được chạy. Dùng <code>Session::cancel_driven</code>.</li>
+            </ul>
+          </section>
+
+          <section id="kiem-tra">
+            <h2>Kiểm tra trước khi giao</h2>
+            <figure class="code">
+              <figcaption>PowerShell · thư mục gốc repo</figcaption>
+              <pre><code>cargo fmt --all -- --check
+cargo clippy --workspace --exclude windagent-desktop --all-targets -- -D warnings
+bun run arch
+bun scripts/check-protocol-drift.ts
+cargo nextest run -p windagent-goal
+bun run test:affected</code></pre>
+            </figure>
+            <p>Miền được coi là tách xong khi:</p>
+            <ul>
+              <li>test của <code>core</code> chạy mà không dựng host;</li>
+              <li><code>runtime-host</code> không còn mã nghiệp vụ của miền, chỉ còn <code>ports/x.rs</code> và handler;</li>
+              <li><code>bun run arch</code> đạt, không thêm vòng hay ngoại lệ;</li>
+              <li>các test tích hợp cũ của miền vẫn đạt và không bị sửa kỳ vọng.</li>
+            </ul>
+          </section>
+        </div>
+        <!-- winddoc:sync pager -->
+        <nav class="pager" aria-label="Trang trước và sau">
+          <a class="prev" href="style-guide.html"><span>← Trước</span>Quy chuẩn tài liệu</a>
+          <a class="next" href="template.html"><span>Tiếp →</span>Mẫu trang</a>
+        </nav>
+        <footer class="doc-foot"><code>DOC-GOV-104</code> · rev 1 · Nguồn: <code>docs/contributing/new-domain.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
+        <!-- /winddoc:sync pager -->
+      </article>
+    </main>
+    <!-- winddoc:sync toc -->
+    <aside class="toc" aria-labelledby="toc-title">
+      <h2 id="toc-title">Trên trang này</h2>
+      <ul>
+        <li><a href="#cau-truc">Một miền gồm những gì</a></li>
+        <li><a href="#tao-khung">Tạo khung</a></li>
+        <li><a href="#doi-ma">Dời mã</a></li>
+        <li><a href="#du-lieu">Dữ liệu của miền</a></li>
+        <li><a href="#loi-hay-gap">Lỗi hay gặp khi tách</a></li>
+        <li><a href="#kiem-tra">Kiểm tra trước khi giao</a></li>
+      </ul>
+    </aside>
+    <!-- /winddoc:sync toc -->
+  </div>
+</body>
+</html>
