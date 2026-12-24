@@ -13,7 +13,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionId, ToolKind};
+use windagent_session_api::ToolKind;
+use windagent_types::SessionId;
 
 use crate::tool_api::ApproveOutcome;
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

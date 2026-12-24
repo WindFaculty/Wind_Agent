@@ -20,10 +20,10 @@
 use std::collections::HashSet;
 
 use rusqlite::{Connection, Transaction};
-use windagent_protocol::v3::{
-    ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchMessage, OrchMessageId,
-    OrchMessageKind, OrchRunId, OrchTask, OrchTaskId, OrchWorkerState, SafeU64,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchMessage, OrchMessageKind, OrchTask, OrchWorkerState,
 };
+use windagent_types::{ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId, SafeU64};
 
 use crate::work::orchestration::{
     OrchDeliveryRow, ack_batch_rows, batch_messages_for, fetch_orch_dispatch,
@@ -599,7 +599,8 @@ pub(crate) fn set_task_note_tx(
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{OrchIsolation, OrchRun, OrchTaskState, OrchWorker, SessionId};
+    use windagent_orchestration_api::{OrchIsolation, OrchRun, OrchTaskState, OrchWorker};
+    use windagent_types::SessionId;
 
     use super::*;
 

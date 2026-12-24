@@ -57,7 +57,6 @@ windagent-agent = [
   "windagent-gateway",
   "windagent-platform",
   "windagent-policy",
-  "windagent-protocol",
   "windagent-store",
   "windagent-workspace",
 ]
@@ -70,7 +69,6 @@ windagent-guest-runtime = [
   "windagent-agent",
   "windagent-gateway",
   "windagent-policy",
-  "windagent-protocol",
   "windagent-store",
   "windagent-workspace",
 ]

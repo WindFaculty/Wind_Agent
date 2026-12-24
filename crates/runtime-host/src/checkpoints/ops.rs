@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    CheckpointDiffFile, CheckpointSummary, ErrorCode, RewindScope, SafeU64, SessionId, WorkspaceId,
-};
+use windagent_session_api::{CheckpointDiffFile, CheckpointSummary, RewindScope};
+use windagent_types::{ErrorCode, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use super::CheckpointError;

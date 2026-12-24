@@ -14,11 +14,10 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use serde_json::json;
 use tokio::sync::Notify;
-use windagent_protocol::v3::{
-    ContentBlock, OrchDispatch, OrchDispatchId, OrchMessage, OrchMessageKind, OrchRun, OrchRunId,
-    SafeU64, SessionId,
-};
+use windagent_orchestration_api::{OrchDispatch, OrchMessage, OrchMessageKind, OrchRun};
+use windagent_session_api::ContentBlock;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64, SessionId};
 
 use super::events::flush_orch_updates;
 use super::lifecycle::{self, LifecycleError};
@@ -337,10 +336,10 @@ async fn pump_dispatch_mailbox(
     let Some(dispatch) = store.get_orch_dispatch(dispatch_id).map_err(store_msg)? else {
         return Ok(());
     };
-    if dispatch.state != windagent_protocol::v3::OrchDispatchState::Dispatched {
+    if dispatch.state != windagent_orchestration_api::OrchDispatchState::Dispatched {
         if !matches!(
             dispatch.state,
-            windagent_protocol::v3::OrchDispatchState::Pending
+            windagent_orchestration_api::OrchDispatchState::Pending
         ) {
             state.log.log(
                 "orch_wake_dispatch_inactive",
@@ -563,7 +562,7 @@ pub(crate) fn reconcile_store(
             }
             // A paused worker has no runner by design: the durable pause flag
             // survives the restart, so it is not an orphan to fence.
-            if dispatch.state == windagent_protocol::v3::OrchDispatchState::Dispatched
+            if dispatch.state == windagent_orchestration_api::OrchDispatchState::Dispatched
                 && store.with_conn(|conn| {
                     crate::work::orchestration::worker_is_paused(conn, &dispatch.id)
                 })?
@@ -573,8 +572,8 @@ pub(crate) fn reconcile_store(
             let worker = &dispatch.worker;
             match (dispatch.state, worker.state) {
                 (
-                    windagent_protocol::v3::OrchDispatchState::Pending,
-                    windagent_protocol::v3::OrchWorkerState::Starting,
+                    windagent_orchestration_api::OrchDispatchState::Pending,
+                    windagent_orchestration_api::OrchWorkerState::Starting,
                 ) if worker.session_id.is_none() => {
                     if !plan.relaunch_runs.contains(&run.id) {
                         plan.relaunch_runs.push(run.id.clone());
@@ -584,7 +583,7 @@ pub(crate) fn reconcile_store(
                         parents.get(&dispatch.id).cloned().flatten(),
                     ));
                 }
-                (windagent_protocol::v3::OrchDispatchState::Pending, _) => {
+                (windagent_orchestration_api::OrchDispatchState::Pending, _) => {
                     plan.anomalies.push(json!({
                         "run_id": run.id.as_str(),
                         "dispatch_id": dispatch.id.as_str(),
@@ -594,9 +593,9 @@ pub(crate) fn reconcile_store(
                     }));
                 }
                 (
-                    windagent_protocol::v3::OrchDispatchState::Dispatched,
-                    windagent_protocol::v3::OrchWorkerState::Starting
-                    | windagent_protocol::v3::OrchWorkerState::Ready,
+                    windagent_orchestration_api::OrchDispatchState::Dispatched,
+                    windagent_orchestration_api::OrchWorkerState::Starting
+                    | windagent_orchestration_api::OrchWorkerState::Ready,
                 ) => {
                     if let Some(message) = lifecycle::mark_worker_unknown(
                         store,
@@ -609,8 +608,8 @@ pub(crate) fn reconcile_store(
                     }
                 }
                 (
-                    windagent_protocol::v3::OrchDispatchState::Dispatched,
-                    windagent_protocol::v3::OrchWorkerState::Stopping,
+                    windagent_orchestration_api::OrchDispatchState::Dispatched,
+                    windagent_orchestration_api::OrchWorkerState::Stopping,
                 ) => {
                     if let Some(message) = lifecycle::mark_worker_unknown(
                         store,
@@ -623,18 +622,18 @@ pub(crate) fn reconcile_store(
                     }
                 }
                 (
-                    windagent_protocol::v3::OrchDispatchState::Dispatched,
-                    windagent_protocol::v3::OrchWorkerState::StartUnknown
-                    | windagent_protocol::v3::OrchWorkerState::StopUnknown,
+                    windagent_orchestration_api::OrchDispatchState::Dispatched,
+                    windagent_orchestration_api::OrchWorkerState::StartUnknown
+                    | windagent_orchestration_api::OrchWorkerState::StopUnknown,
                 ) => {
                     plan.unknown_dispatches.push(dispatch.id.clone());
                 }
                 (
-                    windagent_protocol::v3::OrchDispatchState::Dispatched,
-                    windagent_protocol::v3::OrchWorkerState::Succeeded
-                    | windagent_protocol::v3::OrchWorkerState::Failed
-                    | windagent_protocol::v3::OrchWorkerState::Stopped
-                    | windagent_protocol::v3::OrchWorkerState::Abandoned,
+                    windagent_orchestration_api::OrchDispatchState::Dispatched,
+                    windagent_orchestration_api::OrchWorkerState::Succeeded
+                    | windagent_orchestration_api::OrchWorkerState::Failed
+                    | windagent_orchestration_api::OrchWorkerState::Stopped
+                    | windagent_orchestration_api::OrchWorkerState::Abandoned,
                 ) => {
                     plan.anomalies.push(json!({
                         "run_id": run.id.as_str(),
@@ -644,9 +643,9 @@ pub(crate) fn reconcile_store(
                     }));
                 }
                 (
-                    windagent_protocol::v3::OrchDispatchState::Completed
-                    | windagent_protocol::v3::OrchDispatchState::Failed
-                    | windagent_protocol::v3::OrchDispatchState::CircuitBroken,
+                    windagent_orchestration_api::OrchDispatchState::Completed
+                    | windagent_orchestration_api::OrchDispatchState::Failed
+                    | windagent_orchestration_api::OrchDispatchState::CircuitBroken,
                     _,
                 ) => {}
             }
@@ -742,7 +741,7 @@ mod tests {
     use std::collections::HashMap;
 
     use tempfile::tempdir;
-    use windagent_protocol::v3::{
+    use windagent_orchestration_api::{
         OrchDispatchState, OrchIsolation, OrchMessageKind, OrchOutcome, OrchTask, OrchTaskState,
         OrchWorkerState,
     };

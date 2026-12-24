@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{
-    ErrorCode, SafeU64, SandboxMode, StorageMode, WorkspaceId, WorkspaceSummary, WriteGrant,
-};
+use windagent_policy_api::SandboxMode;
 use windagent_store::ensure_workspace_gitignore;
 use windagent_store::index::WorkspaceInfo;
+use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
+use windagent_workspace_api::{StorageMode, WorkspaceSummary, WriteGrant};
 
 use crate::base::Base;
 use crate::base::settings::WorkspaceRecord;

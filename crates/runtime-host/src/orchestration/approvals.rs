@@ -18,17 +18,23 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundGuard, BackgroundVerdict, Session};
+use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
+use windagent_orchestration_api::{
+    OrchApprovalDecision, OrchIsolation, OrchMessage, OrchMessageKind, OrchMessageReplyParams,
+    OrchWorker,
+};
 use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
+use windagent_policy_api::PermissionCategory;
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, AutonomyLevel, CompanyTaskId,
-    EmployeeId, ErrorCode, OrchApprovalDecision, OrchDispatchId, OrchIsolation, OrchMessage,
-    OrchMessageId, OrchMessageKind, OrchMessageReplyParams, OrchRunId, OrchTaskId, OrchWorker,
-    PermissionCategory, RunApprovalDecision, RunId, RunState, SafeU64, ScheduleId, SessionId,
-    WorkspaceId,
+use windagent_run_api::{
+    ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
 use windagent_store::{AuditKind, AuditRecord, eventlog::now_ms};
+use windagent_types::{
+    CompanyTaskId, EmployeeId, ErrorCode, OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId,
+    RunId, RunState, SafeU64, ScheduleId, SessionId, WorkspaceId,
+};
 
 use super::events::flush_orch_updates;
 use super::lifecycle::receipt_payload_hash;
@@ -258,7 +264,7 @@ impl WorkerApprovalGuard {
         state: &crate::sessions::Sessions,
         session: &Session,
         tool: &str,
-        pending: &windagent_protocol::v3::PendingApproval,
+        pending: &windagent_run_api::PendingApproval,
         action_summary: &str,
     ) -> bool {
         let granted = state.work.with_conn(|conn| {
@@ -698,7 +704,7 @@ async fn ensure_approval(
     workspace_id: Option<WorkspaceId>,
     action: &Action,
     decision: &Decision,
-    pending: &windagent_protocol::v3::PendingApproval,
+    pending: &windagent_run_api::PendingApproval,
     scope: &ApprovalScope,
     root: &CanonicalPath,
     args: &Value,

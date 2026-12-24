@@ -22,8 +22,10 @@ use windagent_agent::sink::MemorySink;
 use windagent_agent::tools::WebResearch;
 use windagent_browser::{BrowserManager, LaunchOptions};
 use windagent_platform::edge::find_edge;
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, TurnState};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, TurnState};
 use windagent_store::Sha256Hex;
+use windagent_types::RequestId;
 
 #[derive(Clone, Default)]
 struct Site {

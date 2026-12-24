@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use windagent_agent::Item;
 use windagent_agent::{SpawnOutcome, SpawnRequest, SubagentService};
-use windagent_protocol::v3::{ModeSource, SessionMode, TurnState};
+use windagent_session_api::{ModeSource, SessionMode, TurnState};
 
 const TASK: &str = "Fix the widget: when state is green the probe must pass and the \
 widget must render. The widget must raise WidgetError on an invalid name.";
@@ -46,8 +46,8 @@ fn tc(
     events
 }
 
-fn prompt() -> Vec<windagent_protocol::v3::ContentBlock> {
-    vec![windagent_protocol::v3::ContentBlock::Text {
+fn prompt() -> Vec<windagent_session_api::ContentBlock> {
+    vec![windagent_session_api::ContentBlock::Text {
         text: TASK.to_string(),
     }]
 }

@@ -3,7 +3,8 @@
 use std::fs;
 use std::sync::OnceLock;
 
-use windagent_protocol::v3::{SessionMode, TurnId};
+use windagent_session_api::SessionMode;
+use windagent_types::TurnId;
 use windagent_workspace::registry::Workspace;
 
 /// Vietnamese system prompt, loaded at compile time.

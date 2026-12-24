@@ -4,8 +4,10 @@
 use std::path::PathBuf;
 
 use serde_json::json;
-use windagent_protocol::v3::{ErrorCode, HookSource, HookView, RpcError, WorkspaceId};
+use windagent_extension_api::{HookSource, HookView};
+use windagent_protocol::v3::RpcError;
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{ErrorCode, WorkspaceId};
 
 use super::Sessions;
 use super::skills_ops::workspace_root_for;

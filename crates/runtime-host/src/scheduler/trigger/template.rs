@@ -1,8 +1,9 @@
 //! Trigger validation, template rendering and the untrusted event wrapper
 //! (PH20 · TASK-ORCH-020).
 
-use windagent_protocol::v3::{
-    GithubPollConfig, OrchIsolation, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
+use windagent_orchestration_api::OrchIsolation;
+use windagent_schedule_api::{
+    GithubPollConfig, OrchTrigger, OrchTriggerInput, TriggerKind, TriggerTemplate,
 };
 
 use crate::git::exec::truncate_middle;
@@ -502,9 +503,9 @@ pub(crate) fn render_event(trigger: &OrchTrigger, raw: &RawEvent) -> RenderedRun
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::{
-        GithubPollEvent, OrchIsolation, OrchTriggerInput, SafeU64, TriggerId, WebhookConfig,
-    };
+    use windagent_orchestration_api::OrchIsolation;
+    use windagent_schedule_api::{GithubPollEvent, OrchTriggerInput, WebhookConfig};
+    use windagent_types::{SafeU64, TriggerId};
 
     fn sample_input(kind: TriggerKind) -> OrchTriggerInput {
         OrchTriggerInput {
@@ -512,7 +513,7 @@ mod tests {
             name: "  CI trigger  ".to_string(),
             enabled: true,
             kind,
-            workspace_id: windagent_protocol::v3::WorkspaceId::from("ws_1"),
+            workspace_id: windagent_types::WorkspaceId::from("ws_1"),
             github_poll: (kind == TriggerKind::GithubPoll).then(|| GithubPollConfig {
                 repo: "owner/repo".to_string(),
                 events: vec![GithubPollEvent::CheckFailed],

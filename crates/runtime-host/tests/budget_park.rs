@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 use sha2::Digest;
-use windagent_protocol::v3::{Budget, BudgetPeriod, BudgetScope, ModelId, ModelRef, ProviderId};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 fn run_detail(host: &mut HostProcess, run_id: &str) -> Value {
     let res = host.request("run/get", json!({ "run_id": run_id }));

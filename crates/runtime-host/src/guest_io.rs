@@ -24,15 +24,14 @@ use std::time::UNIX_EPOCH;
 use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use windagent_policy::{CanonicalPath, is_secret_path};
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     GUEST_EXPORT_MAX_FILE_BYTES, GuestBaseFile, GuestChangeChunk, GuestChangeEntry,
     GuestChangeKind, GuestChangesExportResult, decode_base64,
 };
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, SessionId, ToolCallId, TurnId, VersionToken,
-};
+use windagent_policy::{CanonicalPath, is_secret_path};
+use windagent_types::{ChangeSetId, SessionId, ToolCallId, TurnId, VersionToken};
 use windagent_workspace::{ChangeSet, ChangeSetDraft, Edit, Workspace};
+use windagent_workspace_api::ChangeSource;
 
 /// Các thư mục luôn bị loại khỏi gói workspace và đường nhập về host.
 pub const PACK_SKIP_DIRS: &[&str] = &[
@@ -1281,10 +1280,10 @@ fn build_ustar_header(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windagent_agent_api::guest::{GuestChangesExportParams, encode_base64};
     use windagent_guest_runtime::export::export_changes;
-    use windagent_protocol::v3::SafeU64;
-    use windagent_protocol::v3::guest_runtime::{GuestChangesExportParams, encode_base64};
     use windagent_store::ProfileRoot;
+    use windagent_types::SafeU64;
     use windagent_workspace::WorkspaceRegistry;
 
     // -----------------------------------------------------------------------

@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{ErrorCode, SpecTask, SpecTaskStatus};
+use windagent_session_api::{SpecTask, SpecTaskStatus};
+use windagent_types::ErrorCode;
 use windagent_workspace::paths::{path_string, relative_under};
 use windagent_workspace::registry::Workspace;
 

@@ -10,10 +10,12 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{
-    OrchApprovalDecision, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchGate, OrchIsolation,
-    OrchMessage, OrchMessageId, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
-    SessionId, ToolCallId,
+use windagent_orchestration_api::{
+    OrchApprovalDecision, OrchDispatch, OrchDispatchState, OrchGate, OrchIsolation, OrchMessage,
+    OrchOutcome, OrchTask, OrchTaskState,
+};
+use windagent_types::{
+    OrchDispatchId, OrchMessageId, OrchRunId, OrchTaskId, SessionId, ToolCallId,
 };
 
 /// Coordinator tool names (DES-ORCH-010). Only registered for model calls in
@@ -73,7 +75,7 @@ impl OrchestrationWorkerContext {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrchWorkerCaller {
     pub session_id: SessionId,
-    pub turn_id: windagent_protocol::v3::TurnId,
+    pub turn_id: windagent_types::TurnId,
     pub tool_call_id: ToolCallId,
 }
 
@@ -194,7 +196,7 @@ pub struct OrchPlanTaskOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OrchPlanOutcome {
-    pub run_id: windagent_protocol::v3::OrchRunId,
+    pub run_id: windagent_types::OrchRunId,
     pub created_run: bool,
     pub tasks: Vec<OrchPlanTaskOutcome>,
 }

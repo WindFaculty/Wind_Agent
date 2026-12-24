@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use windagent_protocol::v3::{HostSettings, OrchDispatch, OrchDispatchId, RunId};
+use windagent_orchestration_api::OrchDispatch;
+use windagent_setting_api::HostSettings;
+use windagent_types::{OrchDispatchId, RunId};
 
 use crate::work::runs::RunRow;
 
@@ -223,7 +225,8 @@ pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use windagent_protocol::v3::{BackgroundSettings, OrchestrationSettings, SafeU64};
+    use windagent_setting_api::{BackgroundSettings, OrchestrationSettings};
+    use windagent_types::SafeU64;
 
     use super::*;
 

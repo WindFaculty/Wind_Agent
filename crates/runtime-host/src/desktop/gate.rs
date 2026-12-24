@@ -5,7 +5,7 @@
 //! fail-closed malformed answers. Close/quit confirmations survive
 //! `confirmations = false`; hard denies always survive.
 
-use windagent_protocol::v3::AssistantMode;
+use windagent_assistant_api::AssistantMode;
 
 use super::commands::Command;
 use super::decide::{DecisionEngine, DecisionImages, is_risky_text, local_risk_level};

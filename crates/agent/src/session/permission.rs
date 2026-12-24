@@ -12,11 +12,11 @@ use std::sync::Mutex;
 use crate::wire::WireCode as _;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use windagent_gateway_api::Budget;
 use windagent_policy::{Action, ApprovalTokens, Decision};
-use windagent_protocol::v3::{
-    Budget, ErrorCode, PendingApproval, PermissionDecision, RequestId, SessionId, ToolCallId,
-    TurnId,
-};
+use windagent_policy_api::PermissionDecision;
+use windagent_run_api::PendingApproval;
+use windagent_types::{ErrorCode, RequestId, SessionId, ToolCallId, TurnId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SafetyOutcome {
@@ -87,7 +87,7 @@ pub fn auto_route(action: &Action, decision: &Decision) -> AutoRoute {
 /// Chỉ bỏ qua Ask của Bash nếu lý do duy nhất là chạy job_only.
 fn requires_judge(action: &Action, decision: &Decision) -> bool {
     use windagent_policy::{CommandContext, IpClass, classify_ip, is_read_only_command};
-    use windagent_protocol::v3::PermissionCategory;
+    use windagent_policy_api::PermissionCategory;
     match (action, decision) {
         (_, Decision::Deny { .. }) => false,
         (
@@ -119,7 +119,7 @@ fn requires_judge(action: &Action, decision: &Decision) -> bool {
             }
             | Action::BrowserDownload { .. }
             | Action::MemoryWrite {
-                scope: windagent_protocol::v3::MemoryScope::User,
+                scope: windagent_memory_api::MemoryScope::User,
             },
             _,
         ) => true,

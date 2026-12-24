@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use super::common::*;
 use super::vm::VmState;
-pub use windagent_vm_api::{AgentVmSessionUsage, AgentVmSettings, AgentVmTemplateState};
+pub use windagent_vm_api::{
+    AGENT_VM_DEFAULT_NAME, AgentVmSessionUsage, AgentVmSettings, AgentVmTemplateState,
+};
 
 pub const AGENT_VM_STATUS: &str = "agent_vm/status";
 pub const AGENT_VM_START: &str = "agent_vm/start";
@@ -19,9 +21,6 @@ pub const AGENT_VM_SET_RESOURCES: &str = "agent_vm/set_resources";
 pub const AGENT_VM_RESIZE_DISK: &str = "agent_vm/resize_disk";
 pub const AGENT_VM_BUILD_TEMPLATE: &str = "agent_vm/build_template";
 pub const AGENT_VM_CLEANUP: &str = "agent_vm/cleanup";
-
-/// Tên mặc định của máy ảo dùng chung.
-pub const AGENT_VM_DEFAULT_NAME: &str = "default";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

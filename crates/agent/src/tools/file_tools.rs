@@ -5,10 +5,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::Action;
-use windagent_protocol::v3::{ToolKind, TreeEntryKind};
+use windagent_session_api::ToolKind;
 use windagent_workspace::read::ReadResult;
 use windagent_workspace::search::{self, GrepOptions};
 use windagent_workspace::{MAX_TREE_DEPTH, read};
+use windagent_workspace_api::TreeEntryKind;
 
 use crate::tool_api::{
     DefaultPolicy, FileActionKind, Tool, ToolContext, ToolManifest, ToolOutcome, file_action,

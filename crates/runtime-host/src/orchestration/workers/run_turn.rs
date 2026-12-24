@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use serde_json::json;
 use windagent_agent::TurnOutcome;
-use windagent_protocol::v3::{OrchDispatch, OrchIsolation, OrchRun, SessionId, TurnId, TurnState};
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun};
+use windagent_session_api::TurnState;
+use windagent_types::{SessionId, TurnId};
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;

@@ -4,10 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use windagent_assistant_api::{AssistantMode, AssistantTaskStatus};
 use windagent_desktop_control as dc;
 use windagent_desktop_control::{AxSnapshot, CapturedFrame, ElementInfo, MouseButton};
-use windagent_protocol::v3::AssistantMode;
-use windagent_protocol::v3::AssistantTaskStatus;
 
 use crate::base::Base;
 
@@ -119,7 +118,7 @@ async fn emit_tasks(service: &AssistantService, state: &Base) {
     let tasks = service.tasks_snapshot();
     if let Some(notifier) = state.notifier() {
         notifier
-            .notify_assistant(windagent_protocol::v3::AssistantUpdate::TaskList { tasks })
+            .notify_assistant(windagent_assistant_api::AssistantUpdate::TaskList { tasks })
             .await;
     }
 }

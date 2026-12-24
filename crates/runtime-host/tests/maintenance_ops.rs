@@ -9,7 +9,7 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
 };
 use serde_json::{Value, json};
-use windagent_protocol::v3::MemoryScope;
+use windagent_memory_api::MemoryScope;
 
 fn initialize(host: &mut HostProcess) {
     let response = host.request(
@@ -222,7 +222,7 @@ fn u21_look_around_forces_read_only_profile_and_blocks_tools() {
 
 fn seed_memory(dir: &Path) {
     use windagent_agent::add_entry;
-    use windagent_protocol::v3::MemorySource;
+    use windagent_memory_api::MemorySource;
     let add = |text: &str, source: MemorySource| {
         add_entry(dir, MemoryScope::User, text, None, source, false).expect("seed memory");
     };
@@ -254,7 +254,7 @@ fn upkeep_settings() -> Value {
     })
 }
 
-fn ref_for(entries: &[windagent_protocol::v3::MemoryEntry], needle: &str) -> String {
+fn ref_for(entries: &[windagent_memory_api::MemoryEntry], needle: &str) -> String {
     let refs = windagent_agent::memory::upkeep_entry_refs(entries);
     for (entry, entry_ref) in entries.iter().zip(refs) {
         if entry.text.contains(needle) {

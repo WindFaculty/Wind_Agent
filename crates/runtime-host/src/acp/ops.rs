@@ -1,9 +1,8 @@
 //! Nghiệp vụ `agents/list` và `acp/*`: danh sách agent CLI, registry ACP,
 //! agent ngoài đã gộp và phép thử kết nối. Handler v3 và v4 cùng gọi các hàm này.
 
-use windagent_protocol::v3::{
-    AcpAgentInfo, AcpAgentsProbeResult, AgentInfo, ErrorCode, RegistryAgent,
-};
+use windagent_extension_api::{AcpAgentInfo, AcpAgentsProbeResult, AgentInfo, RegistryAgent};
+use windagent_types::ErrorCode;
 
 use super::AcpService;
 use crate::base::Base;

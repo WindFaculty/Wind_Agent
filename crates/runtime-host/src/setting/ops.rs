@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{ErrorCode, HostSettings, RpcError};
+use windagent_protocol::v3::RpcError;
+use windagent_setting_api::HostSettings;
+use windagent_types::ErrorCode;
 
 use crate::models::Models;
 use crate::state::HostState;
@@ -106,7 +108,7 @@ pub(crate) async fn apply_settings(
         .browser
         .as_ref()
         .and_then(|browser| browser.driver_decision.as_ref())
-        && driver.backend == windagent_protocol::v3::DecisionBackend::Ollama
+        && driver.backend == windagent_gateway_api::DecisionBackend::Ollama
     {
         state.gateway.track_decision_model(&driver.model);
     }

@@ -1,6 +1,7 @@
 //! In-memory Freefall-style task list and notes for the planner loop.
 
-use windagent_protocol::v3::{AssistantTask, AssistantTaskStatus, SafeU64};
+use windagent_assistant_api::{AssistantTask, AssistantTaskStatus};
+use windagent_types::SafeU64;
 
 #[derive(Debug, Default)]
 pub struct TaskStore {

@@ -16,12 +16,15 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, error_code, tool, wait_until,
 };
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    AcpAgentConfig, AcpAgentSource, AcpInstallMethod, BackgroundSettings, Budget, BudgetPeriod,
-    BudgetScope, CompanySettings, HostPermissionMode, HostSettings, OrchestrationSettings, SafeU64,
+use windagent_company_api::CompanySettings;
+use windagent_extension_api::{AcpAgentConfig, AcpAgentSource, AcpInstallMethod};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_setting_api::{
+    BackgroundSettings, HostPermissionMode, HostSettings, OrchestrationSettings,
 };
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_for_value;
+use windagent_types::SafeU64;
 
 // ---------------------------------------------------------------------------
 // Fake ACP agent (PowerShell, ACP stdio + MCP child)

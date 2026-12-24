@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64};
 use zeroize::Zeroizing;
 
 use super::lifecycle::LifecycleError;
@@ -39,7 +39,7 @@ impl WorkerToken {
     pub(crate) fn generate() -> Result<Self, LifecycleError> {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|error| LifecycleError {
-            code: Box::new(windagent_protocol::v3::ErrorCode::Internal),
+            code: Box::new(windagent_types::ErrorCode::Internal),
             message: format!("worker token generation failed: {error}"),
         })?;
         let mut raw = String::with_capacity(4 + 64);
@@ -234,7 +234,7 @@ impl OrchTokens {
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{
+    use windagent_orchestration_api::{
         OrchDispatch, OrchDispatchState, OrchIsolation, OrchTask, OrchTaskState, OrchWorker,
         OrchWorkerState,
     };

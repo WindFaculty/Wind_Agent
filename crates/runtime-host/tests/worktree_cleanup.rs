@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchId, OrchDispatchState, OrchIsolation, OrchRun, OrchRunId, OrchTask,
-    OrchTaskId, OrchTaskState, OrchWorker, OrchWorkerState, RunId, SafeU64, SessionId,
-    WorktreeState,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskState, OrchWorker,
+    OrchWorkerState,
 };
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::worktrees::WorktreeRow;
+use windagent_scm_api::WorktreeState;
 use windagent_store::ProfileRoot;
+use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, RunId, SafeU64, SessionId};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     windagent_testkit::git::stdout_with_config(

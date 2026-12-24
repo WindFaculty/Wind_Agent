@@ -3,11 +3,10 @@
 
 use std::sync::Arc;
 
+use windagent_orchestration_api::OrchIsolation;
 use windagent_policy::GitGuard;
-use windagent_protocol::v3::{
-    ContentBlock, ErrorCode, ModelRef, OrchIsolation, SessionId, SessionMode, TriggerId, TurnId,
-    WorkspaceId,
-};
+use windagent_session_api::{ContentBlock, SessionMode};
+use windagent_types::{ErrorCode, ModelRef, SessionId, TriggerId, TurnId, WorkspaceId};
 
 use crate::git::ai::{git_guard_paths, require_git_ai_enabled, resolve_git_ai_model};
 use crate::git::ci::{ci_log, require_run_id};

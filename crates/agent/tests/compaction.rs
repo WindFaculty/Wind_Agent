@@ -7,7 +7,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::context;
 use windagent_gateway::{GatewayError, ModelEvent};
-use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
 
 fn overflow_error() -> Vec<Result<ModelEvent, GatewayError>> {
     vec![Err(GatewayError::Client {
@@ -449,7 +449,7 @@ async fn summary_request_reuses_the_main_prefix() {
         &items.last().expect("last").1.turn_id().clone(),
     );
     let request = context::summary_request_on_prefix(
-        windagent_protocol::v3::CallId::new("summary-1".to_string()),
+        windagent_types::CallId::new("summary-1".to_string()),
         model_ref("mock-1"),
         system_main.clone(),
         messages_main.clone(),

@@ -9,7 +9,7 @@ use std::{
     ops::Deref,
     sync::{Arc, RwLock, atomic::AtomicBool},
 };
-use windagent_protocol::v3::TurnId;
+use windagent_types::TurnId;
 
 use crate::scheduler::Schedules;
 use crate::{memory_service::MemoryExtractor, sessions::SessionActor};

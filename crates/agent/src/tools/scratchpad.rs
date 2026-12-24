@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 
 use crate::item::MAX_SCRATCHPAD_CHARS;
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -73,7 +73,7 @@ fn outcome_for(text: &str) -> ToolOutcome {
 mod tests {
     use crate::item::{Item, latest_scratchpad};
     use serde_json::json;
-    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+    use windagent_types::{ItemId, ToolCallId, TurnId};
 
     use super::*;
     use crate::item::PersistedToolCall;

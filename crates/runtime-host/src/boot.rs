@@ -11,13 +11,15 @@ use std::{
 use serde_json::json;
 use tokio::sync::mpsc;
 use windagent_agent::wire::WireCode as _;
+use windagent_desktop_api::BrowserUpdate;
 use windagent_gateway::{
     MemoryCredentials, PlatformCredentials, UsageSource,
     credentials::CredentialSource,
     scheduler::{UsageRecord, UsageSink},
 };
-use windagent_protocol::v3::{ApiCallLogEntry, ApiCallSource, BrowserUpdate, SafeU64};
+use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource};
 use windagent_store::index::{IndexWriter, needs_rebuild};
+use windagent_types::SafeU64;
 use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};

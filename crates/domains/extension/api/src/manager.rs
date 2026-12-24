@@ -1,7 +1,7 @@
 use crate::{AcpAgentSource, AcpInstallMethod};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use windagent_types::optional;
+use windagent_types::{SafeU64, optional};
 
 /// One ACP Registry catalogue entry (DES-G5-315): declares an install
 /// method and parameters only; it never carries an executable shell string.
@@ -38,4 +38,24 @@ pub struct AcpAgentInfo {
     pub resolved_command: Option<String>,
     pub enabled: bool,
     pub probed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAgentsProbeResult {
+    pub agent_id: String,
+    pub reachable: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub protocol_version: Option<SafeU64>,
+    pub capabilities: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional::deserialize"
+    )]
+    pub error: Option<String>,
 }

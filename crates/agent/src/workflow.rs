@@ -2366,7 +2366,7 @@ pub fn workflow_state(items: &[(u64, Item)], task: Option<&str>) -> WorkflowStat
 mod tests {
     use super::*;
     use serde_json::json;
-    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+    use windagent_types::{ItemId, ToolCallId, TurnId};
 
     fn turn() -> TurnId {
         TurnId::new("turn-1".to_string())

@@ -1,7 +1,8 @@
 //! Skill versions, the current head of each skill, and bindings to employees.
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::v3::{EmployeeId, SkillBinding, SkillVersion};
+use windagent_extension_api::{SkillBinding, SkillVersion};
+use windagent_types::EmployeeId;
 
 use super::*;
 

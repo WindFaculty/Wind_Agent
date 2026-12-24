@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use windagent_protocol::v3::{ErrorCode, OrchDispatch, SessionId, WorkspaceId, WorktreeState};
+use windagent_orchestration_api::OrchDispatch;
+use windagent_scm_api::WorktreeState;
+use windagent_types::{ErrorCode, SessionId, WorkspaceId};
 
 use super::super::lifecycle::LifecycleError;
 use crate::base::Base;

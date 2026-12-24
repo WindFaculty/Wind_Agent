@@ -17,11 +17,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::{
-    ChangeSetId, ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchIsolation,
-    OrchMessage, OrchMessageKind, OrchOutcome, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
-    OrchWorker, OrchWorkerState, SafeU64,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome,
+    OrchTask, OrchTaskState, OrchWorker, OrchWorkerState,
 };
+use windagent_types::{ChangeSetId, ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64};
 
 use super::mailbox::{MailboxError, SendMessage, SendOptions, send_message_tx};
 use super::tokens::{self, WorkerToken};
@@ -1824,7 +1824,8 @@ pub(crate) fn rearm_stuck_if_runnable(
 mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{OrchIsolation, OrchRun, OrchTaskState, SessionId};
+    use windagent_orchestration_api::{OrchIsolation, OrchRun, OrchTaskState};
+    use windagent_types::SessionId;
 
     use super::*;
 
@@ -2561,7 +2562,8 @@ mod ph05_tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tempfile::tempdir;
-    use windagent_protocol::v3::{OrchIsolation, OrchRun, SessionId};
+    use windagent_orchestration_api::{OrchIsolation, OrchRun};
+    use windagent_types::SessionId;
 
     use super::*;
     use crate::orchestration::mailbox::{ack_batch, receive_batch, run_mailbox};
@@ -3689,7 +3691,8 @@ mod ph05_tests {
 #[cfg(test)]
 mod abandon_tests {
     use tempfile::tempdir;
-    use windagent_protocol::v3::{OrchIsolation, OrchRun, SessionId};
+    use windagent_orchestration_api::{OrchIsolation, OrchRun};
+    use windagent_types::SessionId;
 
     use super::*;
     use crate::orchestration::commands::{self, WorkerSpec};

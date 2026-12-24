@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
-use windagent_protocol::v3::{ProviderId, SafeU64};
+use windagent_types::{ProviderId, SafeU64};
 
 /// Outcome of the last `provider.test` for one provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

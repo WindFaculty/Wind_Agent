@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_policy::Action;
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 use windagent_workspace::paths::ResolvedPath;
 use windagent_workspace::search::{self, GrepMatch, GrepOptions, truncate_preview};
 

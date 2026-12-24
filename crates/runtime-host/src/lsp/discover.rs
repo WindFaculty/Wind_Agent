@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use windagent_protocol::v3::{LspArtifact, LspCatalogEntry, LspLanguage};
+use windagent_code_api::{LspArtifact, LspCatalogEntry, LspLanguage};
 use windagent_workspace::registry::Workspace;
 
 use crate::supervisor::{

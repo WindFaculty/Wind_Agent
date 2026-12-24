@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::{Message, ModelGateway, ModelRequest, Part, Role, ToolChoice};
-use windagent_policy::action::normalize_path;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    ErrorCode, MemoryAction, MemoryEntry, MemoryScope, MemorySource, MemoryUndoResult, ModelRef,
-    SafeU64, SessionId, SessionUpdate,
+use windagent_memory_api::{
+    MemoryAction, MemoryEntry, MemoryScope, MemorySource, MemoryUndoResult,
 };
+use windagent_policy::action::normalize_path;
+use windagent_redaction::redact_secrets;
+use windagent_session_api::SessionUpdate;
 use windagent_store::{ProfileRoot, ensure_workspace_gitignore, now_ms};
+use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId};
 use windagent_workspace::registry::Workspace;
 
 use crate::context::estimate_tokens;
@@ -688,7 +689,7 @@ pub enum MemoryUpkeepOpKind {
 #[derive(Debug, Clone)]
 pub struct MemoryUpkeepApplied {
     pub batch_id: String,
-    pub diff: Vec<windagent_protocol::v3::MemoryDiffItem>,
+    pub diff: Vec<windagent_memory_api::MemoryDiffItem>,
     pub skipped: Vec<String>,
 }
 
@@ -751,7 +752,7 @@ pub fn apply_memory_upkeep(
     };
     let mut used = std::collections::HashSet::new();
     let mut removed: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut diff: Vec<windagent_protocol::v3::MemoryDiffItem> = Vec::new();
+    let mut diff: Vec<windagent_memory_api::MemoryDiffItem> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     let _ = now_ms;
     for (op_index, op) in ops.iter().enumerate() {
@@ -830,9 +831,9 @@ pub fn apply_memory_upkeep(
                 for index in &to_remove {
                     removed.insert(*index);
                     used.insert(*index);
-                    diff.push(windagent_protocol::v3::MemoryDiffItem {
+                    diff.push(windagent_memory_api::MemoryDiffItem {
                         memory_id: entries[*index].id.clone(),
-                        kind: windagent_protocol::v3::MemoryUpkeepDiffKind::Retired,
+                        kind: windagent_memory_api::MemoryUpkeepDiffKind::Retired,
                         before: entries[*index].text.clone(),
                         after: None,
                         reason: op.reason.clone(),
@@ -849,9 +850,9 @@ pub fn apply_memory_upkeep(
                 for index in &to_remove {
                     removed.insert(*index);
                     used.insert(*index);
-                    diff.push(windagent_protocol::v3::MemoryDiffItem {
+                    diff.push(windagent_memory_api::MemoryDiffItem {
                         memory_id: entries[*index].id.clone(),
-                        kind: windagent_protocol::v3::MemoryUpkeepDiffKind::Merged,
+                        kind: windagent_memory_api::MemoryUpkeepDiffKind::Merged,
                         before: entries[*index].text.clone(),
                         after: Some(entries[keep_ref].text.clone()),
                         reason: op
@@ -1257,7 +1258,7 @@ where
             let text = content
                 .iter()
                 .filter_map(|block| match block {
-                    windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                    windagent_session_api::ContentBlock::Text { text } => Some(text.as_str()),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
@@ -1628,7 +1629,7 @@ fn build_condensed_transcript(items: &[&(u64, Item)]) -> String {
                 let text = content
                     .iter()
                     .filter_map(|block| match block {
-                        windagent_protocol::v3::ContentBlock::Text { text } => Some(text.as_str()),
+                        windagent_session_api::ContentBlock::Text { text } => Some(text.as_str()),
                         _ => None,
                     })
                     .collect::<Vec<_>>()

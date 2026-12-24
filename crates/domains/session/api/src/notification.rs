@@ -411,3 +411,11 @@ pub enum SessionUpdate {
         rescue_checkpoint_id: Option<String>,
     },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionUpdateNotification {
+    pub session_id: SessionId,
+    pub seq: SafeU64,
+    pub update: SessionUpdate,
+}

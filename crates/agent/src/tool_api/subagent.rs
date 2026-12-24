@@ -7,7 +7,8 @@
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{ModelRef, SessionId, SessionMode, ToolCallId, TurnId};
+use windagent_session_api::SessionMode;
+use windagent_types::{ModelRef, SessionId, ToolCallId, TurnId};
 
 use super::contract::ToolProfile;
 

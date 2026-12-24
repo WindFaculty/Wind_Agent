@@ -11,9 +11,11 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use windagent_agent::Session;
+use windagent_company_api::AutonomyLevel;
 use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};
 use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
-use windagent_protocol::v3::{AutonomyLevel, PendingApproval, PermissionCategory};
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::PendingApproval;
 use windagent_store::{AuditKind, AuditRecord};
 
 use crate::asks::{ApprovalScope, approval_scope, pending_for_action};

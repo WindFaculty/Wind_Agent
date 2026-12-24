@@ -14,16 +14,18 @@ use windagent_agent::{
     BackgroundGuard, BackgroundOptions, BackgroundVerdict, CompanyContext, Item, RunSpec,
     RunStatus, Session,
 };
+use windagent_company_api::{EmployeeProfile, EvalCase, EvalResult, EvalRun, EvalSuite, TaskKind};
+use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, CanonicalPath, CommandContext, Decision, PathFacts, Rules, Shell, classify, evaluate,
     is_protected_path, sandbox_backend,
 };
-use windagent_protocol::v3::{
-    BackgroundSettings, Budget, ContentBlock, EmployeeId, EmployeeProfile, EvalCase, EvalResult,
-    EvalRun, EvalSuite, HostSettings, ModelRef, PendingApproval, RunState, SafeU64, SandboxMode,
-    SessionMode, TaskKind, TurnState, WorkspaceId,
-};
+use windagent_policy_api::SandboxMode;
+use windagent_run_api::PendingApproval;
+use windagent_session_api::{ContentBlock, SessionMode, TurnState};
+use windagent_setting_api::{BackgroundSettings, HostSettings};
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
+use windagent_types::{EmployeeId, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::{
     FileChangeKind, Snapshot, Workspace, WorkspaceRegistry, diff, snapshot_with,
 };
@@ -1056,10 +1058,10 @@ impl BackgroundGuard for EvalGuard {
 #[cfg(test)]
 mod tests {
     use futures_util::FutureExt as _;
-    use windagent_protocol::v3::{
-        BudgetPeriod, BudgetScope, EvalCase, EvalExpectation, EvalSuite, PermissionCategory,
-        WorkspaceId,
-    };
+    use windagent_company_api::{EvalCase, EvalExpectation, EvalSuite};
+    use windagent_gateway_api::{BudgetPeriod, BudgetScope};
+    use windagent_policy_api::PermissionCategory;
+    use windagent_types::WorkspaceId;
 
     use super::*;
     use crate::work::WorkStore;

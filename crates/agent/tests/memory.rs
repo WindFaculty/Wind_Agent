@@ -15,10 +15,10 @@ use windagent_agent::memory::{
     scope_memory_dir, undo_batch, update_entry,
 };
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
-use windagent_protocol::v3::{
-    ContentBlock, ItemId, MemoryAction, MemoryScope, MemorySource, PermissionDecision, RequestId,
-    SessionId, SessionMode, SessionUpdate, TurnId, TurnState,
-};
+use windagent_memory_api::{MemoryAction, MemoryScope, MemorySource};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
+use windagent_types::{ItemId, RequestId, SessionId, TurnId};
 
 fn memory_entries_json(dir: &std::path::Path) -> String {
     std::fs::read_to_string(dir.join("entries.json")).unwrap_or_default()
@@ -342,7 +342,7 @@ async fn extraction_limits_consolidation_and_merges_duplicates_once_per_scope() 
         let mut entry = seed.clone();
         entry.id = format!("old-{i}");
         entry.text = format!("Quy ước {i} dành cho workspace cũ");
-        entry.updated_ms = windagent_protocol::v3::SafeU64::saturating(i);
+        entry.updated_ms = windagent_types::SafeU64::saturating(i);
         entries.push(entry);
     }
     std::fs::write(
@@ -682,7 +682,7 @@ async fn memory_tool_actions_mode_gates_and_policy_decisions() {
     for mode in [SessionMode::Plan, SessionMode::Spec] {
         let (session, sink) = new_session(&fx, "mock-1").await;
         session
-            .set_mode(mode, windagent_protocol::v3::ModeSource::User)
+            .set_mode(mode, windagent_session_api::ModeSource::User)
             .await
             .expect("set mode");
         let gateway = ScriptedGateway::new();

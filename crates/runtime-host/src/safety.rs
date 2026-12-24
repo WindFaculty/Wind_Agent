@@ -13,11 +13,12 @@ use windagent_gateway::safety::{
     VerdictKind,
 };
 use windagent_policy::{Action, CommandContext, Decision, classify};
+use windagent_policy_api::SafetyJudgeSettings;
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    HostPermissionMode, SafeU64, SafetyJudgeSettings, SessionUpdate, ToolCallId, TurnId,
-};
+use windagent_session_api::SessionUpdate;
+use windagent_setting_api::HostPermissionMode;
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
+use windagent_types::{SafeU64, ToolCallId, TurnId};
 
 use crate::models::Models;
 
@@ -140,7 +141,7 @@ impl SafetyGuard for HostSafety {
                 kind: VerdictKind::Block,
                 category: category.into(),
                 reason: reason.into(),
-                backend: windagent_protocol::v3::SafetyBackend::Local,
+                backend: windagent_policy_api::SafetyBackend::Local,
                 model: "policy".into(),
                 prompt_version: "policy-g7",
                 latency_ms: 0,
@@ -302,7 +303,7 @@ pub(crate) fn set_test_safety_verdict(value: Option<&str>) -> Result<(), String>
 
 #[cfg(debug_assertions)]
 fn test_judge_verdict() -> Option<SafetyVerdict> {
-    use windagent_protocol::v3::SafetyBackend;
+    use windagent_policy_api::SafetyBackend;
     let override_value = *TEST_SAFETY_VERDICT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -348,7 +349,7 @@ fn fail_closed_verdict(category: &str, reason: &str) -> SafetyVerdict {
         kind: VerdictKind::Block,
         category: category.into(),
         reason: reason.into(),
-        backend: windagent_protocol::v3::SafetyBackend::Local,
+        backend: windagent_policy_api::SafetyBackend::Local,
         model: "policy".into(),
         prompt_version: PROMPT_VERSION,
         latency_ms: 0,
@@ -523,7 +524,7 @@ pub fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::SafetyBackend;
+    use windagent_policy_api::SafetyBackend;
 
     #[tokio::test]
     async fn host_guard_audits_and_replays_cache_hits_and_reloads_settings() {
@@ -532,8 +533,9 @@ mod tests {
             routing::{get, post},
         };
         use windagent_agent::{MemorySink, MemoryWorkspaceSink, SessionParams};
-        use windagent_protocol::v3::{ContentBlock, ModelRef};
+        use windagent_session_api::ContentBlock;
         use windagent_store::{ProfileRoot, SessionKind};
+        use windagent_types::ModelRef;
         use windagent_workspace::registry::WorkspaceRegistry;
 
         let temp = tempfile::tempdir().unwrap();
@@ -584,25 +586,25 @@ mod tests {
             audit: audit.clone(),
             gateway: Arc::new(windagent_gateway::Gateway::single_provider(
                 windagent_gateway::Provider {
-                    id: windagent_protocol::v3::ProviderId::from("mock-api"),
+                    id: windagent_types::ProviderId::from("mock-api"),
                     name: "Mock API".into(),
-                    protocol: windagent_protocol::v3::Protocol::OpenaiChat,
-                    protocols: vec![windagent_protocol::v3::Protocol::OpenaiChat],
+                    protocol: windagent_gateway_api::Protocol::OpenaiChat,
+                    protocols: vec![windagent_gateway_api::Protocol::OpenaiChat],
                     base_url: "http://127.0.0.1:0".into(),
-                    auth: windagent_protocol::v3::AuthKind::None,
+                    auth: windagent_gateway_api::AuthKind::None,
                     include_usage: false,
                     reasoning_replay: None,
                 },
                 windagent_gateway::CatalogModel {
                     kind: None,
-                    provider_id: windagent_protocol::v3::ProviderId::from("mock-api"),
-                    model_id: windagent_protocol::v3::ModelId::from("test-model"),
+                    provider_id: windagent_types::ProviderId::from("mock-api"),
+                    model_id: windagent_types::ModelId::from("test-model"),
                     display_name: "Test Model".into(),
                     context_window: Some(8192),
                     max_output_tokens: None,
                     supports_tools: false,
                     supports_reasoning: false,
-                    protocol: Some(windagent_protocol::v3::Protocol::OpenaiChat),
+                    protocol: Some(windagent_gateway_api::Protocol::OpenaiChat),
                     price: None,
                 },
                 Arc::new(windagent_gateway::MemoryCredentials::new()),

@@ -8,7 +8,8 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use windagent_protocol::v3::{ModelRef, SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState};
+use windagent_company_api::{TaskCheckout, TaskKind, TaskReview, TaskState};
+use windagent_types::{ModelRef, SafeU64};
 
 use crate::work::StoreResult;
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use common::*;
 use serde_json::json;
 use windagent_platform::trace::GLOBAL;
-use windagent_protocol::v3::{ContentBlock, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
 
 #[tokio::test]
 async fn a_turn_traces_its_model_calls_and_tools_without_content() {

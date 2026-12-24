@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use windagent_code_api::{GraphEdgeKind, GraphNodeRef};
 use windagent_codegraph::facts::ChannelRole;
 use windagent_codegraph::graph::{Graph, Node};
 use windagent_codegraph::query::Observed;
 use windagent_platform::trace::GLOBAL;
-use windagent_protocol::v3::{GraphEdgeKind, GraphNodeRef, SafeU64};
+use windagent_types::SafeU64;
 
 /// RPC edges the recorded traces confirm.
 ///

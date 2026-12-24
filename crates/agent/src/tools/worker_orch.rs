@@ -13,7 +13,7 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
 use windagent_policy::Action;
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 
 use crate::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams, OrchWorkerCaller,
@@ -49,7 +49,7 @@ impl RenderOutcome for OrchAskOutcome {
     }
 }
 
-impl RenderOutcome for windagent_protocol::v3::OrchTask {
+impl RenderOutcome for windagent_orchestration_api::OrchTask {
     fn render(&self) -> String {
         json_text(&json!({ "task_id": &self.id, "note": &self.note }))
     }
@@ -218,11 +218,12 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{
-        ModelId, ModelRef, OrchMessageId, OrchOutcome, OrchRunId, OrchTask, OrchTaskId,
-        OrchTaskState, ProviderId, SafeU64, SessionId, ToolCallId, TurnId,
-    };
+    use windagent_orchestration_api::{OrchOutcome, OrchTask, OrchTaskState};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{
+        ModelId, ModelRef, OrchMessageId, OrchRunId, OrchTaskId, ProviderId, SafeU64, SessionId,
+        ToolCallId, TurnId,
+    };
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
@@ -295,9 +296,9 @@ mod tests {
             self.record("done", caller);
             Box::pin(async move {
                 Ok(OrchWorkerDoneOutcome {
-                    dispatch_id: windagent_protocol::v3::OrchDispatchId::from("disp_1"),
+                    dispatch_id: windagent_types::OrchDispatchId::from("disp_1"),
                     outcome: OrchOutcome::Succeeded,
-                    state: windagent_protocol::v3::OrchDispatchState::Completed,
+                    state: windagent_orchestration_api::OrchDispatchState::Completed,
                     files_modified: vec!["a.txt".to_string()],
                     changeset_id: Some("cs_1".to_string()),
                     summary: "xong".to_string(),
@@ -350,7 +351,7 @@ mod tests {
             run_id: OrchRunId::from("run_1"),
             task_id: OrchTaskId::from("task_1"),
             task_title: "Task 1".to_string(),
-            dispatch_id: windagent_protocol::v3::OrchDispatchId::from("disp_1"),
+            dispatch_id: windagent_types::OrchDispatchId::from("disp_1"),
             parent_dispatch_id: None,
             depth,
             max_depth,

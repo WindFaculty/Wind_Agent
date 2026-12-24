@@ -9,8 +9,10 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
     FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, Usage,
 };
+use windagent_gateway_api::Protocol;
 use windagent_platform::trace;
-use windagent_protocol::v3::{CallId, ItemId, ModelRef, Protocol, SafeU64, SessionUpdate, TurnId};
+use windagent_session_api::SessionUpdate;
+use windagent_types::{CallId, ItemId, ModelRef, SafeU64, TurnId};
 
 use crate::context;
 use crate::error::SessionError;
@@ -191,7 +193,7 @@ impl Session {
         self.persist_context_breakdown(&breakdown, turn_id).await?;
         // DES-G5-202: the <proposed_plan> tag is a plan-mode fallback only, used when
         // write_plan was not called in this turn.
-        let allow_plan_tag_fallback = self.mode()? == windagent_protocol::v3::SessionMode::Plan
+        let allow_plan_tag_fallback = self.mode()? == windagent_session_api::SessionMode::Plan
             && !self.turn_write_plan_called(turn_id);
         acc.tag_filter = allow_plan_tag_fallback.then(PlanTagFilter::new);
         acc.allow_plan_tag_fallback = allow_plan_tag_fallback;
@@ -375,7 +377,7 @@ async fn apply_rerouted(
     cause: windagent_gateway::RerouteCause,
     acc: &mut StreamAcc,
 ) -> Result<(), SessionError> {
-    use windagent_protocol::v3::RoutingCause;
+    use windagent_gateway_api::RoutingCause;
     let (cause, note) = match cause {
         windagent_gateway::RerouteCause::Failover => (
             RoutingCause::Failover,
@@ -405,7 +407,7 @@ async fn apply_rerouted(
                 cause,
                 tier: None,
                 task_type: None,
-                source: windagent_protocol::v3::RoutingSource::None,
+                source: windagent_gateway_api::RoutingSource::None,
                 classifier: None,
                 confidence: None,
                 latency_ms: SafeU64::new(0),
@@ -605,14 +607,14 @@ fn assemble_tool_calls(
             };
             let (arguments, raw_memory_args) = if call.name == "memory" {
                 (
-                    windagent_protocol::redaction::redact_secrets(&raw_args).0,
+                    windagent_redaction::redact_secrets(&raw_args).0,
                     Some(raw_args),
                 )
             } else {
                 (raw_args, None)
             };
             let persisted = PersistedToolCall {
-                tool_call_id: windagent_protocol::v3::ToolCallId::from(if call.id.is_empty() {
+                tool_call_id: windagent_types::ToolCallId::from(if call.id.is_empty() {
                     format!("call-{}", call.index)
                 } else {
                     call.id

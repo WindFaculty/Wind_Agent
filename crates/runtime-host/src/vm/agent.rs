@@ -18,17 +18,17 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
+use windagent_agent_api::guest::decode_base64;
 use windagent_guestd_proto::{
     ExecRecord, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
 };
-use windagent_protocol::v3::guest_runtime::decode_base64;
-use windagent_protocol::v3::{AgentVmSettings, VmProcess, VmSessionResourceUsage};
 use windagent_vm::manager::shell_quote;
 use windagent_vm::paths::valid_session_id;
 use windagent_vm::saved::GUEST_WORK_TARGET;
 use windagent_vm::{
     AGENT_VM_DEFAULT_NAME, AgentVmSpec, ShareSpec, VmManager, VmRoot, VmSessionRecord, VmState,
 };
+use windagent_vm_api::{AgentVmSettings, VmProcess, VmSessionResourceUsage};
 
 use crate::vm::autoscale::AgentVmAutoscaleSnapshot;
 use crate::vm::display::{DisplayHub, DisplayInlet};
@@ -3291,12 +3291,12 @@ fn parse_cgroup_processes(text: &str) -> Vec<VmProcess> {
             }
         });
         processes.push(VmProcess {
-            pid: windagent_protocol::v3::SafeU64::saturating(u64::from(pid)),
-            ppid: ppid.map(|value| windagent_protocol::v3::SafeU64::saturating(u64::from(value))),
+            pid: windagent_types::SafeU64::saturating(u64::from(pid)),
+            ppid: ppid.map(|value| windagent_types::SafeU64::saturating(u64::from(value))),
             user,
             cpu_percent_x100: None,
-            rss_bytes: rss_kb.map(|kb| windagent_protocol::v3::SafeU64::saturating(kb * 1024)),
-            elapsed_s: elapsed_s.map(windagent_protocol::v3::SafeU64::saturating),
+            rss_bytes: rss_kb.map(|kb| windagent_types::SafeU64::saturating(kb * 1024)),
+            elapsed_s: elapsed_s.map(windagent_types::SafeU64::saturating),
             command,
         });
     }
@@ -3375,11 +3375,11 @@ fn parse_session_usage(text: &str) -> Option<VmSessionResourceUsage> {
         return None;
     }
     Some(VmSessionResourceUsage {
-        cpu_usage_usec: windagent_protocol::v3::SafeU64::saturating(cpu_usage_usec.unwrap_or(0)),
-        memory_bytes: windagent_protocol::v3::SafeU64::saturating(memory_bytes.unwrap_or(0)),
-        cpu_max_quota_us: cpu_max_quota_us.map(windagent_protocol::v3::SafeU64::saturating),
-        cpu_max_period_us: windagent_protocol::v3::SafeU64::saturating(cpu_max_period_us),
-        memory_max_bytes: memory_max_bytes.map(windagent_protocol::v3::SafeU64::saturating),
+        cpu_usage_usec: windagent_types::SafeU64::saturating(cpu_usage_usec.unwrap_or(0)),
+        memory_bytes: windagent_types::SafeU64::saturating(memory_bytes.unwrap_or(0)),
+        cpu_max_quota_us: cpu_max_quota_us.map(windagent_types::SafeU64::saturating),
+        cpu_max_period_us: windagent_types::SafeU64::saturating(cpu_max_period_us),
+        memory_max_bytes: memory_max_bytes.map(windagent_types::SafeU64::saturating),
     })
 }
 
@@ -3737,7 +3737,7 @@ async fn collect_host_cleanup_candidates(
                 }
                 let mut sessions_info: HashMap<String, (i64, bool)> = HashMap::new();
                 for sid in sids {
-                    let id = windagent_protocol::v3::SessionId::from(sid.clone());
+                    let id = windagent_types::SessionId::from(sid.clone());
                     let session_row = reader.session(&id)?;
                     let turns = reader.turns(&id)?;
                     let turn_running = turns.iter().any(|turn| {
@@ -3760,7 +3760,7 @@ async fn collect_host_cleanup_candidates(
     let mut candidates = Vec::with_capacity(disk.sessions.len());
     for entry in &disk.sessions {
         let sid = &entry.session_id;
-        let session_id = windagent_protocol::v3::SessionId::from(sid.clone());
+        let session_id = windagent_types::SessionId::from(sid.clone());
         let proxy_loaded = state.vm_sessions.is_loaded(&session_id).await;
         let active_host_turn = state.session(&session_id).is_some_and(|actor| {
             actor
@@ -4002,9 +4002,9 @@ mod tests {
         let configured = AgentVmService::from_settings(
             &root,
             Some(&AgentVmSettings {
-                processors: windagent_protocol::v3::SafeU64::new(4),
-                memory_mib: windagent_protocol::v3::SafeU64::new(8192),
-                disk_gib: windagent_protocol::v3::SafeU64::new(64),
+                processors: windagent_types::SafeU64::new(4),
+                memory_mib: windagent_types::SafeU64::new(8192),
+                disk_gib: windagent_types::SafeU64::new(64),
                 vm_name: None,
                 shared_sessions: true,
                 ..AgentVmSettings::default()
@@ -4488,15 +4488,15 @@ usage_usec 10
         let service = AgentVmService::from_settings(
             &root,
             Some(&AgentVmSettings {
-                processors: windagent_protocol::v3::SafeU64::new(2),
-                memory_mib: windagent_protocol::v3::SafeU64::new(2048),
-                disk_gib: windagent_protocol::v3::SafeU64::new(4),
+                processors: windagent_types::SafeU64::new(2),
+                memory_mib: windagent_types::SafeU64::new(2048),
+                disk_gib: windagent_types::SafeU64::new(4),
                 vm_name: None,
                 shared_sessions: true,
                 autoscale_cpu: true,
                 autoscale_memory: true,
-                max_vcpu: Some(windagent_protocol::v3::SafeU64::new(4)),
-                max_memory_mib: Some(windagent_protocol::v3::SafeU64::new(6144)),
+                max_vcpu: Some(windagent_types::SafeU64::new(4)),
+                max_memory_mib: Some(windagent_types::SafeU64::new(6144)),
             }),
         );
         assert_eq!(service.effective_max_vcpu(2), 4);

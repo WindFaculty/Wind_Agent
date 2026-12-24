@@ -25,9 +25,22 @@ windagent-browser.workspace = true
 windagent-gateway.workspace = true
 windagent-platform.workspace = true
 windagent-policy.workspace = true
-windagent-protocol.workspace = true
 windagent-store.workspace = true
 windagent-workspace.workspace = true
+windagent-redaction = { path = "../foundation/redaction" }
+windagent-agent-api = { path = "../domains/agent/api" }
+windagent-code-api = { path = "../services/code/api" }
+windagent-company-api = { path = "../domains/company/api" }
+windagent-desktop-api = { path = "../services/desktop/api" }
+windagent-extension-api = { path = "../domains/extension/api" }
+windagent-memory-api = { path = "../domains/memory/api" }
+windagent-orchestration-api = { path = "../domains/orchestration/api" }
+windagent-policy-api = { path = "../domains/policy/api" }
+windagent-run-api = { path = "../domains/run/api" }
+windagent-session-api = { path = "../domains/session/api" }
+windagent-setting-api = { path = "../domains/setting/api" }
+windagent-types = { path = "../foundation/types" }
+windagent-workspace-api = { path = "../domains/workspace/api" }
 
 [dev-dependencies]
 axum.workspace = true

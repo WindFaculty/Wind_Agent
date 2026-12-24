@@ -16,8 +16,9 @@ use windagent_gateway::search::{
     SearchClientConfig, SearchEntry, SearchError, SearchRequest, backend_name,
 };
 use windagent_policy::Action;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{SearchBackend, SessionId, ToolKind};
+use windagent_redaction::redact_secrets;
+use windagent_session_api::{SearchBackend, ToolKind};
+use windagent_types::SessionId;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 

@@ -6,7 +6,8 @@ use std::sync::atomic::Ordering;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_gateway::ModelGateway;
-use windagent_protocol::v3::{SessionUpdate, ToolKind, ToolStatus, TurnId};
+use windagent_session_api::{SessionUpdate, ToolKind, ToolStatus};
+use windagent_types::TurnId;
 
 use crate::error::SessionError;
 use crate::item::{Item, PersistedToolCall, new_item_id};
@@ -321,7 +322,7 @@ impl Session {
             )
         };
         if result.tool_name == "memory" {
-            wrapped = windagent_protocol::redaction::redact_secrets(&wrapped).0;
+            wrapped = windagent_redaction::redact_secrets(&wrapped).0;
         }
         let inline_limit = result
             .outcome

@@ -13,9 +13,10 @@ use windagent_agent::{
     SessionParams, ToolRegistry,
 };
 use windagent_policy::Decision;
-use windagent_protocol::v3::{ContentBlock, ErrorCode, ModelRef, SafeU64, SessionMode};
+use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::SessionKind;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{ErrorCode, ModelRef, SafeU64};
 use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;

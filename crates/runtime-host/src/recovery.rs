@@ -9,13 +9,14 @@ use std::{
 
 use serde_json::json;
 use tokio::sync::mpsc;
-use windagent_protocol::v3::{SafeU64, StorageMode};
 use windagent_store::{
     ProfileRoot, Sha256Hex,
     index::{IndexReader, IndexWriter, needs_rebuild, rebuild},
     retention,
 };
+use windagent_types::SafeU64;
 use windagent_workspace::changeset::cleanup_terminal_journals;
+use windagent_workspace_api::StorageMode;
 
 use crate::base::notify::HostNoticeLevel;
 use crate::state::{HostState, RecoveryView};

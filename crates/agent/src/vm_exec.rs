@@ -10,14 +10,14 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{SessionId, ToolCallId};
+use windagent_types::{SessionId, ToolCallId};
 
 use crate::exec::OutputPreview;
 
 /// Một yêu cầu chạy lệnh trong guest.
 #[derive(Debug, Clone)]
 pub struct VmExecRequest {
-    pub turn_id: windagent_protocol::v3::TurnId,
+    pub turn_id: windagent_types::TurnId,
     /// Chuỗi lệnh shell (chạy bằng `/bin/sh -c` trong guest).
     pub command: String,
     /// Thư mục làm việc phía host (trong workspace); bản cài đặt tự ánh xạ

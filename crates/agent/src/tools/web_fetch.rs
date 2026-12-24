@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{Action, IpClass, classify_ip};
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 
 use crate::tool_api::ApproveOutcome;
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

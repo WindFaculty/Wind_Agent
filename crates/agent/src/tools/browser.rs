@@ -12,8 +12,9 @@ use windagent_browser::{
 };
 use windagent_gateway::search::UNTRUSTED_HEADER;
 use windagent_policy::{Action, BrowserActionKind, Decision, evaluate};
-use windagent_protocol::v3::{ContentRef, SafeU64, SessionUpdate, ToolKind};
+use windagent_session_api::{SessionUpdate, ToolKind};
 use windagent_store::{ObjectStore, Sha256Hex};
+use windagent_types::{ContentRef, SafeU64};
 
 use crate::tool_api::ApproveOutcome;
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

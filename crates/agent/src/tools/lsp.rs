@@ -11,8 +11,9 @@ use lsp_types::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use windagent_code_api::LspLanguage;
 use windagent_policy::Action;
-use windagent_protocol::v3::{LspLanguage, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_workspace::changeset::{ChangeSetDraft, ChangeSetMeta, Edit};
 use windagent_workspace::paths::{ResolvedPath, path_string};
 use windagent_workspace::read::{self, ReadResult, TextRead};
@@ -333,7 +334,7 @@ async fn rename(ctx: &ToolContext, args: Value) -> Result<String, String> {
         source: ctx
             .session
             .change_source()
-            .unwrap_or(windagent_protocol::v3::ChangeSource::Agent),
+            .unwrap_or(windagent_workspace_api::ChangeSource::Agent),
         session_id: Some(ctx.session.id().clone()),
         turn_id: Some(ctx.turn_id.clone()),
         tool_call_id: Some(ctx.tool_call_id.clone()),
@@ -374,7 +375,7 @@ fn verify_rename_target(
     ctx: &ToolContext,
     path: &ResolvedPath,
     anchor: &ResolvedPath,
-    anchor_version: &windagent_protocol::v3::VersionToken,
+    anchor_version: &windagent_types::VersionToken,
     started: SystemTime,
 ) -> Result<TextRead, String> {
     let target = read_document(ctx, path)?;

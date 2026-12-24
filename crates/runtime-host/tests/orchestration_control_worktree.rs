@@ -15,7 +15,9 @@ use std::time::Duration;
 use common::{MockStep, ToolCallSpec, tool};
 use control_support::*;
 use serde_json::json;
-use windagent_protocol::v3::{OrchDispatchState, OrchIsolation, OrchTaskState, OrchWorkerState};
+use windagent_orchestration_api::{
+    OrchDispatchState, OrchIsolation, OrchTaskState, OrchWorkerState,
+};
 use windagent_runtime_host::orchestration::control::{
     ReassignWorkerInput, pause_worker, reassign_worker, resume_worker,
 };
@@ -24,10 +26,7 @@ use windagent_runtime_host::orchestration::orch_view::{
 };
 use windagent_runtime_host::state::HostState;
 
-fn worktree_path(
-    state: &Arc<HostState>,
-    worker: &windagent_protocol::v3::OrchDispatchId,
-) -> PathBuf {
+fn worktree_path(state: &Arc<HostState>, worker: &windagent_types::OrchDispatchId) -> PathBuf {
     let dispatch = state
         .work
         .get_orch_dispatch(worker)

@@ -13,8 +13,9 @@ use tokio_util::sync::CancellationToken;
 use windagent_browser::{BrowserError, BrowserManager, RunWaitOutcome, SnapEntry};
 use windagent_gateway::search::UNTRUSTED_HEADER;
 use windagent_gateway::{DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest};
+use windagent_gateway_api::DecisionBackend;
 use windagent_policy::Action;
-use windagent_protocol::v3::{DecisionBackend, ToolKind};
+use windagent_session_api::ToolKind;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::browser::{

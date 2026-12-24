@@ -6,7 +6,7 @@ use std::time::Duration;
 use windagent_agent::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_agent::{BackgroundOptions, ModelCallOptions};
-use windagent_protocol::v3::{ContentBlock, SessionMode};
+use windagent_session_api::{ContentBlock, SessionMode};
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;
@@ -72,8 +72,8 @@ pub(super) async fn create_session(
         Some(meta)
             if matches!(
                 meta.kind,
-                windagent_protocol::v3::TaskKind::Synthesis
-                    | windagent_protocol::v3::TaskKind::Review
+                windagent_company_api::TaskKind::Synthesis
+                    | windagent_company_api::TaskKind::Review
             ) =>
         {
             SessionMode::Plan
@@ -120,7 +120,7 @@ pub(super) async fn create_session(
     executor.set_session(session_id.clone());
     // PH22: bind the typed submit_review callback on company Review tasks.
     if let Some(meta) = &run.company_meta
-        && meta.kind == windagent_protocol::v3::TaskKind::Review
+        && meta.kind == windagent_company_api::TaskKind::Review
     {
         let service = state.company_tasks()?.review_service(
             meta,

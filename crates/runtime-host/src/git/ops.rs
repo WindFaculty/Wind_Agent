@@ -6,7 +6,8 @@
 
 use std::sync::Arc;
 
-use windagent_protocol::v3::{GitPushMode, ModelRef};
+use windagent_scm_api::GitPushMode;
+use windagent_types::ModelRef;
 use windagent_workspace::Workspace;
 
 use super::types::{

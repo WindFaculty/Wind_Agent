@@ -9,12 +9,13 @@ use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
 };
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchId, OrchIsolation, OrchOutcome, OrchRun, OrchRunId, OrchTask,
-    OrchTaskId, OrchTaskState, OrchWorker, OrchWorkerState, SafeU64, SessionId,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchIsolation, OrchOutcome, OrchRun, OrchTask, OrchTaskState, OrchWorker,
+    OrchWorkerState,
 };
 use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
+use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
 fn set_mock_credential(host: &mut HostProcess) {
     let res = host.request(
@@ -179,7 +180,7 @@ fn seed_failed_dispatch(
         run_id: run_id.clone(),
         task_id: task_id.clone(),
         retry_of: None,
-        state: windagent_protocol::v3::OrchDispatchState::Failed,
+        state: windagent_orchestration_api::OrchDispatchState::Failed,
         worker: OrchWorker {
             agent: "internal".to_string(),
             model_ref: None,

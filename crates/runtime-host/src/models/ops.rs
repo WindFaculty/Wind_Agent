@@ -6,11 +6,12 @@ use std::sync::Arc;
 use serde_json::json;
 use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
-use windagent_protocol::v3::{
-    ApiCallLogEntry, ApiCallSource, AuthKind, CallId, CredentialStatus, ErrorCode,
-    ModelCatalogEntry, ModelId, Protocol, ProviderId, ProviderInfo, ProvidersTestResult,
+use windagent_gateway_api::{
+    ApiCallLogEntry, ApiCallSource, AuthKind, CredentialStatus, ModelCatalogEntry, Protocol,
+    ProviderInfo, ProvidersTestResult,
 };
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{CallId, ErrorCode, ModelId, ProviderId};
 
 use super::Models;
 
@@ -18,8 +19,8 @@ use super::Models;
 /// (`gemini` is a built-in AI provider whose key also powers Gemini search.)
 pub(crate) const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
 
-fn safe(value: u64) -> windagent_protocol::v3::SafeU64 {
-    windagent_protocol::v3::SafeU64::saturating(value)
+fn safe(value: u64) -> windagent_types::SafeU64 {
+    windagent_types::SafeU64::saturating(value)
 }
 
 pub(crate) fn catalog_error(error: windagent_gateway::CatalogError) -> ErrorCode {

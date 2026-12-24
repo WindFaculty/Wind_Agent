@@ -18,10 +18,10 @@ use windagent_agent::hooks::{
 };
 use windagent_agent::{Item, Session};
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
-use windagent_protocol::v3::{
-    Budget, BudgetPeriod, BudgetScope, ContentBlock, ModeSource, ModelRef, PermissionCategory,
-    SessionMode, TurnState,
-};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_policy_api::PermissionCategory;
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, TurnState};
+use windagent_types::ModelRef;
 
 const OVERFLOW_BODY: &str =
     "This model's maximum context length is 128000 tokens; prompt is too long";
@@ -373,14 +373,12 @@ impl windagent_agent::BackgroundGuard for BudgetParkGuard {
             let Some(budget) = budget else {
                 return windagent_agent::BackgroundVerdict::Allow;
             };
-            windagent_agent::BackgroundVerdict::NeedsApproval(
-                windagent_protocol::v3::PendingApproval {
-                    category: PermissionCategory::Budget,
-                    reason: reason.to_string(),
-                    details: budget.id.clone(),
-                    action_key: self.key.clone(),
-                },
-            )
+            windagent_agent::BackgroundVerdict::NeedsApproval(windagent_run_api::PendingApproval {
+                category: PermissionCategory::Budget,
+                reason: reason.to_string(),
+                details: budget.id.clone(),
+                action_key: self.key.clone(),
+            })
         })
     }
 }

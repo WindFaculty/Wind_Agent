@@ -10,9 +10,8 @@ use windagent_agent::context::{self, ProjectionState};
 use windagent_agent::context_policy::ContextPolicy;
 use windagent_agent::{PersistedToolCall, ReasoningData};
 use windagent_gateway::{Message, Part, Role};
-use windagent_protocol::v3::{
-    ContentBlock, ContentRef, ItemId, ModeSource, SessionMode, ToolCallId, TurnId, TurnState,
-};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, TurnState};
+use windagent_types::{ContentRef, ItemId, ToolCallId, TurnId};
 
 fn autonomous_policy() -> ContextPolicy {
     ContextPolicy::from_settings(None, SessionMode::Autonomous, 1_048_576)
@@ -256,7 +255,7 @@ async fn artifact_tool_restores_masked_text_by_ref() {
         &TurnId::new("turn-1".to_string()),
     );
     let rendered = request_text(&windagent_gateway::ModelRequest {
-        call_id: windagent_protocol::v3::CallId::new("x".to_string()),
+        call_id: windagent_types::CallId::new("x".to_string()),
         model: model_ref("mock-1"),
         system: String::new(),
         messages: messages.clone(),

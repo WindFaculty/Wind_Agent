@@ -12,12 +12,12 @@ use std::{
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ErrorCode, StorageMode, TurnId, WorkspaceUpdate,
-    WorkspaceUpdateNotification,
-};
 use windagent_store::{ProfileRoot, ensure_workspace_gitignore};
+use windagent_types::{ChangeSetId, ErrorCode, TurnId};
 use windagent_workspace::{RestoredChangeSet, RestoredFile, Workspace, WorkspaceEvent};
+use windagent_workspace_api::{
+    ChangeSource, StorageMode, WorkspaceUpdate, WorkspaceUpdateNotification,
+};
 
 use crate::base::Base;
 use crate::sessions::Sessions;
@@ -180,7 +180,7 @@ impl WorkspaceActor {
             notifier
                 .notify_workspace(WorkspaceUpdateNotification {
                     workspace_id: self.workspace.id().clone(),
-                    seq: windagent_protocol::v3::SafeU64::saturating(seq),
+                    seq: windagent_types::SafeU64::saturating(seq),
                     update,
                 })
                 .await;
@@ -381,7 +381,7 @@ async fn restore_changesets(state: &Base, workspace: &Arc<Workspace>) {
 pub async fn commit_user_changeset(
     workspace: &Arc<Workspace>,
     path: &str,
-    base: &windagent_protocol::v3::VersionToken,
+    base: &windagent_types::VersionToken,
     content: &str,
 ) -> Result<ChangeSetId, ErrorCode> {
     use windagent_workspace::{ChangeSetDraft, Edit};

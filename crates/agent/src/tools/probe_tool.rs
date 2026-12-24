@@ -23,8 +23,9 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_protocol::v3::{ContentRef, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_store::Sha256Hex;
+use windagent_types::ContentRef;
 
 use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolSummary, params_schema,
@@ -1313,8 +1314,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;
@@ -1419,7 +1420,7 @@ mod tests {
             context_window: Some(128_000),
             max_steps: None,
             summary_model: None,
-            mode: Some(windagent_protocol::v3::SessionMode::Autonomous),
+            mode: Some(windagent_session_api::SessionMode::Autonomous),
             context: None,
         })
         .await

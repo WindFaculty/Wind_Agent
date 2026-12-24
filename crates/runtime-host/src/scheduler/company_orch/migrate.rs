@@ -13,12 +13,11 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
-use windagent_protocol::v3::{
-    CompanyTask, CompanyTaskId, Goal, GoalId, OrchRun, OrchRunId, OrchTask, OrchTaskId,
-    OrchTaskState, Project, SafeU64, TaskKind, TaskState, WorkspaceId,
-};
+use windagent_company_api::{CompanyTask, Goal, Project, TaskKind, TaskState};
+use windagent_orchestration_api::{OrchRun, OrchTask, OrchTaskState};
 use windagent_store::ProfileRoot;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{CompanyTaskId, GoalId, OrchRunId, OrchTaskId, SafeU64, WorkspaceId};
 
 use super::projection::{company_task_from, task_kind_to_orch};
 use crate::work::company::{
@@ -562,7 +561,7 @@ fn run_migration(
             let run = OrchRun {
                 id: run_id.clone(),
                 objective: format!("{}\n{}", goal.title, goal.statement),
-                coordinator_session_id: windagent_protocol::v3::SessionId::new(format!(
+                coordinator_session_id: windagent_types::SessionId::new(format!(
                     "company-pending-{}",
                     goal.id.as_str()
                 )),
@@ -1280,7 +1279,7 @@ mod tests {
                     statement: "Statement".to_string(),
                     done_criteria: Vec::new(),
                     owner: "owner".to_string(),
-                    state: windagent_protocol::v3::GoalState::Active,
+                    state: windagent_company_api::GoalState::Active,
                     created_ms: SafeU64::new(1),
                     updated_ms: SafeU64::new(1),
                 })

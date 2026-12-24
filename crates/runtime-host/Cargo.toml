@@ -54,6 +54,24 @@ windagent-vm-activity.workspace = true
 windagent-vm-metrics.workspace = true
 windagent-voice-call.workspace = true
 windagent-workspace.workspace = true
+windagent-agent-api = { path = "../domains/agent/api" }
+windagent-assistant-api = { path = "../domains/assistant/api" }
+windagent-code-api = { path = "../services/code/api" }
+windagent-company-api = { path = "../domains/company/api" }
+windagent-desktop-api = { path = "../services/desktop/api" }
+windagent-extension-api = { path = "../domains/extension/api" }
+windagent-gateway-api = { path = "../services/gateway/api" }
+windagent-memory-api = { path = "../domains/memory/api" }
+windagent-orchestration-api = { path = "../domains/orchestration/api" }
+windagent-policy-api = { path = "../domains/policy/api" }
+windagent-run-api = { path = "../domains/run/api" }
+windagent-schedule-api = { path = "../domains/schedule/api" }
+windagent-scm-api = { path = "../domains/scm/api" }
+windagent-session-api = { path = "../domains/session/api" }
+windagent-setting-api = { path = "../domains/setting/api" }
+windagent-types = { path = "../foundation/types" }
+windagent-vm-api = { path = "../services/vm/api" }
+windagent-workspace-api = { path = "../domains/workspace/api" }
 zeroize.workspace = true
 
 [dev-dependencies]

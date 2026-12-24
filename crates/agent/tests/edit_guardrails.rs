@@ -15,7 +15,8 @@ use windagent_agent::lsp::LspService;
 use windagent_agent::sink::MemorySink;
 use windagent_agent::tool_api::ToolOutcome;
 use windagent_agent::{MemoryWorkspaceSink, Session, SessionParams, ToolContext};
-use windagent_protocol::v3::{SessionMode, ToolCallId, TurnId};
+use windagent_session_api::SessionMode;
+use windagent_types::{ToolCallId, TurnId};
 
 use common::{Fixture, fixture, model_ref};
 

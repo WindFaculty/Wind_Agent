@@ -3,14 +3,16 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{
-    ChangeSetFile, ChangeSetId, ChangeSetSummary, ChangeSource, ChangesetReviewResult, ContentRef,
-    ErrorCode, FileChangeStatus, Hunk, HunkId, ModelRef, ReviewAction, ReviewConflict, ReviewScope,
-    ReviewState, SafeU64, SessionId, TurnId, WorkspaceId, WorkspaceUpdate,
+use windagent_types::{
+    ChangeSetId, ContentRef, ErrorCode, HunkId, ModelRef, SafeU64, SessionId, TurnId, WorkspaceId,
 };
 use windagent_workspace::{
     ChangeSetOp, FileReview, OpKind, ReviewRequest, StoredChangeSet, paths::path_string,
     review::ReviewState as EngineReviewState,
+};
+use windagent_workspace_api::{
+    ChangeSetFile, ChangeSetSummary, ChangeSource, ChangesetReviewResult, FileChangeStatus, Hunk,
+    ReviewAction, ReviewConflict, ReviewScope, ReviewState, WorkspaceUpdate,
 };
 
 use crate::sessions::{Sessions, WorkspaceActor};
@@ -30,7 +32,7 @@ pub(crate) struct ChangeSetDetail {
     pub workspace_id: WorkspaceId,
     pub session_id: Option<SessionId>,
     pub turn_id: Option<TurnId>,
-    pub tool_call_id: Option<windagent_protocol::v3::ToolCallId>,
+    pub tool_call_id: Option<windagent_types::ToolCallId>,
     pub source: ChangeSource,
     pub status: String,
     pub review_state: ReviewState,

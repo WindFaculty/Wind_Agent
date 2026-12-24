@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn tool_summary_serializes() {
         use crate::tool_api::ToolSummary;
-        use windagent_protocol::v3::ContentRef;
+        use windagent_types::ContentRef;
 
         let summary = ToolSummary {
             target: "src/lib.rs".to_string(),
@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn profiles_have_exact_membership() {
         use crate::tool_api::{AUTONOMOUS_TOOL_NAMES, REVIEW_TOOL_NAMES, ToolProfile};
-        use windagent_protocol::v3::SessionMode;
+        use windagent_session_api::SessionMode;
 
         // Autonomous: đúng danh sách quyết định overlap (21 tên), kể cả các tên
         // chưa tồn tại (`search_symbol`, `submit`, ...).

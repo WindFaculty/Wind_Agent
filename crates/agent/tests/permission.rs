@@ -7,9 +7,9 @@ use common::*;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{Session, ToolContext};
-use windagent_protocol::v3::{
-    ContentBlock, PermissionDecision, RequestId, ToolCallId, TurnId, TurnState,
-};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_types::{RequestId, ToolCallId, TurnId};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {
@@ -149,7 +149,7 @@ async fn ask_categories_are_reported_and_tokens_are_single_use() {
             PermissionDecision::AllowOnce,
             &events[0].token,
         ),
-        Err(windagent_protocol::v3::ErrorCode::ApprovalInvalid)
+        Err(windagent_types::ErrorCode::ApprovalInvalid)
     );
 
     // Delete asks under the delete category and executes exactly once.
@@ -278,7 +278,7 @@ async fn ask_categories_are_reported_and_tokens_are_single_use() {
             PermissionDecision::AllowOnce,
             &secret.token,
         ),
-        Err(windagent_protocol::v3::ErrorCode::ApprovalExpired)
+        Err(windagent_types::ErrorCode::ApprovalExpired)
     );
 }
 
@@ -312,7 +312,7 @@ async fn mismatched_token_for_another_tool_call_is_invalid() {
             PermissionDecision::AllowOnce,
             &events[0].token,
         ),
-        Err(windagent_protocol::v3::ErrorCode::ApprovalInvalid)
+        Err(windagent_types::ErrorCode::ApprovalInvalid)
     );
     for event in &events {
         allow(&session, &event.request_id, &event.token);

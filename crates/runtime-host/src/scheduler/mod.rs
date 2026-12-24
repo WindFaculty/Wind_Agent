@@ -28,11 +28,11 @@ use std::{
     time::Duration,
 };
 
-use windagent_protocol::v3::{
-    BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS, PendingApproval, RunDetail, RunId,
-    RunIsolation, RunState, RunsChangedNotification, Schedule, ScheduleId, ScheduleTrigger,
-    SchedulesChangedNotification, SessionId, WorkspaceId,
-};
+use windagent_protocol::v3::{RunsChangedNotification, SchedulesChangedNotification};
+use windagent_run_api::{PendingApproval, RunDetail, RunIsolation};
+use windagent_schedule_api::{Schedule, ScheduleTrigger};
+use windagent_setting_api::{BACKGROUND_HEARTBEAT_SECONDS, BACKGROUND_LEASE_SECONDS};
+use windagent_types::{RunId, RunState, ScheduleId, SessionId, WorkspaceId};
 
 use crate::base::clock::Clock;
 use crate::runs::slots::{ParallelSlots, SlotGuard};
@@ -800,8 +800,8 @@ impl Scheduler {
     pub fn update_worktree_state(
         &self,
         worktree_id: &str,
-        state: windagent_protocol::v3::WorktreeState,
-        changeset_id: Option<&windagent_protocol::v3::ChangeSetId>,
+        state: windagent_scm_api::WorktreeState,
+        changeset_id: Option<&windagent_types::ChangeSetId>,
         finished_at_ms: Option<i64>,
     ) -> Result<bool, SchedulerError> {
         Ok(self
@@ -1142,7 +1142,8 @@ fn row_from_input(
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
-    use windagent_protocol::v3::{PermissionCategory, SafeU64 as V3SafeU64};
+    use windagent_policy_api::PermissionCategory;
+    use windagent_types::SafeU64 as V3SafeU64;
 
     const T0: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
 
@@ -1239,7 +1240,7 @@ mod tests {
             updated_at_ms: V3SafeU64::saturating(0),
             warnings: Vec::new(),
             employee_id: None,
-            task_kinds: vec![windagent_protocol::v3::TaskKind::Work],
+            task_kinds: vec![windagent_company_api::TaskKind::Work],
             policy: Default::default(),
             session_reuse: Default::default(),
         }
@@ -1819,8 +1820,8 @@ mod tests {
                     turns_used: Some(3),
                     tokens_used: Some(400),
                     error: Some("boom".to_string()),
-                    changeset_id: Some(windagent_protocol::v3::ChangeSetId::new("old-change")),
-                    merge_state: Some(windagent_protocol::v3::MergeState::Conflict),
+                    changeset_id: Some(windagent_types::ChangeSetId::new("old-change")),
+                    merge_state: Some(windagent_run_api::MergeState::Conflict),
                     worktree_id: Some("old-worktree".to_string()),
                     ..Default::default()
                 },
@@ -1834,10 +1835,7 @@ mod tests {
         assert_eq!(retried.tokens_used, 0);
         assert_eq!(retried.error, None);
         assert_eq!(retried.changeset_id, None);
-        assert_eq!(
-            retried.merge_state,
-            windagent_protocol::v3::MergeState::None
-        );
+        assert_eq!(retried.merge_state, windagent_run_api::MergeState::None);
         assert_eq!(retried.worktree_id, None);
     }
 

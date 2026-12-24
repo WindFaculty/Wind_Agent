@@ -9,10 +9,9 @@ use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use windagent_protocol::v3::{
-    ErrorCode, LspArtifact, LspArtifactKind, LspCatalogEntry, LspLanguage,
-};
+use windagent_code_api::{LspArtifact, LspArtifactKind, LspCatalogEntry, LspLanguage};
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
+use windagent_types::ErrorCode;
 
 use super::discover::{artifacts, executable_on_path, installed_entry, installed_root, version};
 

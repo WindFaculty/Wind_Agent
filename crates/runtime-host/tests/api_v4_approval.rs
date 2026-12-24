@@ -8,8 +8,10 @@ use std::time::{Duration, Instant};
 use common::v4::Client;
 use common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{OrchestrationSettings, SafeU64, SessionExecution};
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_setting_api::OrchestrationSettings;
+use windagent_types::SafeU64;
+use windagent_vm_api::SessionExecution;
 
 fn profile_with_mock(port: u16) -> ProfileFixture {
     let profile = ProfileFixture::new();

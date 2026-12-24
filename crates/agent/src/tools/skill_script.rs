@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{Action, CanonicalPath, PathFacts, Shell};
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 
 use crate::exec::{RunSpec, SandboxSpec};
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn deny_rules_and_path_checks_apply_to_the_declared_command() {
         use windagent_policy::Decision;
-        use windagent_protocol::v3::PermissionCategory;
+        use windagent_policy_api::PermissionCategory;
         let line = |arg: &str| command_line("document-editing", "doc.py", &[arg.to_string()]);
         assert_eq!(decide(line("a.docx"), &[]), Decision::Allow);
         assert!(matches!(

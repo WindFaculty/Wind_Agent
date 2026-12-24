@@ -27,19 +27,21 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use windagent_gateway::providers::{Provider, is_secure_base_url};
-use windagent_platform::screen_capture::{
-    RawRgbImage, capture_screen, capture_window, list_screens, list_windows, resize_rgb,
-};
-use windagent_protocol::v3::{
+use windagent_assistant_api::{
     AssistantCaptureMode, AssistantListSourcesResult, AssistantMode, AssistantPlannerState,
     AssistantRunTaskParams, AssistantRunTaskResult, AssistantScreenSource,
     AssistantSetConfigParams, AssistantSetConfigResult, AssistantSource, AssistantStartParams,
     AssistantStartResult, AssistantState, AssistantStatusResult, AssistantTask,
-    AssistantTaskStatus, AssistantToolStatus, AssistantUpdate, AssistantWindowSource, AuthKind,
-    ContentBlock, DEFAULT_ASSISTANT_MODEL, DEFAULT_ASSISTANT_STT_MODEL, DEFAULT_ASSISTANT_VOICE,
-    Protocol, ProviderId, SafeU64, SessionId, WorkspaceId,
+    AssistantTaskStatus, AssistantToolStatus, AssistantUpdate, AssistantWindowSource,
+    DEFAULT_ASSISTANT_MODEL, DEFAULT_ASSISTANT_STT_MODEL, DEFAULT_ASSISTANT_VOICE,
 };
+use windagent_gateway::providers::{Provider, is_secure_base_url};
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_platform::screen_capture::{
+    RawRgbImage, capture_screen, capture_window, list_screens, list_windows, resize_rgb,
+};
+use windagent_session_api::ContentBlock;
+use windagent_types::{ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::{GrepOptions, ReadResult, list_tree, paths::resolve, read_text_range};
 
 use crate::base::Base;

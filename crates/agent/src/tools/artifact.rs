@@ -13,8 +13,9 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{ContentRef, ToolKind};
+use windagent_session_api::ToolKind;
 use windagent_store::{ObjectStore, Sha256Hex};
+use windagent_types::ContentRef;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 

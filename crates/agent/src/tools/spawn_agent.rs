@@ -10,7 +10,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use windagent_policy::{Action, AgentKind};
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
+use windagent_types::{ModelId, ModelRef, ProviderId};
 
 use crate::tool_api::subagent::{AgentTarget, Isolation, SpawnLimits, SpawnOutcome, SpawnRequest};
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};

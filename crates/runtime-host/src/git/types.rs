@@ -1,7 +1,9 @@
 //! Values exchanged by the Git domain layer, without protocol DTOs.
 
-use windagent_protocol::v3::{
+use windagent_scm_api::{
     GitCiRun, GitCommitFailureInfo, GitConflictEntry, GitFileEntry, GitOperationKind, GitPushMode,
+};
+use windagent_types::{
     ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, TurnId, WorkspaceId,
 };
 

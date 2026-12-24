@@ -26,12 +26,14 @@ use common::{
     wait_until,
 };
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    BreakerSettings, CheckpointSettings, GatewayPolicySettings, HostSettings, McpServerConfig,
-    McpTransport, RoutingSettings, SafeU64, WorktreeState,
-};
+use windagent_extension_api::{McpServerConfig, McpTransport};
+use windagent_gateway_api::{BreakerSettings, GatewayPolicySettings, RoutingSettings};
 use windagent_runtime_host::work::WorkStore;
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::CheckpointSettings;
+use windagent_setting_api::HostSettings;
 use windagent_testkit::git_repo;
+use windagent_types::SafeU64;
 
 fn set_credential(host: &mut HostProcess) {
     let res = host.request(

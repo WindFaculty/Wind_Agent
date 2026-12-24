@@ -8,10 +8,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::v3::common::*;
 pub use windagent_schedule_api::{
-    GithubPollConfig, GithubPollEvent, OrchTrigger, OrchTriggerInput, OrchTriggerState,
-    TriggerKind, TriggerTemplate, WebhookConfig,
+    GithubPollConfig, GithubPollEvent, OrchTrigger, OrchTriggerInput, OrchTriggerListResult,
+    OrchTriggerPollResult, OrchTriggerRemoveResult, OrchTriggerState, OrchTriggerUpsertParams,
+    OrchTriggerUpsertResult, TriggerKind, TriggerTemplate, WebhookConfig,
 };
 
 pub const ORCH_TRIGGER_LIST: &str = "orch/trigger.list";
@@ -27,70 +27,14 @@ pub struct OrchTriggerListParams {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OrchTriggerListResult {
-    pub triggers: Vec<OrchTrigger>,
-    pub states: Vec<OrchTriggerState>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct OrchTriggerUpsertParams {
-    pub trigger: OrchTriggerInput,
-    /// Write-only webhook secret (16..=256 printable ASCII); stored in the
-    /// credential store, never persisted in SQLite/settings or returned.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub webhook_secret: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct OrchTriggerUpsertResult {
-    pub trigger: OrchTrigger,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub state: Option<OrchTriggerState>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct OrchTriggerRemoveParams {
     pub trigger_id: TriggerId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OrchTriggerRemoveResult {
-    pub removed: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct OrchTriggerPollParams {
     pub trigger_id: TriggerId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct OrchTriggerPollResult {
-    /// `polled`, `not_modified`, `disabled`, or `error`.
-    pub status: String,
-    #[serde(default)]
-    pub events: u32,
-    #[serde(default)]
-    pub runs_created: u32,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub error: Option<String>,
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use windagent_agent::Item;
 use windagent_agent::context;
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent};
-use windagent_protocol::v3::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, ModeSource, SessionMode, SessionUpdate, TurnState};
 
 fn prompt(task: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {

@@ -15,8 +15,9 @@ use windagent_agent::{Session, SessionParams};
 use windagent_gateway::{
     FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest, Usage,
 };
-use windagent_protocol::v3::{ModelRef, SessionUpdate, SessionUpdateNotification, TurnState};
+use windagent_session_api::{SessionUpdate, SessionUpdateNotification, TurnState};
 use windagent_store::ProfileRoot;
+use windagent_types::ModelRef;
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 pub struct Fixture {
@@ -56,8 +57,8 @@ pub fn fixture(files: &[(&str, &str)]) -> Fixture {
 
 pub fn model_ref(model: &str) -> ModelRef {
     ModelRef {
-        provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-        model_id: windagent_protocol::v3::ModelId::from(model),
+        provider_id: windagent_types::ProviderId::from("mock"),
+        model_id: windagent_types::ModelId::from(model),
     }
 }
 
@@ -374,7 +375,7 @@ impl GateTool {
                 name: "gate".to_string(),
                 description: "Test gate".to_string(),
                 parameters: serde_json::json!({"type": "object", "additionalProperties": false}),
-                kind: windagent_protocol::v3::ToolKind::Other,
+                kind: windagent_session_api::ToolKind::Other,
                 default_policy: windagent_agent::DefaultPolicy::Auto,
             },
             started: Arc::new(tokio::sync::Notify::new()),

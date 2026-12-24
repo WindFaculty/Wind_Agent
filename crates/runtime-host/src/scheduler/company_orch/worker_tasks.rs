@@ -5,10 +5,9 @@ use std::sync::{Arc, Weak};
 use futures_util::future::BoxFuture;
 use windagent_agent::CompanyContext;
 use windagent_agent::company_review::CompanyReviewService;
-use windagent_protocol::v3::{
-    CompanyTaskId, EmployeeId, EmployeeProfile, ModelRef, OrchDispatch, OrchDispatchId,
-    OrchOutcome, SessionId,
-};
+use windagent_company_api::EmployeeProfile;
+use windagent_orchestration_api::{OrchDispatch, OrchOutcome};
+use windagent_types::{CompanyTaskId, EmployeeId, ModelRef, OrchDispatchId, SessionId};
 
 use super::flow::{CoreCompanyReviewService, after_dispatch, sync_meta_after_settlement};
 use super::profile::{company_context_for_task, prompt_for_task, worker_profile_for};

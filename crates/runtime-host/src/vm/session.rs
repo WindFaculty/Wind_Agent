@@ -32,9 +32,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use windagent_agent::Session;
-use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
-use windagent_guestd_proto::{ExecState, Stream};
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangeChunk, GuestChangeEntry,
     GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
     GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
@@ -51,11 +49,14 @@ use windagent_protocol::v3::guest_runtime::{
     METHOD_TURN_CANCEL, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_CHANGES_CHUNK,
     NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
-use windagent_protocol::v3::{
-    ContentBlock, ErrorCode, HostSettings, ModelRef, Protocol, SafeU64, SessionId, SessionMode,
-    SessionUpdate, TurnId, TurnState, VmFileChange, VmFileChangeKind, VmSettings,
-};
+use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
+use windagent_gateway_api::Protocol;
+use windagent_guestd_proto::{ExecState, Stream};
+use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
+use windagent_setting_api::HostSettings;
+use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_vm::VmRoot;
+use windagent_vm_api::{VmFileChange, VmFileChangeKind, VmSettings};
 use windagent_workspace::Workspace;
 
 use crate::guest_io::{
@@ -2346,8 +2347,9 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::{Child, Command};
     use windagent_agent::{NoopWorkspaceSink, SessionLoadParams, SessionParams, UpdateSink};
-    use windagent_protocol::v3::{ModelId, ProviderId, SessionUpdateNotification};
+    use windagent_session_api::SessionUpdateNotification;
     use windagent_store::{ProfileRoot, SessionKind, read_log};
+    use windagent_types::{ModelId, ProviderId};
     use windagent_workspace::WorkspaceRegistry;
 
     struct RecordingSink {
@@ -2811,7 +2813,7 @@ mod tests {
                 session_id: session.id().clone(),
                 seq: SafeU64::saturating(acked_after_turn1),
                 update: SessionUpdate::AgentMessageChunk {
-                    item_id: windagent_protocol::v3::ItemId::from("dup-item"),
+                    item_id: windagent_types::ItemId::from("dup-item"),
                     text: "khong duoc nhan doi".to_string(),
                 },
             },
@@ -3027,7 +3029,7 @@ mod tests {
 
     #[tokio::test]
     async fn resolve_concrete_model_auto_uses_auto_resolver_not_fallback_chain() {
-        use windagent_protocol::v3::{
+        use windagent_gateway_api::{
             AutoModelSettings, BreakerSettings, ModelTiers, RoutingSettings,
         };
 

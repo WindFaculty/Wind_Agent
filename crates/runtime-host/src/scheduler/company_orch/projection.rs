@@ -1,10 +1,9 @@
 //! Projection between the orchestration core rows and the legacy
 //! `company/*` DTO surface (PH22).
 
-use windagent_protocol::v3::{
-    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, GoalId, OrchTask, OrchTaskKind,
-    ProjectId, SafeU64, TaskKind,
-};
+use windagent_company_api::{CompanyTask, TaskKind};
+use windagent_orchestration_api::{OrchTask, OrchTaskKind};
+use windagent_types::{CompanyTaskId, DepartmentId, EmployeeId, GoalId, ProjectId, SafeU64};
 
 use crate::work::company_runs::CompanyTaskMeta;
 
@@ -56,7 +55,7 @@ pub fn company_task_from(meta: &CompanyTaskMeta, _orch_task: &OrchTask) -> Compa
         changeset_id: meta
             .changeset_id
             .as_deref()
-            .map(windagent_protocol::v3::ChangeSetId::new),
+            .map(windagent_types::ChangeSetId::new),
         review: meta.review.clone(),
         attempt: SafeU64::new(meta.attempt),
         created_ms: SafeU64::saturating(u64::try_from(meta.created_ms.max(0)).unwrap_or(0)),
@@ -97,7 +96,7 @@ pub fn company_task_view(meta: &CompanyTaskMeta) -> CompanyTask {
         changeset_id: meta
             .changeset_id
             .as_deref()
-            .map(windagent_protocol::v3::ChangeSetId::new),
+            .map(windagent_types::ChangeSetId::new),
         review: meta.review.clone(),
         attempt: SafeU64::new(meta.attempt),
         created_ms: SafeU64::saturating(u64::try_from(meta.created_ms.max(0)).unwrap_or(0)),

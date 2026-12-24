@@ -25,15 +25,16 @@ use windagent_agent::{
     external::{self, AgentVersion},
     run_command,
 };
+use windagent_extension_api::AcpAgentConfig;
 use windagent_gateway::LoopbackRun;
-use windagent_protocol::v3::{
-    AcpAgentConfig, ChangeSource, ItemId, ModelRef, SessionMode, TurnId, TurnState, WorkspaceId,
-};
+use windagent_session_api::{SessionMode, TurnState};
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{ItemId, ModelRef, TurnId, WorkspaceId};
 use windagent_workspace::{
     ChangeSetDraft, FileChange, Snapshot, Workspace, WorkspaceError, diff, record_external_changes,
     snapshot, snapshot_with,
 };
+use windagent_workspace_api::ChangeSource;
 
 use crate::base::Base;
 use crate::models::Models;
@@ -430,7 +431,7 @@ impl HostSubagents {
         let turn = actor
             .session
             .prompt_with_parent(
-                vec![windagent_protocol::v3::ContentBlock::Text {
+                vec![windagent_session_api::ContentBlock::Text {
                     text: task_text.to_string(),
                 }],
                 request.model_ref.clone(),
@@ -524,7 +525,7 @@ impl HostSubagents {
         let turn = actor
             .session
             .prompt_with_parent(
-                vec![windagent_protocol::v3::ContentBlock::Text {
+                vec![windagent_session_api::ContentBlock::Text {
                     text: request.task.clone(),
                 }],
                 request.model_ref.clone(),
@@ -986,7 +987,7 @@ fn ensure_enabled(state: &Base, name: &str) -> Result<(), String> {
 }
 
 fn external_config(
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
     name: &str,
 ) -> Result<(Option<AcpAgentConfig>, AgentVersion, Option<ModelRef>), String> {
     let acp = if let Some(acp_name) = name.strip_prefix("acp:") {
@@ -1280,7 +1281,7 @@ async fn keep_unmerged_worktree(
             workspace_id: Some(main_workspace_id.clone()),
             path: worktree.path.to_string_lossy().into_owned(),
             base_head_sha: worktree.base_head_sha.clone(),
-            state: windagent_protocol::v3::WorktreeState::Leftover,
+            state: windagent_scm_api::WorktreeState::Leftover,
             changeset_id: None,
             created_at_ms: now,
             finished_at_ms: Some(now),
@@ -1563,10 +1564,10 @@ async fn merge_worktree(
 async fn revert_changeset(
     state: &Arc<Sessions>,
     main: &Arc<Workspace>,
-    changeset_id: &windagent_protocol::v3::ChangeSetId,
+    changeset_id: &windagent_types::ChangeSetId,
 ) -> Result<(), String> {
-    use windagent_protocol::v3::{ReviewAction, ReviewScope};
     use windagent_workspace::ReviewRequest;
+    use windagent_workspace_api::{ReviewAction, ReviewScope};
     main.review(&ReviewRequest {
         changeset_id: Some(changeset_id.clone()),
         turn_id: None,
@@ -1578,7 +1579,7 @@ async fn revert_changeset(
     .map_err(|error| error.to_string())?;
     if let Some(actor) = state.workspace(main.id()) {
         actor
-            .emit(windagent_protocol::v3::WorkspaceUpdate::ReviewChanged {
+            .emit(windagent_workspace_api::WorkspaceUpdate::ReviewChanged {
                 changeset_id: changeset_id.clone(),
             })
             .await;

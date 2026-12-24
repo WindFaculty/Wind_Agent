@@ -5,7 +5,8 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 use windagent_agent::SessionError;
-use windagent_protocol::v3::{ContentBlock, OrchDispatch};
+use windagent_orchestration_api::OrchDispatch;
+use windagent_session_api::ContentBlock;
 
 use crate::orchestration::Orchestrator;
 use crate::orchestration::worker_log::record_worker_activity;

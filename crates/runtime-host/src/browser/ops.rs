@@ -1,7 +1,7 @@
 //! Điều khiển phiên trình duyệt và ánh xạ lỗi sang `ErrorCode`.
 
 use windagent_browser::{BrowserError, BrowserManager};
-use windagent_protocol::v3::ErrorCode;
+use windagent_types::ErrorCode;
 
 fn map_browser_error(error: BrowserError) -> ErrorCode {
     use windagent_browser::BrowserError;

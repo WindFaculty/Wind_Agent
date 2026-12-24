@@ -22,10 +22,10 @@ use std::{
 use futures_util::future::BoxFuture;
 use windagent_agent::Session;
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{
-    ErrorCode, HostSettings, SessionId, StorageMode, TurnId, WorkspaceId,
-};
+use windagent_setting_api::HostSettings;
+use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::{Workspace, WorkspaceRegistry};
+use windagent_workspace_api::StorageMode;
 
 use crate::{
     base::settings::{WorkspaceRecord, save_workspace_records},

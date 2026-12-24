@@ -10,16 +10,20 @@ use std::fs;
 
 use common::{HostProcess, ProfileFixture, error_code};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    AutonomyLevel, CompanyTask, CompanyTaskId, ConnectorAccount, Department, DepartmentId,
-    EmployeeHarness, EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelPolicy, RunId,
-    RunState, SafeU64, Schedule, ScheduleId, ScheduleTrigger, SessionExecution, TaskKind,
-    TaskState, WorkspaceId,
+use windagent_company_api::{
+    AutonomyLevel, CompanyTask, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile,
+    Goal, GoalState, ModelPolicy, TaskKind, TaskState,
 };
 use windagent_runtime_host::hooks::sha256_hex;
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::runs::RunRow;
+use windagent_schedule_api::{Schedule, ScheduleTrigger};
 use windagent_store::ProfileRoot;
+use windagent_types::{
+    CompanyTaskId, DepartmentId, EmployeeId, GoalId, RunId, RunState, SafeU64, ScheduleId,
+    WorkspaceId,
+};
+use windagent_vm_api::SessionExecution;
 
 const TEAM_KEY: &str = "demo-team";
 const TEAM_VERSION: &str = "1.0.0";

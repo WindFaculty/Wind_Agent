@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::budgets::BudgetStatus;
 use crate::v3::common::*;
-use crate::v3::orch::OrchDispatchId;
-pub use windagent_extension_api::{AcpAgentInfo, RegistryAgent};
+pub use windagent_extension_api::{AcpAgentInfo, AcpAgentsProbeResult, RegistryAgent};
 pub use windagent_run_api::{
-    AcpActivity, AcpDiffEntry, ActivityPhase, ApprovalEntry, MergeState, PendingApproval,
-    RunApprovalDecision, RunDetail, RunIsolation, RunState, RunSummary,
+    AcpActivity, AcpDiffEntry, ActivityPhase, ApprovalEntry, ApprovalsDecideParams,
+    ApprovalsDecideResult, MergeState, PendingApproval, RunApprovalDecision, RunDetail,
+    RunIsolation, RunState, RunSummary,
 };
 pub use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
 pub use windagent_scm_api::{WorktreeRegistryEntry, WorktreeState};
@@ -198,36 +198,6 @@ pub struct ApprovalsListResult {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ApprovalsDecideParams {
-    pub run_id: RunId,
-    pub action_key: String,
-    pub decision: RunApprovalDecision,
-    /// Orchestration dispatch id (PH11) to disambiguate two worker approvals
-    /// sharing `(run_id, action_key)`; absent for background/company rows.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub dispatch_id: Option<OrchDispatchId>,
-    /// Optional message for the run, stored in its log like a session steer.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub comment: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ApprovalsDecideResult {
-    pub run_id: RunId,
-    pub state: RunState,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct BackgroundSetEnabledParams {
     pub enabled: bool,
 }
@@ -298,26 +268,6 @@ pub struct AcpAgentsListResult {
 #[serde(deny_unknown_fields)]
 pub struct AcpAgentsProbeParams {
     pub agent_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AcpAgentsProbeResult {
-    pub agent_id: String,
-    pub reachable: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub protocol_version: Option<SafeU64>,
-    pub capabilities: Vec<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub error: Option<String>,
 }
 
 /// Host-to-UI notification: a schedule was created/edited/removed/paused

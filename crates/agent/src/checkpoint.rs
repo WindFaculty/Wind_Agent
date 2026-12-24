@@ -2,7 +2,7 @@
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{SessionId, TurnId};
+use windagent_types::{SessionId, TurnId};
 
 /// Result of capturing a `turn_start` or `turn_end` checkpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]

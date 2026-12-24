@@ -33,7 +33,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 use windagent_store::Sha256Hex;
 
 use crate::item::Item;
@@ -225,7 +225,7 @@ async fn run_via_run_command(ctx: &ToolContext, command: &str, timeout_s: u64) -
 
 /// Đọc text đầy đủ đã spill trong CAS (đã bỏ ANSI); `None` khi không có
 /// ref/hỏng/đọc lỗi — caller rơi về text đã định hình của delegate.
-fn cas_text(ctx: &ToolContext, reference: &windagent_protocol::v3::ContentRef) -> Option<String> {
+fn cas_text(ctx: &ToolContext, reference: &windagent_types::ContentRef) -> Option<String> {
     let hash = Sha256Hex::parse(reference.as_str()).ok()?;
     let bytes = ctx.workspace.objects().get(&hash).ok()?;
     Some(crate::tools::output::strip_ansi(&String::from_utf8_lossy(&bytes)).into_owned())
@@ -1275,8 +1275,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;

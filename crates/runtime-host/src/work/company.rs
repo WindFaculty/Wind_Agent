@@ -2,11 +2,14 @@
 //! connector accounts.
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::v3::{
-    ApprovalEntry, ChangeSetId, CompanyTask, CompanyTaskId, ConnectorAccount, Department,
-    DepartmentId, EmployeeId, EmployeeProfile, Goal, GoalId, GoalState, ModelRef, Project,
-    ProjectId, RunId, RunState, ScheduleId, SessionId, TaskCheckout, TaskReview, TaskState,
-    WorkspaceId,
+use windagent_company_api::{
+    CompanyTask, ConnectorAccount, Department, EmployeeProfile, Goal, GoalState, Project,
+    TaskCheckout, TaskReview, TaskState,
+};
+use windagent_run_api::ApprovalEntry;
+use windagent_types::{
+    ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelRef, ProjectId, RunId,
+    RunState, ScheduleId, SessionId, WorkspaceId,
 };
 
 use super::*;

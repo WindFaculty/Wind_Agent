@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorkerState, WorkspaceId, WorktreeState,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorkerState,
 };
+use windagent_scm_api::WorktreeState;
+use windagent_types::WorkspaceId;
 use windagent_workspace::registry::Workspace;
 
 use crate::orchestration::Orchestrator;
@@ -81,7 +83,7 @@ pub(super) async fn load(
         None => None,
     };
     let company_before_task_id: Option<String> = company_meta.as_ref().map(|meta| {
-        if meta.kind == windagent_protocol::v3::TaskKind::Review {
+        if meta.kind == windagent_company_api::TaskKind::Review {
             meta.review_of_company_task_id
                 .clone()
                 .unwrap_or_else(|| meta.company_task_id.clone())

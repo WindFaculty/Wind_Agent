@@ -3,10 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use windagent_protocol::v3::{
-    CallId, ContentBlock, ContentRef, ItemId, RequestId, SearchCitation, SessionId, ToolCallId,
-    TurnId,
-};
+use windagent_session_api::{ContentBlock, SearchCitation};
+use windagent_types::{CallId, ContentRef, ItemId, RequestId, SessionId, ToolCallId, TurnId};
 
 pub const KIND_USER_MESSAGE: &str = "user_message";
 pub const KIND_SYSTEM_NOTE: &str = "system_note";

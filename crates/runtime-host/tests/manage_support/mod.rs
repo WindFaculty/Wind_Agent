@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use crate::common::v4::Client;
 use crate::common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    BackgroundSettings, OrchestrationSettings, SafeU64, SessionExecution,
-};
 use windagent_runtime_host::base::settings::default_settings;
+use windagent_setting_api::{BackgroundSettings, OrchestrationSettings};
+use windagent_types::SafeU64;
+use windagent_vm_api::SessionExecution;
 
 pub const COORD: &str = "mock-coord";
 pub const WORKER: &str = "mock-worker";

@@ -16,10 +16,9 @@ use windagent_agent::skills::{
     WORKSPACE_CLAUDE_SKILLS_REL, is_binary_bytes, is_script_file, parse_skill_markdown,
     render_skill_markdown, validate_skill_description, validate_skill_name,
 };
-use windagent_protocol::v3::{
-    ErrorCode, SafeU64, SkillInstallPreview, SkillPreviewFile, WorkspaceId,
-};
+use windagent_extension_api::{SkillInstallPreview, SkillPreviewFile};
 use windagent_store::ProfileRoot;
+use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
 
 /// Staging entries expire after 30 minutes and on host restart (DES-G5-105, SEC-G5-005).
 pub const DEFAULT_STAGING_TTL: Duration = Duration::from_secs(30 * 60);

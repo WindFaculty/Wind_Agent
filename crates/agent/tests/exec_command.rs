@@ -13,7 +13,7 @@ use windagent_agent::exec::{
     is_scrubbed_variable, run_command,
 };
 use windagent_platform::job;
-use windagent_protocol::v3::ContentRef;
+use windagent_types::ContentRef;
 
 struct TempDir(PathBuf);
 

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use windagent_protocol::v3::SkillSource;
+use windagent_extension_api::SkillSource;
 
 /// One valid discovered skill from any source (DES-G5-103).
 #[derive(Debug, Clone, PartialEq, Eq)]

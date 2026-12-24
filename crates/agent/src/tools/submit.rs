@@ -15,7 +15,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::item::Item;
 use crate::probe_match::command_matches_probe;
@@ -351,7 +351,7 @@ pub fn validate_submit(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use windagent_protocol::v3::{ItemId, ToolCallId, TurnId};
+    use windagent_types::{ItemId, ToolCallId, TurnId};
 
     use super::*;
     use crate::item::PersistedToolCall;

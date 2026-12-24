@@ -6,7 +6,8 @@ use std::sync::{Arc, Weak};
 
 use futures_util::future::BoxFuture;
 use windagent_agent::Session;
-use windagent_protocol::v3::{ErrorCode, HostSettings, SessionId, TurnId};
+use windagent_setting_api::HostSettings;
+use windagent_types::{ErrorCode, SessionId, TurnId};
 use windagent_workspace::Workspace;
 
 use crate::sessions::{SessionActor, SessionHooks};

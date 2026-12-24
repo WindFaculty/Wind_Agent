@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{WorkspaceId, WorktreeState};
+use windagent_scm_api::WorktreeState;
 use windagent_store::now_ms;
+use windagent_types::WorkspaceId;
 
 use crate::work::runs::RunRow;
 

@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use serde_json::json;
 use windagent_agent::skills::{SKILL_FILE_NAME, discover_skills, validate_skill_name};
-use windagent_protocol::v3::{
-    EmployeeId, ErrorCode, RpcError, SkillBinding, SkillInstallPreview, SkillSource,
-    SkillStateEntry, SkillSummary, SkillVersion, SkillsChangedNotification, WorkspaceId,
+use windagent_extension_api::{
+    SkillBinding, SkillInstallPreview, SkillSource, SkillStateEntry, SkillSummary, SkillVersion,
 };
+use windagent_protocol::v3::{RpcError, SkillsChangedNotification};
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
 use super::Sessions;
 use crate::work::skills::SkillRestoreOutcome;
@@ -517,7 +518,7 @@ fn all_known_workspace_roots(state: &Sessions) -> Vec<PathBuf> {
     roots
 }
 
-fn sync_session_skills(state: &Sessions, skills: Option<windagent_protocol::v3::SkillsSettings>) {
+fn sync_session_skills(state: &Sessions, skills: Option<windagent_extension_api::SkillsSettings>) {
     let sessions: Vec<Arc<super::SessionActor>> = state
         .sessions
         .read()

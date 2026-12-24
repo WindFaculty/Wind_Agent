@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use windagent_protocol::v3::RunState;
+use windagent_types::RunState;
 
 use super::Runs;
 

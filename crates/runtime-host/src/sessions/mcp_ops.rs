@@ -4,9 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    ErrorCode, McpServerConfig, McpServerState, McpServerView, McpTransport,
-};
+use windagent_extension_api::{McpServerConfig, McpServerState, McpServerView, McpTransport};
+use windagent_types::ErrorCode;
 
 use super::Sessions;
 

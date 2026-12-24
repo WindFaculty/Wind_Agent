@@ -9,7 +9,8 @@ use std::sync::{
 use std::time::Duration;
 use windagent_agent::{Item, SafetyGuard, SafetyOutcome, Session};
 use windagent_policy::{Action, Decision};
-use windagent_protocol::v3::{ContentBlock, ToolCallId, TurnId, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_types::{ToolCallId, TurnId};
 
 struct Guard {
     calls: AtomicUsize,
@@ -198,7 +199,7 @@ impl windagent_agent::BackgroundGuard for Background {
             else {
                 return BackgroundVerdict::Allow;
             };
-            BackgroundVerdict::NeedsApproval(windagent_protocol::v3::PendingApproval {
+            BackgroundVerdict::NeedsApproval(windagent_run_api::PendingApproval {
                 category: *category,
                 reason: reason.clone(),
                 details: String::new(),
@@ -245,8 +246,11 @@ impl SafetyGuard for Recorder {
 
 #[tokio::test]
 async fn tc_g7_008_one_verdict_per_effect_and_no_broker_or_park_in_auto() {
+    use windagent_memory_api::MemoryScope;
     use windagent_policy::{BrowserActionKind, BrowserTargetFacts, PathFacts};
-    use windagent_protocol::v3::{MemoryScope, PermissionDecision, RequestId, ToolKind};
+    use windagent_policy_api::PermissionDecision;
+    use windagent_session_api::ToolKind;
+    use windagent_types::RequestId;
     let mcp = Action::ExternalToolCall {
         server: "calendar".into(),
         tool: "create_event".into(),

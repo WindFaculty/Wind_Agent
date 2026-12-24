@@ -34,12 +34,15 @@ use windagent_agent::prompt::{SYSTEM_PROMPT, workspace_instructions};
 use windagent_agent::tool_api::ToolRegistry;
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
-use windagent_protocol::v3::{
-    ErrorCode, ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId,
-    OrchIsolation, OrchMessage, OrchMessageId, OrchMessageKind, OrchRun, OrchRunId, OrchTask,
-    OrchTaskId, OrchTaskState, ProviderId, SafeU64, SessionId,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchGate, OrchIsolation, OrchMessage, OrchMessageKind, OrchRun, OrchTask,
+    OrchTaskState,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::{
+    ErrorCode, ModelId, ModelRef, OrchDispatchId, OrchGateId, OrchMessageId, OrchRunId, OrchTaskId,
+    ProviderId, SafeU64, SessionId,
+};
 
 use super::commands::{self, WorkerSpec};
 use super::events::flush_orch_updates;
@@ -1199,7 +1202,7 @@ mod tests {
     use tempfile::TempDir;
     use tempfile::tempdir;
     use windagent_agent::orchestration::OrchPlanTask;
-    use windagent_protocol::v3::{
+    use windagent_orchestration_api::{
         OrchDispatchState, OrchGateState, OrchIsolation, OrchWorkerState,
     };
 
@@ -1977,7 +1980,7 @@ mod tests {
         assert_eq!(stopped.worker.state, OrchWorkerState::Stopped);
         assert_eq!(
             stopped.outcome,
-            Some(windagent_protocol::v3::OrchOutcome::Failed)
+            Some(windagent_orchestration_api::OrchOutcome::Failed)
         );
         assert_eq!(
             store.get_orch_task(&task_id).unwrap().unwrap().state,

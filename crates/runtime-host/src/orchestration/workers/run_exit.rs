@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use windagent_protocol::v3::{ChangeSource, OrchIsolation, OrchOutcome, TurnState};
+use windagent_orchestration_api::{OrchIsolation, OrchOutcome};
+use windagent_session_api::TurnState;
 use windagent_workspace::ChangeSetMeta;
+use windagent_workspace_api::ChangeSource;
 
 use crate::orchestration::Orchestrator;
 

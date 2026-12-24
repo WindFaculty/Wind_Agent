@@ -3,11 +3,11 @@
 use crate::context_policy::ContextPolicy;
 use crate::review_marker::parse_review_marker;
 use crate::text_segments::{cap_head_tail_bytes, wrap_untrusted_segment};
+use windagent_agent_api::ContextSettings;
 use windagent_gateway::{Message, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{
-    CallId, ContentBlock, ContentRef, ContextSettings, ModelRef, SafeU64, SessionMode, TurnId,
-};
+use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_store::{ContextBreakdown, ContextMeasure, ToolMeasure};
+use windagent_types::{CallId, ContentRef, ModelRef, SafeU64, TurnId};
 use windagent_workspace::paths;
 use windagent_workspace::read::{ReadResult, read_text, read_text_range};
 use windagent_workspace::registry::Workspace;
@@ -187,7 +187,7 @@ impl Thresholds {
 
 /// Profile ngữ cảnh của phiên (M4 CT-1); kiểu chuẩn sống ở protocol
 /// (`HostSettings.context`), re-export để code agent dùng một đường.
-pub use windagent_protocol::v3::ContextProfile;
+pub use windagent_agent_api::ContextProfile;
 
 /// Trần byte mặc định cho phần đính kèm tệp của người dùng sau khi render
 /// (`ContextPolicy.max_attachment_bytes`; 0 = tắt trần).
@@ -2687,7 +2687,7 @@ pub(crate) fn render_note_len(text: &str, max_note_bytes: u64) -> usize {
 fn read_file_text_or_placeholder(
     workspace: &Workspace,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
 ) -> Result<String, String> {
     let resolved = match paths::resolve(workspace, path, None) {
         Ok(resolved) => resolved,
@@ -2752,7 +2752,7 @@ fn cap_file_rendered(
     close: &str,
     escaped: &str,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
     total: usize,
     hash: Option<&str>,
     max_bytes: usize,
@@ -2793,7 +2793,7 @@ fn cap_file_rendered(
 fn render_file_text(
     workspace: &Workspace,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
     raw_text: &str,
     max_attachment_bytes: u64,
 ) -> String {
@@ -2824,7 +2824,7 @@ fn render_file_text(
 fn render_file(
     workspace: &Workspace,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
     max_attachment_bytes: u64,
 ) -> String {
     match read_file_text_or_placeholder(workspace, path, range) {
@@ -2838,7 +2838,7 @@ fn render_file(
 pub(crate) fn rendered_file_len(
     workspace: &Workspace,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
     max_attachment_bytes: u64,
 ) -> usize {
     match read_file_text_or_placeholder(workspace, path, range) {
@@ -3422,7 +3422,7 @@ impl Item {
 fn rendered_file_bytes(
     workspace: &windagent_workspace::registry::Workspace,
     path: &str,
-    range: Option<windagent_protocol::v3::LineRange>,
+    range: Option<windagent_workspace_api::LineRange>,
     policy: &crate::context::ContextPolicy,
 ) -> usize {
     crate::context::rendered_file_len(workspace, path, range, policy.max_attachment_bytes)
@@ -4080,8 +4080,8 @@ mod spec_tests {
         let request = summary_request(
             CallId::new("call-1".to_string()),
             ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+                provider_id: windagent_types::ProviderId::from("mock"),
+                model_id: windagent_types::ModelId::from("mock-1"),
             },
             None,
             &items,
@@ -4101,9 +4101,9 @@ mod spec_tests {
         let transcript = transcript_of(vec![(
             1,
             Item::ToolResult {
-                item_id: windagent_protocol::v3::ItemId::new("item-1".to_string()),
+                item_id: windagent_types::ItemId::new("item-1".to_string()),
                 turn_id: TurnId::new("turn-1".to_string()),
-                tool_call_id: windagent_protocol::v3::ToolCallId::from("call-1"),
+                tool_call_id: windagent_types::ToolCallId::from("call-1"),
                 tool: "run_command".to_string(),
                 text,
                 is_error: true,
@@ -4128,7 +4128,7 @@ mod spec_tests {
         let items = vec![(
             1,
             Item::Note {
-                item_id: windagent_protocol::v3::ItemId::new("item-note"),
+                item_id: windagent_types::ItemId::new("item-note"),
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: long.clone(),
             },
@@ -4151,8 +4151,8 @@ mod spec_tests {
         let request = summary_request_with_note_limit(
             CallId::new("call-1".to_string()),
             ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+                provider_id: windagent_types::ProviderId::from("mock"),
+                model_id: windagent_types::ModelId::from("mock-1"),
             },
             None,
             &items,
@@ -4170,7 +4170,7 @@ mod spec_tests {
         (
             seq,
             Item::UserMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new("turn-1".to_string()),
                 content: vec![ContentBlock::Text {
                     text: text.to_string(),
@@ -4184,14 +4184,14 @@ mod spec_tests {
         (
             seq,
             Item::AssistantMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: text.to_string(),
                 reasoning: None,
                 tool_calls: calls
                     .iter()
                     .map(|id| crate::item::PersistedToolCall {
-                        tool_call_id: windagent_protocol::v3::ToolCallId::from(*id),
+                        tool_call_id: windagent_types::ToolCallId::from(*id),
                         tool: "read_file".to_string(),
                         arguments: "{}".to_string(),
                     })
@@ -4204,9 +4204,9 @@ mod spec_tests {
         (
             seq,
             Item::ToolResult {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new("turn-1".to_string()),
-                tool_call_id: windagent_protocol::v3::ToolCallId::from(call_id),
+                tool_call_id: windagent_types::ToolCallId::from(call_id),
                 tool: "read_file".to_string(),
                 text: text.to_string(),
                 is_error: false,
@@ -4291,7 +4291,7 @@ mod spec_tests {
         let transcript = transcript_of(vec![(
             1,
             Item::AssistantMessage {
-                item_id: windagent_protocol::v3::ItemId::new("item-1".to_string()),
+                item_id: windagent_types::ItemId::new("item-1".to_string()),
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: "answer".to_string(),
                 reasoning: Some(crate::item::ReasoningData {
@@ -4312,7 +4312,7 @@ mod spec_tests {
         (
             seq,
             Item::UserMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new(turn.to_string()),
                 content: vec![ContentBlock::Text {
                     text: text.to_string(),
@@ -4334,12 +4334,12 @@ mod spec_tests {
             (
                 seq,
                 Item::AssistantMessage {
-                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                    item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                     turn_id: TurnId::new(turn.to_string()),
                     text: String::new(),
                     reasoning: None,
                     tool_calls: vec![crate::item::PersistedToolCall {
-                        tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                        tool_call_id: windagent_types::ToolCallId::from(id),
                         tool: tool.to_string(),
                         arguments: arguments.to_string(),
                     }],
@@ -4348,9 +4348,9 @@ mod spec_tests {
             (
                 seq + 1,
                 Item::ToolResult {
-                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{}", seq + 1)),
+                    item_id: windagent_types::ItemId::new(format!("item-{}", seq + 1)),
                     turn_id: TurnId::new(turn.to_string()),
-                    tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                    tool_call_id: windagent_types::ToolCallId::from(id),
                     tool: tool.to_string(),
                     text: result_text.to_string(),
                     is_error: false,
@@ -4365,9 +4365,9 @@ mod spec_tests {
         (
             seq,
             Item::ToolResult {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new(turn.to_string()),
-                tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                tool_call_id: windagent_types::ToolCallId::from(id),
                 tool: tool.to_string(),
                 text: text.to_string(),
                 is_error: false,
@@ -4457,7 +4457,7 @@ mod spec_tests {
         items.push((
             21,
             Item::AssistantMessage {
-                item_id: windagent_protocol::v3::ItemId::new("item-21"),
+                item_id: windagent_types::ItemId::new("item-21"),
                 turn_id: TurnId::new("turn-2".to_string()),
                 text: "done".to_string(),
                 reasoning: None,
@@ -4533,12 +4533,12 @@ mod spec_tests {
         items.push((
             8,
             Item::AssistantMessage {
-                item_id: windagent_protocol::v3::ItemId::new("item-8"),
+                item_id: windagent_types::ItemId::new("item-8"),
                 turn_id: TurnId::new("turn-1".to_string()),
                 text: String::new(),
                 reasoning: None,
                 tool_calls: vec![crate::item::PersistedToolCall {
-                    tool_call_id: windagent_protocol::v3::ToolCallId::from("rev1"),
+                    tool_call_id: windagent_types::ToolCallId::from("rev1"),
                     tool: "request_review".to_string(),
                     arguments: "{}".to_string(),
                 }],
@@ -4655,8 +4655,8 @@ mod spec_tests {
         let request = ModelRequest {
             call_id: CallId::new("call-1".to_string()),
             model: ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+                provider_id: windagent_types::ProviderId::from("mock"),
+                model_id: windagent_types::ModelId::from("mock-1"),
             },
             system: "system".to_string(),
             messages: vec![
@@ -4825,8 +4825,8 @@ mod spec_tests {
         let request = ModelRequest {
             call_id: CallId::new("call-1".to_string()),
             model: ModelRef {
-                provider_id: windagent_protocol::v3::ProviderId::from("mock"),
-                model_id: windagent_protocol::v3::ModelId::from("mock-1"),
+                provider_id: windagent_types::ProviderId::from("mock"),
+                model_id: windagent_types::ModelId::from("mock-1"),
             },
             system: String::new(),
             messages: vec![
@@ -4883,7 +4883,7 @@ mod projection_tests {
         (
             seq,
             Item::UserMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: TurnId::new("turn-1".to_string()),
                 content: vec![ContentBlock::Text {
                     text: text.to_string(),
@@ -4904,12 +4904,12 @@ mod projection_tests {
             (
                 seq,
                 Item::AssistantMessage {
-                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                    item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                     turn_id: TurnId::new("turn-1".to_string()),
                     text: String::new(),
                     reasoning: None,
                     tool_calls: vec![crate::item::PersistedToolCall {
-                        tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                        tool_call_id: windagent_types::ToolCallId::from(id),
                         tool: tool.to_string(),
                         arguments: arguments.to_string(),
                     }],
@@ -4918,9 +4918,9 @@ mod projection_tests {
             (
                 seq + 1,
                 Item::ToolResult {
-                    item_id: windagent_protocol::v3::ItemId::new(format!("item-{}", seq + 1)),
+                    item_id: windagent_types::ItemId::new(format!("item-{}", seq + 1)),
                     turn_id: TurnId::new("turn-1".to_string()),
-                    tool_call_id: windagent_protocol::v3::ToolCallId::from(id),
+                    tool_call_id: windagent_types::ToolCallId::from(id),
                     tool: tool.to_string(),
                     text: result_text.to_string(),
                     is_error: false,
@@ -5191,7 +5191,7 @@ mod projection_tests {
         items.push((
             seq,
             Item::AssistantMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: turn(),
                 text: "done".to_string(),
                 reasoning: None,
@@ -5276,7 +5276,7 @@ mod projection_tests {
         (
             seq,
             Item::UserMessage {
-                item_id: windagent_protocol::v3::ItemId::new(format!("item-{seq}")),
+                item_id: windagent_types::ItemId::new(format!("item-{seq}")),
                 turn_id: turn(),
                 content: vec![ContentBlock::File {
                     path: path.to_string(),
@@ -5409,7 +5409,7 @@ mod projection_tests {
     fn note_render_is_capped_without_touching_the_stored_item() {
         let (_dir, workspace) = test_workspace();
         let short = Item::Note {
-            item_id: windagent_protocol::v3::ItemId::new("note-1"),
+            item_id: windagent_types::ItemId::new("note-1"),
             turn_id: turn(),
             text: "xong".to_string(),
         };
@@ -5419,7 +5419,7 @@ mod projection_tests {
 
         let long = format!("HEAD_NOTE {} TAIL_NOTE", "n".repeat(20_000));
         let note = Item::Note {
-            item_id: windagent_protocol::v3::ItemId::new("note-2"),
+            item_id: windagent_types::ItemId::new("note-2"),
             turn_id: turn(),
             text: long.clone(),
         };

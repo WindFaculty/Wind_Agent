@@ -22,20 +22,23 @@ use windagent_agent::{
     BACKGROUND_TOKEN_CAP_MARKER, BACKGROUND_TURN_CAP_MARKER, BackgroundOptions, BackgroundVerdict,
     CompanyContext,
 };
+use windagent_company_api::{CompanyTask, TaskKind, TaskState};
+use windagent_gateway_api::Budget;
 use windagent_policy::{
     Action, AgentKind, CanonicalPath, CommandContext, Decision, IpClass, Shell, classify,
     classify_ip, is_protected_path, is_secret_path,
 };
-use windagent_protocol::{
-    redaction::redact_secrets,
-    v3::{
-        Budget, ChangeSource, CompanyTask, CompanyTaskId, ContentBlock, MergeState, ModelRef,
-        PendingApproval, PermissionCategory, RunId, RunIsolation, RunState, ScheduleId, SessionId,
-        SessionMode, TaskKind, TaskState, TurnState, WorkspaceId, WorktreeState,
-    },
-};
+use windagent_policy_api::PermissionCategory;
+use windagent_protocol::redaction::redact_secrets;
+use windagent_run_api::{MergeState, PendingApproval, RunIsolation};
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 use windagent_store::{AuditKind, AuditRecord, now_ms};
+use windagent_types::{
+    CompanyTaskId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId,
+};
 use windagent_workspace::Workspace;
+use windagent_workspace_api::ChangeSource;
 
 use crate::{
     asks::{normalize_detail, pending_for_action, redact_detail, sha256_hex},
@@ -406,7 +409,7 @@ pub(crate) fn evaluate_background(
 /// Company legacy runs (DES-ORCH-020): employee autonomy and declared ACP
 /// agents drive the same policy as the orchestration core guard.
 struct CompanyGuardPolicy {
-    autonomy: windagent_protocol::v3::AutonomyLevel,
+    autonomy: windagent_company_api::AutonomyLevel,
     acp_agents: Vec<String>,
     task_id: String,
 }
@@ -681,7 +684,7 @@ impl Drop for AttemptRegistration {
 /// A claimed company task bound to this attempt (Phase 1). The task
 /// checkout token is the run claim token, so settle guards line up.
 struct CompanyAttempt {
-    employee: windagent_protocol::v3::EmployeeProfile,
+    employee: windagent_company_api::EmployeeProfile,
     task: CompanyTask,
     stripped_prompt: String,
 }
@@ -1979,7 +1982,7 @@ impl BackgroundExecutor {
                             && let Some(main_actor_now) = state.workspace(&main_workspace_id)
                         {
                             main_actor_now
-                                .emit(windagent_protocol::v3::WorkspaceUpdate::ReviewChanged {
+                                .emit(windagent_workspace_api::WorkspaceUpdate::ReviewChanged {
                                     changeset_id: changeset_id.clone(),
                                 })
                                 .await;
@@ -2054,7 +2057,7 @@ impl BackgroundExecutor {
 fn company_context_pack(
     state: &Arc<Schedules>,
     attempt: &CompanyAttempt,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
 ) -> Option<CompanyContext> {
     let task = &attempt.task;
     let goal = state
@@ -2335,7 +2338,7 @@ pub(crate) fn read_review_output(
 pub(crate) async fn merge_escalated_worktree(
     state: &Arc<Schedules>,
     work_task: &CompanyTask,
-) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
+) -> Result<Option<windagent_types::ChangeSetId>, String> {
     let worktree_id = work_task
         .worktree_id
         .as_deref()
@@ -2349,7 +2352,7 @@ pub(crate) async fn merge_company_worktree(
     state: &Arc<Schedules>,
     worktree_id: &str,
     before_task_id: &CompanyTaskId,
-) -> Result<Option<windagent_protocol::v3::ChangeSetId>, String> {
+) -> Result<Option<windagent_types::ChangeSetId>, String> {
     let row = state
         .scheduler
         .get_worktree(worktree_id)
@@ -2390,7 +2393,7 @@ async fn checkpoint_id_of(
     state: &crate::sessions::Sessions,
     workspace_id: &WorkspaceId,
     session_id: &SessionId,
-    turn_id: &windagent_protocol::v3::TurnId,
+    turn_id: &windagent_types::TurnId,
 ) -> Option<String> {
     let metas = state.checkpoints.list(workspace_id, None).await.ok()?;
     metas
@@ -2398,7 +2401,7 @@ async fn checkpoint_id_of(
         .filter(|meta| {
             meta.session_id == *session_id
                 && meta.turn_id == *turn_id
-                && meta.kind == windagent_protocol::v3::CheckpointKind::TurnStart
+                && meta.kind == windagent_session_api::CheckpointKind::TurnStart
         })
         .max_by_key(|meta| meta.created_ms)
         .map(|meta| meta.checkpoint_id.clone())
@@ -3023,10 +3026,10 @@ mod tests {
     fn budget_fixture() -> Budget {
         Budget {
             id: "dept".to_string(),
-            scope: windagent_protocol::v3::BudgetScope::Department,
+            scope: windagent_gateway_api::BudgetScope::Department,
             provider_id: None,
             scope_id: Some("eng".to_string()),
-            period: windagent_protocol::v3::BudgetPeriod::Day,
+            period: windagent_gateway_api::BudgetPeriod::Day,
             limit_usd: "50".to_string(),
         }
     }
@@ -3044,7 +3047,7 @@ mod tests {
         );
         assert!(
             identity.contains(&windagent_gateway::budget::period_key(
-                windagent_protocol::v3::BudgetPeriod::Day
+                windagent_gateway_api::BudgetPeriod::Day
             )),
             "identity must pin the concrete period bucket: {identity}"
         );
@@ -3128,14 +3131,14 @@ mod tests {
         let fallback = company::resolve_review_for_run(
             None,
             false,
-            &windagent_protocol::v3::EmployeeId::from("reviewer"),
+            &windagent_types::EmployeeId::from("reviewer"),
             None,
             &ignored,
             10,
         );
         assert_eq!(
             fallback.verdict,
-            windagent_protocol::v3::ReviewVerdict::ChangesRequested
+            windagent_company_api::ReviewVerdict::ChangesRequested
         );
 
         // A review-keyed artifact written before the review run started is stale.

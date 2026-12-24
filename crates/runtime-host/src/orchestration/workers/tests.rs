@@ -1,5 +1,5 @@
 use tempfile::tempdir;
-use windagent_protocol::v3::SessionId;
+use windagent_types::SessionId;
 
 use super::*;
 use crate::orchestration::mailbox::{receive_batch, run_mailbox};

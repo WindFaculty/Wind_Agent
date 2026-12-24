@@ -9,7 +9,7 @@ use std::time::Duration;
 use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionQuestion, DecisionRequest, HttpDecisionClient,
 };
-use windagent_protocol::v3::ProviderId;
+use windagent_types::ProviderId;
 
 use crate::models::Models;
 

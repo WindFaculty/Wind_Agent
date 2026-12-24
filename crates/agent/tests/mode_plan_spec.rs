@@ -17,7 +17,7 @@ use windagent_agent::{
     build_system_extra,
 };
 use windagent_gateway::{FinishReason, ModelEvent};
-use windagent_protocol::v3::{
+use windagent_session_api::{
     ContentBlock, ModeSource, SessionMode, SessionUpdate, SpecTaskStatus, TurnState,
 };
 

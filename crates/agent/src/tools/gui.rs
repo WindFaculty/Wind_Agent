@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncReadExt;
 use windagent_policy::Action;
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 
 use crate::tool_api::{
     DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema, truncate_bytes,
@@ -1424,8 +1424,8 @@ mod tests {
     use crate::sink::{MemorySink, MemoryWorkspaceSink};
     use crate::tool_api::Tool;
     use crate::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
-    use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::{ProfileRoot, SessionKind};
+    use windagent_types::{ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     struct FakeReply {

@@ -28,11 +28,8 @@ use windagent_guestd_proto::{
     MAX_RUNNING_EXECS, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, SHARE_BINARY_REL, Signal,
     SpawnRequest, Stream, SyncCopyRequest, SyncCopyResult,
 };
-use windagent_protocol::v3::{
-    ErrorCode, HostSettings, ModelRef, SafeU64, SessionId, ToolCallId, TurnId, VmDiffResult,
-    VmExecInfo, VmExecOutputResult, VmExecState, VmFeature, VmFileChange, VmFileChangeKind,
-    VmSettings, VmSyncDirection, VmSyncEntry, VmSyncTrigger,
-};
+use windagent_setting_api::HostSettings;
+use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, ToolCallId, TurnId};
 use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
     read_manifest, template_path, template_ready,
@@ -46,6 +43,10 @@ use windagent_vm::{
     ShareSpec, VmManager, VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState,
     VmStatus, WorkChangeKind, admission_decision, build_template, host_memory, memory_plan,
     saved::GUEST_WORK_TARGET,
+};
+use windagent_vm_api::{
+    VmDiffResult, VmExecInfo, VmExecOutputResult, VmExecState, VmFeature, VmFileChange,
+    VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry, VmSyncTrigger,
 };
 
 use crate::base::Base;
@@ -1122,7 +1123,7 @@ pub async fn live_session_ids(
         .unwrap_or_default();
     ids.extend(from_logs);
     if let Some(access) = state.index.try_access().await {
-        let mut workspaces: Vec<windagent_protocol::v3::WorkspaceId> = state
+        let mut workspaces: Vec<windagent_types::WorkspaceId> = state
             .records()
             .into_iter()
             .map(|record| record.workspace_id)
@@ -3159,7 +3160,7 @@ impl VmService {
         let model_ref = actor
             .session
             .model_ref()
-            .unwrap_or_else(|_| windagent_protocol::v3::ModelRef::auto());
+            .unwrap_or_else(|_| windagent_types::ModelRef::auto());
         if let Err(code) = self.attach_session(state, actor, None, &model_ref).await {
             eprintln!(
                 "windagent-runtime-host: gắn lại VM cho phiên {} lỗi ({code:?}); phiên chạy chế độ host",
@@ -5345,7 +5346,7 @@ impl VmService {
     ) -> Result<ImportReport, String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let sid_typed = windagent_protocol::v3::SessionId::from(sid.as_str());
+        let sid_typed = windagent_types::SessionId::from(sid.as_str());
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
         let built = tokio::task::spawn_blocking(move || -> Result<ImportBuild, String> {
@@ -5389,7 +5390,7 @@ impl VmService {
     ) -> Result<ImportReport, String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let sid_typed = windagent_protocol::v3::SessionId::from(sid.as_str());
+        let sid_typed = windagent_types::SessionId::from(sid.as_str());
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
         let changes = changes.clone();
@@ -5529,7 +5530,7 @@ impl VmService {
         let rel = path.to_string();
         let ws_root = workspace.root().to_path_buf();
         let sid_for_mark = sid.clone();
-        let sid_typed = windagent_protocol::v3::SessionId::from(sid.as_str());
+        let sid_typed = windagent_types::SessionId::from(sid.as_str());
         let ws_clone = Arc::clone(workspace);
         if keep_guest {
             // Nhập đúng một đường dẫn qua changeset.
@@ -5737,7 +5738,7 @@ impl VmService {
     ) -> Result<Vec<VmFileChange>, String> {
         let manager = Arc::clone(&self.manager);
         let sid = session_id.to_string();
-        let sid_typed = windagent_protocol::v3::SessionId::from(session_id);
+        let sid_typed = windagent_types::SessionId::from(session_id);
         let ws_root = workspace.root().to_path_buf();
         let ws_clone = Arc::clone(workspace);
         tokio::task::spawn_blocking(move || -> Result<Vec<VmFileChange>, String> {
@@ -6189,30 +6190,30 @@ fn diff_result_from_sides(rel: &str, host: DiffSide, guest: DiffSide) -> VmDiffR
     }
 }
 
-fn map_preset(p: windagent_protocol::v3::VmNetworkPreset) -> VmNetworkPreset {
+fn map_preset(p: windagent_vm_api::VmNetworkPreset) -> VmNetworkPreset {
     match p {
-        windagent_protocol::v3::VmNetworkPreset::Default => VmNetworkPreset::Default,
-        windagent_protocol::v3::VmNetworkPreset::ProxyOnly => VmNetworkPreset::ProxyOnly,
-        windagent_protocol::v3::VmNetworkPreset::Offline => VmNetworkPreset::Offline,
+        windagent_vm_api::VmNetworkPreset::Default => VmNetworkPreset::Default,
+        windagent_vm_api::VmNetworkPreset::ProxyOnly => VmNetworkPreset::ProxyOnly,
+        windagent_vm_api::VmNetworkPreset::Offline => VmNetworkPreset::Offline,
     }
 }
 
-pub fn protocol_preset(p: VmNetworkPreset) -> windagent_protocol::v3::VmNetworkPreset {
+pub fn protocol_preset(p: VmNetworkPreset) -> windagent_vm_api::VmNetworkPreset {
     match p {
-        VmNetworkPreset::Default => windagent_protocol::v3::VmNetworkPreset::Default,
-        VmNetworkPreset::ProxyOnly => windagent_protocol::v3::VmNetworkPreset::ProxyOnly,
-        VmNetworkPreset::Offline => windagent_protocol::v3::VmNetworkPreset::Offline,
+        VmNetworkPreset::Default => windagent_vm_api::VmNetworkPreset::Default,
+        VmNetworkPreset::ProxyOnly => windagent_vm_api::VmNetworkPreset::ProxyOnly,
+        VmNetworkPreset::Offline => windagent_vm_api::VmNetworkPreset::Offline,
     }
 }
 
-pub fn protocol_state(s: VmState) -> windagent_protocol::v3::VmState {
+pub fn protocol_state(s: VmState) -> windagent_vm_api::VmState {
     match s {
-        VmState::Creating => windagent_protocol::v3::VmState::Creating,
-        VmState::Running => windagent_protocol::v3::VmState::Running,
-        VmState::Stopped => windagent_protocol::v3::VmState::Stopped,
-        VmState::Attaching => windagent_protocol::v3::VmState::Attaching,
-        VmState::Error => windagent_protocol::v3::VmState::Error,
-        VmState::NotCreated => windagent_protocol::v3::VmState::NotCreated,
+        VmState::Creating => windagent_vm_api::VmState::Creating,
+        VmState::Running => windagent_vm_api::VmState::Running,
+        VmState::Stopped => windagent_vm_api::VmState::Stopped,
+        VmState::Attaching => windagent_vm_api::VmState::Attaching,
+        VmState::Error => windagent_vm_api::VmState::Error,
+        VmState::NotCreated => windagent_vm_api::VmState::NotCreated,
     }
 }
 
@@ -6721,8 +6722,8 @@ fn is_reparse(meta: &std::fs::Metadata) -> bool {
 /// Lượt và lệnh gọi công cụ mà một lần nhập sau exec thuộc về.
 #[derive(Debug, Clone)]
 struct ImportOrigin {
-    turn_id: windagent_protocol::v3::TurnId,
-    tool_call_id: windagent_protocol::v3::ToolCallId,
+    turn_id: windagent_types::TurnId,
+    tool_call_id: windagent_types::ToolCallId,
 }
 
 /// Ghi chú đồng bộ cho model sau một lần nhập (None khi không có gì đổi).
@@ -6824,7 +6825,7 @@ struct ImportBuild {
 fn token_of(
     workspace: &windagent_workspace::Workspace,
     rel: &str,
-) -> Result<windagent_protocol::v3::VersionToken, String> {
+) -> Result<windagent_types::VersionToken, String> {
     let resolved = windagent_workspace::resolve(workspace, rel, None).map_err(|e| e.to_string())?;
     match windagent_workspace::read_text(workspace, &resolved).map_err(|e| e.to_string())? {
         windagent_workspace::ReadResult::Text(read) => Ok(read.version),
@@ -6835,7 +6836,7 @@ fn token_of(
 /// Kiểm tra từng tệp độc lập, giữ nguyên đường dẫn để giải quyết xung đột.
 fn build_import_draft(
     workspace: &Arc<windagent_workspace::Workspace>,
-    sid_typed: windagent_protocol::v3::SessionId,
+    sid_typed: windagent_types::SessionId,
     work_dir: &Path,
     to_copy: &[String],
     to_delete: &[String],
@@ -6875,7 +6876,7 @@ fn build_import_draft(
             Err(e) => return Err(e.to_string()),
         };
         let draft = ChangeSetDraft::new(Arc::clone(workspace))
-            .source(windagent_protocol::v3::ChangeSource::Agent)
+            .source(windagent_workspace_api::ChangeSource::Agent)
             .session(Some(sid_typed.clone()));
         if delete {
             return token
@@ -6969,7 +6970,7 @@ mod tests {
         }
         let request = ImportOrigin {
             turn_id: TurnId::from("t1"),
-            tool_call_id: windagent_protocol::v3::ToolCallId::from("call-run_command"),
+            tool_call_id: windagent_types::ToolCallId::from("call-run_command"),
         };
         let lock = service.vm_lock("s1").await;
         let _guard = lock.lock().await;
@@ -7414,7 +7415,7 @@ mod tests {
         let plan = manager.import_plan("s1", &ws).expect("plan");
         let built = build_import_draft(
             &workspace,
-            windagent_protocol::v3::SessionId::from("s1"),
+            windagent_types::SessionId::from("s1"),
             &work,
             &plan.to_copy,
             &plan.to_delete,
@@ -7480,7 +7481,7 @@ mod tests {
         let plan = manager.import_plan("s1", &ws).expect("plan");
         let built = build_import_draft(
             &workspace,
-            windagent_protocol::v3::SessionId::from("s1"),
+            windagent_types::SessionId::from("s1"),
             &work,
             &plan.to_copy,
             &plan.to_delete,
@@ -7531,9 +7532,9 @@ mod tests {
         let loopback = LoopbackGateway::new(gateway);
         let service = VmService::new(VmRoot::new(tmp.join("vmroot")));
         let run = || LoopbackRun {
-            session_id: windagent_protocol::v3::SessionId::from("s1"),
-            turn_id: windagent_protocol::v3::TurnId::from("vm-gateway-s1"),
-            model: windagent_protocol::v3::ModelRef::auto(),
+            session_id: windagent_types::SessionId::from("s1"),
+            turn_id: windagent_types::TurnId::from("vm-gateway-s1"),
+            model: windagent_types::ModelRef::auto(),
             cancel: CancellationToken::new(),
         };
         let lease1 = loopback.acquire(run()).await.expect("lease 1");
@@ -9381,7 +9382,7 @@ mod tests {
             });
             let guestd = features
                 .iter()
-                .find(|feature| feature.name == windagent_protocol::v3::VmFeatureName::Guestd)
+                .find(|feature| feature.name == windagent_vm_api::VmFeatureName::Guestd)
                 .expect("guestd feature");
             assert!(!guestd.supported && !guestd.active);
             assert_eq!(
@@ -9411,7 +9412,7 @@ mod tests {
         });
         let guestd = features
             .iter()
-            .find(|feature| feature.name == windagent_protocol::v3::VmFeatureName::Guestd)
+            .find(|feature| feature.name == windagent_vm_api::VmFeatureName::Guestd)
             .expect("guestd feature");
         assert!(!guestd.supported && !guestd.active);
         assert!(

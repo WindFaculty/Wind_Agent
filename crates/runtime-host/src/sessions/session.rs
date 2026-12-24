@@ -14,14 +14,12 @@ use std::{
 use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use windagent_agent::{NoopWorkspaceSink, Session, SessionLoadParams, SessionParams, UpdateSink};
-use windagent_protocol::v3::{
-    ErrorCode, SessionId, SessionMode, SessionUpdate, SessionUpdateNotification, TurnId,
-    WorkspaceId,
-};
+use windagent_session_api::{SessionMode, SessionUpdate, SessionUpdateNotification};
 use windagent_store::{
     eventlog::{SessionKind, read_log},
     index::SessionRow,
 };
+use windagent_types::{ErrorCode, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use super::WorkspaceActor;
@@ -110,7 +108,7 @@ impl SessionActor {
     pub async fn create(
         state: Arc<Sessions>,
         workspace: Arc<WorkspaceActor>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
     ) -> Result<Arc<Self>, ErrorCode> {
@@ -136,7 +134,7 @@ impl SessionActor {
     pub async fn create_with_context(
         state: Arc<Sessions>,
         workspace: Arc<WorkspaceActor>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
         company_context: windagent_agent::CompanyContext,
@@ -162,7 +160,7 @@ impl SessionActor {
     pub async fn create_with_optional_context(
         state: Arc<Sessions>,
         workspace: Arc<WorkspaceActor>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
         company_context: Option<windagent_agent::CompanyContext>,
@@ -182,11 +180,11 @@ impl SessionActor {
     pub async fn create_child(
         state: Arc<Sessions>,
         workspace: Arc<Workspace>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         parent_session_id: SessionId,
         log_dir: Option<PathBuf>,
-        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
         company_context: Option<windagent_agent::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
@@ -212,11 +210,11 @@ impl SessionActor {
     pub async fn create_background(
         state: Arc<Sessions>,
         workspace: Arc<Workspace>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
         log_dir: Option<PathBuf>,
-        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        record_workspace_id: Option<windagent_types::WorkspaceId>,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
             state,
@@ -240,11 +238,11 @@ impl SessionActor {
     pub async fn create_background_with_context(
         state: Arc<Sessions>,
         workspace: Arc<Workspace>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         mode: Option<SessionMode>,
         log_dir: Option<PathBuf>,
-        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        record_workspace_id: Option<windagent_types::WorkspaceId>,
         company_context: windagent_agent::CompanyContext,
     ) -> Result<Arc<Self>, ErrorCode> {
         Self::create_in(
@@ -266,12 +264,12 @@ impl SessionActor {
     async fn create_in(
         state: Arc<Sessions>,
         workspace: Arc<Workspace>,
-        model_ref: windagent_protocol::v3::ModelRef,
+        model_ref: windagent_types::ModelRef,
         title: Option<String>,
         kind: SessionKind,
         parent_session_id: Option<SessionId>,
         log_dir: Option<PathBuf>,
-        record_workspace_id: Option<windagent_protocol::v3::WorkspaceId>,
+        record_workspace_id: Option<windagent_types::WorkspaceId>,
         mode: Option<SessionMode>,
         company_context: Option<windagent_agent::CompanyContext>,
     ) -> Result<Arc<Self>, ErrorCode> {
@@ -355,7 +353,7 @@ impl SessionActor {
         workspace: Arc<WorkspaceActor>,
         row: SessionRow,
         preserve_running_turns: bool,
-        recorded_workspace: Option<windagent_protocol::v3::WorkspaceId>,
+        recorded_workspace: Option<windagent_types::WorkspaceId>,
     ) -> Result<Arc<Self>, ErrorCode> {
         let settings = state.settings_snapshot();
         let sink = Arc::new(HostUpdateSink {
@@ -655,7 +653,7 @@ async fn wire(
     state: &Arc<Sessions>,
     session: &Arc<Session>,
     workspace: &Arc<Workspace>,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
     company_context: Option<windagent_agent::CompanyContext>,
 ) -> Result<(), ErrorCode> {
     session.set_command_timeout_s(settings.command_timeout_s.get());
@@ -720,7 +718,7 @@ fn offer_checkpoints(state: &Sessions, session: &Session, workspace: &Arc<Worksp
 /// preserving the MCP-specific fields already synced by the host.
 pub(crate) fn apply_user_rules(
     session: &windagent_agent::Session,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
 ) {
     if let Ok(mut rules) = session.rules() {
         rules.deny_path_globs = settings.deny_path_globs.clone();

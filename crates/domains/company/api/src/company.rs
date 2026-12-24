@@ -419,3 +419,10 @@ pub struct EvalRun {
     pub notes: String,
     pub created_ms: SafeU64,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyStartParams {
+    pub goal_title: String,
+    pub goal_statement: String,
+}

@@ -16,7 +16,8 @@ use windagent_agent::verification::{
     MAX_REVIEW_BOUNCES, ReviewGateClass, analyze_review, analyze_review_with_text,
     review_gate_block,
 };
-use windagent_protocol::v3::{ContentBlock, ItemId, ToolCallId, TurnId, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_types::{ItemId, ToolCallId, TurnId};
 
 fn prompt() -> Vec<ContentBlock> {
     vec![ContentBlock::Text {

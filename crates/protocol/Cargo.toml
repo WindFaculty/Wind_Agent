@@ -25,6 +25,7 @@ windagent-run-api = { path = "../domains/run/api" }
 windagent-schedule-api = { path = "../domains/schedule/api" }
 windagent-scm-api = { path = "../domains/scm/api" }
 windagent-session-api = { path = "../domains/session/api" }
+windagent-setting-api = { path = "../domains/setting/api" }
 windagent-vm-api = { path = "../services/vm/api" }
 windagent-workspace-api = { path = "../domains/workspace/api" }
 windagent-types = { path = "../foundation/types" }

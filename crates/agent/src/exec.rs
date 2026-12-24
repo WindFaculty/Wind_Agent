@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use windagent_platform::job::{self, CommandSpec, Job, JobLimits};
 use windagent_platform::sandbox::{self, SandboxGrant};
-use windagent_protocol::v3::{ContentRef, SandboxMode};
+use windagent_policy_api::SandboxMode;
+use windagent_types::ContentRef;
 
 pub use windagent_policy::Shell;
 

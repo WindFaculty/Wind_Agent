@@ -13,12 +13,14 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use windagent_agent::tool_api::ToolProfile;
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    ApprovalEntry, ErrorCode, HostUpdate, LookAroundRefKind, LookAroundReport, LookAroundStatus,
-    LookAroundSuggestion, ModelRef, OrchGateState, OrchMessageKind, OrchTaskState, RunState,
-    SafeU64, WorkspaceId,
+use windagent_memory_api::{
+    LookAroundRefKind, LookAroundReport, LookAroundStatus, LookAroundSuggestion,
 };
+use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
+use windagent_protocol::redaction::redact_secrets;
+use windagent_protocol::v3::HostUpdate;
+use windagent_run_api::ApprovalEntry;
+use windagent_types::{ErrorCode, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
@@ -101,7 +103,7 @@ pub(crate) async fn run_now(
 
 /// Next scheduled fire time for tests/settings previews (`None` if invalid).
 #[must_use]
-pub fn next_due(settings: &windagent_protocol::v3::LookAroundSettings, now_ms: i64) -> Option<i64> {
+pub fn next_due(settings: &windagent_memory_api::LookAroundSettings, now_ms: i64) -> Option<i64> {
     next_due_ms(&settings.schedule, settings.timezone.as_deref(), now_ms)
 }
 
@@ -553,7 +555,7 @@ fn collect_snapshot(state: &crate::sessions::Sessions) -> Snapshot {
         let dispatches = store.list_orch_dispatches(&run.id).unwrap_or_default();
         dispatch_total += dispatches.len() as u64;
         for dispatch in &dispatches {
-            if dispatch.state == windagent_protocol::v3::OrchDispatchState::Completed {
+            if dispatch.state == windagent_orchestration_api::OrchDispatchState::Completed {
                 continue;
             }
             secondary.push(format!(

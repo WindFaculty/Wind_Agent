@@ -13,9 +13,8 @@ use std::time::{Duration, Instant};
 
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
 use serde_json::{Value, json};
-use windagent_protocol::v3::{
-    BackgroundSettings, Budget, BudgetPeriod, BudgetScope, HostSettings, OrchestrationSettings,
-};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_setting_api::{BackgroundSettings, HostSettings, OrchestrationSettings};
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
 
@@ -25,8 +24,8 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
         enabled: true,
         circuit_breaker_failures: 3,
         max_depth: 2,
-        max_parallel_workers: windagent_protocol::v3::SafeU64::new(6),
-        min_free_disk_gb: windagent_protocol::v3::SafeU64::new(0),
+        max_parallel_workers: windagent_types::SafeU64::new(6),
+        min_free_disk_gb: windagent_types::SafeU64::new(0),
         coordinator_can_approve: true,
         triggers: Default::default(),
         external_workers_enabled: true,
@@ -251,7 +250,7 @@ fn f10_1_seven_workers_never_exceed_six_and_seventh_runs_fifo() {
                 .orchestration
                 .as_mut()
                 .unwrap()
-                .max_parallel_workers = windagent_protocol::v3::SafeU64::new(6);
+                .max_parallel_workers = windagent_types::SafeU64::new(6);
             settings.background = Some(BackgroundSettings::default());
         });
         let repo = git_repo(&[("README.md", "hello\n")]);
@@ -398,7 +397,7 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
     profile.write_catalog(&catalog);
     write_settings(&profile, |settings| {
         settings.background = Some(BackgroundSettings {
-            max_parallel_runs: windagent_protocol::v3::SafeU64::new(6),
+            max_parallel_runs: windagent_types::SafeU64::new(6),
             ..Default::default()
         });
     });
@@ -535,14 +534,14 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
     ]);
     write_settings(&profile, |settings| {
         settings.background = Some(BackgroundSettings {
-            max_parallel_runs: windagent_protocol::v3::SafeU64::new(1),
+            max_parallel_runs: windagent_types::SafeU64::new(1),
             ..Default::default()
         });
         settings
             .orchestration
             .as_mut()
             .unwrap()
-            .max_parallel_workers = windagent_protocol::v3::SafeU64::new(1);
+            .max_parallel_workers = windagent_types::SafeU64::new(1);
     });
     let repo = git_repo(&[("README.md", "hello\n")]);
     let (mut host, coord) = spawn_orch(
@@ -732,14 +731,14 @@ fn f10_1c_background_run_queued_behind_worker_starts_when_worker_ends() {
     ]);
     write_settings(&profile, |settings| {
         settings.background = Some(BackgroundSettings {
-            max_parallel_runs: windagent_protocol::v3::SafeU64::new(1),
+            max_parallel_runs: windagent_types::SafeU64::new(1),
             ..Default::default()
         });
         settings
             .orchestration
             .as_mut()
             .unwrap()
-            .max_parallel_workers = windagent_protocol::v3::SafeU64::new(1);
+            .max_parallel_workers = windagent_types::SafeU64::new(1);
     });
     let repo = git_repo(&[("README.md", "hello\n")]);
     let (mut host, coord) =
@@ -882,7 +881,7 @@ fn f10_2_worker_caps_and_background_budget_fail_with_reason() {
             let background = settings
                 .background
                 .get_or_insert_with(BackgroundSettings::default);
-            background.per_run_max_tokens = windagent_protocol::v3::SafeU64::new(8);
+            background.per_run_max_tokens = windagent_types::SafeU64::new(8);
         },
         vec![
             MockStep::ToolCallsWithUsage(vec![tool("orch_note", json!({ "note": "a" }))]),
@@ -896,7 +895,7 @@ fn f10_2_worker_caps_and_background_budget_fail_with_reason() {
             let background = settings
                 .background
                 .get_or_insert_with(BackgroundSettings::default);
-            background.per_run_max_turns = windagent_protocol::v3::SafeU64::new(1);
+            background.per_run_max_turns = windagent_types::SafeU64::new(1);
         },
         vec![MockStep::ToolCallsWithUsage(vec![tool(
             "orch_note",
@@ -910,7 +909,7 @@ fn f10_2_worker_caps_and_background_budget_fail_with_reason() {
             let background = settings
                 .background
                 .get_or_insert_with(BackgroundSettings::default);
-            background.per_run_timeout_secs = windagent_protocol::v3::SafeU64::new(1);
+            background.per_run_timeout_secs = windagent_types::SafeU64::new(1);
         },
         vec![MockStep::Stall],
         "timeout: per-run timeout 1s exceeded",
@@ -946,7 +945,7 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
     ]);
     write_settings(&profile, |settings| {
         settings.orchestration.as_mut().unwrap().min_free_disk_gb =
-            windagent_protocol::v3::SafeU64::new(10);
+            windagent_types::SafeU64::new(10);
     });
     let workspace = common::WorkspaceFixture::new(&[("README.md", "hello\n")]);
     let (mut host, coord) = spawn_orch(&profile, workspace.path(), &["mock-coord", "mock-worker"]);

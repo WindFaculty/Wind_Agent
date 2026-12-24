@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windagent_policy::Action;
-use windagent_protocol::v3::{SessionUpdate, ToolKind};
+use windagent_session_api::{SessionUpdate, ToolKind};
 
 use crate::plan::{
     MAX_WRITE_PLAN_BYTES, PLANS_DIR_REL, ProposedPlanRecord, SPECS_DIR_REL, SpecFile,

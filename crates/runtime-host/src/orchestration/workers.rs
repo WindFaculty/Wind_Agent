@@ -33,14 +33,20 @@ use windagent_agent::orchestration::{
 use windagent_agent::tools::desktop::DesktopService;
 use windagent_agent::worker_kind::WorkerKind;
 use windagent_gateway::ReasoningEffort;
-use windagent_protocol::v3::{
-    ChangeSetId, ChangeSource, ErrorCode, HostSettings, OrchDispatch, OrchDispatchId,
-    OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome, OrchRun,
-    OrchRunId, OrchTask, OrchTaskId, OrchTaskState, OrchWorkerState, SafeU64, SessionId,
-    ToolCallId, TurnId, TurnState, WorktreeState,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchMessage, OrchMessageKind, OrchOutcome,
+    OrchRun, OrchTask, OrchTaskState, OrchWorkerState,
 };
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::TurnState;
+use windagent_setting_api::HostSettings;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{
+    ChangeSetId, ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, ToolCallId,
+    TurnId,
+};
 use windagent_workspace::ChangeSetMeta;
+use windagent_workspace_api::ChangeSource;
 
 use super::approvals;
 use super::commands;
@@ -3249,7 +3255,7 @@ async fn try_pause_worker_now(
 async fn load_resumed_worker_session(
     state: &crate::vm::Machines,
     worker_workspace: &Arc<windagent_workspace::Workspace>,
-    main_workspace_id: &windagent_protocol::v3::WorkspaceId,
+    main_workspace_id: &windagent_types::WorkspaceId,
     session_id: &SessionId,
     coordinator_session_id: &SessionId,
     cleanup: &mut WorkerCleanup,
@@ -3285,7 +3291,7 @@ async fn load_resumed_worker_session(
         let storage_mode = state
             .record(main_workspace_id)
             .map(|record| record.storage_mode)
-            .unwrap_or(windagent_protocol::v3::StorageMode::Workspace);
+            .unwrap_or(windagent_workspace_api::StorageMode::Workspace);
         let actor = crate::sessions::WorkspaceActor::open(
             Arc::clone(state),
             Arc::clone(worker_workspace),

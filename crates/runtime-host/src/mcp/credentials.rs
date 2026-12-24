@@ -9,7 +9,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use windagent_protocol::{redaction::register_secret, v3::ConnectorAccount};
+use windagent_company_api::ConnectorAccount;
+use windagent_protocol::redaction::register_secret;
 
 use crate::supervisor::{EnvCredentialResolver, SupervisorError};
 
@@ -257,7 +258,7 @@ mod tests {
             label: format!("Account {id}"),
             kind: "github".to_string(),
             credential_target: target.to_string(),
-            owner_employee: owner.map(windagent_protocol::v3::EmployeeId::from),
+            owner_employee: owner.map(windagent_types::EmployeeId::from),
             enabled,
         }
     }

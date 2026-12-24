@@ -18,13 +18,13 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::RunStatus;
-use windagent_protocol::v3::{
-    ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, RunState, SafeU64,
+use windagent_scm_api::{
     WorktreeCleanupApplyParams, WorktreeCleanupApplyResult, WorktreeCleanupEntry,
     WorktreeCleanupPreviewParams, WorktreeCleanupPreviewResult, WorktreeCleanupRules,
     WorktreeFailedEntry, WorktreeGitState, WorktreeKeptEntry, WorktreeListEntry,
     WorktreeListParams, WorktreeListResult, WorktreeState,
 };
+use windagent_types::{ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, RunState, SafeU64};
 
 use crate::git::repo::run_git;
 use crate::runs::Runs;
@@ -822,7 +822,7 @@ mod tests {
         let mut row = WorktreeRow {
             worktree_id: "wt".into(),
             run_id: None,
-            workspace_id: Some(windagent_protocol::v3::WorkspaceId::from("ws")),
+            workspace_id: Some(windagent_types::WorkspaceId::from("ws")),
             path: "p".into(),
             base_head_sha: String::new(),
             state: WorktreeState::Leftover,
@@ -838,7 +838,7 @@ mod tests {
         assert!(!matches_rules(&row, &rules, now));
         row.state = WorktreeState::Leftover;
         let other_ws = WorktreeCleanupRules {
-            workspace_id: Some(windagent_protocol::v3::WorkspaceId::from("other")),
+            workspace_id: Some(windagent_types::WorkspaceId::from("other")),
             ..rules.clone()
         };
         assert!(!matches_rules(&row, &other_ws, now));

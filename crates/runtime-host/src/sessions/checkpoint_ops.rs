@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    ChangeSource, CheckpointKind, ErrorCode, RewindScope, SafeU64, WorkspaceUpdate,
-};
+use windagent_session_api::{CheckpointKind, RewindScope};
+use windagent_types::{ErrorCode, SafeU64};
+use windagent_workspace_api::{ChangeSource, WorkspaceUpdate};
 
 use super::{SessionActor, Sessions};
 use crate::checkpoints::CheckpointError;

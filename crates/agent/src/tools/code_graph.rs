@@ -7,13 +7,14 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_gateway::{DecisionAnswer, DecisionQuestion, DecisionRequest};
-use windagent_protocol::v3::{
+use windagent_code_api::{
     CodegraphFlowParams, CodegraphImpactParams, CodegraphInspectParams, CodegraphNeighborsParams,
     CodegraphSearchParams, GraphBoundary, GraphDirection, GraphEdge, GraphEdgeBasis, GraphEdgeKind,
     GraphEdgeStatus, GraphFlowStop, GraphImpactLevel, GraphNodeRef, GraphSearchHit, GraphSymbol,
-    SafeU64, ToolKind,
 };
+use windagent_gateway::{DecisionAnswer, DecisionQuestion, DecisionRequest};
+use windagent_session_api::ToolKind;
+use windagent_types::SafeU64;
 
 use crate::code_graph::{
     CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService, EntryPoint, NamedCalls,

@@ -18,9 +18,10 @@ use windagent_agent::{NoopSink, NoopWorkspaceSink, Session, SessionParams, ToolR
 use windagent_guest_runtime::rpc;
 use windagent_guest_runtime::runtime::GuestRuntime;
 use windagent_guest_runtime::transport::RpcWriter;
-use windagent_protocol::v3::{ModelId, ModelRef, ProviderId, SessionId, StorageMode, WorkspaceId};
 use windagent_store::{IndexReader, IndexWriter, ProfileRoot, SessionKind, WorkspaceInfo, now_ms};
+use windagent_types::{ModelId, ModelRef, ProviderId, SessionId, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
+use windagent_workspace_api::StorageMode;
 
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -16,11 +16,10 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 use windagent_agent::lsp::{LspRequest, LspService, file_uri, language_id, normalize_uri};
-use windagent_protocol::v3::{
-    ErrorCode, LspInstallResult, LspLanguage, LspServerState, LspSettings, LspStatusNotification,
-    WorkspaceId,
-};
+use windagent_code_api::{LspInstallResult, LspLanguage, LspServerState, LspSettings};
+use windagent_protocol::v3::LspStatusNotification;
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
+use windagent_types::{ErrorCode, WorkspaceId};
 use windagent_workspace::registry::{Workspace, WorkspaceRegistry};
 
 use crate::supervisor::{LongLivedSpec, ProcessKey, ProcessSupervisor, RestartPolicy};
@@ -34,7 +33,7 @@ pub(crate) async fn rust_analyzer(
     supervisor: &crate::supervisor::ProcessSupervisor,
 ) -> Result<Option<std::path::PathBuf>, String> {
     let launch = discover::path_launch(
-        windagent_protocol::v3::LspLanguage::Rust,
+        windagent_code_api::LspLanguage::Rust,
         Some(workspace),
         supervisor,
     )

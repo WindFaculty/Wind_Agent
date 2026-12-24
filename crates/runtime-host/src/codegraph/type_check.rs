@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::OwnedSemaphorePermit;
-use windagent_protocol::v3::GraphSemanticState;
+use windagent_code_api::GraphSemanticState;
 
 use super::WorkspaceIndex;
 use super::cache::{self, TypeCheck};

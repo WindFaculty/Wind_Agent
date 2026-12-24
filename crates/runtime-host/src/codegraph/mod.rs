@@ -16,7 +16,9 @@ pub(crate) use index::is_excluded;
 pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
 use tokio::sync::{Semaphore, mpsc};
-use windagent_protocol::v3::{GraphSemanticState, SafeU64, WorkspaceId, WorkspaceUpdate};
+use windagent_code_api::GraphSemanticState;
+use windagent_types::{SafeU64, WorkspaceId};
+use windagent_workspace_api::WorkspaceUpdate;
 
 pub struct CodegraphService {
     indexes: Mutex<HashMap<WorkspaceId, Arc<WorkspaceIndex>>>,

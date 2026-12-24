@@ -9,16 +9,17 @@ use futures_util::StreamExt;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use windagent_assistant_api::{
+    AssistantCaptureMode, AssistantMode, AssistantPlannerState, AssistantTaskStatus,
+    AssistantUpdate,
+};
 use windagent_desktop_control as dc;
 use windagent_desktop_control::{CaptureTarget, CapturedFrame, InputEvent, WindowInfo};
 use windagent_gateway::{
     AutoResolveInput, ImageSource, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice,
 };
 use windagent_platform::screen_capture::RawRgbImage;
-use windagent_protocol::v3::{
-    AssistantCaptureMode, AssistantMode, AssistantPlannerState, AssistantTaskStatus,
-    AssistantUpdate, CallId, ModelId, ModelRef, ProviderId, SafeU64,
-};
+use windagent_types::{CallId, ModelId, ModelRef, ProviderId, SafeU64};
 
 use crate::base::Base;
 use crate::models::Models;
@@ -160,7 +161,7 @@ async fn emit_command_activity(
     state: &Base,
     call_id: &str,
     line: &str,
-    status: windagent_protocol::v3::AssistantToolStatus,
+    status: windagent_assistant_api::AssistantToolStatus,
     summary: String,
 ) {
     emit_update(
@@ -450,7 +451,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Failed,
+                windagent_assistant_api::AssistantToolStatus::Failed,
                 message,
             )
             .await;
@@ -481,7 +482,7 @@ async fn process_batch(
                     state,
                     &call_id,
                     raw,
-                    windagent_protocol::v3::AssistantToolStatus::Failed,
+                    windagent_assistant_api::AssistantToolStatus::Failed,
                     message.clone(),
                 )
                 .await;
@@ -504,7 +505,7 @@ async fn process_batch(
                                 state,
                                 &call_id,
                                 raw,
-                                windagent_protocol::v3::AssistantToolStatus::Failed,
+                                windagent_assistant_api::AssistantToolStatus::Failed,
                                 format!("Bị từ chối: {reason}"),
                             )
                             .await;
@@ -529,7 +530,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Completed,
+                windagent_assistant_api::AssistantToolStatus::Completed,
                 summary,
             )
             .await;
@@ -540,7 +541,7 @@ async fn process_batch(
             state,
             &call_id,
             raw,
-            windagent_protocol::v3::AssistantToolStatus::Running,
+            windagent_assistant_api::AssistantToolStatus::Running,
             format!("Đang thực thi: {raw}"),
         )
         .await;
@@ -563,7 +564,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Completed,
+                windagent_assistant_api::AssistantToolStatus::Completed,
                 result.summary.clone(),
             )
             .await;
@@ -618,7 +619,7 @@ async fn process_batch(
                 state,
                 &call_id,
                 raw,
-                windagent_protocol::v3::AssistantToolStatus::Failed,
+                windagent_assistant_api::AssistantToolStatus::Failed,
                 result.feedback.clone(),
             )
             .await;

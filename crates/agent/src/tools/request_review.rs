@@ -19,7 +19,7 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use windagent_protocol::v3::{SessionMode, ToolKind};
+use windagent_session_api::{SessionMode, ToolKind};
 
 use crate::item::Item;
 use crate::review::packet::{DiffData, collect_review_input};
@@ -290,8 +290,8 @@ mod tests {
     use serde_json::json;
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
-    use windagent_protocol::v3::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_store::ProfileRoot;
+    use windagent_types::{ItemId, ModelId, ModelRef, ProviderId, ToolCallId, TurnId};
     use windagent_workspace::registry::WorkspaceRegistry;
 
     use super::*;

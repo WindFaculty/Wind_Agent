@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::Mutex;
-use windagent_protocol::v3::guest_runtime::{
-    GuestNoticeLevel, GuestRuntimeNotice, NOTIFY_RUNTIME_NOTICE,
-};
+use windagent_agent_api::guest::{GuestNoticeLevel, GuestRuntimeNotice, NOTIFY_RUNTIME_NOTICE};
 
 // Mã lỗi chuẩn JSON-RPC 2.0.
 pub const ERR_PARSE: i64 = -32700;

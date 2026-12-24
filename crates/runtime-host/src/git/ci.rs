@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use windagent_protocol::v3::GitCiRun;
+use windagent_scm_api::GitCiRun;
 
 use super::types::{CiFailures, CiLog};
 

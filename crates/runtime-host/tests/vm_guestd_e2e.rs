@@ -19,17 +19,16 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use windagent_agent::vm_exec::VmExecRequest;
 use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    ModelRef, SafeU64, StorageMode, ToolCallId, VmFeatureName, VmNetworkPreset, VmSettings,
-    WorkspaceId,
-};
 use windagent_runtime_host::memory::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
 use windagent_runtime_host::{
     base::settings::{WorkspaceRecord, default_settings},
     state::HostState,
 };
+use windagent_types::{ModelRef, SafeU64, ToolCallId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
+use windagent_vm_api::{VmFeatureName, VmNetworkPreset, VmSettings};
+use windagent_workspace_api::StorageMode;
 
 struct Guard {
     base: PathBuf,
@@ -185,7 +184,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         .expect("attach_session VM");
     let vm = actor.session.vm_exec().expect("vm_exec");
     let make_request = |command: &str, call: &str| VmExecRequest {
-        turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
+        turn_id: windagent_types::TurnId::from("turn-e2e"),
         command: command.to_string(),
         cwd_host: workspace_dir.clone(),
         timeout: Duration::from_secs(120),
@@ -500,7 +499,7 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
     let boot = vm
         .exec(
             VmExecRequest {
-                turn_id: windagent_protocol::v3::TurnId::from("turn-e2e"),
+                turn_id: windagent_types::TurnId::from("turn-e2e"),
                 command: "echo boot-ok".to_string(),
                 cwd_host: workspace_dir.clone(),
                 timeout: Duration::from_secs(120),

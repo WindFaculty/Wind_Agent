@@ -9,10 +9,9 @@ use std::{
 };
 
 use serde::de::DeserializeOwned;
-use windagent_protocol::v3::{
-    ConnectorAccount, Department, DepartmentId, EmployeeProfile, RunState, Schedule, ScheduleId,
-    TeamInfo,
-};
+use windagent_company_api::{ConnectorAccount, Department, EmployeeProfile, TeamInfo};
+use windagent_schedule_api::Schedule;
+use windagent_types::{DepartmentId, RunState, ScheduleId};
 
 use super::company::{
     validate_connector_account, validate_connector_refs, validate_employee, validated_department,
@@ -642,11 +641,14 @@ impl Scheduler {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use windagent_protocol::v3::{
-        AutonomyLevel, ConnectorAccount, Department, EmployeeHarness, EmployeeId, EmployeeProfile,
-        ModelPolicy, SafeU64, Schedule, ScheduleTrigger, SessionExecution, TaskKind, WorkspaceId,
+    use windagent_company_api::{
+        AutonomyLevel, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile, ModelPolicy,
+        TaskKind,
     };
+    use windagent_schedule_api::{Schedule, ScheduleTrigger};
     use windagent_store::ProfileRoot;
+    use windagent_types::{EmployeeId, SafeU64, WorkspaceId};
+    use windagent_vm_api::SessionExecution;
 
     use crate::base::clock::SystemClock;
 

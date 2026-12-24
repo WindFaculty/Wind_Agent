@@ -10,10 +10,11 @@ use windagent_agent::external::{
     self, AcpBackground, AcpRunOptions, AgentVersion, ExternalContext, FoundCommand,
 };
 use windagent_agent::{Session, SessionParams};
-use windagent_protocol::v3::{
-    AcpAgentConfig, ContentBlock, PermissionDecision, RequestId, SessionMode, SessionUpdate, TurnId,
-};
+use windagent_extension_api::AcpAgentConfig;
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate};
 use windagent_store::SessionKind;
+use windagent_types::{RequestId, TurnId};
 
 fn allow(session: &Session, event: &PermissionEvent) {
     session
@@ -216,14 +217,14 @@ async fn codex_jsonl_events_are_mapped_to_child_items() {
     assert!(updates.iter().any(|notification| matches!(
         &notification.update,
         SessionUpdate::ToolCall {
-            kind: windagent_protocol::v3::ToolKind::Exec,
+            kind: windagent_session_api::ToolKind::Exec,
             ..
         }
     )));
     assert!(updates.iter().any(|notification| matches!(
         &notification.update,
         SessionUpdate::ToolCall {
-            kind: windagent_protocol::v3::ToolKind::Edit,
+            kind: windagent_session_api::ToolKind::Edit,
             ..
         }
     )));
@@ -337,7 +338,7 @@ async fn claude_stream_json_is_mapped_and_final_message_is_captured() {
     assert!(updates.iter().any(|notification| matches!(
         &notification.update,
         SessionUpdate::ToolCallUpdate {
-            status: windagent_protocol::v3::ToolStatus::Completed,
+            status: windagent_session_api::ToolStatus::Completed,
             ..
         }
     )));
@@ -482,7 +483,7 @@ while ($null -ne ($line = $in.ReadLine())) {
             env: Vec::new(),
             install_method: None,
             resolved_command: None,
-            source: windagent_protocol::v3::AcpAgentSource::User,
+            source: windagent_extension_api::AcpAgentSource::User,
             declaration_pin: None,
         }),
         acp_options: Default::default(),
@@ -509,7 +510,7 @@ while ($null -ne ($line = $in.ReadLine())) {
     assert_eq!(content, "hello from acp");
     let changesets = fixture.workspace.changesets();
     assert!(changesets.iter().any(|stored| {
-        stored.changeset.source == windagent_protocol::v3::ChangeSource::ExternalAgent
+        stored.changeset.source == windagent_workspace_api::ChangeSource::ExternalAgent
             && stored
                 .changeset
                 .ops
@@ -965,7 +966,7 @@ fn acp_test_context(
             env: Vec::new(),
             install_method: None,
             resolved_command: None,
-            source: windagent_protocol::v3::AcpAgentSource::User,
+            source: windagent_extension_api::AcpAgentSource::User,
             declaration_pin: None,
         }),
         acp_options: options,

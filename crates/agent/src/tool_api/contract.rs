@@ -7,10 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_policy::{Action, CanonicalPath};
-use windagent_protocol::v3::{
-    ContentRef, PermissionCategory, SearchCitation, SessionMode, ToolCallId, ToolKind, TurnId,
-    VersionToken,
-};
+use windagent_policy_api::PermissionCategory;
+use windagent_session_api::{SearchCitation, SessionMode, ToolKind};
+use windagent_types::{ContentRef, ToolCallId, TurnId, VersionToken};
 use windagent_workspace::error::WorkspaceError;
 use windagent_workspace::paths::{OutsideApproval, ResolvedPath};
 use windagent_workspace::registry::Workspace;
@@ -431,7 +430,7 @@ impl ToolContext {
         self.session.version(display)
     }
 
-    pub fn emit(&self, update: windagent_protocol::v3::SessionUpdate) -> BoxFuture<'_, ()> {
+    pub fn emit(&self, update: windagent_session_api::SessionUpdate) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let _ = self
                 .session

@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use futures_util::future::BoxFuture;
-use windagent_protocol::v3::{
+use windagent_code_api::{
     CodegraphFlowParams, CodegraphFlowResult, CodegraphImpactParams, CodegraphImpactResult,
     CodegraphInspectParams, CodegraphInspectResult, CodegraphNeighborsParams,
     CodegraphNeighborsResult, CodegraphSearchParams, CodegraphSearchResult, GraphEdgeBasis,

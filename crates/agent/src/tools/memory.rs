@@ -5,10 +5,10 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use windagent_memory_api::{MemoryAction, MemoryScope, MemorySource};
 use windagent_policy::Action;
-use windagent_protocol::v3::{
-    ContentBlock, ErrorCode, MemoryAction, MemoryScope, MemorySource, SessionUpdate, ToolKind,
-};
+use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind};
+use windagent_types::ErrorCode;
 
 use crate::item::Item;
 use crate::memory::{

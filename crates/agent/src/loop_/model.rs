@@ -7,7 +7,9 @@ use tokio_util::sync::CancellationToken;
 use windagent_gateway::{
     AutoCaller, AutoResolveInput, GatewayError, Message, ModelGateway, ModelRequest,
 };
-use windagent_protocol::v3::{ModelRef, Protocol, SafeU64, SessionUpdate, TurnId};
+use windagent_gateway_api::Protocol;
+use windagent_session_api::SessionUpdate;
+use windagent_types::{ModelRef, SafeU64, TurnId};
 
 use crate::context;
 use crate::error::SessionError;
@@ -38,7 +40,7 @@ struct RetryConfig {
 impl Session {
     pub(super) async fn record_budget_pending(
         &self,
-        budget: Option<&windagent_protocol::v3::Budget>,
+        budget: Option<&windagent_gateway_api::Budget>,
         reason: &str,
     ) {
         let Some(guard) = self.background_guard() else {
@@ -95,7 +97,7 @@ where
                     SessionUpdate::RoutingDecided {
                         turn_id: turn_id.clone(),
                         chosen: decision.chosen,
-                        cause: windagent_protocol::v3::RoutingCause::Auto,
+                        cause: windagent_gateway_api::RoutingCause::Auto,
                         tier: Some(decision.tier),
                         task_type: Some(decision.task_type),
                         source: decision.source,

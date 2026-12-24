@@ -23,12 +23,12 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use windagent_code_api::{GraphLanguage, GraphSemanticState, GraphSkippedFile, GraphState};
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::facts::FileFacts;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::project::{ManifestFacts, is_manifest};
 use windagent_codegraph::semantic::SemanticIndex;
-use windagent_protocol::v3::{GraphLanguage, GraphSemanticState, GraphSkippedFile, GraphState};
 use windagent_workspace::{Workspace, WorkspaceEvent};
 
 use super::cache::{self, TypeCheck};

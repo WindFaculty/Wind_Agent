@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use windagent_agent::wire::WireCode as _;
-use windagent_protocol::v3::{ChangeSetId, ErrorCode, SafeU64, TurnId, VersionToken, WorkspaceId};
+use windagent_types::{ChangeSetId, ErrorCode, SafeU64, TurnId, VersionToken, WorkspaceId};
 use windagent_workspace::{
     Eol, GrepOptions, GrepResult, ReadResult, TextEncoding, TreeEntry, list_tree, paths::resolve,
     read_text_range,

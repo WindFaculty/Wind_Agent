@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestBaseFile, GuestChangeChunk,
     GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
     GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
@@ -29,10 +29,8 @@ use windagent_protocol::v3::guest_runtime::{
     GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams,
     GuestTurnStartResult, GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON, decode_base64,
 };
-use windagent_protocol::v3::{
-    ModelId, ModelRef, ProviderId, SafeU64, SessionId, SessionMode, SessionUpdate, ToolStatus,
-    TurnState,
-};
+use windagent_session_api::{SessionMode, SessionUpdate, ToolStatus, TurnState};
+use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId};
 
 fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {
     let chunk1 = json!({

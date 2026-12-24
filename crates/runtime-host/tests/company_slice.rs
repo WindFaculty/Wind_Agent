@@ -10,13 +10,13 @@ use std::sync::{
 };
 
 use windagent_agent::SubmittedReview;
-use windagent_protocol::v3::{
-    Budget, BudgetPeriod, BudgetScope, ChangeSetId, CompanySettings, CompanyStartParams,
-    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState, ModelId,
-    ModelRef, PendingApproval, PermissionCategory, Project, ProjectId, ProjectState, ProviderId,
-    ReviewVerdict, RunId, RunState, SafeU64, Schedule, ScheduleTrigger, TaskCheckout, TaskKind,
-    TaskReview, TaskState, WorkspaceId,
+use windagent_company_api::{
+    CompanySettings, CompanyStartParams, CompanyTask, Goal, GoalState, Project, ProjectState,
+    ReviewVerdict, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::PendingApproval;
 use windagent_runtime_host::base::clock::Clock;
 use windagent_runtime_host::scheduler::company::{
     ReviewBinding, ReviewOutcome, apply_review, author_model_for_task, claimable_task_for_employee,
@@ -26,6 +26,11 @@ use windagent_runtime_host::scheduler::company::{
 use windagent_runtime_host::scheduler::{Scheduler, SchedulerError};
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::runs::RunRow;
+use windagent_schedule_api::{Schedule, ScheduleTrigger};
+use windagent_types::{
+    ChangeSetId, CompanyTaskId, DepartmentId, EmployeeId, GoalId, ModelId, ModelRef, ProjectId,
+    ProviderId, RunId, RunState, SafeU64, WorkspaceId,
+};
 
 struct FakeClock {
     wall: AtomicI64,

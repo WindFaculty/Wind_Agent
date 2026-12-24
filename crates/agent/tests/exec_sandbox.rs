@@ -9,7 +9,9 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::{RunSpec, RunStatus, SandboxBackend, SandboxSpec, Shell, run_command};
 use windagent_agent::sink::MemorySink;
-use windagent_protocol::v3::{ContentBlock, PermissionDecision, RequestId, SandboxMode};
+use windagent_policy_api::{PermissionDecision, SandboxMode};
+use windagent_session_api::ContentBlock;
+use windagent_types::RequestId;
 use windagent_workspace::registry::Workspace;
 
 fn spec(command: &str, shell: Shell, workspace: &Workspace, mode: SandboxMode) -> RunSpec {

@@ -9,13 +9,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     GuestJournalEvent, GuestSessionUpdateNotification, GuestWorkspaceUpdateNotification,
 };
-use windagent_protocol::v3::{
-    SafeU64, SessionId, SessionUpdateNotification, WorkspaceId, WorkspaceUpdate,
-    WorkspaceUpdateNotification,
-};
+use windagent_session_api::SessionUpdateNotification;
+use windagent_types::{SafeU64, SessionId, WorkspaceId};
+use windagent_workspace_api::{WorkspaceUpdate, WorkspaceUpdateNotification};
 
 const RPC_EVENTS_FILE: &str = "rpc_events.jsonl";
 
@@ -191,7 +190,8 @@ fn read_events_since(path: &Path, after_seq: u64) -> std::io::Result<Vec<GuestJo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_protocol::v3::{SessionUpdate, TurnId, TurnState};
+    use windagent_session_api::{SessionUpdate, TurnState};
+    use windagent_types::TurnId;
 
     #[test]
     fn journal_records_monotonic_seq_and_replays_after_reopen() {

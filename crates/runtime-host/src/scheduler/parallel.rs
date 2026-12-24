@@ -7,9 +7,8 @@ use std::{
 };
 
 use serde_json::json;
-use windagent_protocol::v3::{
-    OrchDispatch, OrchDispatchId, OrchIsolation, OrchMessageKind, SafeU64, SessionId, WorkspaceId,
-};
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchMessageKind};
+use windagent_types::{OrchDispatchId, SafeU64, SessionId, WorkspaceId};
 
 use crate::scheduler::Schedules;
 

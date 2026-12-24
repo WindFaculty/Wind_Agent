@@ -8,7 +8,8 @@ use futures_util::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use windagent_protocol::v3::{SessionUpdate, SkillSource, ToolKind};
+use windagent_extension_api::SkillSource;
+use windagent_session_api::{SessionUpdate, ToolKind};
 
 use crate::skills::{
     MAX_PREVIEW_TEXT_BYTES, MAX_SUPPORTING_FILES, SKILL_CHUNK_BYTES, SKILL_FILE_NAME, chunk_utf8,

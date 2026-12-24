@@ -1,7 +1,8 @@
 //! Turn state machine and cancellation (DES-G3-004, ADR-G1-002).
 
 use tokio_util::sync::CancellationToken;
-use windagent_protocol::v3::{ModelRef, TurnId, TurnState};
+use windagent_session_api::TurnState;
+use windagent_types::{ModelRef, TurnId};
 
 /// Persisted view of one turn.
 #[derive(Debug, Clone, PartialEq, Eq)]

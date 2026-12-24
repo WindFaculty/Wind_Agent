@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization as _;
-use windagent_protocol::v3::ToolKind;
+use windagent_session_api::ToolKind;
 use windagent_workspace::read::{ReadResult, read_text};
 
 use crate::tool_api::{

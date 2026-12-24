@@ -4,12 +4,14 @@
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use windagent_memory_api::MemoryScope;
 use windagent_policy::{
     Action, AgentKind, CanonicalPath, CommandContext, Decision, Shell, auto_mode_block, classify,
     is_secret_path,
 };
+use windagent_policy_api::PermissionCategory;
 use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{MemoryScope, PendingApproval, PermissionCategory};
+use windagent_run_api::PendingApproval;
 
 // ---------------------------------------------------------------------------
 // Approval scope (DES-ORCH-015)

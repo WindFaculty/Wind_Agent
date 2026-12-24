@@ -10,12 +10,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use windagent_protocol::v3::{
-    ModelId, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchRunId, OrchTaskId,
-    OrchTaskKind, OrchTaskState, OrchWorkerState, ProviderId, SafeU64, SessionId, SessionUpdate,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchTaskKind, OrchTaskState, OrchWorkerState,
+};
+use windagent_session_api::SessionUpdate;
+use windagent_store::eventlog::{StoredEvent, read_log};
+use windagent_types::{
+    ModelId, ModelRef, OrchDispatchId, OrchRunId, OrchTaskId, ProviderId, SafeU64, SessionId,
     WorkspaceId,
 };
-use windagent_store::eventlog::{StoredEvent, read_log};
 
 use super::lifecycle::LifecycleError;
 use super::workers::ExecutorPhase;
@@ -321,7 +324,7 @@ impl SessionFacts {
         }
     }
 
-    fn set_todo(&mut self, items: &[windagent_protocol::v3::TodoItem]) {
+    fn set_todo(&mut self, items: &[windagent_session_api::TodoItem]) {
         if !items.is_empty() {
             let done = items.iter().filter(|item| item.done).count();
             self.progress = Some(done as f64 / items.len() as f64);
@@ -476,7 +479,7 @@ fn pending_approval(store: &WorkStore, worker_id: &OrchDispatchId) -> Option<Str
 async fn read_worker_with(
     state: &Arc<Orchestrator>,
     dispatch: &OrchDispatch,
-    task: Option<&windagent_protocol::v3::OrchTask>,
+    task: Option<&windagent_orchestration_api::OrchTask>,
     facts_map: &HashMap<SessionId, SessionFacts>,
 ) -> OrchWorkerView {
     let store = &state.work;

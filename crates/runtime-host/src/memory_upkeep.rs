@@ -14,12 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{
-    ErrorCode, MemoryAction, MemoryDiffItem, MemoryEntry, MemoryScope, MemorySource,
-    MemoryUpkeepDiffKind, MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepStatus, ModelRef,
-    WorkspaceId,
+use windagent_memory_api::{
+    MemoryAction, MemoryDiffItem, MemoryEntry, MemoryScope, MemorySource, MemoryUpkeepDiffKind,
+    MemoryUpkeepReport, MemoryUpkeepSettings, MemoryUpkeepStatus,
 };
+use windagent_protocol::redaction::redact_secrets;
+use windagent_types::{ErrorCode, ModelRef, WorkspaceId};
 
 use crate::maintenance::{
     MaintenanceService, clip_chars, extract_json_array, last_run_ms, now_ms_i64, record_run,
@@ -250,7 +250,7 @@ fn parse_status(text: &str) -> MemoryUpkeepStatus {
     }
 }
 
-fn prompt_timeout_secs(settings: &windagent_protocol::v3::HostSettings) -> u64 {
+fn prompt_timeout_secs(settings: &windagent_setting_api::HostSettings) -> u64 {
     settings
         .background
         .clone()

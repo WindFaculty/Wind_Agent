@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use windagent_protocol::v3::TurnId;
+use windagent_types::TurnId;
 
 use crate::error::SessionError;
 use crate::item::{Item, new_item_id};

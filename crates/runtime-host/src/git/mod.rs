@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use serde_json::Value;
-use windagent_protocol::v3::{
-    ErrorCode, GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry,
-    GitOperationKind, GitPushMode, SafeU64, WorkspaceId,
+use windagent_scm_api::{
+    GitCommitFailureInfo, GitConflictEntry, GitConflictKind, GitFileEntry, GitOperationKind,
+    GitPushMode,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
 
 use crate::base::Base;
 

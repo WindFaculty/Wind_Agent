@@ -3,12 +3,14 @@
 
 use std::sync::Arc;
 
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun, OrchTask};
 use windagent_protocol::redaction::register_secret;
-use windagent_protocol::v3::{
-    ErrorCode, OrchDispatch, OrchDispatchId, OrchIsolation, OrchRun, OrchRunId, OrchTask,
-    OrchTaskId, SafeU64, SessionId, SessionMode, TriggerId, TriggerKind, WorkspaceId,
-};
+use windagent_schedule_api::TriggerKind;
+use windagent_session_api::SessionMode;
 use windagent_store::eventlog::now_ms;
+use windagent_types::{
+    ErrorCode, OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId, TriggerId, WorkspaceId,
+};
 
 use super::template::{self, RawEvent};
 use crate::git::ai::{apply_git_guard, resolve_git_ai_model};
@@ -49,7 +51,7 @@ pub(crate) enum ClaimOutcome {
 /// logs; duplicate deliveries are ignored silently.
 pub(crate) fn claim_event(
     state: &crate::sessions::Sessions,
-    trigger: &windagent_protocol::v3::OrchTrigger,
+    trigger: &windagent_schedule_api::OrchTrigger,
     raw: &RawEvent,
 ) -> Result<ClaimOutcome, String> {
     let store_ref = &state.work;
@@ -218,9 +220,9 @@ fn workspace_root(
 pub(crate) async fn create_run_with_spec(
     state: &Arc<Schedules>,
     workspace_id: &WorkspaceId,
-    model: windagent_protocol::v3::ModelRef,
+    model: windagent_types::ModelRef,
     agent: String,
-    worker_model: Option<windagent_protocol::v3::ModelRef>,
+    worker_model: Option<windagent_types::ModelRef>,
     objective: String,
     task_title: String,
     task_spec: String,
@@ -381,7 +383,7 @@ pub(crate) async fn create_run_with_spec(
 /// turn.
 pub(crate) async fn create_run_for_claimed(
     state: &Arc<Schedules>,
-    trigger: &windagent_protocol::v3::OrchTrigger,
+    trigger: &windagent_schedule_api::OrchTrigger,
     event_id: &str,
     raw: &RawEvent,
     details: String,

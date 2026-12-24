@@ -15,9 +15,8 @@ use windagent_agent::{
     build_messages, build_messages_from_log, replay_context,
 };
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
-use windagent_protocol::v3::{
-    CheckpointKind, ContentBlock, ItemId, RewindScope, SessionId, SessionUpdate, TurnId, TurnState,
-};
+use windagent_session_api::{CheckpointKind, ContentBlock, RewindScope, SessionUpdate, TurnState};
+use windagent_types::{ItemId, SessionId, TurnId};
 
 fn text(content: &str) -> Vec<ContentBlock> {
     vec![ContentBlock::Text {

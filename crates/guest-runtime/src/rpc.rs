@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
     METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
     METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
@@ -169,13 +169,12 @@ async fn dispatch(
             to_value(serde_json::to_value(out))
         }
         METHOD_PING => {
-            let _p: windagent_protocol::v3::guest_runtime::GuestPingParams = parse_params(params)?;
+            let _p: windagent_agent_api::guest::GuestPingParams = parse_params(params)?;
             let out = runtime.ping().await?;
             to_value(serde_json::to_value(out))
         }
         METHOD_SHUTDOWN => {
-            let p: windagent_protocol::v3::guest_runtime::GuestShutdownParams =
-                parse_params(params)?;
+            let p: windagent_agent_api::guest::GuestShutdownParams = parse_params(params)?;
             let out = runtime.shutdown_graceful(p.graceful).await?;
             to_value(serde_json::to_value(out))
         }

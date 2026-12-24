@@ -34,7 +34,7 @@ use windagent_agent::tool_api::{
 };
 use windagent_agent::tools::{browser, test_tool::TEST_TOOL_ENV};
 use windagent_policy::{Action, CanonicalPath, PathFacts};
-use windagent_protocol::v3::{ModeSource, SessionMode, ToolKind};
+use windagent_session_api::{ModeSource, SessionMode, ToolKind};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 

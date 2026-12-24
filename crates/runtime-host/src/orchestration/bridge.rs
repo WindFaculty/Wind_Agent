@@ -30,11 +30,11 @@ use serde_json::{Value, json};
 use windagent_agent::orchestration::{
     OrchAskOutcome, OrchAskParams, OrchDoneParams, OrchNoteParams,
 };
-use windagent_protocol::v3::{
-    ErrorCode, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchOutcome, OrchTask,
-    OrchWorkerState, SafeU64,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchOutcome, OrchTask, OrchWorkerState,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::{ErrorCode, OrchDispatchId, SafeU64};
 
 use super::lifecycle;
 use super::tokens::{self, WorkerToken};

@@ -24,5 +24,5 @@ pub struct ModelCallReport {
     pub routing_cause: Option<String>,
     pub routing_note: Option<String>,
     /// Models tried by the call, in order.
-    pub attempts: Vec<windagent_protocol::v3::ModelRef>,
+    pub attempts: Vec<windagent_types::ModelRef>,
 }

@@ -21,18 +21,19 @@ use windagent_agent::browser_agent::{
 };
 use windagent_agent::tools::browser::StoreFrameStore;
 use windagent_browser::{BrowserManager, BrowserUpdateSink, LaunchOptions, SnapEntry};
+use windagent_desktop_api::{BrowserRunState, BrowserSettings, BrowserUpdate};
 use windagent_gateway::decision::DecisionFuture;
 use windagent_gateway::{
     DecisionAnswer, DecisionClient, DecisionError, DecisionQuestion, DecisionRequest,
     DecisionResult, Gateway, GatewayConfig, MemoryCredentials, NoopUsageSink,
 };
+use windagent_gateway_api::DecisionBackend;
 use windagent_platform::edge::find_edge;
-use windagent_protocol::Profile;
-use windagent_protocol::v3::{
-    BrowserRunState, BrowserSettings, BrowserUpdate, ContentBlock, DecisionBackend,
-    PermissionDecision, RequestId, SafeU64, SessionUpdate, ToolKind, TurnState,
-};
+use windagent_policy_api::PermissionDecision;
+use windagent_session_api::{ContentBlock, SessionUpdate, ToolKind, TurnState};
 use windagent_store::Sha256Hex;
+use windagent_types::Profile;
+use windagent_types::{RequestId, SafeU64};
 
 type MockDecisionFn = Box<
     dyn FnOnce(
@@ -868,8 +869,8 @@ impl windagent_agent::BackgroundGuard for PrivateNavigationGuard {
         use windagent_policy::Action;
         Box::pin(async move {
             if let Action::BrowserOpen { url, .. } = action {
-                return BackgroundVerdict::NeedsApproval(windagent_protocol::v3::PendingApproval {
-                    category: windagent_protocol::v3::PermissionCategory::PrivateNetwork,
+                return BackgroundVerdict::NeedsApproval(windagent_run_api::PendingApproval {
+                    category: windagent_policy_api::PermissionCategory::PrivateNetwork,
                     reason: "fixture guard stopped navigation".to_string(),
                     details: url.clone(),
                     action_key: "fixture-key".to_string(),

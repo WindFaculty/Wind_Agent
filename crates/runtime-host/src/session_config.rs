@@ -5,7 +5,8 @@
 //! about the host the session runs on, and changing them is not history.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use windagent_protocol::v3::{HostPermissionMode, SessionId};
+use windagent_setting_api::HostPermissionMode;
+use windagent_types::SessionId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionPermission {

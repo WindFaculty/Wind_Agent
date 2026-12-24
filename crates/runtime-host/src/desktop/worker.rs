@@ -20,7 +20,7 @@ use windagent_agent::tools::desktop::{
 use windagent_desktop_control as dc;
 use windagent_desktop_control::{AxSnapshot, ElementInfo, WindowInfo};
 use windagent_policy::Action;
-use windagent_protocol::v3::SessionId;
+use windagent_types::SessionId;
 
 use super::decide::DecisionEngine;
 use super::gate::{Verdict, WorkerOp, assess_worker, is_blocked_app};
@@ -877,8 +877,9 @@ fn short_hash(text: &str) -> String {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use windagent_company_api::AutonomyLevel;
     use windagent_policy::{Rules, auto_mode_block, evaluate};
-    use windagent_protocol::v3::{AutonomyLevel, PermissionCategory};
+    use windagent_policy_api::PermissionCategory;
 
     use super::*;
     use crate::asks::{ApprovalScope, approval_scope};

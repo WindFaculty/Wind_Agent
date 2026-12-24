@@ -17,10 +17,10 @@ use std::time::Duration;
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
 use windagent_agent::skills::render_skill_markdown;
-use windagent_protocol::v3::ErrorCode;
 use windagent_runtime_host::skills::SkillManager;
 use windagent_store::ProfileRoot;
 use windagent_testkit::git::run as run_git;
+use windagent_types::ErrorCode;
 
 /// Creates a local bare Git repository containing `files` and returns its `file://` URL.
 fn create_bare_skill_repo(files: &[(&str, &[u8])]) -> (tempfile::TempDir, String) {

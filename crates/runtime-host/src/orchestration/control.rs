@@ -15,10 +15,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{Transaction, params};
-use windagent_protocol::v3::{
-    ErrorCode, ModelRef, OrchDispatch, OrchDispatchId, OrchDispatchState, OrchIsolation,
-    OrchOutcome, OrchRunId, OrchTask, OrchTaskState, OrchWorkerState, SafeU64, SessionId,
+use windagent_orchestration_api::{
+    OrchDispatch, OrchDispatchState, OrchIsolation, OrchOutcome, OrchTask, OrchTaskState,
+    OrchWorkerState,
 };
+use windagent_types::{ErrorCode, ModelRef, OrchDispatchId, OrchRunId, SafeU64, SessionId};
 
 mod worktree_guard;
 

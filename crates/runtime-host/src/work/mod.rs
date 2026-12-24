@@ -98,12 +98,12 @@ pub(crate) fn bare<T: serde::Serialize>(value: &T) -> String {
     enum_text(value).unwrap_or_default()
 }
 
-pub(crate) fn num(value: u64) -> windagent_protocol::v3::SafeU64 {
-    windagent_protocol::v3::SafeU64::saturating(value)
+pub(crate) fn num(value: u64) -> windagent_types::SafeU64 {
+    windagent_types::SafeU64::saturating(value)
 }
 
-pub(crate) fn num_i64(value: i64) -> windagent_protocol::v3::SafeU64 {
-    windagent_protocol::v3::SafeU64::saturating(to_u64(value))
+pub(crate) fn num_i64(value: i64) -> windagent_types::SafeU64 {
+    windagent_types::SafeU64::saturating(to_u64(value))
 }
 
 pub(crate) fn json_or<T: serde::de::DeserializeOwned + Default>(text: &str) -> T {

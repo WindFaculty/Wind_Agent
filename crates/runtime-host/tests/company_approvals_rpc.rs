@@ -13,17 +13,20 @@ use std::{
 
 use common::{HostProcess, ProfileFixture, error_code, sha256_hex};
 use serde_json::json;
-use windagent_protocol::v3::{
-    ApprovalEntry, BackgroundSettings, Budget, BudgetPeriod, BudgetScope, CompanySettings,
-    CompanyTask, CompanyTaskId, DepartmentId, EmployeeId, Goal, GoalId, GoalState,
-    OrchestrationSettings, PermissionCategory, RunId, SafeU64, TaskKind, TaskState, WorkspaceId,
-    WorktreeState,
-};
+use windagent_company_api::{CompanySettings, CompanyTask, Goal, GoalState, TaskKind, TaskState};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_policy_api::PermissionCategory;
+use windagent_run_api::ApprovalEntry;
 use windagent_runtime_host::scheduler::company_orch::ensure_migrated;
 use windagent_runtime_host::work::WorkStore;
 use windagent_runtime_host::work::worktrees::WorktreeRow;
+use windagent_scm_api::WorktreeState;
+use windagent_setting_api::{BackgroundSettings, OrchestrationSettings};
 use windagent_store::ProfileRoot;
 use windagent_testkit::git_repo;
+use windagent_types::{
+    CompanyTaskId, DepartmentId, EmployeeId, GoalId, RunId, SafeU64, WorkspaceId,
+};
 
 fn store_for(profile: &ProfileFixture) -> WorkStore {
     WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())

@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::net::IpAddr;
 
-use windagent_protocol::v3::HostSettings;
+use windagent_setting_api::HostSettings;
 
 use crate::base::settings::scoped_budget_without_scope_id;
 
@@ -172,7 +172,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
                 return Err(format!("MCP server trùng id: {}", server.id));
             }
             match &server.transport {
-                windagent_protocol::v3::McpTransport::Stdio { command, env, .. } => {
+                windagent_extension_api::McpTransport::Stdio { command, env, .. } => {
                     if command.trim().is_empty() {
                         return Err(format!("MCP server '{}' thiếu command", server.id));
                     }
@@ -183,7 +183,7 @@ pub fn validate_settings(settings: &HostSettings) -> Result<(), String> {
                         crate::mcp::naming::validate_credential_target(&var.credential)?;
                     }
                 }
-                windagent_protocol::v3::McpTransport::Http { url, headers } => {
+                windagent_extension_api::McpTransport::Http { url, headers } => {
                     crate::mcp::net::validate_mcp_url_syntax(url)?;
                     for header in headers {
                         if header.name.trim().is_empty() {
@@ -274,9 +274,9 @@ fn non_negative_decimal(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::base::settings::default_settings;
-    use windagent_protocol::v3::{
-        AutoModelSettings, BrowserSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers, SafeU64,
-    };
+    use windagent_desktop_api::BrowserSettings;
+    use windagent_gateway_api::{AutoModelSettings, Budget, BudgetPeriod, BudgetScope, ModelTiers};
+    use windagent_types::SafeU64;
 
     #[test]
     fn settings_validation_accepts_defaults_and_rejects_out_of_range() {
@@ -339,10 +339,10 @@ mod tests {
         settings.browser.as_mut().expect("browser").max_steps = SafeU64::new(200);
         assert!(validate_settings(&settings).is_ok());
 
-        settings.web_search = Some(windagent_protocol::v3::WebSearchSettings {
+        settings.web_search = Some(windagent_agent_api::WebSearchSettings {
             backends: vec![
-                windagent_protocol::v3::SearchBackend::GeminiGrounding,
-                windagent_protocol::v3::SearchBackend::Exa,
+                windagent_session_api::SearchBackend::GeminiGrounding,
+                windagent_session_api::SearchBackend::Exa,
             ],
             max_results: SafeU64::new(21),
         });
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn settings_validation_covers_the_m3b_background_fields() {
-        use windagent_protocol::v3::{BackgroundSettings, TraySettings};
+        use windagent_setting_api::{BackgroundSettings, TraySettings};
 
         let mut settings = default_settings();
         // Absent sections mean the DES-G5-316 defaults and are valid.
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn settings_validation_covers_orchestration_parallel_and_disk_fields() {
-        use windagent_protocol::v3::OrchestrationSettings;
+        use windagent_setting_api::OrchestrationSettings;
 
         let mut settings = default_settings();
         settings.orchestration = Some(OrchestrationSettings::default());

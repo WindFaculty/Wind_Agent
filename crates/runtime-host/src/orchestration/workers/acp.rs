@@ -13,13 +13,15 @@ use windagent_agent::external::{
     AgentVersion, ExternalContext, pin_matches, resolve_acp_command_current,
     unpinned_package_spec_error,
 };
-use windagent_protocol::v3::{
-    AcpAgentConfig, ChangeSource, ContentBlock, HostSettings, OrchDispatch, OrchDispatchId,
-    OrchIsolation, OrchOutcome, OrchRun, OrchTask, SessionId, TurnId, TurnState, WorkspaceId,
-    WorktreeState,
-};
+use windagent_extension_api::AcpAgentConfig;
+use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchOutcome, OrchRun, OrchTask};
+use windagent_scm_api::WorktreeState;
+use windagent_session_api::{ContentBlock, TurnState};
+use windagent_setting_api::HostSettings;
+use windagent_types::{OrchDispatchId, SessionId, TurnId, WorkspaceId};
 use windagent_workspace::ChangeSetMeta;
 use windagent_workspace::registry::Workspace;
+use windagent_workspace_api::ChangeSource;
 
 use super::{
     ExecutorPhase, PreambleTools, WorkerCleanup, WorkerExecutor, WorkerMerge, WorkerPreambleInput,

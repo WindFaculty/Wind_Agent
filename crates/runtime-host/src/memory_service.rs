@@ -11,11 +11,10 @@ use windagent_agent::{
     ExtractionOutcome, ScopeExtractionLocks, extract_session_memories, has_new_user_messages,
 };
 use windagent_gateway::AutoResolveInput;
-use windagent_protocol::v3::{
-    ErrorCode, MemoryAction, MemoryScope, MemorySettings, ModelRef, SessionId, SessionUpdate,
-    WorkspaceId,
-};
+use windagent_memory_api::{MemoryAction, MemoryScope, MemorySettings};
+use windagent_session_api::SessionUpdate;
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
+use windagent_types::{ErrorCode, ModelRef, SessionId, WorkspaceId};
 
 use crate::models::Models;
 use crate::sessions::SessionActor;

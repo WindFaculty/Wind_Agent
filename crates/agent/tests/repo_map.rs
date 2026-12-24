@@ -8,7 +8,7 @@ use std::sync::Arc;
 use common::*;
 use serde_json::json;
 use windagent_agent::{Session, SessionParams};
-use windagent_protocol::v3::{ContentBlock, SessionMode, TurnState};
+use windagent_session_api::{ContentBlock, SessionMode, TurnState};
 
 async fn new_autonomous_session(
     fixture: &Fixture,

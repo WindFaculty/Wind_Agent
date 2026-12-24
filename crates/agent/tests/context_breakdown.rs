@@ -7,9 +7,11 @@ use futures_util::StreamExt;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::context::{estimate_tokens, tool_specs_bytes};
+use windagent_agent_api::{ContextProfile, ContextSettings};
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest, Part, Usage};
-use windagent_protocol::v3::{ContentBlock, ContextProfile, ContextSettings, SafeU64, TurnState};
+use windagent_session_api::{ContentBlock, TurnState};
 use windagent_store::eventlog::{ContextBreakdown, StoredEvent, read_log};
+use windagent_types::SafeU64;
 
 const TEXT_MARKER: &str = "MARKER_CT01_SECRET_TEXT";
 const ARG_MARKER: &str = "MARKER_CT01_SECRET_ARG";

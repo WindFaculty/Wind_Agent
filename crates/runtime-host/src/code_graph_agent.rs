@@ -12,13 +12,13 @@ use windagent_agent::code_graph::{
     CodeGraphAnswer, CodeGraphError, CodeGraphReply, CodeGraphRequest, CodeGraphService,
     CodeGraphToolMode, EntryPoint, NamedCalls,
 };
+use windagent_code_api::{CodegraphImpactParams, GraphSemanticState, GraphState};
 use windagent_codegraph::entry_points::{EntryPoint as GraphEntryPoint, entry_points};
 use windagent_codegraph::extract::language_of;
 use windagent_codegraph::graph::Graph;
 use windagent_codegraph::query::{self, QueryError};
-use windagent_protocol::v3::{
-    CodegraphImpactParams, GraphSemanticState, GraphState, HostSettings, SafeU64,
-};
+use windagent_setting_api::HostSettings;
+use windagent_types::SafeU64;
 use windagent_workspace::Workspace;
 
 use crate::codegraph::{Limits, Pipeline, View, WorkspaceIndex, observed};
@@ -363,7 +363,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn query_fresh_reports_the_graph_it_used() {
-        use windagent_protocol::v3::CodegraphSearchParams;
+        use windagent_code_api::CodegraphSearchParams;
 
         let temp = tempfile::tempdir().expect("tempdir");
         let root = temp.path().join("ws");

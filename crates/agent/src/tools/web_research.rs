@@ -19,9 +19,10 @@ use windagent_browser::{
     BrowserManager, RequestGuard, ResearchTab, page_content_script, search_results_script,
 };
 use windagent_policy::{Action, IpClass, classify_ip};
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::{SafeU64, SearchBackend, SearchCitation, ToolKind};
+use windagent_redaction::redact_secrets;
+use windagent_session_api::{SearchBackend, SearchCitation, ToolKind};
 use windagent_store::{AuditKind, AuditRecord};
+use windagent_types::SafeU64;
 
 use crate::tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, params_schema};
 use crate::tools::browser::{PolicyCheck, browser_open_action, check_browser_policy};

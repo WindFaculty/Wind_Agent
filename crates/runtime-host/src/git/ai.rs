@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
-use windagent_protocol::v3::{CallId, ErrorCode, ModelRef};
+use windagent_types::{CallId, ErrorCode, ModelRef};
 
 use super::exec::{self, truncate_middle};
 use super::template::{linked_issue_from_branch, render_template};
@@ -114,7 +114,7 @@ async fn validate_git_ai_model(
 /// model → first free model with a key → first other free model.
 pub async fn resolve_git_ai_model(
     state: &Models,
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
     explicit: Option<&ModelRef>,
 ) -> Result<ModelRef, GitError> {
     let git_ai = settings.effective_git_ai_settings();
@@ -149,7 +149,7 @@ pub async fn resolve_git_ai_model(
 }
 
 pub(crate) fn require_git_ai_enabled(
-    settings: &windagent_protocol::v3::HostSettings,
+    settings: &windagent_setting_api::HostSettings,
 ) -> Result<(), GitError> {
     if !settings.effective_git_ai_settings().enabled {
         return Err(GitError::new(

@@ -11,7 +11,8 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_agent::{Item, SessionError};
 use windagent_gateway::{FinishReason, GatewayError, ModelEvent, ModelGateway, ModelRequest};
-use windagent_protocol::v3::{ContentBlock, ErrorCode, SessionUpdate, TurnState};
+use windagent_session_api::{ContentBlock, SessionUpdate, TurnState};
+use windagent_types::ErrorCode;
 
 const STEER_TEXT: &str = "dừng lại và báo cáo";
 
@@ -200,7 +201,7 @@ async fn steer_after_turn_end_returns_false_and_empty_content_is_invalid() {
     let (session, _sink) = new_session(&fixture, "mock-1").await;
     assert!(
         !session
-            .steer(&windagent_protocol::v3::TurnId::from("unknown"), text("x"))
+            .steer(&windagent_types::TurnId::from("unknown"), text("x"))
             .expect("steer"),
         "no active turn must return false"
     );

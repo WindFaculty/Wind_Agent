@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::exec::SandboxSpec;
 use windagent_agent::{RunSpec, RunStatus, Shell, run_command};
 use windagent_policy::{CanonicalPath, CommandContext};
-use windagent_protocol::v3::SandboxMode;
+use windagent_policy_api::SandboxMode;
 
 use crate::base::Base;
 use crate::git::repo::run_git;

@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use tokio::sync::Notify;
-use windagent_protocol::v3::ErrorCode;
 use windagent_store::index::{IndexReader, IndexWriter};
+use windagent_types::ErrorCode;
 
 enum IndexStatus {
     Pending,

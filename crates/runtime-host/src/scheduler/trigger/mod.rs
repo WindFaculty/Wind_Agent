@@ -15,12 +15,12 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
-use windagent_protocol::v3::{
+use windagent_schedule_api::{
     OrchTrigger, OrchTriggerListResult, OrchTriggerPollResult, OrchTriggerRemoveResult,
-    OrchTriggerState, OrchTriggerUpsertParams, OrchTriggerUpsertResult, SafeU64, TriggerId,
-    TriggerKind,
+    OrchTriggerState, OrchTriggerUpsertParams, OrchTriggerUpsertResult, TriggerKind,
 };
 use windagent_store::eventlog::now_ms;
+use windagent_types::{SafeU64, TriggerId};
 
 use self::webhook::{WebhookRateLimiter, WebhookServer};
 use crate::scheduler::Schedules;

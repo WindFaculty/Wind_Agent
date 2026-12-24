@@ -5,9 +5,10 @@
 
 use super::schedules::{ScheduleRow, schedule_by_id};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_protocol::v3::{
-    ApprovalEntry, CompanyTaskId, EmployeeId, MergeState, ModelRef, PendingApproval, RunDetail,
-    RunId, RunIsolation, RunState, ScheduleId, SessionId, SessionMode, WorkspaceId,
+use windagent_run_api::{ApprovalEntry, MergeState, PendingApproval, RunDetail, RunIsolation};
+use windagent_session_api::SessionMode;
+use windagent_types::{
+    CompanyTaskId, EmployeeId, ModelRef, RunId, RunState, ScheduleId, SessionId, WorkspaceId,
 };
 
 use super::*;
@@ -93,9 +94,9 @@ pub struct RunRow {
     pub lease_expires_at_ms: Option<i64>,
     pub heartbeat_at_ms: Option<i64>,
     pub checkpoint_id: Option<String>,
-    pub summary_item_id: Option<windagent_protocol::v3::ItemId>,
+    pub summary_item_id: Option<windagent_types::ItemId>,
     pub worktree_id: Option<String>,
-    pub changeset_id: Option<windagent_protocol::v3::ChangeSetId>,
+    pub changeset_id: Option<windagent_types::ChangeSetId>,
     pub merge_state: MergeState,
     pub turns_used: u64,
     pub tokens_used: u64,
@@ -107,8 +108,8 @@ pub struct RunRow {
 }
 
 impl RunRow {
-    pub fn to_summary(&self) -> windagent_protocol::v3::RunSummary {
-        windagent_protocol::v3::RunSummary {
+    pub fn to_summary(&self) -> windagent_run_api::RunSummary {
+        windagent_run_api::RunSummary {
             id: self.id.clone(),
             schedule_id: self.schedule_id.clone(),
             workspace_id: self.workspace_id.clone(),
@@ -229,9 +230,9 @@ pub struct SettleFields {
     pub error: Option<String>,
     pub session_id: Option<SessionId>,
     pub checkpoint_id: Option<String>,
-    pub summary_item_id: Option<windagent_protocol::v3::ItemId>,
+    pub summary_item_id: Option<windagent_types::ItemId>,
     pub worktree_id: Option<String>,
-    pub changeset_id: Option<windagent_protocol::v3::ChangeSetId>,
+    pub changeset_id: Option<windagent_types::ChangeSetId>,
     pub merge_state: Option<MergeState>,
     pub turns_used: Option<u64>,
     pub tokens_used: Option<u64>,
@@ -318,9 +319,9 @@ pub(super) fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> 
         lease_expires_at_ms: row.get("lease_expires_at_ms")?,
         heartbeat_at_ms: row.get("heartbeat_at_ms")?,
         checkpoint_id: row.get("checkpoint_id")?,
-        summary_item_id: summary_text.map(windagent_protocol::v3::ItemId::new),
+        summary_item_id: summary_text.map(windagent_types::ItemId::new),
         worktree_id: row.get("worktree_id")?,
-        changeset_id: changeset_text.map(windagent_protocol::v3::ChangeSetId::new),
+        changeset_id: changeset_text.map(windagent_types::ChangeSetId::new),
         merge_state: serde_json::from_str(&format!("\"{merge_text}\"")).unwrap_or_default(),
         turns_used: to_u64(row.get::<_, i64>("turns_used")?),
         tokens_used: to_u64(row.get::<_, i64>("tokens_used")?),
@@ -587,7 +588,7 @@ impl WorkStore {
                 fields
                     .changeset_id
                     .as_ref()
-                    .map(windagent_protocol::v3::ChangeSetId::as_str),
+                    .map(windagent_types::ChangeSetId::as_str),
                 fields
                     .merge_state
                     .map(|state| enum_text(&state))

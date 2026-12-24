@@ -18,13 +18,7 @@ use windagent_agent::{
     Session, SessionError, SessionLoadParams, SessionParams, ToolRegistry, UpdateSink,
     WorkspaceSink,
 };
-use windagent_gateway::{
-    CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
-    ReasoningReplay,
-};
-use windagent_policy::Rules;
-use windagent_protocol::redaction::register_secret;
-use windagent_protocol::v3::guest_runtime::{
+use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangesExportParams,
     GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
     GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
@@ -36,12 +30,18 @@ use windagent_protocol::v3::guest_runtime::{
     GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_CHANGES_CHUNK,
     NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
-use windagent_protocol::v3::{
-    AuthKind, ContentBlock, ModeSource, ModelId, ModelRef, Protocol, ProviderId, SafeU64,
-    SessionId, SessionUpdateNotification, WorkspaceId, WorkspaceUpdate,
+use windagent_gateway::{
+    CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
+    ReasoningReplay,
 };
+use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_policy::Rules;
+use windagent_redaction::register_secret;
+use windagent_session_api::{ContentBlock, ModeSource, SessionUpdateNotification};
 use windagent_store::{ProfileRoot, SessionKind};
+use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
+use windagent_workspace_api::WorkspaceUpdate;
 
 use crate::journal::EventJournal;
 use crate::transport::{
