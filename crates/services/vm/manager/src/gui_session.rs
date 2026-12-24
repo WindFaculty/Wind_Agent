@@ -177,18 +177,40 @@ pub fn shared_gui_install_function() -> String {
     let packages = crate::gui_template::GUI_PACKAGES.join(" ");
     format!(
         r#"install_shared_gui() {{
+  # Sessions of one machine may start at the same moment.
+  ( flock 9 || true; install_shared_gui_once ) 9>/run/windagent-gui-install.lock
+}}
+install_shared_gui_once() {{
+  installed=/opt/windagent/gui-installed
   need=0
-  for c in Xvfb x11vnc openbox dbus-daemon xdpyinfo zenity curl sha256sum tar; do
-    command -v "$c" >/dev/null 2>&1 || need=1
+  for c in Xvfb x11vnc openbox dbus-daemon xdpyinfo zenity curl sha256sum tar cua-driver; do
+    at="$(command -v "$c" 2>/dev/null)" && [ -s "$at" ] || need=1
   done
-  [ -x /usr/local/bin/cua-driver ] || need=1
-  if [ "$need" = "1" ]; then
+  if [ "$need" = "0" ] && [ "$(cat "$installed" 2>/dev/null)" = '{version}' ]; then
+    return 0
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  # A machine cut off before its disk caught up keeps installed files with
+  # nothing in them, settings included, and still calls them installed.
+  empty="$(dpkg -V 2>/dev/null | sed 's|^[^/]*||' | while read -r f; do
+    if [ -f "$f" ] && [ ! -s "$f" ]; then echo "$f"; fi
+  done)"
+  if [ "$need" = "1" ] || [ -n "$empty" ]; then
     echo '@@gui-progress cài gói GUI và cua-driver (lần đầu có thể mất vài phút)'
-    export DEBIAN_FRONTEND=noninteractive
     apt-get -o APT::Sandbox::User=root -q update >/dev/null 2>&1 || true
+  fi
+  if [ -n "$empty" ]; then
+    broken="$(printf '%s\n' "$empty" | xargs -r dpkg -S 2>/dev/null | sed 's/[:,].*//' | sort -u)"
+    # dpkg keeps a changed settings file when the package still ships the same one.
+    printf '%s\n' "$empty" | xargs -r rm -f
+    apt-get -o APT::Sandbox::User=root -o Dpkg::Options::=--force-confmiss -q install -y --reinstall $broken || return 1
+  fi
+  if [ "$need" = "1" ]; then
     apt-get -o APT::Sandbox::User=root -q install -y --no-install-recommends {packages} curl || return 1
   fi
-  if [ ! -x /usr/local/bin/cua-driver ]; then
+  # An empty program starts as an empty script and reports success, so it has
+  # to say its version.
+  if [ -z "$(timeout 20 /usr/local/bin/cua-driver --version 2>/dev/null)" ]; then
     tmp=/tmp/cua-driver-$$.tar.gz
     curl -fsSL -o "$tmp" '{url}' || return 1
     echo '{sha}  '"$tmp" | sha256sum -c - >/dev/null || {{ rm -f "$tmp"; return 1; }}
@@ -199,7 +221,11 @@ pub fn shared_gui_install_function() -> String {
     ln -sf /opt/cua-driver/cua-driver /usr/local/bin/cua-driver
   fi
   mkdir -p /opt/windagent
+  # The mark says that all of the above is on the disk, so it goes last.
+  sync
   printf '%s\n' '{version}' > /opt/windagent/gui-template
+  printf '%s\n' '{version}' > "$installed"
+  sync
   return 0
 }}
 "#,
