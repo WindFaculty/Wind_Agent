@@ -5,16 +5,18 @@ mod index;
 mod observed;
 mod type_check;
 
+use crate::supervisor::ProcessSupervisor;
+use futures_util::future::BoxFuture;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
+use windagent_workspace::Workspace;
 
 pub(crate) use index::is_excluded;
 pub use index::{Change, Limits, Pipeline, View, WorkspaceIndex};
 pub use observed::{handler_node, observed};
 use tokio::sync::{Semaphore, mpsc};
 use windagent_protocol::v3::{GraphSemanticState, SafeU64, WorkspaceId, WorkspaceUpdate};
-
-use crate::actors::WorkspaceActor;
 
 pub struct CodegraphService {
     indexes: Mutex<HashMap<WorkspaceId, Arc<WorkspaceIndex>>>,
@@ -31,26 +33,35 @@ impl Default for CodegraphService {
     }
 }
 
+/// What the graph needs from the open workspace it belongs to.
+pub trait GraphOwner: Send + Sync + 'static {
+    fn workspace(&self) -> &Arc<Workspace>;
+    /// Folder of the profile, where the graph keeps its cache.
+    fn cache_root(&self) -> &Path;
+    fn supervisor(&self) -> &Arc<ProcessSupervisor>;
+    fn publish(&self, update: WorkspaceUpdate) -> BoxFuture<'_, ()>;
+}
+
 impl CodegraphService {
     /// The index of the workspace, started on the first call.
-    pub fn index(&self, actor: &Arc<WorkspaceActor>) -> Arc<WorkspaceIndex> {
-        let id = actor.workspace.id().clone();
+    pub fn index(&self, owner: &Arc<impl GraphOwner>) -> Arc<WorkspaceIndex> {
+        let id = owner.workspace().id().clone();
         let mut indexes = self
             .indexes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(index) = indexes.get(&id)
-            && Arc::ptr_eq(index.workspace(), &actor.workspace)
+            && Arc::ptr_eq(index.workspace(), owner.workspace())
         {
             return Arc::clone(index);
         }
         let (changes, mut published) = mpsc::unbounded_channel::<Change>();
-        let notify = Arc::downgrade(actor);
+        let notify = Arc::downgrade(owner);
         tokio::spawn(async move {
             while let Some(change) = published.recv().await {
-                let Some(actor) = notify.upgrade() else { break };
-                actor
-                    .emit(WorkspaceUpdate::CodegraphChanged {
+                let Some(owner) = notify.upgrade() else { break };
+                owner
+                    .publish(WorkspaceUpdate::CodegraphChanged {
                         snapshot: SafeU64::saturating(change.snapshot),
                         state: change.state,
                         semantic: change.semantic,
@@ -59,14 +70,9 @@ impl CodegraphService {
                     .await;
             }
         });
-        let cache_dir = actor
-            .state
-            .profile_root
-            .root()
-            .join("codegraph")
-            .join(id.as_str());
+        let cache_dir = owner.cache_root().join("codegraph").join(id.as_str());
         let index = WorkspaceIndex::open(
-            Arc::clone(&actor.workspace),
+            Arc::clone(owner.workspace()),
             cache_dir,
             Pipeline::default(),
             Limits::default(),
@@ -90,8 +96,8 @@ impl CodegraphService {
 
     /// Starts a type check unless one cannot run; the reason is then left in
     /// the index's message.
-    pub async fn refresh_semantic(&self, actor: &Arc<WorkspaceActor>) -> GraphSemanticState {
-        let index = self.index(actor);
+    pub async fn refresh_semantic(&self, owner: &Arc<impl GraphOwner>) -> GraphSemanticState {
+        let index = self.index(owner);
         if index.view().semantic == GraphSemanticState::Running {
             return GraphSemanticState::Running;
         }
@@ -103,8 +109,8 @@ impl CodegraphService {
             let view = index.view();
             return refuse(view.semantic, "another type check is running");
         };
-        let supervisor = Arc::clone(&actor.state.supervisor);
-        let program = match crate::lsp::rust_analyzer(&actor.workspace, &supervisor).await {
+        let supervisor = Arc::clone(owner.supervisor());
+        let program = match crate::lsp::rust_analyzer(owner.workspace(), &supervisor).await {
             Ok(Some(program)) => program,
             Ok(None) => {
                 return refuse(

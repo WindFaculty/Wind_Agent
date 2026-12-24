@@ -48,8 +48,8 @@ use windagent_workspace::{GrepOptions, ReadResult, list_tree, paths::resolve, re
 
 use crate::base::Base;
 use crate::models::Models;
-use crate::rpc::handlers::session::spawn_turn;
 use crate::state::HostState;
+use crate::state::spawn_turn;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const CAPTURE_INTERVAL: Duration = Duration::from_millis(1000);

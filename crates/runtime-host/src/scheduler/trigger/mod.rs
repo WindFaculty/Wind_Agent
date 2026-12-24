@@ -308,7 +308,7 @@ pub async fn upsert(
     if input.template.agent == "internal"
         && let Some(model) = &input.template.model_ref
     {
-        crate::rpc::handlers::validate_model(state, model)
+        crate::models::validate_model(state, model)
             .await
             .map_err(|code| {
                 format!(

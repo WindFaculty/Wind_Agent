@@ -26,9 +26,9 @@ use windagent_protocol::v3::{
     WorktreeListParams, WorktreeListResult, WorktreeState,
 };
 
+use crate::git::repo::run_git;
 use crate::scheduler::store::{SchedulerStore, WorktreeRow};
 use crate::state::HostState;
-use crate::subagents::run_git;
 
 /// Preview tokens expire after ten minutes and are single-use.
 pub const PREVIEW_TTL_MS: u64 = 10 * 60 * 1000;

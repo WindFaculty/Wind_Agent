@@ -7,14 +7,12 @@ mod agent_vm;
 mod assistant;
 mod changeset;
 mod codegraph;
-pub(crate) use codegraph::uncommitted_files;
 mod codegraph_trace;
 mod company;
 pub(crate) mod files;
 mod gateway;
 mod git;
 pub(crate) mod m3a;
-pub(crate) use m3a::resolve_scope_dir;
 mod m3b;
 mod maintenance;
 mod misc;
@@ -45,7 +43,6 @@ use windagent_protocol::v3::{
 };
 
 use super::{HostContext, Router};
-use crate::models::Models;
 use crate::state::HostState;
 
 pub(crate) type HandlerResult = Result<Value, ErrorCode>;
@@ -386,27 +383,6 @@ pub(crate) async fn require_session(
 ) -> Result<Arc<crate::actors::SessionActor>, ErrorCode> {
     state.wait_journals().await;
     state.ensure_session(id).await
-}
-
-pub(crate) async fn validate_model(
-    state: &Models,
-    reference: &windagent_protocol::v3::ModelRef,
-) -> Result<(), ErrorCode> {
-    if reference.is_auto() {
-        return Ok(());
-    }
-    if crate::models::catalog_entry(state, reference).is_some() {
-        return Ok(());
-    }
-    if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {
-        let found = state.gateway.list_async().await.into_iter().any(|entry| {
-            entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
-        });
-        if found {
-            return Ok(());
-        }
-    }
-    Err(ErrorCode::NotFound)
 }
 
 /// Maps a gateway catalog error to the protocol code.

@@ -2645,8 +2645,8 @@ pub(crate) async fn discard_worktree_by_id(
         && let Some(record) = state.record(ws_id)
     {
         let _worktree_lock =
-            crate::subagents::lock_worktree_repo(state, Path::new(&record.root)).await;
-        let _ = crate::subagents::run_git(
+            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let _ = crate::git::repo::run_git(
             Path::new(&record.root),
             &["worktree", "prune"],
             CancellationToken::new(),
@@ -2723,8 +2723,8 @@ async fn git_worktree_inventory(
             continue;
         };
         let _worktree_lock =
-            crate::subagents::lock_worktree_repo(state, Path::new(&record.root)).await;
-        let Ok(list) = crate::subagents::run_git(
+            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let Ok(list) = crate::git::repo::run_git(
             Path::new(&record.root),
             &["worktree", "list", "--porcelain", "-z"],
             state.shutdown.child_token(),

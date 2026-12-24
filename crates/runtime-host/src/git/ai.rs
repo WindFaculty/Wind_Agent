@@ -11,21 +11,14 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::wire::WireCode as _;
 use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 use windagent_protocol::v3::{
-    CallId, ContentBlock, ErrorCode, GitAiSessionResult, GitGenerateCommitParams,
-    GitGenerateCommitResult, GitGeneratePrParams, GitGeneratePrResult, ModelRef, SessionId,
-    SessionMode, TurnId,
+    CallId, ErrorCode, GitGenerateCommitParams, GitGenerateCommitResult, GitGeneratePrParams,
+    GitGeneratePrResult, ModelRef,
 };
 
 use super::exec::{self, truncate_middle};
-use super::prompt::{
-    ConflictLine, FixCommitFailureInput, ResolveConflictsInput, StagedFileLine,
-    build_fix_commit_failure_prompt, build_resolve_conflicts_prompt,
-};
 use super::template::{linked_issue_from_branch, render_template};
-use super::{GitError, conflict_kind_key, git_timeout_s, operation_key, status};
-use crate::actors::{SessionActor, WorkspaceActor};
+use super::{GitError, GitService, git_timeout_s};
 use crate::models::Models;
-use crate::state::HostState;
 use windagent_policy::GitGuard;
 
 pub const GENERATE_PATCH_LIMIT: usize = 256 * 1024;
@@ -105,7 +98,7 @@ async fn validate_git_ai_model(
             model.provider_id, model.model_id
         )));
     }
-    crate::rpc::handlers::validate_model(state, model)
+    crate::models::validate_model(state, model)
         .await
         .map_err(|code| {
             GitError::new(
@@ -157,7 +150,9 @@ pub async fn resolve_git_ai_model(
     )
 }
 
-fn require_git_ai_enabled(settings: &windagent_protocol::v3::HostSettings) -> Result<(), GitError> {
+pub(crate) fn require_git_ai_enabled(
+    settings: &windagent_protocol::v3::HostSettings,
+) -> Result<(), GitError> {
     if !settings.effective_git_ai_settings().enabled {
         return Err(GitError::new(
             ErrorCode::PolicyDenied,
@@ -339,7 +334,8 @@ fn parse_pr_fields(raw: &str) -> (String, String) {
 
 /// Generates a commit message from staged changes via the configured template.
 pub async fn generate_commit(
-    state: &std::sync::Arc<HostState>,
+    state: &Models,
+    _service: &GitService,
     root: &Path,
     params: GitGenerateCommitParams,
 ) -> Result<GitGenerateCommitResult, GitError> {
@@ -384,7 +380,8 @@ pub async fn generate_commit(
 
 /// Generates pull-request title/body from branch diff via a template.
 pub async fn generate_pr(
-    state: &std::sync::Arc<HostState>,
+    state: &Models,
+    _service: &GitService,
     root: &Path,
     params: GitGeneratePrParams,
 ) -> Result<GitGeneratePrResult, GitError> {
@@ -519,51 +516,6 @@ pub async fn generate_pr(
     })
 }
 
-async fn open_ai_git_session(
-    state: &std::sync::Arc<HostState>,
-    workspace: &std::sync::Arc<WorkspaceActor>,
-    model: ModelRef,
-    title: String,
-    prompt: String,
-    guard: GitGuard,
-) -> Result<(SessionId, TurnId), GitError> {
-    let actor = SessionActor::create(
-        std::sync::Arc::clone(state),
-        std::sync::Arc::clone(workspace),
-        model,
-        Some(title),
-        Some(SessionMode::Normal),
-    )
-    .await
-    .map_err(|code| GitError::new(code, "Không tạo được phiên AI cho Git."))?;
-    let mut rules = actor.session.rules().map_err(GitError::from)?;
-    rules.git_guard = guard;
-    rules.git_guard_paths =
-        git_guard_paths(workspace.workspace.display_root(), git_timeout_s(state)).await;
-    actor.session.set_rules(rules).map_err(GitError::from)?;
-    if let Ok(registry) = actor.session.tool_registry() {
-        let restricted = registry.without("spawn_agent");
-        let _ = actor.session.set_tools(restricted);
-    }
-    state.register_session(std::sync::Arc::clone(&actor));
-    let turn_id = actor
-        .session
-        .prompt_with_parent(vec![ContentBlock::Text { text: prompt }], None, None)
-        .await
-        .map_err(|error| GitError::new(error.code(), error.to_string()))?;
-    if let Some(workspace_actor) = state.workspace(&actor.workspace_id) {
-        workspace_actor.begin_turn(&turn_id).await;
-    }
-    actor.index_now().await;
-    crate::rpc::handlers::session::spawn_turn(
-        std::sync::Arc::clone(state),
-        std::sync::Arc::clone(&actor),
-        turn_id.clone(),
-    );
-    let session_id = actor.session.id().clone();
-    Ok((session_id, turn_id))
-}
-
 fn push_guard_path(set: &mut BTreeSet<String>, path: PathBuf, roots: &[PathBuf]) {
     let mut candidates = vec![path.clone()];
     if let Ok(canonical) = std::fs::canonicalize(&path) {
@@ -679,106 +631,6 @@ pub(crate) async fn git_guard_paths(root: &Path, timeout_s: u64) -> Vec<String> 
         }
     }
     set.into_iter().collect()
-}
-
-/// Opens a new hook-fix session with the cached failure context and starts its
-/// first turn; the session carries `GitGuard::HookFix`.
-pub async fn open_hook_fix_session(
-    state: &std::sync::Arc<HostState>,
-    workspace: &std::sync::Arc<WorkspaceActor>,
-    model_ref: Option<&ModelRef>,
-) -> Result<GitAiSessionResult, GitError> {
-    let settings = state.settings_snapshot();
-    require_git_ai_enabled(&settings)?;
-    let root = workspace.workspace.display_root().to_path_buf();
-    let Some(failure) = state.git.cached_failure(&root) else {
-        return Err(GitError::invalid(
-            "Chưa có lỗi commit gần đây để sửa. Hãy thử commit lại.",
-        ));
-    };
-    let model = resolve_git_ai_model(state, &settings, model_ref).await?;
-    let staged_files: Vec<StagedFileLine> = failure
-        .staged_files
-        .iter()
-        .map(|entry| StagedFileLine {
-            status: entry.status.clone(),
-            path: entry.path.clone(),
-        })
-        .collect();
-    let prompt = build_fix_commit_failure_prompt(&FixCommitFailureInput {
-        root: &root.to_string_lossy(),
-        message: &failure.message,
-        staged_files: &staged_files,
-        hook_output: &failure.output,
-    });
-    let (session_id, turn_id) = open_ai_git_session(
-        state,
-        workspace,
-        model.clone(),
-        "Sửa lỗi commit hook".to_string(),
-        prompt.clone(),
-        GitGuard::HookFix,
-    )
-    .await?;
-    Ok(GitAiSessionResult {
-        session_id,
-        turn_id,
-        prompt,
-        model_ref: model,
-        warnings: Vec::new(),
-    })
-}
-
-/// Opens a new conflict-resolution session for a paused merge/rebase operation
-/// with unresolved conflicts; the session carries `GitGuard::ConflictResolve`.
-pub async fn open_resolve_conflicts_session(
-    state: &std::sync::Arc<HostState>,
-    workspace: &std::sync::Arc<WorkspaceActor>,
-    workspace_id: windagent_protocol::v3::WorkspaceId,
-    model_ref: Option<&ModelRef>,
-) -> Result<GitAiSessionResult, GitError> {
-    let settings = state.settings_snapshot();
-    require_git_ai_enabled(&settings)?;
-    let root = workspace.workspace.display_root().to_path_buf();
-    let timeout_s = git_timeout_s(state);
-    let current = status(state, workspace_id, &root, timeout_s).await;
-    let Some(operation) = current.operation else {
-        return Err(GitError::invalid("Không có xung đột để giải."));
-    };
-    if current.conflicts.is_empty() {
-        return Err(GitError::invalid("Không có xung đột để giải."));
-    }
-    let model = resolve_git_ai_model(state, &settings, model_ref).await?;
-    let conflicts: Vec<ConflictLine> = current
-        .conflicts
-        .iter()
-        .map(|entry| ConflictLine {
-            path: entry.path.clone(),
-            kind: conflict_kind_key(entry.kind).to_string(),
-        })
-        .collect();
-    let prompt = build_resolve_conflicts_prompt(&ResolveConflictsInput {
-        root: &root.to_string_lossy(),
-        operation: operation_key(operation),
-        conflicts: &conflicts,
-    });
-    let title = format!("Giải xung đột {}", operation_key(operation));
-    let (session_id, turn_id) = open_ai_git_session(
-        state,
-        workspace,
-        model.clone(),
-        title,
-        prompt.clone(),
-        GitGuard::ConflictResolve,
-    )
-    .await?;
-    Ok(GitAiSessionResult {
-        session_id,
-        turn_id,
-        prompt,
-        model_ref: model,
-        warnings: Vec::new(),
-    })
 }
 
 #[cfg(test)]

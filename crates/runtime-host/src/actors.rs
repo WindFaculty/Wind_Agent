@@ -716,7 +716,9 @@ impl SessionActor {
                 .await;
         }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
-            Arc::clone(&state),
+            Arc::clone(state.base()),
+            Arc::clone(&state.hook_approvals),
+            Arc::clone(&state.supervisor),
             workspace.id().clone(),
             workspace.display_root().to_path_buf(),
             &session,
@@ -725,12 +727,13 @@ impl SessionActor {
         if let Some(company_context) = company_context {
             session.set_company_context(company_context);
         }
-        crate::safety::install(&session, &state);
+        crate::safety::install(&session, state.models());
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if kind == SessionKind::Main {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
-                state: Arc::downgrade(&state),
+                state: Arc::downgrade(state.base()),
+                manager: Arc::clone(&state.checkpoints),
                 workspace: Arc::clone(&workspace),
             }));
         }
@@ -841,7 +844,9 @@ impl SessionActor {
             );
         }
         let hook_runner = Arc::new(crate::hooks::HostHookRunner::new(
-            Arc::clone(&state),
+            Arc::clone(state.base()),
+            Arc::clone(&state.hook_approvals),
+            Arc::clone(&state.supervisor),
             workspace.workspace.id().clone(),
             workspace.workspace.display_root().to_path_buf(),
             &session,
@@ -859,12 +864,13 @@ impl SessionActor {
                 })
                 .await;
         }
-        crate::safety::install(&session, &state);
+        crate::safety::install(&session, state.models());
         apply_user_rules(&session, &settings);
         state.mcp.wire_session(&session).await;
         if session.kind().is_ok_and(|kind| kind == SessionKind::Main) {
             session.set_checkpoint_service(Arc::new(crate::checkpoints::HostCheckpointService {
-                state: Arc::downgrade(&state),
+                state: Arc::downgrade(state.base()),
+                manager: Arc::clone(&state.checkpoints),
                 workspace: Arc::clone(&workspace.workspace),
             }));
         }
@@ -920,7 +926,7 @@ impl SessionActor {
                 .set_read_only(permission == SessionPermission::ReadOnly);
             crate::safety::install_with_mode(
                 &self.session,
-                &self.state,
+                self.state.models(),
                 Some(permission.host_mode()),
             );
         }
@@ -1175,6 +1181,24 @@ pub async fn commit_user_changeset(
         .await
         .map_err(|error| error.error_code())?;
     Ok(committed.id)
+}
+
+impl crate::codegraph::GraphOwner for WorkspaceActor {
+    fn workspace(&self) -> &Arc<Workspace> {
+        &self.workspace
+    }
+
+    fn cache_root(&self) -> &std::path::Path {
+        self.state.profile_root.root()
+    }
+
+    fn supervisor(&self) -> &Arc<crate::supervisor::ProcessSupervisor> {
+        &self.state.supervisor
+    }
+
+    fn publish(&self, update: WorkspaceUpdate) -> BoxFuture<'_, ()> {
+        Box::pin(async move { self.emit(update).await })
+    }
 }
 
 #[cfg(test)]

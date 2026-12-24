@@ -73,6 +73,11 @@ impl Deref for Models {
 }
 
 impl Models {
+    /// The layer below, for what must hold on to it.
+    pub fn base(&self) -> &Arc<Base> {
+        &self.base
+    }
+
     /// Builds the gateway from `settings`, before any session can start.
     pub fn open(
         base: Arc<Base>,
@@ -616,6 +621,24 @@ pub fn test_credentials_enabled() -> bool {
         && std::env::var("WINDAGENT_TEST_CREDENTIALS")
             .map(|value| value == "memory")
             .unwrap_or(false)
+}
+
+pub(crate) async fn validate_model(state: &Models, reference: &ModelRef) -> Result<(), ErrorCode> {
+    if reference.is_auto() {
+        return Ok(());
+    }
+    if catalog_entry(state, reference).is_some() {
+        return Ok(());
+    }
+    if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {
+        let found = state.gateway.list_async().await.into_iter().any(|entry| {
+            entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
+        });
+        if found {
+            return Ok(());
+        }
+    }
+    Err(ErrorCode::NotFound)
 }
 
 #[cfg(test)]

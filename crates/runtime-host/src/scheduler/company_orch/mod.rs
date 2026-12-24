@@ -23,3 +23,14 @@ pub use migrate::{
     ensure_approvals_migrated, ensure_migrated,
 };
 pub(crate) use migrate::{clear_pending_restore, old_path_blocked, schedule_rollback};
+
+impl crate::state::HostState {
+    /// PH22: true when the migration marker is applied (regardless of the
+    /// current flag); used to block the legacy path until a backup restore.
+    #[must_use]
+    pub fn company_migration_applied(&self) -> bool {
+        self.company_core_active
+            .load(std::sync::atomic::Ordering::SeqCst)
+            || old_path_blocked(self.scheduler.store()).unwrap_or(false)
+    }
+}

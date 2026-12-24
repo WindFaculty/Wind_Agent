@@ -3,8 +3,8 @@
 // `register_detailed` fixes `RpcError` as the error type.
 #![allow(clippy::result_large_err)]
 
+use crate::git::uncommitted_files;
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -18,7 +18,6 @@ use windagent_protocol::v3::{
 };
 
 use super::{HandlerResult, HostContext, parse, require_workspace, safe, to_value};
-use crate::base::Base;
 use crate::codegraph::{View, observed};
 use crate::rpc::Router;
 
@@ -174,42 +173,4 @@ async fn impact(ctx: Arc<HostContext>, params: Value) -> QueryResult {
             .collect();
     }
     answer(query::impact(&view.graph, safe(view.snapshot), &params))
-}
-
-/// Files Git reports as changed or new, relative to the workspace root, which
-/// may be a folder of the repository. Empty outside a repository.
-pub(crate) async fn uncommitted_files(state: &Base, root: &Path) -> Vec<String> {
-    let timeout_s = crate::git::git_timeout_s(state);
-    // Only names are needed, so not the full status with its branch queries.
-    let list = |args: &'static [&'static str]| async move {
-        crate::git::exec::run_git(root, args, timeout_s)
-            .await
-            .ok()
-            .filter(|output| output.ok)
-            .map(|output| output.output)
-    };
-    let (changed, new) = tokio::join!(
-        list(&["diff", "--name-only", "--relative", "-z", "HEAD"]),
-        list(&["ls-files", "--others", "--exclude-standard", "-z"]),
-    );
-    // Before the first commit there is no HEAD to compare with.
-    let changed = match changed {
-        Some(changed) => Some(changed),
-        None => list(&["diff", "--name-only", "--relative", "-z", "--cached"]).await,
-    };
-    // Warnings on stderr end up after the last name and match no file.
-    let mut files: Vec<String> = [changed, new]
-        .into_iter()
-        .flatten()
-        .flat_map(|names| {
-            names
-                .split('\0')
-                .filter(|name| !name.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    files.sort();
-    files.dedup();
-    files
 }

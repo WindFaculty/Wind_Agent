@@ -1,5 +1,7 @@
 //! `session/*` and `permission/respond` handlers (API-G3-004/005).
 
+use crate::models::validate_model;
+use crate::state::spawn_turn;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -22,7 +24,6 @@ use windagent_store::index::IndexReader;
 
 use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
-    validate_model,
 };
 use crate::{
     actors::SessionActor, models::context_window_of, rpc::Router, session_config::SessionConfig,
@@ -81,40 +82,6 @@ pub(crate) fn register(router: &mut Router) {
 pub(crate) fn register_permission(router: &mut Router) {
     router.register(PERMISSION_RESPOND, "permission", |ctx, params| {
         Box::pin(respond(ctx, params))
-    });
-}
-
-pub(crate) fn spawn_turn(
-    state: Arc<crate::state::HostState>,
-    actor: Arc<SessionActor>,
-    turn_id: windagent_protocol::v3::TurnId,
-) {
-    state.memory_extractor.cancel_pending(actor.session.id());
-    let session = Arc::clone(&actor.session);
-    let workspace = state.workspace(&actor.workspace_id);
-    tokio::spawn(async move {
-        // G6: đồng bộ workspace → VM đầu lượt (chỉ khi phiên có máy ảo).
-        state.vm.sync_turn_start(&state, &actor).await;
-        let _ = session.run_turn(&turn_id, Arc::clone(&state.gateway)).await;
-        let _ = session.flush().await;
-        // G6: đồng bộ ngược guest → work\ cuối lượt để có diff mới nhất.
-        state.vm.sync_turn_end(&state, &actor).await;
-        actor.index_now().await;
-        if let Some(workspace) = workspace {
-            workspace.end_turn(&turn_id).await;
-        }
-        state
-            .memory_extractor
-            .schedule_after_turn(Arc::clone(&state), actor.clone());
-        state
-            .orchestration_wake
-            .on_turn_finished(actor.session.id());
-        // Final safety flush: emit any orchestration row changed during the
-        // turn that its tool handler did not flush itself.
-        crate::orchestration::events::flush_orch_updates(&state).await;
-        // PH10: an interactive turn ending may free the shared workspace lock
-        // for a pending shared worker.
-        state.on_parallel_slot_freed();
     });
 }
 

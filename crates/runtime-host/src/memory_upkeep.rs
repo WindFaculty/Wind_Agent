@@ -91,7 +91,7 @@ pub(crate) async fn run_manual(
     if !cfg.enabled || !memory_enabled {
         return Err(ErrorCode::PolicyDenied);
     }
-    let dir = crate::rpc::handlers::m3a::resolve_scope_dir(state, scope, workspace_id)?;
+    let dir = crate::memory_service::resolve_scope_dir(state, scope, workspace_id)?;
     if !state.maintenance.try_lock_upkeep() {
         return Err(ErrorCode::LifecycleConflict);
     }
@@ -728,7 +728,7 @@ async fn run_target(
                                             MemoryUpkeepDiffKind::Retired => MemoryAction::Deleted,
                                             MemoryUpkeepDiffKind::Merged => MemoryAction::Merged,
                                         };
-                                        crate::rpc::handlers::m3a::notify_memory_updated(
+                                        crate::memory_service::notify_memory_updated(
                                             state,
                                             scope,
                                             workspace_id,

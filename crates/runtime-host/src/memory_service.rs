@@ -1,6 +1,7 @@
 //! Host-owned background memory extraction scheduler (DES-G5-205, SEC-G5-006).
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +11,10 @@ use windagent_agent::{
     ExtractionOutcome, ScopeExtractionLocks, extract_session_memories, has_new_user_messages,
 };
 use windagent_gateway::AutoResolveInput;
-use windagent_protocol::v3::{MemorySettings, ModelRef, SessionId, SessionUpdate};
+use windagent_protocol::v3::{
+    ErrorCode, MemoryAction, MemoryScope, MemorySettings, ModelRef, SessionId, SessionUpdate,
+    WorkspaceId,
+};
 use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
 
 use crate::actors::SessionActor;
@@ -272,4 +276,68 @@ async fn resolve_bg_model(state: &Models, model: ModelRef) -> Result<ModelRef, S
         .await
         .map_err(|error| error.to_string())?;
     Ok(resolved.chosen)
+}
+
+pub(crate) fn workspace_memory_dir(
+    state: &HostState,
+    workspace_id: &WorkspaceId,
+) -> Option<PathBuf> {
+    if let Some(actor) = state.workspace(workspace_id) {
+        return Some(ProfileRoot::workspace_local(actor.workspace.root()).memory_dir());
+    }
+    state
+        .record(workspace_id)
+        .map(|record| ProfileRoot::workspace_local(Path::new(&record.root)).memory_dir())
+}
+
+pub(crate) fn resolve_scope_dir(
+    state: &HostState,
+    scope: MemoryScope,
+    workspace_id: Option<&WorkspaceId>,
+) -> Result<PathBuf, ErrorCode> {
+    match scope {
+        MemoryScope::User => Ok(state.profile_root.memory_dir()),
+        MemoryScope::Workspace => {
+            let Some(ws_id) = workspace_id else {
+                return Err(ErrorCode::InvalidParams);
+            };
+            workspace_memory_dir(state, ws_id).ok_or(ErrorCode::NotFound)
+        }
+    }
+}
+
+pub(crate) async fn notify_memory_updated(
+    state: &Arc<HostState>,
+    scope: MemoryScope,
+    workspace_id: Option<&WorkspaceId>,
+    memory_id: &str,
+    action: MemoryAction,
+    is_new: bool,
+    batch_id: Option<String>,
+) {
+    let sessions: Vec<Arc<SessionActor>> = state
+        .sessions
+        .read()
+        .map(|map| map.values().cloned().collect())
+        .unwrap_or_default();
+    for actor in sessions {
+        let matches = match scope {
+            MemoryScope::User => true,
+            MemoryScope::Workspace => workspace_id.is_some_and(|id| &actor.workspace_id == id),
+        };
+        if !matches {
+            continue;
+        }
+        let _ = actor
+            .session
+            .emit_memory_updated(
+                memory_id.to_string(),
+                scope,
+                action,
+                is_new,
+                batch_id.clone(),
+            )
+            .await;
+        actor.index_now().await;
+    }
 }

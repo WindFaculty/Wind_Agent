@@ -55,15 +55,6 @@ impl MaintenanceService {
     pub(crate) fn unlock_upkeep(&self) {
         self.upkeep_running.store(false, Ordering::SeqCst);
     }
-
-    /// Called from the existing 15 s scheduler tick (state.rs).
-    pub async fn tick(&self, state: &Arc<HostState>) {
-        if state.shutdown.is_cancelled() {
-            return;
-        }
-        crate::look_around::tick(state).await;
-        crate::memory_upkeep::tick(state).await;
-    }
 }
 
 pub(crate) fn now_ms_i64() -> i64 {
@@ -240,7 +231,7 @@ pub(crate) async fn resolve_maintenance_model(
     configured: Option<&ModelRef>,
 ) -> Result<ModelRef, ErrorCode> {
     if let Some(model) = configured {
-        crate::rpc::handlers::validate_model(state, model)
+        crate::models::validate_model(state, model)
             .await
             .map_err(|_| ErrorCode::InvalidParams)?;
         return Ok(model.clone());

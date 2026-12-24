@@ -27,7 +27,7 @@ use windagent_policy::{CanonicalPath, CommandContext};
 use windagent_protocol::v3::SandboxMode;
 
 use crate::base::Base;
-use crate::subagents::run_git;
+use crate::git::repo::run_git;
 
 /// Đường dẫn tệp cấu hình, tương đối so với gốc checkout chính.
 pub const WORKTREE_CONFIG_PATH: &str = ".windagent/worktree.toml";
@@ -1293,12 +1293,12 @@ pub(crate) fn finish_removal(worktree_root: &Path) {
 /// Dọn worktree vừa tạo khi script setup thất bại: gỡ liên kết trước, rồi
 /// `git worktree remove --force`, rồi xóa phần còn sót.
 pub(crate) async fn cleanup_failed_create(
-    state: &std::sync::Arc<crate::state::HostState>,
+    service: &crate::git::GitService,
     main_root: &Path,
     worktree_root: &Path,
 ) -> Result<(), String> {
     unlink_manifest_links(worktree_root)?;
-    let _worktree_lock = crate::subagents::lock_worktree_repo(state, main_root).await;
+    let _worktree_lock = crate::git::repo::lock_worktree_repo(service, main_root).await;
     let _ = run_git(
         worktree_root,
         &[
@@ -2268,10 +2268,10 @@ copy = [".env", "ghost2"]
         let probe = create_worktree_from_head(&state, &workspace, "wt-key-probe", &cancel)
             .await
             .expect("probe worktree");
-        let repo_key = crate::subagents::worktree_repo_key(&repo).await;
+        let repo_key = crate::git::repo::worktree_repo_key(&repo).await;
         assert_eq!(
             repo_key,
-            crate::subagents::worktree_repo_key(&probe.path).await
+            crate::git::repo::worktree_repo_key(&probe.path).await
         );
         // The worktree key is the common `.git` dir, distinct from the
         // workspace-root key used by commit/push: holding the root lock must

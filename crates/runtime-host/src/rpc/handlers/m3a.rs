@@ -6,7 +6,9 @@
 //! consistently return [`ErrorCode::NotFound`] until their owning phase
 //! implements behaviour.
 
-use std::path::{Path, PathBuf};
+use crate::memory_service::workspace_memory_dir;
+use crate::memory_service::{notify_memory_updated, resolve_scope_dir};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -22,16 +24,14 @@ use windagent_protocol::v3::{
     McpImportResult, McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams,
     McpLogoutResult, McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult,
     McpTransport, McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams,
-    MemoryDeleteResult, MemoryListParams, MemoryListResult, MemoryScope, MemorySource,
-    MemoryUndoParams, MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
-    WorkspaceUpdate,
+    MemoryDeleteResult, MemoryListParams, MemoryListResult, MemorySource, MemoryUndoParams,
+    MemoryUpdateParams, MemoryUpdateResult, RewindScope, RpcError, WorkspaceId, WorkspaceUpdate,
 };
-use windagent_store::{AuditKind, AuditRecord, ProfileRoot};
+use windagent_store::{AuditKind, AuditRecord};
 
 use super::{
     HandlerResult, HostContext, parse, require_session, require_workspace, safe, to_value,
 };
-use crate::actors::SessionActor;
 use crate::checkpoints::CheckpointError;
 use crate::hooks;
 use crate::rpc::Router;
@@ -495,67 +495,6 @@ async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResul
         hook_id: params.hook_id,
         enabled: params.enabled,
     })
-}
-
-fn workspace_memory_dir(state: &HostState, workspace_id: &WorkspaceId) -> Option<PathBuf> {
-    if let Some(actor) = state.workspace(workspace_id) {
-        return Some(ProfileRoot::workspace_local(actor.workspace.root()).memory_dir());
-    }
-    state
-        .record(workspace_id)
-        .map(|record| ProfileRoot::workspace_local(Path::new(&record.root)).memory_dir())
-}
-
-pub(crate) fn resolve_scope_dir(
-    state: &HostState,
-    scope: MemoryScope,
-    workspace_id: Option<&WorkspaceId>,
-) -> Result<PathBuf, ErrorCode> {
-    match scope {
-        MemoryScope::User => Ok(state.profile_root.memory_dir()),
-        MemoryScope::Workspace => {
-            let Some(ws_id) = workspace_id else {
-                return Err(ErrorCode::InvalidParams);
-            };
-            workspace_memory_dir(state, ws_id).ok_or(ErrorCode::NotFound)
-        }
-    }
-}
-
-pub(crate) async fn notify_memory_updated(
-    state: &Arc<HostState>,
-    scope: MemoryScope,
-    workspace_id: Option<&WorkspaceId>,
-    memory_id: &str,
-    action: MemoryAction,
-    is_new: bool,
-    batch_id: Option<String>,
-) {
-    let sessions: Vec<Arc<SessionActor>> = state
-        .sessions
-        .read()
-        .map(|map| map.values().cloned().collect())
-        .unwrap_or_default();
-    for actor in sessions {
-        let matches = match scope {
-            MemoryScope::User => true,
-            MemoryScope::Workspace => workspace_id.is_some_and(|id| &actor.workspace_id == id),
-        };
-        if !matches {
-            continue;
-        }
-        let _ = actor
-            .session
-            .emit_memory_updated(
-                memory_id.to_string(),
-                scope,
-                action,
-                is_new,
-                batch_id.clone(),
-            )
-            .await;
-        actor.index_now().await;
-    }
 }
 
 async fn memory_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

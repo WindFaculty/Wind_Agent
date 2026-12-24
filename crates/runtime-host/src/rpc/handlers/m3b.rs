@@ -7,6 +7,7 @@
 //! H0 stub defaults until phase H3. `background/set_enabled` flips only
 //! `HostSettings.background.enabled`.
 
+use crate::models::validate_model;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use windagent_protocol::v3::{
     WorktreeCleanupPreviewParams, WorktreeListParams,
 };
 
-use super::{HandlerResult, HostContext, parse, to_value, validate_model};
+use super::{HandlerResult, HostContext, parse, to_value};
 use crate::orchestration::approvals;
 use crate::orchestration::events::flush_orch_updates;
 use crate::rpc::Router;

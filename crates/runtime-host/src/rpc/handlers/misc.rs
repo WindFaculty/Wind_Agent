@@ -1132,7 +1132,7 @@ pub(crate) async fn check_settings(
             .as_ref()
             .and_then(|value| value.upkeep.model.as_ref()),
     ) {
-        super::validate_model(state, model)
+        crate::models::validate_model(state, model)
             .await
             .map_err(RpcError::from_code)?;
     }

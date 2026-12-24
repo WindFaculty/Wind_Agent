@@ -2,6 +2,7 @@
 //! sessions and CI failure helpers, all under the `workspace` capability.
 #![allow(clippy::result_large_err)]
 
+use crate::git_sessions;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -88,7 +89,7 @@ async fn status(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError>
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
     let timeout_s = git::git_timeout_s(state);
-    let result = git::status(state, params.workspace_id, &root, timeout_s).await;
+    let result = git::status(&state.git, params.workspace_id, &root, timeout_s).await;
     to_json(result)
 }
 
@@ -97,7 +98,7 @@ async fn commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError>
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
     let timeout_s = git::git_timeout_s(state);
-    let result = git::commit(state, &root, &params.message, timeout_s)
+    let result = git::commit(&state.git, &root, &params.message, timeout_s)
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -108,7 +109,7 @@ async fn push(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcError> {
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
     let timeout_s = git::git_timeout_s(state);
-    let result = git::push(state, &root, params.mode, params.confirm, timeout_s)
+    let result = git::push(&state.git, &root, params.mode, params.confirm, timeout_s)
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -119,7 +120,7 @@ async fn continue_operation(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
     let timeout_s = git::git_timeout_s(state);
-    let result = git::continue_operation(state, params.workspace_id, &root, timeout_s)
+    let result = git::continue_operation(&state.git, params.workspace_id, &root, timeout_s)
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -129,7 +130,7 @@ async fn generate_commit(ctx: Arc<HostContext>, params: Value) -> Result<Value, 
     let params: GitGenerateCommitParams = parse_git(params)?;
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
-    let result = ai::generate_commit(state, &root, params)
+    let result = ai::generate_commit(state, &state.git, &root, params)
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -139,7 +140,7 @@ async fn generate_pr(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     let params: GitGeneratePrParams = parse_git(params)?;
     let state = ctx.state();
     let (_, root) = workspace_root(state, &params.workspace_id).await?;
-    let result = ai::generate_pr(state, &root, params)
+    let result = ai::generate_pr(state, &state.git, &root, params)
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -149,7 +150,7 @@ async fn fix_commit_failure(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     let params: GitFixCommitFailureParams = parse_git(params)?;
     let state = ctx.state();
     let (workspace, _) = workspace_root(state, &params.workspace_id).await?;
-    let result = ai::open_hook_fix_session(state, &workspace, params.model_ref.as_ref())
+    let result = git_sessions::open_hook_fix_session(state, &workspace, params.model_ref.as_ref())
         .await
         .map_err(to_rpc)?;
     to_json(result)
@@ -159,7 +160,7 @@ async fn resolve_conflicts(ctx: Arc<HostContext>, params: Value) -> Result<Value
     let params: GitResolveConflictsParams = parse_git(params)?;
     let state = ctx.state();
     let (workspace, _) = workspace_root(state, &params.workspace_id).await?;
-    let result = ai::open_resolve_conflicts_session(
+    let result = git_sessions::open_resolve_conflicts_session(
         state,
         &workspace,
         params.workspace_id,
@@ -199,7 +200,7 @@ async fn ci_fix_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
     let params: GitCiFixTaskParams = parse_git(params)?;
     let state = ctx.state();
     let (workspace, _) = workspace_root(state, &params.workspace_id).await?;
-    let result = ci::create_ci_fix_task(state, &workspace, params)
+    let result = git_sessions::create_ci_fix_task(state, &workspace, params)
         .await
         .map_err(to_rpc)?;
     to_json(result)

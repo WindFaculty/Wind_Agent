@@ -20,15 +20,14 @@ use windagent_protocol::v3::{
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
 
 use crate::models::Models;
-use crate::state::HostState;
 
-pub(crate) fn install(session: &Session, state: &Arc<HostState>) {
+pub(crate) fn install(session: &Session, state: &Arc<Models>) {
     install_with_mode(session, state, None);
 }
 
 pub(crate) fn install_with_mode(
     session: &Session,
-    state: &Arc<HostState>,
+    state: &Arc<Models>,
     mode_override: Option<HostPermissionMode>,
 ) {
     let host = Arc::downgrade(state);

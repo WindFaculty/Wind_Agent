@@ -14,6 +14,7 @@ pub mod company;
 pub mod company_orch;
 pub mod eval;
 pub mod executor;
+mod parallel;
 pub mod store;
 pub mod trigger;
 
