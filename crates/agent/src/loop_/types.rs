@@ -22,6 +22,7 @@ pub(super) struct StepRouting {
 pub(super) enum LoopEnd {
     Completed,
     HookStopped,
+    Paused,
     Cancelled,
     Failed(String),
     BudgetExhausted(String),

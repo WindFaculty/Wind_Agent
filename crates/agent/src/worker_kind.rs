@@ -46,7 +46,14 @@ pub const CORE_TOOLS: &[&str] = &[
 
 const CODE: KindSpec = KindSpec {
     name: "code",
-    tools: &["search_symbol", "run_tests", "solution_check"],
+    // gui_* chỉ được đăng ký khi phiên có màn hình riêng trong máy ảo.
+    tools: &[
+        "search_symbol",
+        "run_tests",
+        "solution_check",
+        "gui_observe",
+        "gui_act",
+    ],
     skills: &[
         "systematic-debugging",
         "test-first-bugfix",
@@ -57,7 +64,7 @@ const CODE: KindSpec = KindSpec {
 };
 const WEB: KindSpec = KindSpec {
     name: "web",
-    // browser_* chỉ được đăng ký khi trình duyệt đang bật.
+    // browser_* chỉ được đăng ký khi trình duyệt đang bật, gui_* khi có màn hình.
     tools: &[
         "web_search",
         "web_fetch",
@@ -72,6 +79,8 @@ const WEB: KindSpec = KindSpec {
         "browser_back",
         "browser_screenshot",
         "browser_tabs",
+        "gui_observe",
+        "gui_act",
     ],
     skills: &[],
     max_output_tokens: 16_384,

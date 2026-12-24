@@ -244,6 +244,7 @@ fn worker_state(state: OrchWorkerViewState) -> OrchestrationWorkerState {
         OrchWorkerViewState::Starting => OrchestrationWorkerState::Starting,
         OrchWorkerViewState::Running => OrchestrationWorkerState::Running,
         OrchWorkerViewState::WaitingUser => OrchestrationWorkerState::WaitingUser,
+        OrchWorkerViewState::Pausing => OrchestrationWorkerState::Pausing,
         OrchWorkerViewState::Paused => OrchestrationWorkerState::Paused,
         OrchWorkerViewState::Stopping => OrchestrationWorkerState::Stopping,
         OrchWorkerViewState::Stopped => OrchestrationWorkerState::Stopped,

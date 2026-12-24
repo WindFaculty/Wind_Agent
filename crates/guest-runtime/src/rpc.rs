@@ -12,8 +12,8 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use windagent_agent_api::guest::{
     METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
     METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
-    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
-    METHOD_TURN_STEER,
+    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_PAUSE,
+    METHOD_TURN_START, METHOD_TURN_STEER,
 };
 use windagent_agent_api::guest_worker::{METHOD_HOST_REPLY, METHOD_WORKER_BIND};
 
@@ -136,6 +136,11 @@ async fn dispatch(
         METHOD_TURN_CANCEL => {
             let p = parse_params(params)?;
             let out = runtime.turn_cancel(p).await?;
+            to_value(serde_json::to_value(out))
+        }
+        METHOD_TURN_PAUSE => {
+            let p = parse_params(params)?;
+            let out = runtime.turn_pause(p).await?;
             to_value(serde_json::to_value(out))
         }
         METHOD_TURN_STEER => {

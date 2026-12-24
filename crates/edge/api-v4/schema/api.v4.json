@@ -11539,6 +11539,11 @@
           "type": "string"
         },
         {
+          "const": "pausing",
+          "description": "Asked to pause: stops after the model call and tools it is in. Resuming\nnow withdraws the pause.",
+          "type": "string"
+        },
+        {
           "const": "paused",
           "description": "Paused by the owner; continue with `orchestration.worker.resume`.",
           "type": "string"

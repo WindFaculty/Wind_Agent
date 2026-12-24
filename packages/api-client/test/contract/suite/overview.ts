@@ -148,7 +148,7 @@ const orchestrationScenario: Scenario = {
       .flatMap((task) => task.workers)
       .filter((worker) => worker.state === "running");
     expect(running.length).toBeGreaterThanOrEqual(2);
-    const worker_id = running[0]?.worker_id as string;
+    const worker_id = running.find((worker) => worker.runner === "internal")?.worker_id as string;
     const total = entry?.workers_running as number;
 
     await api.orchestration.worker.pause({ worker_id });

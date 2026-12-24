@@ -114,6 +114,7 @@ pub(super) async fn execute_turn(
             None
         }
         outcome = guest.turn_ended(turn) => Some(outcome),
+        never = executor.follow_pause(|on| guest.turn_pause(turn, on)) => match never {},
     };
     let outcome = match ended {
         Some(outcome) => outcome,

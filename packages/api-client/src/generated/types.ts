@@ -790,6 +790,7 @@ export type OrchestrationWorkerState =
   | ("starting" | "running" | "stopping" | "stopped" | "succeeded" | "failed" | "abandoned")
   | "queued"
   | "waiting_user"
+  | "pausing"
   | "paused"
   | "uncertain";
 export type OrchestrationGateState = "pending" | "resolved" | "timeout";

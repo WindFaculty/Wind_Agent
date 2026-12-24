@@ -8,11 +8,11 @@ mod common;
 mod control_support;
 
 use std::fs;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{MockStep, tool};
+use common::{MockStep, ToolCallSpec, tool};
 use control_support::*;
 use serde_json::json;
 use windagent_orchestration_api::{
@@ -85,10 +85,10 @@ async fn paused_worker_survives_host_restart_and_resumes_same_session() {
         .expect("pause");
     assert_eq!(paused.worker.state, OrchWorkerState::Ready);
     let view = read_worker(&state1, &worker_id).await.unwrap().unwrap();
-    assert_eq!(view.state, OrchWorkerViewState::Paused);
+    assert_eq!(view.state, OrchWorkerViewState::Pausing);
     assert_eq!(
         view.activity.as_deref(),
-        Some("Tạm dừng theo yêu cầu của bạn")
+        Some("Đang dừng sau bước đang làm")
     );
     // Release the model call: the turn ends and the runner parks the worker.
     release.store(true, Ordering::SeqCst);
@@ -107,6 +107,16 @@ async fn paused_worker_survives_host_restart_and_resumes_same_session() {
     let logs = log_texts(&state1, &worker_id);
     assert!(logs.contains(&"Bắt đầu làm việc".to_string()), "{logs:?}");
     assert!(logs.contains(&"Bạn tạm dừng".to_string()), "{logs:?}");
+    wait_for(Duration::from_secs(10), || async {
+        log_texts(&state1, &worker_id).contains(&"Đã tạm dừng".to_string())
+    })
+    .await;
+    let parked = read_worker(&state1, &worker_id).await.unwrap().unwrap();
+    assert_eq!(parked.state, OrchWorkerViewState::Paused);
+    assert_eq!(
+        parked.activity.as_deref(),
+        Some("Tạm dừng theo yêu cầu của bạn")
+    );
 
     // Host restart on the same profile: the worker is still paused.
     state1.shutdown().await;
@@ -354,6 +364,129 @@ async fn reassign_stops_old_worker_keeps_files_and_starts_new_model_worker() {
     assert_eq!(
         new_view.activity.as_deref(),
         Some("Hoàn thành: Đã giao lại và xong")
+    );
+}
+
+/// A worker that still has steps to take: the owner pauses it during a model
+/// call that asks for a tool.
+struct MidTurn {
+    state: Arc<windagent_runtime_host::state::HostState>,
+    mock: Mocks,
+    next_call: Arc<Mutex<Option<Vec<ToolCallSpec>>>>,
+    repo: tempfile::TempDir,
+    _profile: tempfile::TempDir,
+    worker_id: windagent_types::OrchDispatchId,
+    task_id: windagent_types::OrchTaskId,
+}
+
+impl MidTurn {
+    async fn start() -> Self {
+        // SAFETY: test-only debug flag read by HostState::new in this process.
+        unsafe { std::env::set_var("WINDAGENT_TEST_CREDENTIALS", "memory") };
+        let next_call = Arc::new(Mutex::new(None));
+        let mock = Mocks::start(vec![
+            MockStep::ToolCallsWhen(Arc::clone(&next_call)),
+            MockStep::ToolCalls(vec![tool(
+                "orch_done",
+                json!({
+                    "outcome": "succeeded",
+                    "summary": "Xong",
+                    "files_modified": ["first.txt"],
+                }),
+            )]),
+        ]);
+        let repo = git_repo(&[("README.md", "base\n")]);
+        let profile = tempfile::tempdir().expect("profile temp");
+        write_settings(profile.path(), &[MOCK_A]);
+        let state = open_host(profile.path()).await;
+        register_provider(&state, MOCK_A, mock.get().port);
+        let (_, coordinator) = open_workspace_with_coordinator(&state, repo.path()).await;
+        let (worker_id, task_id, _) = seed_worker(
+            &state,
+            &coordinator,
+            OrchIsolation::Shared,
+            model_ref(MOCK_A),
+            "Tạo first.txt",
+        );
+        state.pump_parallel().await;
+        wait_for(Duration::from_secs(30), || async {
+            !mock.get().requests().is_empty()
+        })
+        .await;
+        Self {
+            state,
+            mock,
+            next_call,
+            repo,
+            _profile: profile,
+            worker_id,
+            task_id,
+        }
+    }
+
+    /// Lets the model call end; it asks to write `first.txt`.
+    fn release(&self) {
+        *self.next_call.lock().expect("next call") = Some(vec![tool(
+            "write_file",
+            json!({ "path": "first.txt", "content": "bước một\n" }),
+        )]);
+    }
+
+    async fn completed(&self) {
+        wait_for(Duration::from_secs(40), || async {
+            read_task(&self.state, &self.task_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|task| task.state == OrchTaskViewState::Completed)
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pause_stops_a_worker_after_the_step_it_is_in() {
+    let run = MidTurn::start().await;
+    pause_worker(&run.state, &run.worker_id, now())
+        .await
+        .expect("pause");
+    run.release();
+    wait_for(Duration::from_secs(30), || async {
+        run.state.orchestration_workers.live_executors().is_empty()
+    })
+    .await;
+    assert!(run.repo.path().join("first.txt").exists(), "the step ends");
+    assert_eq!(run.mock.get().requests().len(), 1, "no further model call");
+    let view = read_worker(&run.state, &run.worker_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(view.state, OrchWorkerViewState::Paused);
+
+    resume_worker(&run.state, &run.worker_id, now())
+        .await
+        .expect("resume");
+    run.completed().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pause_withdrawn_during_the_step_leaves_the_turn_alone() {
+    let run = MidTurn::start().await;
+    pause_worker(&run.state, &run.worker_id, now())
+        .await
+        .expect("pause");
+    let resumed = resume_worker(&run.state, &run.worker_id, now())
+        .await
+        .expect("resume while pausing");
+    assert_eq!(resumed.worker.state, OrchWorkerState::Ready);
+    run.release();
+    run.completed().await;
+    let requests = run.mock.get().requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.to_string().contains("worker resumed")),
+        "the worker goes on in the same turn"
     );
 }
 

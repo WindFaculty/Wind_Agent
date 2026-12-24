@@ -118,11 +118,23 @@ describe("machines", () => {
     expect(later).toHaveLength(all.items.length + added.length);
   });
 
+  test("a worker in the shared machine has its own log and screen there", async () => {
+    const host = await connect();
+    const plan = host.send("orchestration.run.list", {}).items[0]?.run_id as string;
+    const worker = host
+      .send("orchestration.run.get", { run_id: plan })
+      .tasks.flatMap((task) => task.workers)
+      .find((entry) => entry.place.type === "vm");
+    const target = { vm_id: "default", session_id: worker?.session_id as string };
+    expect(host.send("vm.activity.list", target).items.map((item) => item.kind)).toContain("click");
+    expect(host.send("vm.display.status", target)).toMatchObject({ ...target, guest_connected: true });
+  });
+
   test("a running command can be read and stopped on its own", async () => {
     const host = await connect();
     const { items } = host.send("vm.exec.list", { vm_id: VM });
     const running = items.filter((exec) => exec.state === "running");
-    expect(running.length).toBeGreaterThan(1);
+    expect(running.length).toBeGreaterThan(0);
     const target = { vm_id: VM, exec_id: running[0]?.exec_id as string };
     const tail = host.send("vm.exec.output", { ...target, max_bytes: 10 });
     expect(tail.output.truncated).toBe(true);
@@ -135,13 +147,11 @@ describe("machines", () => {
 
   test("output read while a command prints joins later events without gaps or repeats", async () => {
     const host = await connect();
-    const { items } = host.send("vm.exec.list", { vm_id: VM });
-    const dev = items.find((exec) => exec.command === "bun run dev" && exec.state === "running");
+    const vm_id = "default";
+    const { items } = host.send("vm.exec.list", { vm_id });
     const printing = items.find((exec) => exec.command === "bun test src/chat" && exec.state === "running");
-    if (!dev || !printing) throw new Error("missing running sample commands");
-    // Only one command keeps printing, so the topic's sequence numbers move one per chunk.
-    host.send("vm.exec.cancel", { vm_id: VM, exec_id: dev.exec_id });
-    const target = { vm_id: VM, exec_id: printing.exec_id };
+    if (!printing) throw new Error("missing running sample command");
+    const target = { vm_id, exec_id: printing.exec_id };
     const initial = "Đang chạy, 9 trên 12 test đã đạt\n";
     const chunks = ["10 trên 12 test đã đạt\n", "11 trên 12 test đã đạt\n", "12 trên 12 test đã đạt\n"];
 
@@ -150,10 +160,10 @@ describe("machines", () => {
     expect(snapshot.output.text).toBe(initial + chunks[0]);
     expect(snapshot.watermark.seq).toBeGreaterThan(0);
 
-    host.send("event.subscribe", { topics: [{ topic: `vm:${VM}`, since: snapshot.watermark }] });
+    host.send("event.subscribe", { topics: [{ topic: `vm:${vm_id}`, since: snapshot.watermark }] });
     host.advance(10_000);
     const later = host.events
-      .filter((event) => event.topic === `vm:${VM}` && event.type === "exec.output_added")
+      .filter((event) => event.topic === `vm:${vm_id}` && event.type === "exec.output_added")
       .map((event) => event.data as { exec_id: string; text: string })
       .filter((data) => data.exec_id === printing.exec_id)
       .map((data) => data.text);
