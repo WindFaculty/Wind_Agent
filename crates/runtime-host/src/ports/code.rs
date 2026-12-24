@@ -191,7 +191,10 @@ impl WorkspaceHost for HostCodeBridge {
             let Some(sessions) = self.sessions.as_ref().and_then(Weak::upgrade) else {
                 return Vec::new();
             };
-            crate::git::uncommitted_files(&sessions, &workspace.display_root).await
+            sessions
+                .git
+                .uncommitted_files(&workspace.display_root)
+                .await
         })
     }
 }

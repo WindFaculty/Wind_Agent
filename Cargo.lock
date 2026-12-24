@@ -6576,6 +6576,7 @@ dependencies = [
  "windagent-run-api",
  "windagent-runtime-host",
  "windagent-schedule-api",
+ "windagent-scm",
  "windagent-scm-api",
  "windagent-session-api",
  "windagent-setting-api",
@@ -6604,6 +6605,23 @@ dependencies = [
  "windagent-orchestration-api",
  "windagent-run-api",
  "windagent-session-api",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-scm"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-clock",
+ "windagent-platform",
+ "windagent-scm-api",
  "windagent-types",
 ]
 

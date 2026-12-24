@@ -74,6 +74,7 @@ windagent-orchestration-api = { path = "../domains/orchestration/api" }
 windagent-policy-api = { path = "../domains/policy/api" }
 windagent-run-api = { path = "../domains/run/api" }
 windagent-schedule-api = { path = "../domains/schedule/api" }
+windagent-scm.workspace = true
 windagent-scm-api = { path = "../domains/scm/api" }
 windagent-session-api = { path = "../domains/session/api" }
 windagent-setting-api = { path = "../domains/setting/api" }

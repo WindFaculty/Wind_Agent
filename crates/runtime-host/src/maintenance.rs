@@ -20,8 +20,9 @@ use windagent_types::{ErrorCode, ModelRef, SafeU64};
 use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
-use crate::git::ai::{CatalogChoice, select_default_git_model};
 use crate::models::Models;
+use windagent_scm::CatalogChoice;
+use windagent_scm::ai::select_default_git_model;
 
 /// Locks for the two automatic jobs + the shared employee docs helper state.
 #[derive(Default)]

@@ -5,11 +5,11 @@
 //! the UI and their item rows index. Worktree runs use a temporary workspace and
 //! merge back as one reviewable ChangeSet.
 
-use crate::git::repo::{lock_worktree_repo, run_git};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use windagent_scm::repo::{lock_worktree_repo, run_git};
 
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -1148,7 +1148,7 @@ async fn create_worktree(
         CancellationToken::new(),
     )
     .await?;
-    if !matches!(in_repo.status, RunStatus::Exited { code: 0 }) {
+    if !matches!(in_repo.status, windagent_scm::RunStatus::Exited { code: 0 }) {
         return Err(
             "Workspace không phải git repository; isolation=\"worktree\" cần git.".to_string(),
         );
@@ -1181,7 +1181,7 @@ pub(crate) async fn create_worktree_from_head(
         cancel.child_token(),
     )
     .await?;
-    if !matches!(in_repo.status, RunStatus::Exited { code: 0 }) {
+    if !matches!(in_repo.status, windagent_scm::RunStatus::Exited { code: 0 }) {
         return Err(
             "Workspace không phải git repository; isolation=\"worktree\" cần git.".to_string(),
         );
@@ -1205,7 +1205,7 @@ pub(crate) async fn create_worktree_from_head(
     )
     .await?;
     drop(worktree_lock);
-    if !matches!(added.status, RunStatus::Exited { code: 0 }) {
+    if !matches!(added.status, windagent_scm::RunStatus::Exited { code: 0 }) {
         return Err(format!(
             "git worktree add thất bại: {}{}",
             added.head.trim(),

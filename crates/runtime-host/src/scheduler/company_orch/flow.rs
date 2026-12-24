@@ -127,10 +127,10 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Resul
         // Company workers never commit/push or touch git hooks themselves
         // (changes go through the review gate/ChangeSet): the coordinator
         // carries the HookFix rule set and every worker inherits its rules.
-        crate::git::ai::apply_git_guard(
+        crate::ports::scm::apply_git_guard(
             &actor.session,
             &workspace_root,
-            crate::git::git_timeout_s(state),
+            crate::ports::scm::git_timeout_s(state),
             windagent_policy::GitGuard::CompanyWorker,
         )
         .await;
