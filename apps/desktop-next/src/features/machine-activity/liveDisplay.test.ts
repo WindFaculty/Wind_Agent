@@ -281,17 +281,36 @@ test("while the machine prepares its screen, opens again until it is ready", asy
   expect(left.clock.pending).toBe(0);
 });
 
-test("stops retrying and closes host on ticket failure, security failure, or stop during ticket", async () => {
-  const failedTicket = harness({ ticket: () => Promise.reject(new Error("Phiên màn hình đã đóng.")) });
-  await failedTicket.display.start();
-  failedTicket.instances[0]?.emit("connect");
-  failedTicket.instances[0]?.emit("disconnect");
-  failedTicket.clock.advance(1000);
+test("opens the screen anew when the host has closed it, and reports why when that fails", async () => {
+  const closed = () => Promise.reject(new Error("Màn hình máy ảo chưa mở."));
+  const reopened = harness({ ticket: closed });
+  await reopened.display.start();
+  reopened.instances[0]?.emit("connect");
+  reopened.instances[0]?.emit("disconnect");
+  reopened.clock.advance(1000);
   await flush();
-  expect(failedTicket.states.at(-1)).toEqual({ phase: "error", error: "Phiên màn hình đã đóng." });
-  expect(failedTicket.clock.pending).toBe(0);
-  expect(failedTicket.counts().closes).toBe(1);
+  await flush();
+  expect(reopened.instances[1]?.url).toContain("token=open-2");
+  expect(reopened.states.some((state) => state.phase === "error")).toBe(false);
+  reopened.display.stop();
+  expect(reopened.counts().closes).toBe(1);
 
+  let opens = 0;
+  const off = harness({
+    ticket: closed,
+    open: () => (++opens === 1 ? Promise.resolve({ stream: { url: "ws://one" } }) : Promise.reject(new Error("Máy đang tắt."))),
+  });
+  await off.display.start();
+  off.instances[0]?.emit("connect");
+  off.instances[0]?.emit("disconnect");
+  off.clock.advance(1000);
+  await flush();
+  await flush();
+  expect(off.states.at(-1)).toEqual({ phase: "error", error: "Máy đang tắt." });
+  expect(off.clock.pending).toBe(0);
+});
+
+test("closes host on security failure, and connects no more when stopped during ticket", async () => {
   const failedSecurity = harness();
   await failedSecurity.display.start();
   failedSecurity.instances[0]?.emit("securityfailure", { detail: { reason: "Vé đã hết hạn." } });

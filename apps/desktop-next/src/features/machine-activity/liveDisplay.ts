@@ -248,10 +248,9 @@ export class LiveDisplay {
       const ticket = await this.api.ticket();
       if (this.stopped) return;
       url = ticket.url;
-    } catch (error) {
-      if (this.stopped) return;
-      this.closeHost();
-      this.emit("error", errorMessage(error));
+    } catch {
+      // The host closed the screen, as when a paused worker goes on: open it anew.
+      if (!this.stopped) await this.open();
       return;
     }
     await this.attach(url);
