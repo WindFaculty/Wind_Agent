@@ -33,16 +33,19 @@ use super::worker_log::append_worker_log_tx;
 use super::workers::{self, WorkerExecutor};
 use crate::orchestration::Orchestrator;
 use crate::vm::session::VmSessionManager;
-use crate::work::WorkStore;
 use crate::work::orchestration::{
     bare, clear_worker_paused, fetch_orch_dispatch, fetch_orch_dispatches_for_task,
     fetch_orch_task, fetch_orch_worker_meta, orch_dispatch_parent, set_worker_activity,
     set_worker_paused, to_i64, worker_is_paused,
 };
+use crate::work::{StoreResult, WorkStore};
 use windagent_run::{ParallelSlots, SlotKey};
 
 /// Runner built into this program.
 const INTERNAL: &str = "internal";
+/// Activity line of a worker that still finishes its current step (same wording
+/// as the v4 mock).
+pub const PAUSING_ACTIVITY: &str = "Đang dừng sau bước đang làm";
 /// Activity line of a paused worker (same wording as the v4 mock).
 pub const PAUSED_ACTIVITY: &str = "Tạm dừng theo yêu cầu của bạn";
 /// Activity line right after resume, before the next turn starts.
@@ -106,8 +109,8 @@ fn append_log(
     Ok(())
 }
 
-/// Pauses a running worker. The worker finishes the turn in flight, then stays
-/// parked with its session on disk; the DB flag keeps it paused across host
+/// Pauses a running worker. The worker finishes the step in flight (one model
+/// call with its tools), then stays parked with its session on disk; the DB flag keeps it paused across host
 /// restarts. Fails with `lifecycle_conflict` unless the worker is dispatched
 /// and `starting`/`ready` (the v4 screen's `starting`/`running`).
 pub async fn pause_worker(
@@ -179,11 +182,30 @@ fn pause_tx(
             "worker {worker_id} is already paused"
         )));
     }
-    set_worker_activity(tx, worker_id, PAUSED_ACTIVITY)?;
+    set_worker_activity(tx, worker_id, PAUSING_ACTIVITY)?;
     append_log(tx, worker_id, &dispatch.run_id, "Bạn tạm dừng", now)?;
     touch_run_tx(tx, &dispatch.run_id, now)?;
     dispatch.updated_ms = now;
     Ok(dispatch)
+}
+
+/// Notes that the runner of a paused worker is gone. The change it makes is what
+/// tells clients that the worker went from `pausing` to `paused`.
+pub(crate) fn record_parked(
+    store: &WorkStore,
+    dispatch: &OrchDispatch,
+    now: SafeU64,
+) -> StoreResult<()> {
+    store.with_conn(|conn| {
+        let tx = conn.unchecked_transaction()?;
+        // A reassign may already have taken the task over.
+        if worker_is_paused(&tx, &dispatch.id)? {
+            set_worker_activity(&tx, &dispatch.id, PAUSED_ACTIVITY)?;
+            append_worker_log_tx(&tx, &dispatch.id, &dispatch.run_id, "Đã tạm dừng", now)?;
+        }
+        tx.commit()?;
+        Ok(())
+    })
 }
 
 /// Continues a paused worker on the same dispatch and session.
@@ -222,7 +244,7 @@ pub async fn resume_worker(
         let workspace_id = coordinator_workspace_id(state, &run.coordinator_session_id).await?;
         validate_worktree_resume(state, &current, &workspace_id)?;
     }
-    // The runner may still be finishing the turn in flight: serialise with
+    // The runner may still be finishing the step in flight: serialise with
     // its parking decision so the pause is either cancelled (runner keeps
     // going) or the runner is already parked (a resumed runner is spawned).
     let live = state.orchestration_workers.lookup_dispatch(worker_id);

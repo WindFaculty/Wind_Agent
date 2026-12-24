@@ -393,6 +393,7 @@ const ACTIVE: ReadonlySet<string> = new Set([
   "starting",
   "running",
   "waiting_user",
+  "pausing",
   "paused",
 ]);
 
@@ -475,14 +476,17 @@ const SCENARIOS: Scenario[] = [
     async run(context) {
       const screen = await followRun(context);
       const { worker } = context.api.orchestration;
-      const [first, second] = screen.running as [OrchestrationWorker, OrchestrationWorker];
+      // Only the built-in runner can pause.
+      const first = screen.running.find((entry) => entry.runner === "internal");
+      const second = screen.running.find((entry) => entry !== first);
+      if (!first || !second) throw new Error("không có worker nội bộ đang chạy");
       const worker_id = first.worker_id;
 
-      await worker.pause({ worker_id });
+      expect((await worker.pause({ worker_id })).state).toBe("pausing");
       await until(() => screen.worker(worker_id).state === "paused", "tạm dừng");
       await expect(worker.pause({ worker_id })).rejects.toMatchObject({ code: "invalid_state" });
       await worker.resume({ worker_id });
-      await until(() => screen.worker(worker_id).state !== "paused", "tiếp tục");
+      await until(() => screen.worker(worker_id).state === "running", "tiếp tục");
 
       for (const refused of [
         { place: { type: "vm", vm_id: "may-khac" } },

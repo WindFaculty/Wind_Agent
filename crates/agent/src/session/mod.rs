@@ -348,6 +348,8 @@ pub struct Session {
     /// Hàng đợi chỉ dẫn giữa lượt (G6 V6-B): chờ được đọc trước lần gọi model
     /// kế tiếp.
     steers: Mutex<SteerQueue>,
+    /// Lượt sẽ dừng ở đầu bước kế tiếp, xem [`Session::pause_turn`].
+    pausing: Mutex<Option<TurnId>>,
     /// Set when the host stops the turn because the app is closing: the turn
     /// then ends `interrupted` (resumable) instead of `cancelled`.
     shutting_down: AtomicBool,
@@ -523,6 +525,7 @@ impl Session {
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
+            pausing: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
             read_only: AtomicBool::new(false),
             tokens: Mutex::new(TokenState::default()),
@@ -835,6 +838,7 @@ impl Session {
             protocol: Mutex::new(Protocol::OpenaiChat),
             active: Mutex::new(None),
             steers: Mutex::new(SteerQueue::default()),
+            pausing: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
             read_only: AtomicBool::new(false),
             tokens: Mutex::new(token_state),
@@ -3549,6 +3553,23 @@ impl Session {
         }
         queue.items.push((turn_id.clone(), content));
         Ok(true)
+    }
+
+    /// Xin lượt dừng sau bước đang làm, hoặc rút lời xin đó (`on = false`).
+    /// Lượt dừng vì lời xin này kết thúc `Completed` với lý do
+    /// [`crate::STOP_REASON_PAUSED`].
+    pub fn pause_turn(&self, turn_id: &TurnId, on: bool) -> Result<(), SessionError> {
+        let mut pausing = self.lock(&self.pausing)?;
+        if on {
+            *pausing = Some(turn_id.clone());
+        } else if pausing.as_ref() == Some(turn_id) {
+            *pausing = None;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_pausing(&self, turn_id: &TurnId) -> Result<bool, SessionError> {
+        Ok(self.lock(&self.pausing)?.as_ref() == Some(turn_id))
     }
 
     /// Gọi khi model vừa trả lời xong mà không gọi công cụ. Còn chỉ dẫn chờ

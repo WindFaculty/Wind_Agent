@@ -687,6 +687,22 @@ impl VmSessionProxy {
         Ok(res.state)
     }
 
+    /// Xin lượt dừng sau bước đang làm, hoặc rút lời xin đó.
+    pub async fn turn_pause(&self, turn_id: &TurnId, on: bool) -> Result<(), String> {
+        let client = self.active_rpc().await?;
+        let _: GuestTurnPauseResult = client
+            .call(
+                METHOD_TURN_PAUSE,
+                &GuestTurnPauseParams {
+                    turn_id: turn_id.clone(),
+                    on,
+                },
+                RPC_CALL_TIMEOUT,
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn turn_steer(&self, turn_id: &TurnId, text: String) -> Result<bool, String> {
         let client = self.active_rpc().await?;
         let res: GuestTurnSteerResult = client

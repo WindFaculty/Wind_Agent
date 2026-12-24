@@ -96,5 +96,5 @@ pub use tool_api::subagent::{
 };
 pub use tool_api::{DefaultPolicy, Tool, ToolContext, ToolManifest, ToolOutcome, ToolRegistry};
 pub use tools::memory::scope_memory_dir;
-pub use turn::{ActiveTurn, TurnOutcome, TurnRecord};
+pub use turn::{ActiveTurn, STOP_REASON_PAUSED, TurnOutcome, TurnRecord};
 pub use verification::{TurnVerification, VerificationEntry};

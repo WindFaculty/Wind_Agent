@@ -42,13 +42,13 @@ use windagent_agent_api::guest::{
     GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
     GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
     GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult,
-    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestTurnSteerParams, GuestTurnSteerResult, GuestWorkspaceUpdateNotification,
-    METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
-    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
-    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_START,
-    METHOD_TURN_STEER, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE,
-    NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnPauseParams, GuestTurnPauseResult,
+    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
+    GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
+    METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING,
+    METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN,
+    METHOD_TURN_CANCEL, METHOD_TURN_PAUSE, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_ACTIVITY,
+    NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};

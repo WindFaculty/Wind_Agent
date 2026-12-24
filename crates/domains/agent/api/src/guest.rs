@@ -21,6 +21,7 @@ pub const GUEST_RUNTIME_PROTOCOL_VERSION: u32 = 1;
 pub const METHOD_INITIALIZE: &str = "initialize";
 pub const METHOD_TURN_START: &str = "turn/start";
 pub const METHOD_TURN_CANCEL: &str = "turn/cancel";
+pub const METHOD_TURN_PAUSE: &str = "turn/pause";
 pub const METHOD_TURN_STEER: &str = "turn/steer";
 pub const METHOD_SESSION_SET_MODEL: &str = "session/set_model";
 pub const METHOD_SESSION_SET_MODE: &str = "session/set_mode";
@@ -166,6 +167,20 @@ pub struct GuestTurnCancelResult {
     pub turn_id: TurnId,
     pub state: TurnState,
 }
+
+/// Tham số phương thức `turn/pause`: dừng lượt sau bước đang làm, hoặc rút lời
+/// xin đó khi `on = false`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestTurnPauseParams {
+    pub turn_id: TurnId,
+    pub on: bool,
+}
+
+/// Kết quả phương thức `turn/pause`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestTurnPauseResult {}
 
 /// Tham số phương thức `turn/steer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -111,15 +111,16 @@ impl VmSessionManager {
             .await
     }
 
-    /// Như [`Self::create_session`], cho phiên của một worker: không màn hình,
-    /// và bộ điều phối quyết định lúc nào lấy thay đổi về.
+    /// Như [`Self::create_session`], cho phiên của một worker: bộ điều phối
+    /// quyết định lúc nào lấy thay đổi về.
     pub async fn create_worker_session(
         &self,
         state: &crate::vm::Machines,
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
     ) -> Result<Arc<VmSessionProxy>, String> {
-        self.open_session(state, actor, requested_model, false, true)
+        let gui_enabled = state.settings_snapshot().vm.is_some_and(|vm| vm.gui);
+        self.open_session(state, actor, requested_model, gui_enabled, true)
             .await
     }
 

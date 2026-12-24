@@ -44,6 +44,9 @@ pub struct ActiveTurn {
     pub cancel: CancellationToken,
 }
 
+/// `stop_reason` của lượt dừng giữa chừng vì `Session::pause_turn`.
+pub const STOP_REASON_PAUSED: &str = "paused";
+
 /// Final result of running one turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnOutcome {

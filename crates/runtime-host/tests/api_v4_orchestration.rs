@@ -257,13 +257,13 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         "orchestration.worker.pause",
         json!({ "worker_id": worker_a }),
     );
-    assert_eq!(paused["state"], "paused", "{paused}");
+    assert_eq!(paused["state"], "pausing", "{paused}");
     assert_eq!(
-        paused["activity"], "Tạm dừng theo yêu cầu của bạn",
+        paused["activity"], "Đang dừng sau bước đang làm",
         "{paused}"
     );
     let updated = wait_event(&mut client, &topic, "worker.updated", |data| {
-        data["worker_id"] == worker_a.as_str() && data["state"] == "paused"
+        data["worker_id"] == worker_a.as_str() && data["state"] == "pausing"
     });
     assert_eq!(
         updated["task_id"], snapshot["tasks"][0]["task_id"],
@@ -284,9 +284,9 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         "orchestration.worker.resume",
         json!({ "worker_id": worker_a }),
     );
-    assert_ne!(resumed["state"], "paused", "{resumed}");
+    assert_eq!(resumed["state"], "running", "{resumed}");
     wait_event(&mut client, &topic, "worker.updated", |data| {
-        data["worker_id"] == worker_a.as_str() && data["state"] != "paused"
+        data["worker_id"] == worker_a.as_str() && data["state"] == "running"
     });
     wait_event(&mut client, &topic, "worker.logged", |data| {
         data["worker_id"] == worker_a.as_str() && data["entry"]["text"] == "Bạn cho tiếp tục"

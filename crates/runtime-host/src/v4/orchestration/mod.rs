@@ -468,7 +468,9 @@ pub(super) async fn overview_runs(bridge: &Bridge) -> Result<Vec<OrchestrationOv
         for task in &tasks {
             for worker in &task.workers {
                 match worker.state {
-                    OrchWorkerViewState::Starting | OrchWorkerViewState::Running => running += 1,
+                    OrchWorkerViewState::Starting
+                    | OrchWorkerViewState::Running
+                    | OrchWorkerViewState::Pausing => running += 1,
                     OrchWorkerViewState::WaitingUser => waiting += 1,
                     OrchWorkerViewState::Queued => queued += 1,
                     _ => {}
