@@ -11,8 +11,9 @@ use std::{
 };
 use windagent_protocol::v3::TurnId;
 
+use crate::ports::memory::ReadableSession;
 use crate::scheduler::Schedules;
-use crate::{memory_service::MemoryExtractor, sessions::SessionActor};
+use crate::sessions::SessionActor;
 
 /// Current recovery progress reported by `host/status`.
 #[derive(Debug, Clone)]
@@ -35,8 +36,8 @@ impl Default for RecoveryView {
 /// The host side of one v3 connection.
 pub struct HostState {
     pub(crate) layer: Arc<Schedules>,
-    pub memory_extractor: Arc<MemoryExtractor>,
-    /// PH21: Look around + memory upkeep scheduler/locks and employee docs.
+    pub(crate) memory: Arc<windagent_memory::Memory>,
+    /// PH21: Look around lock.
     pub maintenance: Arc<crate::maintenance::MaintenanceService>,
     pub(crate) journals_ready: tokio::sync::watch::Sender<bool>,
     pub(crate) recovery: RwLock<RecoveryView>,
@@ -66,7 +67,7 @@ impl HostState {
 
 /// Runs a turn that was already recorded, and what follows its end.
 pub(crate) fn spawn_turn(state: Arc<HostState>, actor: Arc<SessionActor>, turn_id: TurnId) {
-    state.memory_extractor.cancel_pending(actor.session.id());
+    state.memory.session_busy(actor.session.id());
     let session = Arc::clone(&actor.session);
     let workspace = state.workspace(&actor.workspace_id);
     tokio::spawn(async move {
@@ -81,8 +82,8 @@ pub(crate) fn spawn_turn(state: Arc<HostState>, actor: Arc<SessionActor>, turn_i
             workspace.end_turn(&turn_id).await;
         }
         state
-            .memory_extractor
-            .schedule_after_turn(Arc::clone(&state), actor.clone());
+            .memory
+            .session_idle(Arc::new(ReadableSession(Arc::clone(&actor))));
         state
             .orchestration_wake
             .on_turn_finished(actor.session.id());

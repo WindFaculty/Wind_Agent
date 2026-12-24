@@ -22,6 +22,7 @@ use windagent_workspace::WorkspaceRegistry;
 
 use crate::desktop::worker::{WindowsDesktop, WorkerDesktop};
 use crate::orchestration::Orchestrator;
+use crate::ports::memory::MemoryPort;
 use crate::runs::Runs;
 use crate::scheduler::Schedules;
 use crate::sessions::Sessions;
@@ -35,7 +36,6 @@ use crate::{
     },
     hooks::HookApprovalStore,
     memory::HostPaths,
-    memory_service::MemoryExtractor,
     models::{Models, test_credentials_enabled},
     settings_check::validate_settings,
     supervisor::ProcessSupervisor,
@@ -389,9 +389,17 @@ impl HostState {
             company_lock: tokio::sync::Mutex::new(()),
         });
         schedules.plug_in();
+        let machines = Arc::clone(&schedules.layer.layer.layer);
+        let shutdown = machines.shutdown.clone();
+        let memory = windagent_memory::Memory::open(
+            profile_root.clone(),
+            Arc::new(MemoryPort(machines)),
+            shutdown,
+        )
+        .map_err(io::Error::other)?;
         let state = Arc::new(Self {
             layer: Arc::clone(&schedules),
-            memory_extractor: Arc::new(MemoryExtractor::new()),
+            memory,
             maintenance: Arc::new(crate::maintenance::MaintenanceService::new()),
             journals_ready: tokio::sync::watch::channel(false).0,
             recovery: RwLock::new(RecoveryView::default()),
@@ -607,7 +615,7 @@ impl HostState {
                         tick_state.pump_parallel().await;
                         if !tick_state.shutdown.is_cancelled() {
                             crate::look_around::tick(&tick_state, &tick_state.maintenance).await;
-                            crate::memory_upkeep::tick(&tick_state, &tick_state.maintenance).await;
+                            tick_state.memory.tick();
                         }
                     }
                 }

@@ -5993,12 +5993,16 @@ dependencies = [
  "url",
  "uuid",
  "windagent-browser",
+ "windagent-clock",
+ "windagent-disk",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-memory",
  "windagent-platform",
  "windagent-policy",
  "windagent-protocol",
  "windagent-store",
+ "windagent-text",
  "windagent-workspace",
 ]
 
@@ -6059,6 +6063,14 @@ dependencies = [
  "windagent-platform",
  "windagent-policy",
  "windagent-types",
+]
+
+[[package]]
+name = "windagent-clock"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.0",
+ "uuid",
 ]
 
 [[package]]
@@ -6144,6 +6156,15 @@ dependencies = [
  "tokio",
  "windagent-platform",
  "windows",
+]
+
+[[package]]
+name = "windagent-disk"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "uuid",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6245,6 +6266,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-memory"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "windagent-clock",
+ "windagent-db",
+ "windagent-disk",
+ "windagent-memory-api",
+ "windagent-redaction",
+ "windagent-text",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-memory-api"
 version = "0.1.0"
 dependencies = [
@@ -6315,6 +6357,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
+ "windagent-disk",
  "windagent-memory-api",
  "windagent-policy-api",
 ]
@@ -6425,11 +6468,14 @@ dependencies = [
  "windagent-agent",
  "windagent-api-v4",
  "windagent-browser",
+ "windagent-clock",
  "windagent-codegraph",
  "windagent-desktop-control",
+ "windagent-disk",
  "windagent-gateway",
  "windagent-guest-runtime",
  "windagent-guestd-proto",
+ "windagent-memory",
  "windagent-note",
  "windagent-notification",
  "windagent-platform",
@@ -6441,6 +6487,7 @@ dependencies = [
  "windagent-runtime-host",
  "windagent-store",
  "windagent-testkit",
+ "windagent-text",
  "windagent-vm",
  "windagent-vm-activity",
  "windagent-vm-metrics",
@@ -6497,6 +6544,8 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "windagent-clock",
+ "windagent-disk",
  "windagent-extension-api",
  "windagent-gateway-api",
  "windagent-memory-api",
@@ -6517,6 +6566,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "windagent-text"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

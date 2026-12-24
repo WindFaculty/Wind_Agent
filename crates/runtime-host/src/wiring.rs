@@ -75,13 +75,13 @@ impl SessionHooks for HostWiring {
 
     fn session_closing(&self, id: &SessionId) {
         if let Some(state) = self.0.upgrade() {
-            state.memory_extractor.cancel_pending(id);
+            state.memory.session_busy(id);
         }
     }
 
     fn turn_starting(&self, id: &SessionId) {
         if let Some(state) = self.0.upgrade() {
-            state.memory_extractor.cancel_pending(id);
+            state.memory.session_busy(id);
         }
     }
 

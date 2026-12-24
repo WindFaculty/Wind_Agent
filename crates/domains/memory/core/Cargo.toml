@@ -1,0 +1,27 @@
+[package]
+name = "windagent-memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the agent remembers: entries on disk, the prompt segment, extraction from sessions and nightly upkeep."
+
+[dependencies]
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio-util.workspace = true
+uuid.workspace = true
+windagent-clock.workspace = true
+windagent-db.workspace = true
+windagent-disk.workspace = true
+windagent-memory-api = { path = "../api" }
+windagent-redaction = { path = "../../../foundation/redaction" }
+windagent-text.workspace = true
+windagent-types = { path = "../../../foundation/types" }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }

@@ -55,6 +55,7 @@ allow = ["crates/*/*", "crates/*/*/*"]
 windagent-agent = [
   "windagent-browser",
   "windagent-gateway",
+  "windagent-memory",
   "windagent-platform",
   "windagent-policy",
   "windagent-protocol",
@@ -87,6 +88,7 @@ windagent-runtime-host = [
   "windagent-api-v4",
   "windagent-guest-runtime",
   "windagent-guestd-proto",
+  "windagent-memory",
   "windagent-note",
   "windagent-notification",
   "windagent-platform",

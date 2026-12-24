@@ -1,0 +1,11 @@
+[package]
+name = "windagent-clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Milliseconds, time-ordered ids and cron schedules."
+
+[dependencies]
+jiff.workspace = true
+uuid.workspace = true

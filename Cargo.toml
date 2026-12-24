@@ -10,6 +10,7 @@ members = [
     "crates/domains/company/api",
     "crates/domains/extension/api",
     "crates/domains/memory/api",
+    "crates/domains/memory/core",
     "crates/domains/note/core",
     "crates/domains/notification/core",
     "crates/domains/orchestration/api",
@@ -24,10 +25,13 @@ members = [
     "crates/edge/api-v4",
     "crates/edge/preview",
     "crates/edge/rpc",
+    "crates/foundation/clock",
     "crates/foundation/db",
+    "crates/foundation/disk",
     "crates/foundation/ipc",
     "crates/foundation/redaction",
     "crates/foundation/testkit",
+    "crates/foundation/text",
     "crates/foundation/types",
     "crates/gateway",
     "crates/guest-runtime",
@@ -103,10 +107,13 @@ windagent-api-v4 = { path = "crates/edge/api-v4" }
 windagent-agent = { path = "crates/agent" }
 windagent-browser = { path = "crates/browser" }
 windagent-codegraph = { path = "crates/codegraph" }
+windagent-clock = { path = "crates/foundation/clock" }
 windagent-db = { path = "crates/foundation/db" }
+windagent-disk = { path = "crates/foundation/disk" }
 windagent-desktop-control = { path = "crates/desktop-control" }
 windagent-ipc = { path = "crates/foundation/ipc" }
 windagent-model-routing = { path = "crates/services/gateway/routing" }
+windagent-memory = { path = "crates/domains/memory/core" }
 windagent-note = { path = "crates/domains/note/core" }
 windagent-notification = { path = "crates/domains/notification/core" }
 windagent-platform = { path = "crates/foundation/platform" }
@@ -114,6 +121,7 @@ windagent-gateway = { path = "crates/gateway" }
 windagent-policy = { path = "crates/policy" }
 windagent-preview = { path = "crates/edge/preview" }
 windagent-protocol = { path = "crates/protocol" }
+windagent-text = { path = "crates/foundation/text" }
 windagent-redaction = { path = "crates/foundation/redaction" }
 windagent-rpc = { path = "crates/edge/rpc" }
 windagent-store = { path = "crates/store" }

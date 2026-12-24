@@ -6,13 +6,10 @@
 //! consistently return [`ErrorCode::NotFound`] until their owning phase
 //! implements behaviour.
 
-use crate::memory_service::workspace_memory_dir;
-use crate::memory_service::{notify_memory_updated, resolve_scope_dir};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use windagent_agent::{add_entry, delete_entry, list_memories, undo_batch, update_entry};
 use windagent_protocol::v3::{
     CHECKPOINT_DIFF, CHECKPOINT_LIST, CHECKPOINT_RESTORE, CheckpointDiffParams,
     CheckpointDiffResult, CheckpointListParams, CheckpointListResult, CheckpointRestoreParams,
@@ -23,9 +20,9 @@ use windagent_protocol::v3::{
     MEMORY_DELETE, MEMORY_LIST, MEMORY_UNDO, MEMORY_UPDATE, McpImportParams, McpImportResult,
     McpListParams, McpListResult, McpLoginParams, McpLoginResult, McpLogoutParams, McpLogoutResult,
     McpRemoveParams, McpRemoveResult, McpRestartParams, McpRestartResult, McpTransport,
-    McpUpsertParams, McpUpsertResult, MemoryAction, MemoryDeleteParams, MemoryDeleteResult,
-    MemoryListParams, MemoryListResult, MemorySource, MemoryUndoParams, MemoryUpdateParams,
-    MemoryUpdateResult, RewindScope, RpcError, WorkspaceId,
+    McpUpsertParams, McpUpsertResult, MemoryDeleteParams, MemoryDeleteResult, MemoryListParams,
+    MemoryListResult, MemoryUndoParams, MemoryUndoResult, MemoryUpdateParams, MemoryUpdateResult,
+    RewindScope, RpcError, WorkspaceId,
 };
 use windagent_store::{AuditKind, AuditRecord};
 
@@ -501,95 +498,43 @@ async fn hooks_set_enabled(ctx: Arc<HostContext>, params: Value) -> HandlerResul
 
 async fn memory_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryListParams = parse(params)?;
-    let state = ctx.state();
-    let user_dir = state.profile_root.memory_dir();
-    let ws_dir = workspace_memory_dir(state, &params.workspace_id);
     let mark_seen = params.mark_seen.unwrap_or(false);
-    let entries =
-        list_memories(&user_dir, ws_dir.as_deref(), mark_seen).map_err(|_| ErrorCode::Internal)?;
+    let entries = ctx.state().memory.list(&params.workspace_id, mark_seen)?;
     to_value(MemoryListResult { entries })
 }
 
 async fn memory_update(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryUpdateParams = parse(params)?;
-    let state = ctx.state();
-    let dir = resolve_scope_dir(state, params.scope, params.workspace_id.as_ref())?;
-    let (entry, action) = match params.memory_id.as_deref() {
-        Some(id) => (
-            update_entry(
-                &dir,
-                params.scope,
-                id,
-                &params.text,
-                MemorySource::User,
-                false,
-            )?,
-            MemoryAction::Updated,
-        ),
-        None => add_entry(
-            &dir,
-            params.scope,
-            &params.text,
-            None,
-            MemorySource::User,
-            false,
-        )?,
-    };
-    notify_memory_updated(
-        state,
-        params.scope,
-        params.workspace_id.as_ref(),
-        &entry.id,
-        action,
-        false,
-        None,
-    )
-    .await;
+    let workspace = params.workspace_id.as_ref();
+    let id = params.memory_id.as_deref();
+    let memory = &ctx.state().memory;
+    let entry = memory
+        .save(params.scope, workspace, id, &params.text)
+        .await?;
     to_value(MemoryUpdateResult { entry })
 }
 
 async fn memory_delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryDeleteParams = parse(params)?;
-    let state = ctx.state();
-    let dir = resolve_scope_dir(state, params.scope, params.workspace_id.as_ref())?;
-    delete_entry(&dir, params.scope, &params.memory_id)?;
-    notify_memory_updated(
-        state,
-        params.scope,
-        params.workspace_id.as_ref(),
-        &params.memory_id,
-        MemoryAction::Deleted,
-        false,
-        None,
-    )
-    .await;
+    let workspace = params.workspace_id.as_ref();
+    let memory = &ctx.state().memory;
+    memory
+        .delete(params.scope, workspace, &params.memory_id)
+        .await?;
     to_value(MemoryDeleteResult {})
 }
 
 async fn memory_undo(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryUndoParams = parse(params)?;
-    let state = ctx.state();
-    let dir = resolve_scope_dir(state, params.scope, params.workspace_id.as_ref())?;
-    let result = undo_batch(&dir, params.scope, &params.batch_id)?;
-    if result.undone {
-        crate::memory_upkeep::mark_undone(
-            state,
-            params.scope,
-            params.workspace_id.as_ref(),
-            &params.batch_id,
-        );
-        notify_memory_updated(
-            state,
-            params.scope,
-            params.workspace_id.as_ref(),
-            &params.batch_id,
-            MemoryAction::Undone,
-            false,
-            Some(params.batch_id.clone()),
-        )
-        .await;
-    }
-    to_value(result)
+    let workspace = params.workspace_id.as_ref();
+    let memory = &ctx.state().memory;
+    let outcome = memory
+        .undo(params.scope, workspace, &params.batch_id)
+        .await?;
+    to_value(MemoryUndoResult {
+        undone: outcome.undone,
+        conflicts: outcome.conflicts,
+    })
 }
 
 async fn checkpoint_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {

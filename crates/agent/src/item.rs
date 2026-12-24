@@ -234,7 +234,7 @@ pub(crate) fn new_request_id() -> RequestId {
     RequestId::new(uuid::Uuid::new_v4().to_string())
 }
 
-pub(crate) fn new_call_id() -> CallId {
+pub fn new_call_id() -> CallId {
     CallId::new(uuid::Uuid::new_v4().to_string())
 }
 

@@ -8,7 +8,7 @@ use windagent_protocol::v3::{
     LOOK_AROUND_DISMISS, LOOK_AROUND_LIST, LOOK_AROUND_RUN_NOW, LookAroundDismissParams,
     LookAroundDismissResult, LookAroundListParams, LookAroundListResult, LookAroundRunNowParams,
     LookAroundRunNowResult, MEMORY_UPKEEP_LIST, MEMORY_UPKEEP_RUN, MemoryUpkeepListParams,
-    MemoryUpkeepListResult, MemoryUpkeepRunParams, MemoryUpkeepRunResult, WorkspaceId,
+    MemoryUpkeepListResult, MemoryUpkeepRunParams, MemoryUpkeepRunResult,
 };
 
 use super::{HandlerResult, HostContext, parse, to_value};
@@ -59,22 +59,22 @@ async fn look_around_dismiss(ctx: Arc<HostContext>, params: Value) -> HandlerRes
 
 async fn memory_upkeep_run(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryUpkeepRunParams = parse(params)?;
-    let state: &Arc<HostState> = ctx.state();
-    let workspace_id: Option<&WorkspaceId> = params.workspace_id.as_ref();
-    let report =
-        crate::memory_upkeep::run_manual(state, &state.maintenance, params.scope, workspace_id)
-            .await?;
+    let workspace = params.workspace_id.as_ref();
+    let report = ctx
+        .state()
+        .memory
+        .run_upkeep(params.scope, workspace)
+        .await?;
     to_value(MemoryUpkeepRunResult { report })
 }
 
 async fn memory_upkeep_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: MemoryUpkeepListParams = parse(params)?;
-    let state: &Arc<HostState> = ctx.state();
-    let reports = crate::memory_upkeep::list_reports(
-        state,
-        params.scope,
-        params.workspace_id.as_ref(),
-        params.limit.map(|value| value.get()),
-    )?;
-    to_value(MemoryUpkeepListResult { reports })
+    let workspace = params.workspace_id.as_ref();
+    let limit = params.limit.map_or(20, |limit| limit.get());
+    let memory = &ctx.state().memory;
+    let page = memory.upkeep_reports(params.scope, workspace, None, limit)?;
+    to_value(MemoryUpkeepListResult {
+        reports: page.items,
+    })
 }

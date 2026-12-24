@@ -1,4 +1,4 @@
-//! Tables of the maintenance service (look around and memory upkeep).
+//! Tables of the maintenance service (look around).
 
 use rusqlite::Connection;
 
@@ -25,20 +25,6 @@ CREATE TABLE IF NOT EXISTS look_around_reports (
     dismissed_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS look_around_reports_created ON look_around_reports(created_ms DESC);
-CREATE TABLE IF NOT EXISTS memory_upkeep_reports (
-    id TEXT PRIMARY KEY,
-    created_ms INTEGER NOT NULL,
-    scope TEXT NOT NULL,
-    workspace_id TEXT,
-    model_ref TEXT,
-    status TEXT NOT NULL,
-    summary TEXT NOT NULL DEFAULT '',
-    batch_id TEXT,
-    diff_json TEXT NOT NULL DEFAULT '[]',
-    skipped_json TEXT NOT NULL DEFAULT '[]',
-    undone INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS memory_upkeep_reports_created ON memory_upkeep_reports(created_ms DESC);
 ";
 
 pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {

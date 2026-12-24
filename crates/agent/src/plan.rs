@@ -8,14 +8,14 @@
 //! review queue.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+pub use windagent_clock::new_ulid;
+pub use windagent_disk::write_atomic;
 use windagent_protocol::v3::{ErrorCode, SpecTask, SpecTaskStatus};
-use windagent_workspace::paths::{path_string, relative_under};
+use windagent_workspace::paths::relative_under;
 use windagent_workspace::registry::Workspace;
 
 /// Maximum content size accepted by a single `write_plan` call (DES-G5-014).
@@ -27,8 +27,6 @@ pub const SPECS_DIR_REL: &str = ".windagent/specs";
 
 const SPEC_STATE_FILE: &str = ".state.json";
 const MAX_SPEC_ID_LEN: usize = 48;
-const CROCKFORD_BASE32: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
 /// One proposed plan persisted in a session's event log (`PlanProposed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposedPlanRecord {
@@ -119,45 +117,6 @@ pub struct ParsedTasks {
 struct PersistedSpecState {
     tasks_markdown: String,
     tasks: Vec<SpecTask>,
-}
-
-/// Generates a 26-character Crockford Base32 ULID (48-bit UTC millisecond
-/// timestamp + 80 bits of CSPRNG randomness).
-#[must_use]
-pub fn new_ulid() -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
-        & 0x0000_FFFF_FFFF_FFFF;
-
-    // Combine random bytes from two v4 UUIDs avoiding their version/variant bits
-    // so all 80 randomness bits are unbiased CSPRNG output.
-    let a = uuid::Uuid::new_v4();
-    let b = uuid::Uuid::new_v4();
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
-    let rand_bytes: [u8; 10] = [
-        ab[0], ab[1], ab[2], ab[3], ab[4], ab[5], bb[0], bb[1], bb[2], bb[3],
-    ];
-
-    let mut out = [0u8; 26];
-    // Encode 48-bit timestamp into the first 10 Base32 characters (big-endian).
-    let mut ts = millis;
-    for slot in (0..10).rev() {
-        out[slot] = CROCKFORD_BASE32[(ts & 0x1F) as usize];
-        ts >>= 5;
-    }
-    // Encode 80-bit randomness (10 bytes = 16 Base32 characters).
-    let mut rand_val: u128 = 0;
-    for byte in rand_bytes {
-        rand_val = (rand_val << 8) | u128::from(byte);
-    }
-    for slot in (10..26).rev() {
-        out[slot] = CROCKFORD_BASE32[(rand_val & 0x1F) as usize];
-        rand_val >>= 5;
-    }
-    String::from_utf8(out.to_vec()).expect("ASCII ULID")
 }
 
 /// Validates a `spec_id` against DES-G5-203 slug rules:
@@ -932,49 +891,6 @@ fn render_tasks_markdown(tasks: &[SpecTask]) -> String {
     out
 }
 
-/// Atomically writes `bytes` to `destination` via a sibling temp file +
-/// `sync_all` + `fs::rename`.
-pub fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = destination.parent().ok_or_else(|| {
-        format!(
-            "Đường dẫn không có thư mục cha: {}",
-            path_string(destination)
-        )
-    })?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("Không tạo được thư mục {}: {error}", path_string(parent)))?;
-    let temp_name = format!(
-        ".tmp-{}-{}.part",
-        destination
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "plan".to_string()),
-        uuid::Uuid::new_v4()
-    );
-    let temp_path = parent.join(temp_name);
-    let write_res = (|| -> std::io::Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(error) = write_res {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("Không ghi được tệp tạm: {error}"));
-    }
-    if let Err(error) = fs::rename(&temp_path, destination) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!(
-            "Không đổi tên tệp tạm sang {}: {error}",
-            path_string(destination)
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -990,22 +906,6 @@ mod tests {
         let registry = WorkspaceRegistry::new(profile);
         let ws = registry.open(&repo).expect("open workspace");
         (dir, ws)
-    }
-
-    #[test]
-    fn ulid_is_26_crockford_base32_chars() {
-        let id1 = new_ulid();
-        let id2 = new_ulid();
-        assert_eq!(id1.len(), 26);
-        assert_eq!(id2.len(), 26);
-        assert_ne!(id1, id2);
-        for id in [&id1, &id2] {
-            assert!(
-                id.bytes().all(|b| CROCKFORD_BASE32.contains(&b)),
-                "invalid char in {id}"
-            );
-        }
-        assert!(id1[..10] <= id2[..10]);
     }
 
     #[test]

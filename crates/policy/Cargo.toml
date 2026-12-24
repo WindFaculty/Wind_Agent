@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-disk = { path = "../foundation/disk" }
 windagent-policy-api = { path = "../domains/policy/api" }
 windagent-memory-api = { path = "../domains/memory/api" }
 getrandom.workspace = true

@@ -22,10 +22,11 @@ use windagent_protocol::v3::{
 use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
+use windagent_text::{clip_chars, extract_json_array};
+
 use crate::maintenance::{
-    MaintenanceService, clip_chars, extract_json_array, last_run_ms, maintenance_workspace,
-    now_ms_i64, record_run, resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due,
-    take_due_slot,
+    MaintenanceService, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
+    resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
 };
 use crate::vm::Machines;
 
