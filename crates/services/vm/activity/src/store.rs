@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
@@ -35,12 +35,13 @@ CREATE TABLE activities (
     frame_bytes INTEGER NOT NULL DEFAULT 0,
     ok INTEGER,
     tool_call_id TEXT,
-    exec_id TEXT
+    exec_id TEXT,
+    exit_code INTEGER
 );
 CREATE INDEX activities_newest ON activities(vm_id, at_ms DESC, activity_id);
 ";
 
-const SELECT: &str = "SELECT activity_id, at_ms, kind, session_id, worker, summary, text, text_len, x, y, screen_width, screen_height, frame, ok, tool_call_id, exec_id FROM activities";
+const SELECT: &str = "SELECT activity_id, at_ms, kind, session_id, worker, summary, text, text_len, x, y, screen_width, screen_height, frame, ok, tool_call_id, exec_id, exit_code FROM activities";
 
 /// Limits per machine; [`StoreOptions::default`] is [`MAX_ITEMS`] and
 /// [`MAX_FRAME_BYTES`].
@@ -83,6 +84,7 @@ struct Record {
     ok: Option<bool>,
     tool_call_id: Option<String>,
     exec_id: Option<String>,
+    exit_code: Option<i32>,
 }
 
 impl ActivityStore {
@@ -141,6 +143,7 @@ impl ActivityStore {
             ok,
             tool_call_id,
             exec_id,
+            exit_code,
         } = new;
         let (text, text_len) = match kind {
             Kind::Type { secret: true } | Kind::SetValue { secret: true } => {
@@ -166,6 +169,7 @@ impl ActivityStore {
             ok,
             tool_call_id,
             exec_id,
+            exit_code,
         };
         let stored_frame = match frame {
             Some(bytes) => Some((
@@ -275,8 +279,8 @@ impl ActivityStore {
         tx.execute(
             "INSERT INTO activities
                  (activity_id, vm_id, at_ms, kind, is_command, session_id, worker, summary, text, text_len,
-                  x, y, screen_width, screen_height, frame, frame_bytes, ok, tool_call_id, exec_id)
-             VALUES ('', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                  x, y, screen_width, screen_height, frame, frame_bytes, ok, tool_call_id, exec_id, exit_code)
+             VALUES ('', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 vm_id,
                 millis(record.at_ms),
@@ -295,7 +299,8 @@ impl ActivityStore {
                 frame_bytes,
                 record.ok.map(i64::from),
                 record.tool_call_id,
-                record.exec_id
+                record.exec_id,
+                record.exit_code
             ],
         )?;
         let seq = tx.last_insert_rowid();
@@ -323,6 +328,10 @@ fn open_connection(path: &Path) -> Result<Connection, Error> {
     match version {
         0 => {
             conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        1 => {
+            conn.execute_batch("ALTER TABLE activities ADD COLUMN exit_code INTEGER")?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         found if found == SCHEMA_VERSION => {}
@@ -433,6 +442,7 @@ fn read_activity(row: &rusqlite::Row<'_>) -> rusqlite::Result<Activity> {
         ok: row.get::<_, Option<i64>>(13)?.map(|value| value != 0),
         tool_call_id: row.get(14)?,
         exec_id: row.get(15)?,
+        exit_code: row.get(16)?,
     })
 }
 
@@ -493,6 +503,47 @@ mod tests {
                 expected: SCHEMA_VERSION
             }
         ));
+    }
+
+    #[test]
+    fn a_version_one_database_is_migrated_to_exit_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("activity.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            let old = SCHEMA.replace(
+                "    exec_id TEXT,\n    exit_code INTEGER\n",
+                "    exec_id TEXT\n",
+            );
+            assert_ne!(old, SCHEMA);
+            conn.execute_batch(&old).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let store = ActivityStore::open(&path, Arc::new(NoFrames)).unwrap();
+        let mut new = NewActivity {
+            at_ms: 100,
+            kind: Kind::Command,
+            session_id: "ses_1".to_owned(),
+            worker: Some("Việc A".to_owned()),
+            summary: "echo ok".to_owned(),
+            text: Some("echo ok".to_owned()),
+            x: None,
+            y: None,
+            screen_width: None,
+            screen_height: None,
+            ok: Some(true),
+            tool_call_id: None,
+            exec_id: None,
+            exit_code: None,
+        };
+        new.exit_code = Some(3);
+        let saved = store.add("host", new, None).unwrap();
+        assert_eq!(saved.exit_code, Some(3));
+        let conn = Connection::open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, i64::from(SCHEMA_VERSION));
     }
 
     #[test]

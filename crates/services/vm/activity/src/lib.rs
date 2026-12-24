@@ -95,6 +95,8 @@ pub struct Activity {
     pub tool_call_id: Option<String>,
     /// Set for a command; see `vm.exec.output`.
     pub exec_id: Option<String>,
+    /// Exit code of a command; `None` while it runs or when it did not exit.
+    pub exit_code: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +114,7 @@ pub struct NewActivity {
     pub ok: Option<bool>,
     pub tool_call_id: Option<String>,
     pub exec_id: Option<String>,
+    pub exit_code: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -433,6 +433,10 @@ pub(super) async fn run_and_report(
                 "status": status,
                 "sandbox": sandbox,
                 "sandbox_note": sandbox_note,
+                "session_id": ctx.session.id().as_str(),
+                "session_title": ctx.session.title().ok(),
+                "turn_id": ctx.turn_id.as_str(),
+                "tool_call_id": ctx.tool_call_id.as_str(),
         });
         if let Some(argv) = &argv {
             record["argv"] = serde_json::json!(argv);

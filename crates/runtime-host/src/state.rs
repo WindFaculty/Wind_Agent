@@ -374,6 +374,8 @@ pub struct HostState {
     pub paths: HostPaths,
     pub profile_root: ProfileRoot,
     pub objects: ObjectStore,
+    /// Nhật ký hoạt động của máy chủ và các máy ảo trong hồ sơ này.
+    pub vm_activities: Arc<windagent_vm_activity::ActivityStore>,
     pub audit: Arc<AuditLog>,
     pub gateway: Arc<Gateway>,
     pub loopback: Arc<LoopbackGateway>,
@@ -811,11 +813,13 @@ impl HostState {
                 .map_err(|error| io::Error::other(error.to_string()))?,
         );
         let background_executor = Arc::new(crate::scheduler::executor::BackgroundExecutor::new());
+        let vm_activities = crate::vm_activity::open(profile_root.root(), objects.clone())?;
         let state = Arc::new(Self {
             profile: paths.profile,
             paths,
             profile_root: profile_root.clone(),
             objects,
+            vm_activities,
             audit: Arc::clone(&audit),
             gateway,
             loopback,
@@ -1118,7 +1122,44 @@ impl HostState {
             "host_started",
             json!({ "profile": format!("{:?}", state.profile) }),
         );
+        let worker_host = Arc::downgrade(&state);
+        let resolve_worker = Arc::new(move |session_id: &str, session_title: Option<&str>| {
+            worker_host
+                .upgrade()
+                .and_then(|state| state.host_activity_worker(session_id, session_title))
+        }) as crate::vm_activity::WorkerResolver;
+        state.audit.add_sink(crate::vm_activity::sink(
+            Arc::clone(&state.vm_activities),
+            resolve_worker,
+        ));
         Ok(state)
+    }
+
+    /// Tên việc ghi kèm hoạt động của một lệnh host: tên task của worker điều
+    /// phối, nếu không có thì tên phiên.
+    fn host_activity_worker(
+        &self,
+        session_id: &str,
+        session_title: Option<&str>,
+    ) -> Option<String> {
+        let sid: SessionId = session_id.to_owned().into();
+        if let Some(executor) = self.orchestration_workers.lookup_session(&sid) {
+            let store = self.scheduler.store();
+            if let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id)
+                && let Ok(Some(task)) = store.get_orch_task(&dispatch.task_id)
+            {
+                let title = task.title.trim();
+                if !title.is_empty() {
+                    return Some(redact_secrets(title).0);
+                }
+            }
+        }
+        let title = self
+            .session(&sid)
+            .and_then(|actor| actor.session.title().ok())
+            .or_else(|| session_title.map(str::to_owned))?;
+        let title = strip_worker_prefix(title.trim());
+        (!title.is_empty()).then(|| redact_secrets(title).0)
     }
 
     pub fn record_api_call(&self, entry: ApiCallLogEntry) {
@@ -2438,6 +2479,17 @@ pub(crate) fn apply_model_selection(gateway: &Gateway, settings: &HostSettings) 
     }
     gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
     gateway.configure_disabled_providers(&settings.disabled_providers);
+}
+
+/// Tên phiên worker điều phối có dạng `Worker disp_…: <tên việc>`; chỉ lấy
+/// phần tên việc.
+fn strip_worker_prefix(title: &str) -> &str {
+    if let Some(rest) = title.strip_prefix("Worker disp_")
+        && let Some((_, task)) = rest.split_once(": ")
+    {
+        return task.trim();
+    }
+    title
 }
 
 fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
