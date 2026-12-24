@@ -2296,10 +2296,16 @@ async fn acquire_shared_write_lock(
 ) -> SharedLockOutcome {
     let deadline_sleep = tokio::time::sleep_until(deadline);
     tokio::pin!(deadline_sleep);
+    #[cfg(debug_assertions)]
+    let debug_timeout = executor.debug_timeout.notified();
+    #[cfg(not(debug_assertions))]
+    let debug_timeout = std::future::pending::<()>();
+    tokio::pin!(debug_timeout);
     tokio::select! {
         biased;
         () = executor.cancel.cancelled() => SharedLockOutcome::Stopped,
         () = &mut deadline_sleep => SharedLockOutcome::TimedOut,
+        () = &mut debug_timeout => SharedLockOutcome::TimedOut,
         () = executor.pause_notify.notified() => SharedLockOutcome::Paused,
         guard = workspace.execution_lock.clone().write_owned() => {
             SharedLockOutcome::Acquired(guard)
