@@ -1,10 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const APP_DIR = join(import.meta.dir, "..");
-const RESERVED_PORT = 1430;
 const STARTUP_TIMEOUT_MS = 20_000;
 
 type PipedProc = Bun.Subprocess<"ignore", "pipe", "pipe">;
@@ -22,7 +20,7 @@ let signalsBound = false;
 function bindCleanupSignals(): void {
   if (signalsBound) return;
   signalsBound = true;
-  const runAll = () => { for (const fn of [...cleanups]) { try { fn(); } catch { /* Ignore teardown error. */ } } };
+  const runAll = () => { for (const fn of cleanups) { try { fn(); } catch { /* Ignore teardown error. */ } } };
   process.once("exit", runAll);
   process.once("SIGINT", () => { runAll(); process.exit(130); });
   process.once("SIGTERM", () => { runAll(); process.exit(143); });
@@ -52,21 +50,38 @@ export function findBrowser(): string {
   throw new Error("Không tìm thấy trình duyệt Chrome hoặc Edge đã cài trên máy. Cần cài Chrome hoặc Edge để chạy kiểm thử E2E.");
 }
 
-async function findFreePort(): Promise<number> {
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const port = await new Promise<number>((resolve, reject) => {
-      const server = createServer();
-      server.unref();
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        const addr = server.address();
-        const chosen = typeof addr === "object" && addr ? addr.port : 0;
-        server.close((error) => (error ? reject(error) : resolve(chosen)));
-      });
+const shared = globalThis as { e2eBuild?: Promise<string> };
+
+/**
+ * The app as shipped, built once per run and shared by the test files. A dev
+ * server would allow one run per project and reload the page while it warms up.
+ */
+function buildApp(): Promise<string> {
+  shared.e2eBuild ??= (async () => {
+    // One fixed, ignored place: `bun test` gives no reliable moment to remove a temporary one.
+    const dir = join(APP_DIR, "node_modules", ".e2e-dist");
+    const proc = Bun.spawn([process.execPath, "--bun", "vite", "build", "--outDir", dir, "--emptyOutDir", "--logLevel", "error"], {
+      cwd: APP_DIR,
+      stdout: "pipe",
+      stderr: "pipe",
     });
-    if (port > 0 && port !== RESERVED_PORT) return port;
-  }
-  throw new Error("Không tìm được cổng trống khác 1430 để mở Vite.");
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(`Không build được app (mã ${code}):\n${out}${err}`);
+    return dir;
+  })();
+  return shared.e2eBuild;
+}
+
+function serve(dir: string): Bun.Server<undefined> {
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = decodeURIComponent(new URL(request.url).pathname);
+      const file = Bun.file(join(dir, path === "/" ? "index.html" : path));
+      return (await file.exists()) ? new Response(file) : new Response(null, { status: 404 });
+    },
+  });
 }
 
 async function drain(stream: ReadableStream<Uint8Array>, sink: string[]): Promise<void> {
@@ -106,7 +121,7 @@ class CdpConnection {
       }
       if (!msg.method) return;
       const set = this.listeners.get(`${msg.sessionId ?? ""}\u0000${msg.method}`);
-      if (set) for (const listener of [...set]) listener(msg.params ?? {});
+      for (const listener of set ?? []) listener(msg.params ?? {});
     });
     ws.addEventListener("close", () => this.failAll("Kết nối CDP tới trình duyệt đã đóng."));
     ws.addEventListener("error", () => this.failAll("Lỗi WebSocket khi kết nối CDP."));
@@ -178,35 +193,26 @@ export class BrowserHarness {
   private closed = false;
 
   private constructor(
-    readonly baseUrl: string, private readonly vite: PipedProc, private readonly browser: PipedProc,
+    readonly baseUrl: string, private readonly server: Bun.Server<undefined>, private readonly browser: PipedProc,
     private readonly conn: CdpConnection, private readonly profileDir: string, private readonly unregister: () => void,
   ) {}
 
   static async start(): Promise<BrowserHarness> {
     bindCleanupSignals();
     const browserBin = findBrowser();
-    const port = await findFreePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const env: Record<string, string | undefined> = { ...process.env };
-    // Clear VITE_DEV_HOST so the app always boots against its in-memory mock host.
-    delete env["VITE_DEV_HOST"];
-
-    const viteLogs: string[] = [];
-    const vite = Bun.spawn([process.execPath, "--bun", "vite", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], { cwd: APP_DIR, env, stdout: "pipe", stderr: "pipe" });
-    void drain(vite.stdout, viteLogs);
-    void drain(vite.stderr, viteLogs);
+    const server = serve(await buildApp());
+    const baseUrl = server.url.origin;
 
     const profileDir = mkdtempSync(join(tmpdir(), "windagent-e2e-profile-"));
     let browser: PipedProc | undefined;
     const forceKill = () => {
       try { browser?.kill(); } catch { /* Already exited. */ }
-      try { vite.kill(); } catch { /* Already exited. */ }
+      void server.stop(true);
       removeDirSoon(profileDir);
     };
     cleanups.add(forceKill);
 
     try {
-      await waitProcess(vite, viteLogs, "Vite", async () => { try { return (await fetch(baseUrl)).ok; } catch { return false; } });
       const browserLogs: string[] = [];
       browser = Bun.spawn(
         [
@@ -224,7 +230,7 @@ export class BrowserHarness {
         const [p, wsPath] = readFileSync(portFile, "utf8").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
         return p && wsPath ? `ws://127.0.0.1:${p}${wsPath}` : undefined;
       });
-      return new BrowserHarness(baseUrl, vite, browser, await CdpConnection.connect(wsUrl), profileDir, () => cleanups.delete(forceKill));
+      return new BrowserHarness(baseUrl, server, browser, await CdpConnection.connect(wsUrl), profileDir, () => cleanups.delete(forceKill));
     } catch (error) {
       cleanups.delete(forceKill);
       forceKill();
@@ -276,8 +282,7 @@ export class BrowserHarness {
     try { await Promise.race([this.conn.send("Browser.close"), Bun.sleep(1500)]); } catch { /* Already closed. */ }
     this.conn.close();
     if (this.browser.exitCode === null) this.browser.kill();
-    if (this.vite.exitCode === null) this.vite.kill();
-    await Promise.all([Promise.race([this.browser.exited, Bun.sleep(2000)]), Promise.race([this.vite.exited, Bun.sleep(2000)])]);
+    await Promise.all([Promise.race([this.browser.exited, Bun.sleep(2000)]), this.server.stop(true)]);
     removeDirSoon(this.profileDir);
   }
 }

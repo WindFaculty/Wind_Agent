@@ -10,6 +10,8 @@
 
 .older {
   justify-self: center;
+  /* Older entries go below the button: hold on to the text, not to the button. */
+  overflow-anchor: none;
 }
 
 .working {

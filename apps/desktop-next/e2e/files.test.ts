@@ -70,12 +70,14 @@ describe("Trang Thư mục", () => {
           type: "mouseMoved",
           x: (bounds.left + bounds.right) / 2,
           y: bounds.y,
+          button: "left",
           buttons: 1,
         });
         await page.session.send("Input.dispatchMouseEvent", {
           type: "mouseMoved",
           x: bounds.right,
           y: bounds.y,
+          button: "left",
           buttons: 1,
         });
         await page.session.send("Input.dispatchMouseEvent", {

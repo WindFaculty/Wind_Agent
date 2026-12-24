@@ -47,6 +47,8 @@ function Log({ view, queue, onResend }: {
 
   async function older() {
     if (cursor === undefined) return;
+    // The browser keeps the text being read in place, except when scrolled to the very top.
+    if (box.current?.scrollTop === 0) box.current.scrollTop = 1;
     setLoading(true);
     await loadOlder(view.session.session_id, cursor).catch(() => {});
     setLoading(false);
