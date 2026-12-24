@@ -153,6 +153,139 @@ pub fn is_read_only_command(line: &str, shell: Shell, context: &CommandContext<'
         })
 }
 
+/// Lệnh Git Bash được chạy ngay, không cần hỏi (chủ dự án quyết 2026-12-24):
+/// trả các từ của từng lệnh con khi cả dòng nằm trong danh sách cố định ở trên.
+/// Git Bash không có sandbox restricted nên hễ lệnh có thể chạm ra ngoài thư mục
+/// dự án, hoặc tìm nội dung trong cả thư mục (có thể in ra tệp chứa khóa), thì
+/// vẫn hỏi. Bên gọi còn phải kiểm tra trên đĩa (`Action::RunCommand::checked_read`).
+#[must_use]
+pub fn plain_read_statements(
+    line: &str,
+    shell: Shell,
+    context: &CommandContext<'_>,
+) -> Option<Vec<Vec<String>>> {
+    if !is_read_only_command(line, shell, context) {
+        return None;
+    }
+    let statements: Vec<Vec<String>> = expand_statements(line, shell)
+        .iter()
+        .map(|statement| split_words(statement, shell))
+        .collect();
+    statements
+        .iter()
+        .all(|words| {
+            words.split_first().is_some_and(|(name, args)| {
+                args.iter().all(|arg| stays_in_project(arg)) && only_known_reads(name, args)
+            })
+        })
+        .then_some(statements)
+}
+
+/// Tham số (hoặc giá trị sau `=`) không trỏ ra ngoài thư mục hiện tại. Dải commit
+/// như `main..dev` không phải đường dẫn đi lên.
+fn stays_in_project(arg: &str) -> bool {
+    std::iter::once(arg)
+        .chain(arg.split_once('=').map(|(_, value)| value))
+        .all(|value| {
+            !value.starts_with(['/', '~'])
+                && !value.contains(['\\', ':'])
+                && !value.split('/').any(|part| part == "..")
+        })
+}
+
+/// Tùy chọn của `git` không ghi tệp, không chạy chương trình khác. Git nhận cả tên
+/// viết tắt (`--outp`), nên dùng danh sách được phép thay vì danh sách cấm.
+const GIT_READ_OPTIONS: &[&str] = &[
+    "--",
+    "--abbrev-commit",
+    "--after",
+    "--all",
+    "--author",
+    "--before",
+    "--branch",
+    "--cached",
+    "--check",
+    "--color",
+    "--date",
+    "--decorate",
+    "--first-parent",
+    "--follow",
+    "--format",
+    "--graph",
+    "--grep",
+    "--ignored",
+    "--long",
+    "--max-count",
+    "--merges",
+    "--name-only",
+    "--name-status",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-merges",
+    "--no-patch",
+    "--no-textconv",
+    "--numstat",
+    "--oneline",
+    "--patch",
+    "--porcelain",
+    "--pretty",
+    "--raw",
+    "--reverse",
+    "--short",
+    "--shortstat",
+    "--show-stash",
+    "--since",
+    "--staged",
+    "--stat",
+    "--summary",
+    "--unified",
+    "--until",
+    "--untracked-files",
+    "--word-diff",
+];
+
+fn git_option_reads(option: &str) -> bool {
+    if option.starts_with("--") {
+        let name = option.split_once('=').map_or(option, |(name, _)| name);
+        return GIT_READ_OPTIONS.contains(&name);
+    }
+    option[1..]
+        .chars()
+        .all(|letter| letter.is_ascii_digit() || "sbupqnwzU".contains(letter))
+}
+
+/// Lệnh in nội dung tệp phải gọi tên từng tệp, để luật tệp chứa khóa xét được.
+fn only_known_reads(name: &str, args: &[String]) -> bool {
+    let mut operands = args
+        .iter()
+        .filter(|arg| !(arg.starts_with('-') && arg.len() > 1));
+    let short_flag = |letters: &[char]| {
+        args.iter()
+            .any(|arg| arg.starts_with('-') && !arg.starts_with("--") && arg.contains(letters))
+    };
+    let long_flag = |names: &[&str]| {
+        args.iter()
+            .any(|arg| names.iter().any(|name| arg.starts_with(name)))
+    };
+    let named = |operand: &String| !operand.contains(['*', '?', '[']);
+    match name {
+        "cat" | "type" | "head" | "tail" | "wc" => !long_flag(&["--files0"]) && operands.all(named),
+        "grep" => {
+            !short_flag(&['r', 'R', 'f', 'e', 'd'])
+                && !long_flag(&["--r", "--dereference-r", "--dir", "--f"])
+                && operands.skip(1).all(named)
+        }
+        // `rg` tự quét cả thư mục, kể cả khi không có tham số đường dẫn.
+        "rg" => false,
+        "find" => !long_flag(&["-files0", "-L", "-H", "-follow"]),
+        "git" => args
+            .iter()
+            .filter(|arg| arg.starts_with('-') && arg.len() > 1)
+            .all(|arg| git_option_reads(arg)),
+        _ => true,
+    }
+}
+
 /// Expand a command line into the statements the classifier inspects. Used by
 /// the deny-list check so user command prefixes match the same segments.
 #[must_use]
@@ -1661,6 +1794,80 @@ mod tests {
                     "{shell:?} {line}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn only_plain_project_reads_run_without_asking() {
+        let context = CommandContext {
+            workspace_root: &CanonicalPath::new(ROOT),
+            secret_dirs: &[],
+        };
+        let free = |line: &str| plain_read_statements(line, Shell::Bash, &context).is_some();
+        for line in [
+            "git status --short",
+            "echo '--- trạng thái ---' && git status --short",
+            "git log --oneline -5 | head -3",
+            "git diff main..dev -- src/lib.rs",
+            "git show HEAD~1 --stat",
+            "ls -la crates",
+            "cat README.md | grep -n hello",
+            "grep -n 'a.*b' src/lib.rs",
+            "find . -name Cargo.toml",
+            "pwd; wc -l README.md",
+        ] {
+            assert!(free(line), "{line}");
+        }
+        for line in [
+            // Ghi, chạy mã, hoặc không phân tích được.
+            "git diff --output=x",
+            "git status > x",
+            "git status && rm x",
+            "git log --output=x",
+            "git diff --outp=x",
+            "git show --ext-diff",
+            "git log -p --textconv",
+            "git log --show-signature",
+            "git diff --no-index a b",
+            "git diff -Oorder",
+            "git show HEAD:.env",
+            "git -C .. status",
+            "git -c core.fsmonitor=x status",
+            "GIT_EXTERNAL_DIFF=x git diff",
+            "git status & npm test",
+            "git status\nnpm test",
+            "git status |& npm test",
+            "echo `npm test`",
+            "cat <(npm test)",
+            "echo $(npm test)",
+            "ls $HOME",
+            "find . -exec cat {} +",
+            "find . -ok rm x",
+            "find . -okdir rm x",
+            "find . -fls x",
+            "find -L . -name x",
+            // Ra ngoài thư mục dự án.
+            "cat ../other/a.txt",
+            "cat src/../../a.txt",
+            "ls ..",
+            "ls /d/data",
+            "ls D:/data",
+            "ls ~",
+            "git diff --no-index /etc/a b",
+            "grep -n x --include=/d/x a",
+            // Có thể in tệp chứa khóa.
+            "cat .env",
+            "cat *",
+            "head -n 5 *.json",
+            "grep -r key .",
+            "grep -nR key",
+            "grep --recursive key .",
+            "grep key *",
+            "grep -f a b",
+            "rg key",
+            "rg -uuu key .",
+        ] {
+            assert!(!free(line), "{line}");
         }
     }
 

@@ -107,6 +107,10 @@ pub enum Action {
         /// The caller asked for the job_only backend (`network: true`), which
         /// requires the install/download approval.
         network: bool,
+        /// The caller checked on disk that a read-only command stays inside the
+        /// project and starts no other program (a link, a Git setting). Only
+        /// then may a listed Git Bash command run without asking.
+        checked_read: bool,
     },
     WebFetch {
         url: String,

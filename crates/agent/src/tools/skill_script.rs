@@ -212,6 +212,7 @@ impl Tool for SkillScript {
             workspace_root: CanonicalPath::new(&root.to_string_lossy()),
             secret_dirs: ctx.secret_dirs(),
             network: false,
+            checked_read: false,
         }])
     }
 
@@ -323,6 +324,7 @@ mod tests {
                 workspace_root: CanonicalPath::new(root),
                 secret_dirs: Vec::new(),
                 network: false,
+                checked_read: false,
             },
             &windagent_policy::Rules {
                 deny_command_prefixes: deny.iter().map(|rule| rule.to_string()).collect(),

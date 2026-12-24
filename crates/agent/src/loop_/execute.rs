@@ -38,13 +38,12 @@ struct Ask {
     reason: String,
     details: Vec<String>,
     outside: Option<String>,
-    action: windagent_policy::Action,
 }
 
 struct PolicyState {
     safety: Option<Arc<dyn SafetyGuard>>,
     asks: Vec<Ask>,
-    asks_for_bash: bool,
+    runs_bash: bool,
 }
 
 struct HookPrep {
@@ -478,13 +477,14 @@ impl Session {
                     reason,
                     details,
                     outside: outside_target(action, args, self.workspace()),
-                    action: action.clone(),
                 });
             }
         }
-        let asks_for_bash = asks.iter().any(|ask| {
+        // Thao tác bị từ chối đã trả về ở trên; ở đây Git Bash hoặc được luật cho
+        // chạy luôn (lệnh chỉ đọc), hoặc đang chờ hỏi.
+        let runs_bash = actions.iter().any(|action| {
             matches!(
-                ask.action,
+                action,
                 windagent_policy::Action::RunCommand {
                     shell: windagent_policy::Shell::Bash,
                     ..
@@ -494,7 +494,7 @@ impl Session {
         Ok(ToolStop::Ready(PolicyState {
             safety,
             asks,
-            asks_for_bash,
+            runs_bash,
         }))
     }
 
@@ -517,10 +517,9 @@ impl Session {
             reason: "Thao tác cần bạn xác nhận.".to_string(),
             details: Vec::new(),
             outside: None,
-            action: windagent_policy::Action::Other,
         });
         let mut paths: Vec<String> = Vec::new();
-        if policy.asks_for_bash
+        if policy.runs_bash
             && let Some(cwd) = args.get("cwd").and_then(Value::as_str)
             && !cwd.is_empty()
             && cwd != "."
@@ -691,7 +690,7 @@ impl Session {
             secret_approved: grant.secret_approved,
             network_approved: grant.network_approved,
             // Deny, cancel and pending background prompts all returned above.
-            bash_job_only_approved: policy.asks_for_bash,
+            bash_job_only_approved: policy.runs_bash,
             vm: self.vm_exec(),
         };
         if policy.safety.is_some() {

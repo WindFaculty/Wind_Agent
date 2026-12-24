@@ -19,6 +19,7 @@ mod lsp_diagnostics;
 mod memory;
 pub mod orch;
 pub mod output;
+mod plain_read;
 pub mod probe_tool;
 pub mod repo_map;
 pub mod request_review;

@@ -69,6 +69,7 @@ impl Row {
                 network: a.network,
                 workspace_root,
                 secret_dirs: vec![],
+                checked_read: false,
             },
             "write_file" | "delete_path" => {
                 let path = CanonicalPath::new(&a.paths[0]);

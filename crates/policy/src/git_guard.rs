@@ -666,6 +666,7 @@ mod tests {
             workspace_root: crate::action::CanonicalPath::new(r"C:\repo"),
             secret_dirs: Vec::new(),
             network: false,
+            checked_read: false,
         }
     }
 
