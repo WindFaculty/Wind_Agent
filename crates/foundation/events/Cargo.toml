@@ -7,7 +7,5 @@ publish.workspace = true
 description = "What has happened in the host, told in order to whoever listens."
 
 [dependencies]
-windagent-types = { path = "../types" }
-
-[dev-dependencies]
 tokio.workspace = true
+windagent-types = { path = "../types" }

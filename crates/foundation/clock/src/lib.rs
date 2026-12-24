@@ -2,9 +2,11 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod clock;
 pub mod cron;
 mod ulid;
 
+pub use clock::{Clock, SystemClock};
 pub use ulid::new_ulid;
 
 /// Current unix time in milliseconds.

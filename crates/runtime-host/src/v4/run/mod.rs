@@ -97,8 +97,8 @@ fn conflict(current: windagent_api_v4::value::SafeU64) -> ApiError {
     })
 }
 
-fn scheduler_error(error: SchedulerError) -> ApiError {
-    let code = match error {
+fn scheduler_error(error: impl Into<SchedulerError>) -> ApiError {
+    let code = match error.into() {
         SchedulerError::NotFound => p::ErrorCode::NotFound,
         SchedulerError::InvalidParams(_) => p::ErrorCode::InvalidParams,
         SchedulerError::Conflict { run_id, state } => {

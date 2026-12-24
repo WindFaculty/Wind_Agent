@@ -93,6 +93,7 @@ windagent-runtime-host = [
   "windagent-protocol",
   "windagent-rpc",
   "windagent-run",
+  "windagent-schedule",
   "windagent-scm",
   "windagent-skill",
   "windagent-store",

@@ -5,7 +5,6 @@
 //! `&Base`; callers holding a wider state pass it as is, because each layer
 //! dereferences to the one below (`HostState` → `Models` → `Base`).
 
-pub mod clock;
 pub mod events;
 pub mod index;
 pub mod settings;

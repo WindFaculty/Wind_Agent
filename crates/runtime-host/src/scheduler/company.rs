@@ -32,7 +32,7 @@ use windagent_vm_api::SessionExecution;
 use super::{Scheduler, SchedulerError};
 use crate::work::WorkStore;
 use crate::work::company::FinalizeReviewOutcome;
-use crate::work::schedules::ScheduleRow;
+use windagent_schedule::ScheduleRow;
 
 /// First-line schedule-prompt marker linking a schedule to an employee.
 pub const EMPLOYEE_MARKER_PREFIX: &str = "COMPANY_EMPLOYEE:";
@@ -1771,7 +1771,8 @@ impl Scheduler {
         // Older DBs link by prompt marker; new ones by `employee_id`.
         let existing_ids: BTreeMap<String, ScheduleId> = self
             .store
-            .list_schedules(None)?
+            .schedules()
+            .list(None)?
             .into_iter()
             .filter_map(|schedule| {
                 schedule_employee_id(&schedule)
@@ -1800,7 +1801,7 @@ impl Scheduler {
                     },
                 )
             };
-            self.upsert_schedule(Schedule {
+            self.schedules.upsert(Schedule {
                 id: existing_ids.get(employee.id.as_str()).cloned(),
                 name: format!("Company: {}", employee.id),
                 enabled: true,
@@ -1886,10 +1887,10 @@ impl Scheduler {
     /// Returns the number of runs actually cancelled.
     pub fn company_pause(&self) -> Result<u64, SchedulerError> {
         let mut company_schedule_ids: Vec<ScheduleId> = Vec::new();
-        for schedule in self.store.list_schedules(None)? {
+        for schedule in self.store.schedules().list(None)? {
             if schedule_employee_id(&schedule).is_some() {
                 company_schedule_ids.push(schedule.id.clone());
-                let _ = self.set_paused(&schedule.id, true);
+                let _ = self.schedules.set_paused(&schedule.id, true);
             }
         }
         let mut cancelled = 0u64;
@@ -1971,10 +1972,10 @@ impl Scheduler {
         employee.updated_ms = SafeU64::saturating(u64::try_from(now.max(0)).unwrap_or(0));
         if !enabled {
             let mut employee_schedule_ids: Vec<ScheduleId> = Vec::new();
-            for schedule in self.store.list_schedules(None)? {
+            for schedule in self.store.schedules().list(None)? {
                 if schedule_employee_id(&schedule).as_deref() == Some(id.as_str()) {
                     employee_schedule_ids.push(schedule.id.clone());
-                    let _ = self.set_paused(&schedule.id, true);
+                    let _ = self.schedules.set_paused(&schedule.id, true);
                 }
             }
             for run in self
@@ -3060,7 +3061,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(crate::base::clock::SystemClock::new()),
+            Arc::new(windagent_clock::SystemClock::new()),
             windagent_events::Events::default(),
         )
         .unwrap();
@@ -3113,7 +3114,7 @@ mod tests {
                 Arc::new(
                     crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap(),
                 ),
-                Arc::new(crate::base::clock::SystemClock::new()),
+                Arc::new(windagent_clock::SystemClock::new()),
                 windagent_events::Events::default(),
             )
             .unwrap(),
@@ -3146,7 +3147,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
             Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
-            Arc::new(crate::base::clock::SystemClock::new()),
+            Arc::new(windagent_clock::SystemClock::new()),
             windagent_events::Events::default(),
         )
         .unwrap();
@@ -3166,7 +3167,8 @@ mod tests {
         scheduler.store().insert_task(&active).unwrap();
 
         let company_schedule = scheduler
-            .upsert_schedule(Schedule {
+            .schedules
+            .upsert(Schedule {
                 id: None,
                 name: "company".to_string(),
                 enabled: true,
@@ -3199,17 +3201,21 @@ mod tests {
             })
             .unwrap();
         let row = scheduler
-            .schedule_row(&company_schedule.id.clone().expect("schedule id"))
+            .schedules
+            .row(&company_schedule.id.clone().expect("schedule id"))
             .unwrap();
-        let mut done = row.queued_run(RunId::from("run-company"), 1_000, false, 1);
+        let mut done =
+            windagent_run::RunRow::from(&row.new_run(RunId::from("run-company"), 1_000, false, 1));
         done.state = RunState::Done;
         scheduler.store().insert_run(&done).unwrap();
-        let mut marker = row.queued_run(RunId::from("run-marker"), 1_000, false, 2);
+        let mut marker =
+            windagent_run::RunRow::from(&row.new_run(RunId::from("run-marker"), 1_000, false, 2));
         marker.schedule_id = ScheduleId::from("sched-other");
         marker.prompt = "COMPANY_EMPLOYEE:eng-1\nlegacy".to_string();
         marker.state = RunState::Queued;
         scheduler.store().insert_run(&marker).unwrap();
-        let mut plain = row.queued_run(RunId::from("run-plain"), 1_000, false, 3);
+        let mut plain =
+            windagent_run::RunRow::from(&row.new_run(RunId::from("run-plain"), 1_000, false, 3));
         plain.schedule_id = ScheduleId::from("sched-other");
         plain.prompt = "plain work".to_string();
         plain.state = RunState::Failed;

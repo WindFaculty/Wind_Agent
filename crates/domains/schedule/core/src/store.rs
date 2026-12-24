@@ -1,15 +1,19 @@
 //! Schedules: what runs when, and turning a due time into one queued run.
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::sync::{Arc, MutexGuard};
+
+use windagent_clock::cron;
 use windagent_company_api::TaskKind;
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, TransactionBehavior, params};
+use windagent_db::{Db, DbResult, Migration, ensure_columns, enum_text, opt_u64, to_i64, to_u64};
 use windagent_redaction::redact_secrets;
-use windagent_run::{InsertRunOutcome, RunRow, active_run, insert_run};
-use windagent_run_api::{MergeState, RunIsolation};
+use windagent_run_api::{NewRun, RunIsolation};
 use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
 use windagent_session_api::SessionMode;
-use windagent_types::{EmployeeId, ModelRef, RunId, RunState, ScheduleId, WorkspaceId};
+use windagent_types::{EmployeeId, ModelRef, RunId, RunState, SafeU64, ScheduleId, WorkspaceId};
 
-use super::*;
+pub const SECRET_PROMPT_WARNING: &str =
+    "Prompt chứa mẫu giống bí mật đã biết; hãy chuyển sang biến môi trường hoặc credential.";
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS schedules (
@@ -74,20 +78,30 @@ const PHASE4_SCHEDULE_COLUMNS: &[(&str, &str)] = &[
     ("runs_day_key", "runs_day_key TEXT"),
 ];
 
-pub(super) fn ensure_schema(conn: &Connection) -> StoreResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    super::ensure_columns(conn, "schedules", PHASE4_SCHEDULE_COLUMNS)
+const MIGRATIONS: &[Migration] = &[
+    Migration::sql(1, SCHEMA_SQL),
+    Migration::function(2, |tx| {
+        ensure_columns(tx, "schedules", PHASE4_SCHEDULE_COLUMNS)
+    }),
+];
+
+fn bare<T: serde::Serialize>(value: &T) -> String {
+    enum_text(value).unwrap_or_default()
+}
+
+fn num(value: u64) -> SafeU64 {
+    SafeU64::saturating(value)
 }
 
 /// UTC calendar-day key (`YYYY-MM-DD`) for a wall timestamp, used by the
 /// per-day run cap. Derived from the cron module's civil conversion.
-pub(super) fn utc_day_key(now_ms: i64) -> String {
+fn utc_day_key(now_ms: i64) -> String {
     let days = now_ms.div_euclid(86_400_000);
-    let (year, month, day) = crate::cron::civil_from_days(days);
+    let (year, month, day) = cron::civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-pub(super) fn trigger_kind(trigger: &ScheduleTrigger) -> &'static str {
+fn trigger_kind(trigger: &ScheduleTrigger) -> &'static str {
     match trigger {
         ScheduleTrigger::At { .. } => "at",
         ScheduleTrigger::Every { .. } => "every",
@@ -131,25 +145,19 @@ pub struct ScheduleRow {
 
 impl ScheduleRow {
     /// Snapshot of the schedule configuration at materialize time.
-    pub fn queued_run(
+    pub fn new_run(
         &self,
-        run_id: RunId,
+        id: RunId,
         due_at_ms: i64,
         catch_up: bool,
         queue_order_at_ms: i64,
-    ) -> RunRow {
-        RunRow {
-            id: run_id,
+    ) -> NewRun {
+        NewRun {
+            id,
             schedule_id: self.id.clone(),
             workspace_id: self.workspace_id.clone(),
-            state: RunState::Queued,
             due_at_ms,
             catch_up,
-            session_id: None,
-            attempt: 1,
-            claim_token: None,
-            pending_approval: None,
-            preapproved_keys: Vec::new(),
             queue_order_at_ms,
             prompt: self.prompt.clone(),
             model_ref: self.model_ref.clone(),
@@ -160,20 +168,6 @@ impl ScheduleRow {
             per_run_max_turns: self.per_run_max_turns,
             per_run_max_tokens: self.per_run_max_tokens,
             per_run_timeout_secs: self.per_run_timeout_secs,
-            lease_expires_at_ms: None,
-            heartbeat_at_ms: None,
-            checkpoint_id: None,
-            summary_item_id: None,
-            worktree_id: None,
-            changeset_id: None,
-            merge_state: MergeState::None,
-            turns_used: 0,
-            tokens_used: 0,
-            spent_usd: "0".to_string(),
-            stop_reason: None,
-            error: None,
-            started_at_ms: None,
-            finished_at_ms: None,
         }
     }
 
@@ -201,13 +195,13 @@ impl ScheduleRow {
             per_run_max_turns: self.per_run_max_turns.map(num),
             per_run_max_tokens: self.per_run_max_tokens.map(num),
             per_run_timeout_secs: self.per_run_timeout_secs.map(num),
-            next_run_at_ms: self.next_run_at_ms.map(num_i64),
-            last_run_at_ms: self.last_run_at_ms.map(num_i64),
+            next_run_at_ms: self.next_run_at_ms.map(windagent_db::to_safe),
+            last_run_at_ms: self.last_run_at_ms.map(windagent_db::to_safe),
             last_outcome: self.last_outcome,
             run_count: num(self.run_count),
             skipped_count: num(self.skipped_count),
-            created_at_ms: num_i64(self.created_at_ms),
-            updated_at_ms: num_i64(self.updated_at_ms),
+            created_at_ms: windagent_db::to_safe(self.created_at_ms),
+            updated_at_ms: windagent_db::to_safe(self.updated_at_ms),
             warnings,
             employee_id: self.employee_id.clone(),
             task_kinds: self.task_kinds.clone(),
@@ -217,20 +211,88 @@ impl ScheduleRow {
     }
 }
 
+/// The queue that due schedules fill. The first two run inside the transaction
+/// that changes the schedule.
+pub trait RunSink: Send + Sync {
+    /// The run of this schedule that has not ended, if there is one.
+    fn active(
+        &self,
+        conn: &Connection,
+        schedule: &ScheduleId,
+    ) -> DbResult<Option<(RunId, RunState)>>;
+    fn insert(&self, conn: &Connection, run: &NewRun) -> DbResult<()>;
+    /// The transaction that inserted the run is committed.
+    fn queued(&self, run: &NewRun);
+    /// Ends every run of a schedule that is about to go.
+    fn cancel_all(&self, schedule: &ScheduleId) -> Result<(), String>;
+}
+
+impl ScheduleRow {
+    /// The row of a schedule as the client sent it, with fresh counters.
+    pub fn new(
+        input: &Schedule,
+        id: ScheduleId,
+        next_run_at_ms: Option<i64>,
+        now_ms: i64,
+    ) -> ScheduleRow {
+        ScheduleRow {
+            id,
+            name: input.name.clone(),
+            enabled: input.enabled,
+            paused: input.paused,
+            trigger: input.trigger.clone(),
+            workspace_id: input.workspace_id.clone(),
+            prompt: input.prompt.clone(),
+            model_ref: input.model_ref.clone(),
+            mode: input.mode,
+            isolation: input.isolation,
+            delegate_agents: input.delegate_agents.clone(),
+            mcp_servers: input.mcp_servers.clone(),
+            per_run_max_turns: input.per_run_max_turns.map(|v| v.get()),
+            per_run_max_tokens: input.per_run_max_tokens.map(|v| v.get()),
+            per_run_timeout_secs: input.per_run_timeout_secs.map(|v| v.get()),
+            next_run_at_ms,
+            last_run_at_ms: None,
+            last_outcome: None,
+            run_count: 0,
+            skipped_count: 0,
+            created_at_ms: now_ms,
+            updated_at_ms: now_ms,
+            employee_id: input.employee_id.clone(),
+            task_kinds: input.task_kinds.clone(),
+            policy: input.policy.clone(),
+            session_reuse: input.session_reuse,
+            runs_today: 0,
+            runs_day_key: None,
+        }
+    }
+}
+
 /// Result of one atomic materialization attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MaterializeOutcome {
-    Materialized(Box<RunRow>),
+    Materialized(Box<NewRun>),
     Skipped,
     /// Schedule gone, disabled/paused, not due, or a concurrent edit
     /// changed the expected due time; a later tick re-evaluates it.
     NotDue,
 }
 
-pub(super) fn schedule_by_id(
-    conn: &Connection,
-    id: &ScheduleId,
-) -> StoreResult<Option<ScheduleRow>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunNowOutcome {
+    Inserted(Box<NewRun>),
+    ScheduleMissing,
+    Active(RunId, RunState),
+}
+
+/// Whether the schedule exists and is switched on, inside a transaction of the
+/// caller.
+pub fn is_open(conn: &Connection, id: &ScheduleId) -> DbResult<bool> {
+    let schedule = schedule_by_id(conn, id)?;
+    Ok(schedule.is_some_and(|schedule| schedule.enabled && !schedule.paused))
+}
+
+fn schedule_by_id(conn: &Connection, id: &ScheduleId) -> DbResult<Option<ScheduleRow>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {SCHEDULE_COLUMNS} FROM schedules WHERE id=?1"
     ))?;
@@ -239,7 +301,7 @@ pub(super) fn schedule_by_id(
         .map_err(Into::into)
 }
 
-pub(super) fn schedule_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
+fn schedule_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
     let trigger_params: String = row.get("trigger_params")?;
     let trigger: ScheduleTrigger = serde_json::from_str(&trigger_params).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
@@ -306,7 +368,8 @@ pub(super) fn schedule_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sch
     })
 }
 
-pub(super) fn write_schedule(conn: &Connection, row: &ScheduleRow) -> StoreResult<()> {
+/// Writes a new row inside a transaction of the caller.
+pub fn insert_schedule(conn: &Connection, row: &ScheduleRow) -> DbResult<()> {
     conn.execute(
         &format!("INSERT INTO schedules ({SCHEDULE_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)"),
         params![
@@ -348,31 +411,51 @@ pub(super) fn write_schedule(conn: &Connection, row: &ScheduleRow) -> StoreResul
     Ok(())
 }
 
-impl WorkStore {
-    /// See [`RunLedger::insert_run_now`].
-    pub fn insert_run_now(&self, run: &RunRow) -> StoreResult<InsertRunOutcome> {
-        self.runs
-            .insert_run_now(run, |conn, id| Ok(schedule_by_id(conn, id)?.is_some()))
+/// The schedules, in the database that all background work shares.
+pub struct ScheduleStore {
+    db: Arc<Db>,
+}
+
+impl ScheduleStore {
+    pub fn open(db: Arc<Db>) -> DbResult<Self> {
+        db.migrate("schedule", MIGRATIONS)?;
+        Ok(Self { db })
     }
 
-    /// See [`RunLedger::eligible_queued`].
-    pub fn eligible_queued(&self) -> StoreResult<Vec<RunRow>> {
-        self.runs.eligible_queued(|conn, id| {
-            let schedule = schedule_by_id(conn, id)?;
-            Ok(schedule.is_some_and(|schedule| schedule.enabled && !schedule.paused))
+    fn lock(&self) -> DbResult<MutexGuard<'_, Connection>> {
+        self.db.lock()
+    }
+
+    /// Queues a run now, whatever the schedule says, unless one is active.
+    pub fn run_now(
+        &self,
+        id: &ScheduleId,
+        run_id: RunId,
+        now_ms: i64,
+        runs: &dyn RunSink,
+    ) -> DbResult<RunNowOutcome> {
+        self.db.immediate(|tx| {
+            let Some(schedule) = schedule_by_id(tx, id)? else {
+                return Ok(RunNowOutcome::ScheduleMissing);
+            };
+            if let Some((run_id, state)) = runs.active(tx, id)? {
+                return Ok(RunNowOutcome::Active(run_id, state));
+            }
+            let run = schedule.new_run(run_id, now_ms, false, now_ms);
+            runs.insert(tx, &run)?;
+            Ok(RunNowOutcome::Inserted(Box::new(run)))
         })
     }
 
-    pub fn insert_schedule(&self, row: &ScheduleRow) -> StoreResult<()> {
-        let conn = self.lock()?;
-        write_schedule(&conn, row)
+    pub fn insert(&self, row: &ScheduleRow) -> DbResult<()> {
+        insert_schedule(&*self.lock()?, row)
     }
 
     /// Updates only the caller-owned schedule fields (never counters or
     /// last-outcome, which materialize/settle own). With `preserve_next`
     /// the stored `next_run_at_ms` is left untouched, so an edit cannot
     /// revert a next due time a concurrent tick just advanced.
-    pub fn update_schedule(&self, row: &ScheduleRow, preserve_next: bool) -> StoreResult<bool> {
+    pub fn update(&self, row: &ScheduleRow, preserve_next: bool) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE schedules SET name=?2, enabled=?3, paused=?4, trigger_kind=?5, \
@@ -417,12 +500,7 @@ impl WorkStore {
 
     /// Toggles only `paused` (+ `updated_at_ms`); never writes the rest
     /// of a possibly stale schedule snapshot.
-    pub fn set_schedule_paused(
-        &self,
-        id: &ScheduleId,
-        paused: bool,
-        updated_at_ms: i64,
-    ) -> StoreResult<bool> {
+    pub fn set_paused(&self, id: &ScheduleId, paused: bool, updated_at_ms: i64) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
             "UPDATE schedules SET paused=?2, updated_at_ms=?3 WHERE id=?1",
@@ -430,20 +508,11 @@ impl WorkStore {
         )? == 1)
     }
 
-    pub fn get_schedule(&self, id: &ScheduleId) -> StoreResult<Option<ScheduleRow>> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {SCHEDULE_COLUMNS} FROM schedules WHERE id=?1"
-        ))?;
-        stmt.query_row(params![id.as_str()], schedule_from_row)
-            .optional()
-            .map_err(Into::into)
+    pub fn get(&self, id: &ScheduleId) -> DbResult<Option<ScheduleRow>> {
+        schedule_by_id(&*self.lock()?, id)
     }
 
-    pub fn list_schedules(
-        &self,
-        workspace_id: Option<&WorkspaceId>,
-    ) -> StoreResult<Vec<ScheduleRow>> {
+    pub fn list(&self, workspace_id: Option<&WorkspaceId>) -> DbResult<Vec<ScheduleRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {SCHEDULE_COLUMNS} FROM schedules \
@@ -456,13 +525,13 @@ impl WorkStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    pub fn delete_schedule(&self, id: &ScheduleId) -> StoreResult<bool> {
+    pub fn delete(&self, id: &ScheduleId) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute("DELETE FROM schedules WHERE id=?1", params![id.as_str()])? == 1)
     }
 
     /// Enabled, unpaused schedules whose next due time has arrived.
-    pub fn due_schedules(&self, now_ms: i64) -> StoreResult<Vec<ScheduleRow>> {
+    pub fn due(&self, now_ms: i64) -> DbResult<Vec<ScheduleRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {SCHEDULE_COLUMNS} FROM schedules \
@@ -481,13 +550,14 @@ impl WorkStore {
     /// is inserted from the fresh snapshot. `compute` maps the fresh
     /// schedule to `(next_run_at_ms, catch_up)`; its error is a
     /// per-schedule failure (inner `Err`), not a store failure.
-    pub fn materialize_one<F>(
+    pub fn materialize<F>(
         &self,
         schedule_id: &ScheduleId,
         wall: i64,
         run_id: RunId,
+        runs: &dyn RunSink,
         compute: F,
-    ) -> StoreResult<Result<MaterializeOutcome, String>>
+    ) -> DbResult<Result<MaterializeOutcome, String>>
     where
         F: FnOnce(&ScheduleRow) -> Result<(Option<i64>, bool), String>,
     {
@@ -571,7 +641,7 @@ impl WorkStore {
             tx.commit()?;
             return Ok(Ok(MaterializeOutcome::Skipped));
         }
-        if active_run(&tx, schedule_id)?.is_some() {
+        if runs.active(&tx, schedule_id)?.is_some() {
             let changed = tx.execute(
                 "UPDATE schedules SET next_run_at_ms=?2, skipped_count=?3, \
                  updated_at_ms=?4 WHERE id=?1 AND next_run_at_ms=?5",
@@ -589,7 +659,7 @@ impl WorkStore {
             tx.commit()?;
             return Ok(Ok(MaterializeOutcome::Skipped));
         }
-        let run = schedule.queued_run(run_id, fired, catch_up, wall);
+        let run = schedule.new_run(run_id, fired, catch_up, wall);
         let changed = tx.execute(
             "UPDATE schedules SET next_run_at_ms=?2, run_count=?3, \
              last_run_at_ms=?4, updated_at_ms=?4, runs_today=?6, runs_day_key=?7 \
@@ -607,17 +677,17 @@ impl WorkStore {
         if changed != 1 {
             return Ok(Ok(MaterializeOutcome::NotDue));
         }
-        insert_run(&tx, &run)?;
+        runs.insert(&tx, &run)?;
         tx.commit()?;
         Ok(Ok(MaterializeOutcome::Materialized(Box::new(run))))
     }
 
-    pub fn mark_schedule_outcome(
+    pub fn mark_outcome(
         &self,
         schedule_id: &ScheduleId,
         outcome: RunState,
         at_ms: i64,
-    ) -> StoreResult<()> {
+    ) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE schedules SET last_outcome=?2, last_run_at_ms=?3 WHERE id=?1",
@@ -627,7 +697,7 @@ impl WorkStore {
     }
 
     /// Earliest next due time among enabled, unpaused schedules.
-    pub fn next_due_any(&self) -> StoreResult<Option<i64>> {
+    pub fn next_due(&self) -> DbResult<Option<i64>> {
         let conn = self.lock()?;
         let next: Option<i64> = conn.query_row(
             "SELECT MIN(next_run_at_ms) FROM schedules WHERE enabled=1 AND paused=0",

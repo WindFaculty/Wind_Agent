@@ -35,8 +35,8 @@ use crate::orchestration::events::flush_orch_updates;
 use crate::rpc::Router;
 use crate::scheduler::SchedulerError;
 
-fn scheduler_error(error: SchedulerError) -> ErrorCode {
-    match error {
+fn scheduler_error(error: impl Into<SchedulerError>) -> ErrorCode {
+    match error.into() {
         SchedulerError::NotFound => ErrorCode::NotFound,
         SchedulerError::InvalidParams(_) => ErrorCode::InvalidParams,
         SchedulerError::Conflict { run_id, state } => ErrorCode::RunStateConflict { run_id, state },
@@ -139,7 +139,8 @@ async fn schedule_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let schedules = ctx
         .state()
         .scheduler
-        .list_schedules(params.workspace_id.as_ref())
+        .schedules
+        .list(params.workspace_id.as_ref())
         .map_err(scheduler_error)?;
     to_value(ScheduleListResult { schedules })
 }
@@ -150,7 +151,7 @@ async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let schedule = &params.schedule;
     // Pure trigger/ceiling validation first (invalid_params), then the
     // workspace/model/delegation checks (DES-G5-313 error table).
-    crate::scheduler::validate_schedule_input(schedule).map_err(scheduler_error)?;
+    windagent_schedule::validate(schedule).map_err(scheduler_error)?;
     if state.record(&schedule.workspace_id).is_none() {
         return Err(ErrorCode::NotFound);
     }
@@ -183,7 +184,8 @@ async fn schedule_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     }
     let saved = state
         .scheduler
-        .upsert_schedule(params.schedule)
+        .schedules
+        .upsert(params.schedule)
         .map_err(scheduler_error)?;
     to_value(ScheduleUpsertResult { schedule: saved })
 }
@@ -193,7 +195,8 @@ async fn schedule_remove(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let _mutation = ctx.state().run_mutation_lock.lock().await;
     ctx.state()
         .scheduler
-        .remove_schedule(&params.schedule_id)
+        .schedules
+        .remove(&params.schedule_id)
         .map_err(scheduler_error)?;
     to_value(ScheduleRemoveResult {
         schedule_id: params.schedule_id,
@@ -205,6 +208,7 @@ async fn schedule_run_now(ctx: Arc<HostContext>, params: Value) -> HandlerResult
     let run_id = ctx
         .state()
         .scheduler
+        .schedules
         .run_now(&params.schedule_id)
         .map_err(scheduler_error)?;
     ctx.state().drive_scheduler_tick();
@@ -218,6 +222,7 @@ async fn schedule_pause(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: SchedulePauseParams = parse(params)?;
     ctx.state()
         .scheduler
+        .schedules
         .set_paused(&params.schedule_id, params.paused)
         .map_err(scheduler_error)?;
     to_value(SchedulePauseResult {
@@ -260,6 +265,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .map_err(scheduler_error)?;
     run.leftover_worktrees = state
         .scheduler
+        .store()
         .list_worktrees()
         .map_err(scheduler_error)?
         .iter()
@@ -824,7 +830,9 @@ async fn manager_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
         .find(|budget| budget.scope == windagent_protocol::v3::BudgetScope::Background);
     let next_due_at_ms = host
         .scheduler
-        .next_due_at_ms()
+        .store()
+        .schedules()
+        .next_due()
         .map_err(scheduler_error)?
         .map(|value| {
             windagent_protocol::v3::SafeU64::saturating(

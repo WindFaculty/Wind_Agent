@@ -30,7 +30,7 @@ impl Default for SystemClock {
 
 impl Clock for SystemClock {
     fn wall_ms(&self) -> i64 {
-        windagent_store::now_ms()
+        crate::now_ms()
     }
 
     fn mono_ms(&self) -> i64 {

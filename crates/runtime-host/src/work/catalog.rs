@@ -1,9 +1,9 @@
 //! Which teams were installed from the local catalog, and what they brought.
 
 use super::company::{write_connector, write_department, write_employee};
-use super::schedules::{ScheduleRow, write_schedule};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use windagent_company_api::{ConnectorAccount, Department, EmployeeProfile};
+use windagent_schedule::{ScheduleRow, insert_schedule};
 use windagent_types::{EmployeeId, ScheduleId};
 
 use super::*;
@@ -69,7 +69,7 @@ impl WorkStore {
             write_connector(&tx, account, false)?;
         }
         for schedule in &rows.schedules {
-            write_schedule(&tx, schedule)?;
+            insert_schedule(&tx, schedule)?;
         }
         tx.execute(
             "INSERT INTO catalog_teams (key, version, installed_ms, uninstalled_ms) \

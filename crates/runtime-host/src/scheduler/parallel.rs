@@ -55,7 +55,7 @@ impl Schedules {
             self.workspace(workspace_id)
                 .is_some_and(|actor| actor.busy_for_shared())
         };
-        if background_enabled && let Err(error) = self.scheduler.maintain(true, &busy) {
+        if background_enabled && let Err(error) = self.scheduler.maintain() {
             self.log.log(
                 "scheduler_tick_failed",
                 json!({ "error": error.to_string() }),

@@ -12,7 +12,6 @@ pub(crate) mod company_runs;
 pub mod evals;
 pub mod maintenance;
 pub mod orchestration;
-pub mod schedules;
 pub(crate) mod triggers;
 
 use std::ops::Deref;
@@ -23,31 +22,11 @@ use rusqlite::Connection;
 use windagent_db::{Db, DbOptions};
 pub use windagent_db::{DbError as StoreError, DbResult as StoreResult};
 pub(crate) use windagent_db::{
-    enum_text, opt_u64, parse_enum as parse_company_enum, parse_json as parse_company_json, to_i64,
-    to_safe as num_i64, to_u64,
+    ensure_columns, enum_text, parse_enum as parse_company_enum, parse_json as parse_company_json,
+    to_i64, to_u64,
 };
 use windagent_run::RunLedger;
-
-pub const SECRET_PROMPT_WARNING: &str =
-    "Prompt chứa mẫu giống bí mật đã biết; hãy chuyển sang biến môi trường hoặc credential.";
-
-pub(crate) fn ensure_columns(
-    conn: &Connection,
-    table: &str,
-    columns: &[(&str, &str)],
-) -> StoreResult<()> {
-    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
-    let existing: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(stmt);
-    for (name, ddl) in columns {
-        if !existing.iter().any(|column| column == name) {
-            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {ddl}"), [])?;
-        }
-    }
-    Ok(())
-}
+use windagent_schedule::ScheduleStore;
 
 pub(crate) fn bare<T: serde::Serialize>(value: &T) -> String {
     enum_text(value).unwrap_or_default()
@@ -65,7 +44,8 @@ pub(crate) fn json_text<T: serde::Serialize>(value: &T) -> String {
 /// functions here.
 pub struct WorkStore {
     db: Arc<Db>,
-    runs: RunLedger,
+    runs: Arc<RunLedger>,
+    schedules: Arc<ScheduleStore>,
 }
 
 impl Deref for WorkStore {
@@ -87,9 +67,9 @@ impl WorkStore {
             ..DbOptions::default()
         };
         let db = Arc::new(Db::open_with(path, options)?);
-        let runs = RunLedger::open(Arc::clone(&db))?;
+        let runs = Arc::new(RunLedger::open(Arc::clone(&db))?);
+        let schedules = Arc::new(ScheduleStore::open(Arc::clone(&db))?);
         let conn = db.lock()?;
-        schedules::ensure_schema(&conn)?;
         company::ensure_schema(&conn)?;
         catalog::ensure_schema(&conn)?;
         evals::ensure_schema(&conn)?;
@@ -99,7 +79,19 @@ impl WorkStore {
         company_runs::ensure_schema(&conn)?;
         crate::session_config::ensure_schema(&conn)?;
         drop(conn);
-        Ok(Self { db, runs })
+        Ok(Self {
+            db,
+            runs,
+            schedules,
+        })
+    }
+
+    pub fn runs(&self) -> &Arc<RunLedger> {
+        &self.runs
+    }
+
+    pub fn schedules(&self) -> &Arc<ScheduleStore> {
+        &self.schedules
     }
 
     fn lock(&self) -> StoreResult<std::sync::MutexGuard<'_, Connection>> {

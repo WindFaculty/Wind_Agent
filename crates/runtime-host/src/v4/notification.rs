@@ -293,7 +293,7 @@ fn run_changed(bridge: &Bridge, change: &RunsChangedNotification) {
         _ => return,
     };
     let store = &bridge.state.work;
-    let schedule = store.get_schedule(&change.schedule_id).ok().flatten();
+    let schedule = store.schedules().get(&change.schedule_id).ok().flatten();
     let run = store.get_run(&change.run_id).ok().flatten();
     add(
         bridge,

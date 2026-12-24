@@ -18,7 +18,7 @@ use super::company::{
 };
 use super::{Scheduler, SchedulerError};
 use crate::work::catalog::CatalogInstallRows;
-use crate::work::schedules::ScheduleRow;
+use windagent_schedule::{ScheduleError, ScheduleRow};
 use windagent_text::sha256_hex;
 
 const TEAM_FILE: &str = "TEAM.json";
@@ -407,7 +407,7 @@ impl Scheduler {
         let stored_departments = self.store.list_departments()?;
         let stored_employees = self.store.list_employees()?;
         let stored_connectors = self.store.list_connectors()?;
-        let stored_schedules = self.store.list_schedules(None)?;
+        let stored_schedules = self.store.schedules().list(None)?;
 
         let mut seen_departments: BTreeSet<String> = stored_departments
             .iter()
@@ -541,10 +541,7 @@ impl Scheduler {
             .collect();
         let mut schedule_rows: Vec<ScheduleRow> = Vec::with_capacity(bundle.schedules.len());
         for schedule in &bundle.schedules {
-            super::validate_schedule_input(schedule).map_err(|error| match error {
-                SchedulerError::InvalidParams(message) => SchedulerError::InvalidParams(message),
-                other => other,
-            })?;
+            windagent_schedule::validate(schedule)?;
             let Some(employee_id) = &schedule.employee_id else {
                 return Err(SchedulerError::InvalidParams(format!(
                     "catalog routine '{}' requires employee_id",
@@ -566,8 +563,8 @@ impl Scheduler {
                     "schedule {id} already exists"
                 )));
             }
-            let next = super::initial_next(&schedule.trigger, now)?;
-            let row = super::row_from_input(schedule, id, next, now);
+            let next = windagent_schedule::first_due(&schedule.trigger, now)?;
+            let row = ScheduleRow::new(schedule, id, next, now);
             schedule_rows.push(row);
         }
 
@@ -581,7 +578,7 @@ impl Scheduler {
         };
         self.store.install_catalog(key, version, now, &rows)?;
         for schedule in &rows.schedules {
-            self.emit_schedule_changed(&schedule.id);
+            self.schedules.changed(&schedule.id);
         }
         Ok((installed_employees, installed_departments))
     }
@@ -612,9 +609,9 @@ impl Scheduler {
             .map(|schedule_id| schedule_id.as_str().to_string())
             .collect();
         for schedule_id in &installed_schedules {
-            match self.set_paused(schedule_id, true) {
-                Ok(()) | Err(SchedulerError::NotFound) => {}
-                Err(error) => return Err(error),
+            match self.schedules.set_paused(schedule_id, true) {
+                Ok(()) | Err(ScheduleError::NotFound) => {}
+                Err(error) => return Err(error.into()),
             }
         }
         if !schedule_ids.is_empty() {
@@ -650,7 +647,7 @@ mod tests {
     use windagent_types::{EmployeeId, SafeU64, WorkspaceId};
     use windagent_vm_api::SessionExecution;
 
-    use crate::base::clock::SystemClock;
+    use windagent_clock::SystemClock;
 
     fn department(id: &str, parent: Option<&str>) -> Department {
         Department {
@@ -869,7 +866,7 @@ mod tests {
         let employees = scheduler.store().list_employees().unwrap();
         assert_eq!(employees.len(), 2);
         assert_eq!(scheduler.store().list_connectors().unwrap(), vec![account]);
-        let schedules = scheduler.store().list_schedules(None).unwrap();
+        let schedules = scheduler.store().schedules().list(None).unwrap();
         assert_eq!(schedules.len(), 1);
         assert_eq!(
             schedules[0].employee_id.as_ref().map(EmployeeId::as_str),
@@ -886,7 +883,7 @@ mod tests {
         let employees = scheduler.store().list_employees().unwrap();
         assert_eq!(employees.len(), 2, "rows are kept");
         assert!(employees.iter().all(|employee| !employee.enabled));
-        let schedules = scheduler.store().list_schedules(None).unwrap();
+        let schedules = scheduler.store().schedules().list(None).unwrap();
         assert_eq!(schedules.len(), 1);
         assert!(schedules[0].paused);
         assert_eq!(scheduler.store().list_departments().unwrap().len(), 1);
@@ -939,7 +936,7 @@ mod tests {
         );
         assert!(scheduler.store().list_departments().unwrap().is_empty());
         assert!(scheduler.store().list_employees().unwrap().is_empty());
-        assert!(scheduler.store().list_schedules(None).unwrap().is_empty());
+        assert!(scheduler.store().schedules().list(None).unwrap().is_empty());
     }
 
     #[test]
@@ -969,7 +966,7 @@ mod tests {
         );
         assert!(scheduler.store().list_departments().unwrap().is_empty());
         assert!(scheduler.store().list_employees().unwrap().is_empty());
-        assert!(scheduler.store().list_schedules(None).unwrap().is_empty());
+        assert!(scheduler.store().schedules().list(None).unwrap().is_empty());
         assert!(
             scheduler
                 .store()
@@ -1176,7 +1173,8 @@ mod tests {
         assert_eq!((installed, departments), (0, 0));
         let schedule = scheduler
             .store()
-            .list_schedules(None)
+            .schedules()
+            .list(None)
             .unwrap()
             .into_iter()
             .find(|schedule| {
@@ -1184,7 +1182,7 @@ mod tests {
             })
             .expect("installed routine");
         assert!(!schedule.paused);
-        let queued = scheduler.run_now(&schedule.id).unwrap();
+        let queued = scheduler.schedules.run_now(&schedule.id).unwrap();
         assert_eq!(scheduler.run_row(&queued).unwrap().state, RunState::Queued);
         assert_eq!(
             scheduler
@@ -1199,7 +1197,8 @@ mod tests {
             .unwrap();
         let paused = scheduler
             .store()
-            .get_schedule(&schedule.id)
+            .schedules()
+            .get(&schedule.id)
             .unwrap()
             .expect("schedule kept");
         assert!(paused.paused, "installed pre-existing schedule must pause");

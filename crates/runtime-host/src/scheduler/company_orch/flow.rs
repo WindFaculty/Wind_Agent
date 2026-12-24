@@ -293,7 +293,8 @@ pub(crate) async fn company_start_core(
     // Idempotent employee schedules (same shape as the legacy path): they act
     // as heartbeat ticks that dispatch ready orchestration tasks.
     let existing_ids: BTreeMap<String, ScheduleId> = store
-        .list_schedules(None)
+        .schedules()
+        .list(None)
         .map_err(store_msg)?
         .into_iter()
         .filter_map(|schedule| {
@@ -326,7 +327,8 @@ pub(crate) async fn company_start_core(
             )
         };
         scheduler
-            .upsert_schedule(Schedule {
+            .schedules
+            .upsert(Schedule {
                 id: existing_ids.get(employee.id.as_str()).cloned(),
                 name: format!("Company: {}", employee.id),
                 enabled: true,

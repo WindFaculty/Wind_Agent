@@ -6574,10 +6574,15 @@ dependencies = [
 name = "windagent-run"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "uuid",
+ "windagent-clock",
  "windagent-db",
+ "windagent-events",
  "windagent-orchestration-api",
  "windagent-run-api",
  "windagent-scm-api",
@@ -6665,6 +6670,7 @@ dependencies = [
  "windagent-run",
  "windagent-run-api",
  "windagent-runtime-host",
+ "windagent-schedule",
  "windagent-schedule-api",
  "windagent-scm",
  "windagent-scm-api",
@@ -6685,6 +6691,25 @@ dependencies = [
  "windagent-workspace-api",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "windagent-schedule"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "windagent-clock",
+ "windagent-company-api",
+ "windagent-db",
+ "windagent-events",
+ "windagent-redaction",
+ "windagent-run-api",
+ "windagent-schedule-api",
+ "windagent-session-api",
+ "windagent-types",
 ]
 
 [[package]]

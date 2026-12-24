@@ -7,6 +7,8 @@
 pub mod code;
 pub(crate) mod extension;
 pub(crate) mod memory;
+pub(crate) mod run;
+pub(crate) mod schedule;
 pub(crate) mod scm;
 pub(crate) mod vm;
 mod worktree;
