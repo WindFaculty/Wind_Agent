@@ -15,6 +15,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use windagent_agent_api::{GuiAction, GuiStep};
 use windagent_audit::{AuditKind, AuditRecord, AuditSink};
+use windagent_db::Db;
 use windagent_disk::{ObjectStore, Sha256Hex};
 use windagent_redaction::redact_secrets;
 use windagent_text::decode_base64;
@@ -58,10 +59,10 @@ impl FrameStore for ObjectFrames {
 }
 
 /// Mở kho hoạt động của hồ sơ host; máy ảo và máy chủ dùng chung kho này.
-pub fn open(root: &Path, objects: ObjectStore) -> io::Result<Arc<ActivityStore>> {
-    std::fs::create_dir_all(root)?;
+pub fn open(path: &Path, objects: ObjectStore) -> io::Result<Arc<ActivityStore>> {
+    let db = Db::open(path).map_err(io::Error::other)?;
     let frames = Arc::new(ObjectFrames::new(objects)) as Arc<dyn FrameStore>;
-    let store = ActivityStore::open(root.join("vm-activity.sqlite"), frames)
+    let store = ActivityStore::open(Arc::new(db), frames)
         .map_err(|error| io::Error::other(error.to_string()))?;
     Ok(Arc::new(store))
 }
@@ -300,7 +301,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("temp");
         let objects =
             windagent_disk::ObjectStore::new(&windagent_disk::ProfileRoot::new(tmp.path()));
-        let store = open(tmp.path(), objects).expect("activity store");
+        let store = open(&tmp.path().join("vm.db"), objects).expect("activity store");
         let origins = Arc::new(Known(AtomicUsize::new(0)));
         let sink = sink(Arc::clone(&store), Arc::clone(&origins) as Arc<dyn Origins>);
         let mut record = command_record();

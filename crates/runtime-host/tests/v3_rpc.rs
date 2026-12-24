@@ -1152,7 +1152,7 @@ fn workspace_open_returns_before_slow_index_rebuild_while_session_callers_wait()
 
     // Delete the index database so the relaunched host must run a full index
     // rebuild from the persisted session log (with an injected 1,500 ms delay).
-    let _ = fs::remove_dir_all(temp.path().join("index"));
+    let _ = fs::remove_file(temp.path().join("data-v4").join("session.db"));
 
     // Relaunch with an injected slow index rebuild (1,500 ms).
     let mut slow =

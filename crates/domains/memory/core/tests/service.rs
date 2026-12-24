@@ -180,7 +180,7 @@ async fn the_schedule_runs_every_folder_that_has_something_in_it() {
     assert!(host.prompts.lock().unwrap().is_empty(), "first look");
 
     // As if the time set at the first look had come.
-    let db = folders.root.path().join("profile/memory.sqlite");
+    let db = folders.root.path().join("profile/data-v4/library.db");
     windagent_db::rusqlite::Connection::open(db)
         .and_then(|db| db.execute("UPDATE memory_upkeep_schedule SET next_run_ms=1", []))
         .expect("move the time");

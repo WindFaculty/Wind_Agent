@@ -5,7 +5,7 @@ use std::sync::{Arc, MutexGuard};
 use windagent_clock::cron;
 use windagent_company_api::TaskKind;
 use windagent_db::rusqlite::{self, Connection, OptionalExtension, TransactionBehavior, params};
-use windagent_db::{Db, DbResult, Migration, ensure_columns, enum_text, opt_u64, to_i64, to_u64};
+use windagent_db::{Db, DbResult, Migration, enum_text, opt_u64, to_i64, to_u64};
 use windagent_redaction::redact_secrets;
 use windagent_run_api::{NewRun, RunIsolation};
 use windagent_schedule_api::{Schedule, SchedulePolicy, ScheduleTrigger, SessionReuse};
@@ -15,8 +15,10 @@ use windagent_types::{EmployeeId, ModelRef, RunId, RunState, SafeU64, ScheduleId
 pub const SECRET_PROMPT_WARNING: &str =
     "Prompt chứa mẫu giống bí mật đã biết; hãy chuyển sang biến môi trường hoặc credential.";
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS schedules (
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
+CREATE TABLE schedules (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     enabled INTEGER NOT NULL,
@@ -49,8 +51,9 @@ CREATE TABLE IF NOT EXISTS schedules (
     runs_today INTEGER NOT NULL DEFAULT 0,
     runs_day_key TEXT
 );
-CREATE INDEX IF NOT EXISTS schedules_due ON schedules(enabled, paused, next_run_at_ms);
-";
+CREATE INDEX schedules_due ON schedules(enabled, paused, next_run_at_ms);
+",
+)];
 
 const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger_params, \
     workspace_id, prompt, model_ref, mode, isolation, delegate_agents, mcp_servers, \
@@ -58,32 +61,6 @@ const SCHEDULE_COLUMNS: &str = "id, name, enabled, paused, trigger_kind, trigger
     last_run_at_ms, last_outcome, run_count, skipped_count, created_at_ms, updated_at_ms, \
     employee_id, task_kinds, policy_max_runs_per_day, policy_cooldown_secs, \
     policy_expires_at_ms, session_reuse, runs_today, runs_day_key";
-/// Phase-4 schedule columns added to pre-existing databases: guarded
-/// `ADD COLUMN` for any column missing from `PRAGMA table_info` (the
-/// store previously had no migration step, only `CREATE IF NOT EXISTS`).
-const PHASE4_SCHEDULE_COLUMNS: &[(&str, &str)] = &[
-    ("employee_id", "employee_id TEXT"),
-    (
-        "task_kinds",
-        "task_kinds TEXT NOT NULL DEFAULT '[\"work\"]'",
-    ),
-    ("policy_max_runs_per_day", "policy_max_runs_per_day INTEGER"),
-    ("policy_cooldown_secs", "policy_cooldown_secs INTEGER"),
-    ("policy_expires_at_ms", "policy_expires_at_ms INTEGER"),
-    (
-        "session_reuse",
-        "session_reuse TEXT NOT NULL DEFAULT 'fresh'",
-    ),
-    ("runs_today", "runs_today INTEGER NOT NULL DEFAULT 0"),
-    ("runs_day_key", "runs_day_key TEXT"),
-];
-
-const MIGRATIONS: &[Migration] = &[
-    Migration::sql(1, SCHEMA_SQL),
-    Migration::function(2, |tx| {
-        ensure_columns(tx, "schedules", PHASE4_SCHEDULE_COLUMNS)
-    }),
-];
 
 fn bare<T: serde::Serialize>(value: &T) -> String {
     enum_text(value).unwrap_or_default()

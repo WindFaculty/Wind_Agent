@@ -644,14 +644,17 @@ fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
     let workspace_id_value = workspace_id.clone();
     let root = profile.root().to_path_buf();
     let object = root
-        .join("store")
+        .join("data-v4")
         .join("objects")
         .join(&pre_hash[..2])
         .join(&pre_hash);
     std::fs::create_dir_all(object.parent().expect("object parent")).expect("create object dir");
     std::fs::write(&object, pre).expect("write pre-image");
     std::fs::write(workspace.path().join("victim.txt"), post).expect("write post-image");
-    let journal_dir = root.join("journal").join(&workspace_id_value);
+    let journal_dir = root
+        .join("data-v4")
+        .join("journal")
+        .join(&workspace_id_value);
     std::fs::create_dir_all(&journal_dir).expect("create journal dir");
     let journal = json!({
         "v": 1,
@@ -766,6 +769,7 @@ fn tc_m1_012_workspace_storage_survives_index_rebuild() {
     let log_path = workspace
         .path()
         .join(".windagent")
+        .join("data-v4")
         .join("sessions")
         .join(format!("{session_id}.jsonl"));
     if !log_path.is_file() {
@@ -805,8 +809,8 @@ fn tc_m1_012_workspace_storage_survives_index_rebuild() {
     for suffix in ["", "-wal", "-shm"] {
         let path = profile
             .root()
-            .join("index")
-            .join(format!("windagent.sqlite{suffix}"));
+            .join("data-v4")
+            .join(format!("session.db{suffix}"));
         let _ = std::fs::remove_file(path);
     }
 

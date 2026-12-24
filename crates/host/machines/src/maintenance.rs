@@ -7,7 +7,6 @@ use std::time::Duration;
 use windagent_toolset::BuiltinTools as _;
 
 use futures_util::future::BoxFuture;
-use rusqlite::{OptionalExtension, params};
 use windagent_agent::session::permission::{BackgroundGuard, BackgroundOptions, BackgroundVerdict};
 use windagent_agent::session::{Session, SessionParams};
 use windagent_agent_api::sink::NoopWorkspaceSink;
@@ -20,7 +19,6 @@ use windagent_session_api::{ContentBlock, SessionMode};
 use windagent_types::{ErrorCode, ModelRef, SafeU64};
 use windagent_workspace::Workspace;
 
-use windagent_clock::cron::next_due_ms;
 use windagent_host_base::models::Models;
 use windagent_scm::CatalogChoice;
 use windagent_scm::ai::select_default_git_model;
@@ -50,132 +48,6 @@ impl MaintenanceService {
 
 pub fn now_ms_i64() -> i64 {
     now_ms()
-}
-
-fn maintenance_kind(kind: &str) -> &'static str {
-    match kind {
-        "look_around" => "look_around",
-        _ => "memory_upkeep",
-    }
-}
-
-/// Returns `true` when a job has a due slot, without claiming it; the first
-/// observation only schedules the next slot.
-pub fn slot_due(
-    state: &windagent_host_sessions::sessions::Sessions,
-    kind: &str,
-    schedule: &str,
-    timezone: Option<&str>,
-    now_ms: i64,
-) -> bool {
-    let kind = maintenance_kind(kind);
-    let Ok(result) = state.work.with_conn(|conn| {
-        let existing: Option<Option<i64>> = conn
-            .query_row(
-                "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
-                params![kind],
-                |row| row.get(0),
-            )
-            .optional()?;
-        match existing {
-            None => {
-                let next = next_due_ms(schedule, timezone, now_ms)
-                    .unwrap_or_else(|| now_ms.saturating_add(86_400_000));
-                conn.execute(
-                    "INSERT INTO maintenance_state (kind, next_run_ms) VALUES (?1, ?2)",
-                    params![kind, next],
-                )?;
-                Ok(false)
-            }
-            Some(next) => Ok(next.unwrap_or(0) <= now_ms),
-        }
-    }) else {
-        return false;
-    };
-    result
-}
-
-/// Claims a due slot by advancing `next_run_ms`; nothing changes when the slot
-/// is not due.
-pub fn take_due_slot(
-    state: &windagent_host_sessions::sessions::Sessions,
-    kind: &str,
-    schedule: &str,
-    timezone: Option<&str>,
-    now_ms: i64,
-) -> bool {
-    let kind = maintenance_kind(kind);
-    let Ok(result) = state.work.with_conn(|conn| {
-        let next: Option<Option<i64>> = conn
-            .query_row(
-                "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
-                params![kind],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(next) = next else {
-            return Ok(false);
-        };
-        if next.unwrap_or(0) > now_ms {
-            return Ok(false);
-        }
-        let next_ms = next_due_ms(schedule, timezone, now_ms)
-            .unwrap_or_else(|| now_ms.saturating_add(86_400_000));
-        conn.execute(
-            "UPDATE maintenance_state SET next_run_ms=?2 WHERE kind=?1",
-            params![kind, next_ms],
-        )?;
-        Ok(true)
-    }) else {
-        return false;
-    };
-    result
-}
-
-pub fn last_run_ms(state: &windagent_host_sessions::sessions::Sessions, kind: &str) -> Option<i64> {
-    let kind = maintenance_kind(kind);
-    state
-        .work
-        .with_conn(|conn| {
-            Ok(conn
-                .query_row(
-                    "SELECT last_run_ms FROM maintenance_state WHERE kind=?1",
-                    params![kind],
-                    |row| row.get::<_, Option<i64>>(0),
-                )
-                .optional()?
-                .flatten())
-        })
-        .ok()
-        .flatten()
-}
-
-pub fn record_run(
-    state: &windagent_host_sessions::sessions::Sessions,
-    kind: &str,
-    ok: bool,
-    error: Option<&str>,
-    now_ms: i64,
-) {
-    let kind = maintenance_kind(kind);
-    let _ = state.work.with_conn(|conn| {
-        let failures: i64 = conn
-            .query_row(
-                "SELECT consecutive_failures FROM maintenance_state WHERE kind=?1",
-                params![kind],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(0);
-        let next_failures = if ok { 0 } else { failures.saturating_add(1) };
-        conn.execute(
-            "INSERT INTO maintenance_state (kind, last_run_ms, consecutive_failures, last_error) \
-             VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(kind) DO UPDATE SET last_run_ms=?2, consecutive_failures=?3, last_error=?4",
-            params![kind, now_ms, next_failures, error],
-        )?;
-        Ok(())
-    });
 }
 
 /// Background guard for maintenance sessions: read-only sessions may read

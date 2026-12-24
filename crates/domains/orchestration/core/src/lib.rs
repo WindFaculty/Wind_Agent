@@ -6,6 +6,7 @@
 
 pub mod attention;
 pub mod commands;
+pub mod control;
 pub mod error;
 pub mod lifecycle;
 pub mod mailbox;
@@ -14,6 +15,7 @@ pub mod outcome;
 mod schema;
 pub mod store;
 pub mod tokens;
+pub mod worker;
 pub mod worker_log;
 
 pub use store::OrchStore;

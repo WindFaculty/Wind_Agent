@@ -8,29 +8,24 @@ use windagent_types::{EmployeeId, ScheduleId};
 use super::CompanyStore;
 use windagent_db::DbResult;
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS catalog_teams (
+pub(super) const TABLES: &str = "
+CREATE TABLE company_catalog_teams (
     key TEXT PRIMARY KEY,
     version TEXT NOT NULL,
     installed_ms INTEGER NOT NULL,
     uninstalled_ms INTEGER
 );
-CREATE TABLE IF NOT EXISTS catalog_members (
+CREATE TABLE company_catalog_members (
     team_key TEXT NOT NULL,
     employee_id TEXT NOT NULL,
     PRIMARY KEY (team_key, employee_id)
 );
-CREATE TABLE IF NOT EXISTS catalog_schedules (
+CREATE TABLE company_catalog_schedules (
     team_key TEXT NOT NULL,
     schedule_id TEXT NOT NULL,
     PRIMARY KEY (team_key, schedule_id)
 );
 ";
-
-pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    Ok(())
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogTeamRow {
@@ -72,29 +67,29 @@ impl CompanyStore {
         }
         insert_schedules(&tx)?;
         tx.execute(
-            "INSERT INTO catalog_teams (key, version, installed_ms, uninstalled_ms) \
+            "INSERT INTO company_catalog_teams (key, version, installed_ms, uninstalled_ms) \
              VALUES (?1,?2,?3,NULL) \
              ON CONFLICT(key) DO UPDATE SET version=excluded.version, \
              installed_ms=excluded.installed_ms, uninstalled_ms=NULL",
             params![team_key, version, installed_ms],
         )?;
         tx.execute(
-            "DELETE FROM catalog_members WHERE team_key=?1",
+            "DELETE FROM company_catalog_members WHERE team_key=?1",
             params![team_key],
         )?;
         for employee in &rows.employees {
             tx.execute(
-                "INSERT OR IGNORE INTO catalog_members (team_key, employee_id) VALUES (?1,?2)",
+                "INSERT OR IGNORE INTO company_catalog_members (team_key, employee_id) VALUES (?1,?2)",
                 params![team_key, employee.id.as_str()],
             )?;
         }
         tx.execute(
-            "DELETE FROM catalog_schedules WHERE team_key=?1",
+            "DELETE FROM company_catalog_schedules WHERE team_key=?1",
             params![team_key],
         )?;
         for schedule in &rows.schedules {
             tx.execute(
-                "INSERT OR IGNORE INTO catalog_schedules (team_key, schedule_id) VALUES (?1,?2)",
+                "INSERT OR IGNORE INTO company_catalog_schedules (team_key, schedule_id) VALUES (?1,?2)",
                 params![team_key, schedule.as_str()],
             )?;
         }
@@ -105,7 +100,7 @@ impl CompanyStore {
     pub fn get_catalog_team(&self, key: &str) -> DbResult<Option<CatalogTeamRow>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT key, version, installed_ms, uninstalled_ms FROM catalog_teams WHERE key=?1",
+            "SELECT key, version, installed_ms, uninstalled_ms FROM company_catalog_teams WHERE key=?1",
         )?;
         stmt.query_row(params![key], |row| {
             Ok(CatalogTeamRow {
@@ -122,7 +117,7 @@ impl CompanyStore {
     pub fn catalog_members(&self, key: &str) -> DbResult<Vec<EmployeeId>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT employee_id FROM catalog_members WHERE team_key=?1 ORDER BY employee_id",
+            "SELECT employee_id FROM company_catalog_members WHERE team_key=?1 ORDER BY employee_id",
         )?;
         let rows = stmt.query_map(params![key], |row| row.get::<_, String>(0))?;
         let ids = rows.collect::<Result<Vec<_>, _>>()?;
@@ -132,7 +127,7 @@ impl CompanyStore {
     pub fn catalog_schedules(&self, key: &str) -> DbResult<Vec<ScheduleId>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT schedule_id FROM catalog_schedules WHERE team_key=?1 ORDER BY schedule_id",
+            "SELECT schedule_id FROM company_catalog_schedules WHERE team_key=?1 ORDER BY schedule_id",
         )?;
         let rows = stmt.query_map(params![key], |row| row.get::<_, String>(0))?;
         let ids = rows.collect::<Result<Vec<_>, _>>()?;
@@ -143,16 +138,16 @@ impl CompanyStore {
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
-            "UPDATE catalog_teams SET uninstalled_ms=?2 WHERE key=?1 AND uninstalled_ms IS NULL",
+            "UPDATE company_catalog_teams SET uninstalled_ms=?2 WHERE key=?1 AND uninstalled_ms IS NULL",
             params![key, uninstalled_ms],
         )?;
         if changed == 1 {
             tx.execute(
-                "DELETE FROM catalog_members WHERE team_key=?1",
+                "DELETE FROM company_catalog_members WHERE team_key=?1",
                 params![key],
             )?;
             tx.execute(
-                "DELETE FROM catalog_schedules WHERE team_key=?1",
+                "DELETE FROM company_catalog_schedules WHERE team_key=?1",
                 params![key],
             )?;
         }

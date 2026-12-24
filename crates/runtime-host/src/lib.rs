@@ -17,8 +17,8 @@ pub mod win32;
 pub use windagent_clock::cron;
 pub use windagent_code::codegraph;
 pub use windagent_host_base::{
-    acp, auto_routing, base, checkpoints, models, provider_probes, safety, session_config,
-    settings_check, usage_ledger, work,
+    acp, auto_routing, base, checkpoints, models, provider_probes, safety, settings_check,
+    usage_ledger, work,
 };
 pub use windagent_host_core::{boot, conversation, git_sessions, recovery, setting, state};
 pub use windagent_host_machines::{guest_io, maintenance, vm};

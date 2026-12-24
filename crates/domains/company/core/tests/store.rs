@@ -340,10 +340,10 @@ fn promotion_gate_requires_exact_snapshotted_case_coverage() {
     store
         .with_conn(|conn| {
             conn.execute(
-                "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
+                "INSERT INTO company_eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
                  state, results_json, spent_usd, created_ms) \
                  SELECT 'eval-2', suite_id, 'v2', employee_id, model_ref, state, ?1, spent_usd, 1 \
-                 FROM eval_runs",
+                 FROM company_eval_runs",
                 [&passed],
             )?;
             Ok(())

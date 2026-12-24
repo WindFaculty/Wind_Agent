@@ -141,7 +141,7 @@ mod tests {
     fn tables(maker: &str, author_model: Option<ModelRef>) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", false).unwrap();
-        tasks::ensure_schema(&conn).unwrap();
+        conn.execute_batch(tasks::TABLES).unwrap();
         let mut work = row("work-1", TaskKind::Work, "review");
         work.assignee = Some(maker.to_string());
         work.resolved_model = author_model;
@@ -233,7 +233,7 @@ mod tests {
     fn an_unclaimed_review_takes_no_verdict() {
         let conn = tables("eng-1", None);
         conn.execute(
-            "UPDATE orch_company_task_meta SET company_state='ready' WHERE company_task_id='review-1'",
+            "UPDATE company_task_meta SET company_state='ready' WHERE company_task_id='review-1'",
             [],
         )
         .unwrap();

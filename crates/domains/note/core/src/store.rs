@@ -1,14 +1,13 @@
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, Transaction, params};
+use windagent_db::{Db, Migration};
 
 use crate::{Anchor, Error, LineAnchor, ListQuery, NewNote, Note, Relocation, locate};
 
-/// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 2;
-
-const SCHEMA: &str = "
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
 CREATE TABLE notes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     note_id TEXT NOT NULL UNIQUE,
@@ -30,16 +29,8 @@ CREATE TABLE note_files (
     mtime_ns INTEGER NOT NULL,
     hash TEXT
 );
-";
-
-const MIGRATE_1_TO_2: &str = "
-CREATE TABLE IF NOT EXISTS note_files (
-    note_id TEXT PRIMARY KEY NOT NULL,
-    size INTEGER NOT NULL,
-    mtime_ns INTEGER NOT NULL,
-    hash TEXT
-);
-";
+",
+)];
 
 /// Fingerprint of the file when the note was last placed on it. `hash` is the
 /// SHA-256 hex of the content, or `None` when the file was missing then.
@@ -60,22 +51,19 @@ WHERE workspace_id = ?1 AND (?2 IS NULL OR path = ?2) AND (?3 IS NULL OR change_
 ORDER BY created_ms ASC, note_id ASC
 ";
 
-/// Notes kept in a SQLite file. Safe to share between threads; each call takes
+/// Notes kept in a database. Safe to share between threads; each call takes
 /// the connection lock.
 pub struct NoteStore {
-    conn: Mutex<Connection>,
+    db: Arc<Db>,
 }
 
 impl NoteStore {
-    /// Opens or creates the database at `path`, creating its schema on first
-    /// use.
+    /// Creates the tables of this store in `db` when they are missing.
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        let conn = open_connection(path.as_ref())?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+    pub fn open(db: Arc<Db>) -> Result<Self, Error> {
+        db.migrate("note", MIGRATIONS)?;
+        Ok(Self { db })
     }
 
     /// Adds a note with revision 1.
@@ -84,7 +72,7 @@ impl NoteStore {
     pub fn add(&self, new: NewNote, now_ms: u64) -> Result<Note, Error> {
         let anchor = serde_json::to_string(&new.anchor)?;
         let at = millis(now_ms);
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO notes
@@ -134,7 +122,7 @@ impl NoteStore {
         anchor: Option<Anchor>,
         now_ms: u64,
     ) -> Result<Note, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut note = by_id(&tx, note_id)?.ok_or(Error::NotFound)?;
         check_revision(&note, expected_revision)?;
@@ -167,7 +155,7 @@ impl NoteStore {
         resolved: bool,
         now_ms: u64,
     ) -> Result<Note, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut note = by_id(&tx, note_id)?.ok_or(Error::NotFound)?;
         check_revision(&note, expected_revision)?;
@@ -185,7 +173,7 @@ impl NoteStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn delete(&self, note_id: &str, expected_revision: Option<u64>) -> Result<Note, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let note = by_id(&tx, note_id)?.ok_or(Error::NotFound)?;
         check_revision(&note, expected_revision)?;
@@ -202,7 +190,7 @@ impl NoteStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn file_mark(&self, note_id: &str) -> Result<Option<FileMark>, Error> {
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         let mark = conn
             .query_row(
                 "SELECT size, mtime_ns, hash FROM note_files WHERE note_id = ?1",
@@ -223,7 +211,7 @@ impl NoteStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn set_file_mark(&self, note_id: &str, mark: &FileMark) -> Result<(), Error> {
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         conn.execute(
             "INSERT INTO note_files (note_id, size, mtime_ns, hash) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(note_id) DO UPDATE SET
@@ -243,7 +231,7 @@ impl NoteStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn list(&self, query: &ListQuery) -> Result<Vec<Note>, Error> {
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         let mut statement = conn.prepare(BY_WORKSPACE)?;
         let rows = statement.query_map(
             params![
@@ -268,7 +256,7 @@ impl NoteStore {
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn relocate(&self, note_id: &str, text: &str, now_ms: u64) -> Result<Relocation, Error> {
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         let mut note = by_id(&tx, note_id)?.ok_or(Error::NotFound)?;
         let changed = match locate(text, &note.anchor) {
@@ -301,35 +289,6 @@ impl NoteStore {
         tx.commit()?;
         Ok(Relocation { note, changed })
     }
-}
-
-fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
-    conn.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn open_connection(path: &Path) -> Result<Connection, Error> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = u32::try_from(version).unwrap_or(u32::MAX);
-    match version {
-        0 => {
-            conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        1 => {
-            conn.execute_batch(MIGRATE_1_TO_2)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        found if found == SCHEMA_VERSION => {}
-        found => {
-            return Err(Error::SchemaVersion {
-                found,
-                expected: SCHEMA_VERSION,
-            });
-        }
-    }
-    Ok(conn)
 }
 
 fn check_revision(note: &Note, expected: Option<u64>) -> Result<(), Error> {
@@ -392,91 +351,4 @@ fn millis(value: u64) -> i64 {
 
 fn from_millis(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unknown_schema_version_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.pragma_update(None, "user_version", 99).unwrap();
-        }
-        let error = NoteStore::open(&path).err().unwrap();
-        assert!(matches!(
-            error,
-            Error::SchemaVersion {
-                found: 99,
-                expected: SCHEMA_VERSION
-            }
-        ));
-    }
-
-    #[test]
-    fn a_version_one_database_gains_file_marks() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE notes (
-                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                    note_id TEXT NOT NULL UNIQUE,
-                    workspace_id TEXT NOT NULL,
-                    change_id TEXT,
-                    path TEXT NOT NULL,
-                    anchor TEXT NOT NULL,
-                    body TEXT NOT NULL,
-                    resolved INTEGER NOT NULL,
-                    outdated INTEGER NOT NULL,
-                    revision INTEGER NOT NULL,
-                    created_ms INTEGER NOT NULL,
-                    updated_ms INTEGER NOT NULL
-                );",
-            )
-            .unwrap();
-            conn.pragma_update(None, "user_version", 1).unwrap();
-        }
-        let store = NoteStore::open(&path).unwrap();
-        let note = store
-            .add(
-                NewNote {
-                    workspace_id: "ws".into(),
-                    change_id: None,
-                    path: "a.txt".into(),
-                    anchor: Anchor::Quote(crate::TextQuote {
-                        exact: "x".into(),
-                        ..crate::TextQuote::default()
-                    }),
-                    body: "note".into(),
-                },
-                10,
-            )
-            .unwrap();
-        let mark = FileMark {
-            size: 12,
-            mtime_ns: 34,
-            hash: Some("ab".into()),
-        };
-        store.set_file_mark(&note.note_id, &mark).unwrap();
-        assert_eq!(store.file_mark(&note.note_id).unwrap(), Some(mark.clone()));
-        store.delete(&note.note_id, None).unwrap();
-        assert_eq!(store.file_mark(&note.note_id).unwrap(), None);
-    }
-
-    #[test]
-    fn a_new_database_records_its_schema_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes.db");
-        drop(NoteStore::open(&path).unwrap());
-        let conn = Connection::open(&path).unwrap();
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, i64::from(SCHEMA_VERSION));
-    }
 }

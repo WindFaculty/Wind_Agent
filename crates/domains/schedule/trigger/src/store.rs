@@ -10,10 +10,12 @@ use windagent_schedule_api::{
 };
 use windagent_types::{SafeU64, TriggerId, WorkspaceId};
 
-use windagent_db::{Db, DbResult, to_i64};
+use windagent_db::{Db, DbResult, Migration, to_i64};
 
-const TRIGGER_SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS orch_triggers (
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
+CREATE TABLE triggers (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('github_poll', 'webhook')),
@@ -25,7 +27,7 @@ CREATE TABLE IF NOT EXISTS orch_triggers (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS orch_trigger_state (
+CREATE TABLE trigger_state (
     trigger_id TEXT PRIMARY KEY,
     etag_json TEXT NOT NULL DEFAULT '{}',
     cursor_json TEXT NOT NULL DEFAULT '{}',
@@ -38,7 +40,7 @@ CREATE TABLE IF NOT EXISTS orch_trigger_state (
     auth_required INTEGER NOT NULL DEFAULT 0,
     updated_ms INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS orch_trigger_events (
+CREATE TABLE trigger_events (
     trigger_id TEXT NOT NULL,
     event_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -54,11 +56,12 @@ CREATE TABLE IF NOT EXISTS orch_trigger_events (
     created_ms INTEGER NOT NULL,
     PRIMARY KEY (trigger_id, event_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS orch_trigger_events_dedup
-    ON orch_trigger_events(dedup_key) WHERE dedup_key IS NOT NULL;
-CREATE INDEX IF NOT EXISTS orch_trigger_events_trigger_created
-    ON orch_trigger_events(trigger_id, created_ms);
-";
+CREATE UNIQUE INDEX trigger_events_dedup
+    ON trigger_events(dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE INDEX trigger_events_trigger_created
+    ON trigger_events(trigger_id, created_ms);
+",
+)];
 
 /// The tables of triggers. They share the database of work, so that a run and
 /// the mark on its event land in one transaction.
@@ -68,7 +71,7 @@ pub struct TriggerStore {
 
 impl TriggerStore {
     pub fn open(db: Arc<Db>) -> DbResult<Self> {
-        db.lock()?.execute_batch(TRIGGER_SCHEMA_SQL)?;
+        db.migrate("trigger", MIGRATIONS)?;
         Ok(Self { db })
     }
 
@@ -158,7 +161,7 @@ pub(crate) fn insert_trigger(conn: &Connection, trigger: &OrchTrigger) -> DbResu
         webhook: trigger.webhook.clone(),
     };
     conn.execute(
-        "INSERT INTO orch_triggers (id, name, kind, enabled, workspace_id, config_json, \
+        "INSERT INTO triggers (id, name, kind, enabled, workspace_id, config_json, \
          template_json, allowed_actors_json, created_ms, updated_ms) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
@@ -183,7 +186,7 @@ pub(crate) fn update_trigger(conn: &Connection, trigger: &OrchTrigger) -> DbResu
         webhook: trigger.webhook.clone(),
     };
     conn.execute(
-        "UPDATE orch_triggers SET name=?2, kind=?3, enabled=?4, workspace_id=?5, config_json=?6, \
+        "UPDATE triggers SET name=?2, kind=?3, enabled=?4, workspace_id=?5, config_json=?6, \
          template_json=?7, allowed_actors_json=?8, updated_ms=?9 WHERE id=?1",
         params![
             trigger.id.as_str(),
@@ -203,7 +206,7 @@ pub(crate) fn update_trigger(conn: &Connection, trigger: &OrchTrigger) -> DbResu
 pub(crate) fn get_trigger(conn: &Connection, id: &TriggerId) -> DbResult<Option<OrchTrigger>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {TRIGGER_COLUMNS} FROM orch_triggers WHERE id=?1"),
+            &format!("SELECT {TRIGGER_COLUMNS} FROM triggers WHERE id=?1"),
             params![id.as_str()],
             trigger_from_row,
         )
@@ -212,19 +215,16 @@ pub(crate) fn get_trigger(conn: &Connection, id: &TriggerId) -> DbResult<Option<
 
 pub(crate) fn list_triggers(conn: &Connection) -> DbResult<Vec<OrchTrigger>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {TRIGGER_COLUMNS} FROM orch_triggers ORDER BY created_ms, id"
+        "SELECT {TRIGGER_COLUMNS} FROM triggers ORDER BY created_ms, id"
     ))?;
     let rows = stmt.query_map([], trigger_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
 pub(crate) fn delete_trigger(conn: &Connection, id: &TriggerId) -> DbResult<bool> {
-    let removed = conn.execute(
-        "DELETE FROM orch_triggers WHERE id=?1",
-        params![id.as_str()],
-    )?;
+    let removed = conn.execute("DELETE FROM triggers WHERE id=?1", params![id.as_str()])?;
     conn.execute(
-        "DELETE FROM orch_trigger_state WHERE trigger_id=?1",
+        "DELETE FROM trigger_state WHERE trigger_id=?1",
         params![id.as_str()],
     )?;
     Ok(removed == 1)
@@ -303,7 +303,7 @@ fn state_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TriggerStateRow> 
 
 pub(crate) fn ensure_state(conn: &Connection, trigger_id: &TriggerId, now_ms: i64) -> DbResult<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO orch_trigger_state \
+        "INSERT OR IGNORE INTO trigger_state \
          (trigger_id, etag_json, cursor_json, next_poll_at_ms, updated_ms) \
          VALUES (?1, '{}', '{}', ?2, ?2)",
         params![trigger_id.as_str(), now_ms],
@@ -319,7 +319,7 @@ pub(crate) fn get_state(
         .query_row(
             "SELECT trigger_id, etag_json, cursor_json, account_login, last_poll_at_ms, \
              next_poll_at_ms, backoff_until_ms, consecutive_failures, last_error, auth_required, \
-             updated_ms FROM orch_trigger_state WHERE trigger_id=?1",
+             updated_ms FROM trigger_state WHERE trigger_id=?1",
             params![trigger_id.as_str()],
             state_from_row,
         )
@@ -328,7 +328,7 @@ pub(crate) fn get_state(
 
 pub(crate) fn save_state(conn: &Connection, state: &TriggerStateRow) -> DbResult<()> {
     conn.execute(
-        "INSERT INTO orch_trigger_state (trigger_id, etag_json, cursor_json, account_login, \
+        "INSERT INTO trigger_state (trigger_id, etag_json, cursor_json, account_login, \
          last_poll_at_ms, next_poll_at_ms, backoff_until_ms, consecutive_failures, last_error, \
          auth_required, updated_ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) \
          ON CONFLICT(trigger_id) DO UPDATE SET etag_json=excluded.etag_json, \
@@ -430,7 +430,7 @@ pub(crate) fn find_event(
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {EVENT_COLUMNS} FROM orch_trigger_events WHERE trigger_id=?1 AND event_id=?2"
+                "SELECT {EVENT_COLUMNS} FROM trigger_events WHERE trigger_id=?1 AND event_id=?2"
             ),
             params![trigger_id.as_str(), event_id],
             event_from_row,
@@ -444,7 +444,7 @@ pub(crate) fn find_event_by_dedup(
 ) -> DbResult<Option<TriggerEventRow>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {EVENT_COLUMNS} FROM orch_trigger_events WHERE dedup_key=?1"),
+            &format!("SELECT {EVENT_COLUMNS} FROM trigger_events WHERE dedup_key=?1"),
             params![dedup_key],
             event_from_row,
         )
@@ -453,7 +453,7 @@ pub(crate) fn find_event_by_dedup(
 
 pub(crate) fn insert_event(conn: &Connection, row: &TriggerEventRow) -> DbResult<()> {
     conn.execute(
-        "INSERT INTO orch_trigger_events (trigger_id, event_id, kind, event_type, actor, status, \
+        "INSERT INTO trigger_events (trigger_id, event_id, kind, event_type, actor, status, \
          dedup_key, run_id, task_id, dispatch_id, session_id, detail, created_ms) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
         params![
@@ -487,7 +487,7 @@ pub fn mark_event_created(
     session_id: &str,
 ) -> DbResult<()> {
     conn.execute(
-        "UPDATE orch_trigger_events SET status='created', run_id=?3, task_id=?4, \
+        "UPDATE trigger_events SET status='created', run_id=?3, task_id=?4, \
          dispatch_id=?5, session_id=?6 WHERE trigger_id=?1 AND event_id=?2",
         params![
             trigger_id.as_str(),
@@ -508,7 +508,7 @@ pub(crate) fn mark_event_failed(
     detail: &str,
 ) -> DbResult<()> {
     conn.execute(
-        "UPDATE orch_trigger_events SET status='failed', dedup_key=NULL, detail=?3 \
+        "UPDATE trigger_events SET status='failed', dedup_key=NULL, detail=?3 \
          WHERE trigger_id=?1 AND event_id=?2",
         params![trigger_id.as_str(), event_id, detail],
     )?;
@@ -521,7 +521,7 @@ pub(crate) fn count_created_since(
     since_ms: i64,
 ) -> DbResult<i64> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM orch_trigger_events \
+        "SELECT COUNT(*) FROM trigger_events \
          WHERE trigger_id=?1 AND status='created' AND created_ms>=?2",
         params![trigger_id.as_str(), since_ms],
         |row| row.get(0),
@@ -530,7 +530,7 @@ pub(crate) fn count_created_since(
 
 pub(crate) fn count_created(conn: &Connection, trigger_id: &TriggerId) -> DbResult<u64> {
     let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM orch_trigger_events WHERE trigger_id=?1 AND status='created'",
+        "SELECT COUNT(*) FROM trigger_events WHERE trigger_id=?1 AND status='created'",
         params![trigger_id.as_str()],
         |row| row.get(0),
     )?;
@@ -539,7 +539,7 @@ pub(crate) fn count_created(conn: &Connection, trigger_id: &TriggerId) -> DbResu
 
 pub(crate) fn last_created_ms(conn: &Connection, trigger_id: &TriggerId) -> DbResult<Option<i64>> {
     Ok(conn.query_row(
-        "SELECT MAX(created_ms) FROM orch_trigger_events \
+        "SELECT MAX(created_ms) FROM trigger_events \
          WHERE trigger_id=?1 AND status='created'",
         params![trigger_id.as_str()],
         |row| row.get(0),
@@ -548,7 +548,7 @@ pub(crate) fn last_created_ms(conn: &Connection, trigger_id: &TriggerId) -> DbRe
 
 fn recent_events(conn: &Connection, since_ms: i64, limit: usize) -> DbResult<Vec<TriggerEventRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {EVENT_COLUMNS} FROM orch_trigger_events \
+        "SELECT {EVENT_COLUMNS} FROM trigger_events \
          WHERE created_ms >= ?1 AND status IN ('claimed', 'created', 'rate_limited') \
          ORDER BY created_ms DESC, event_id DESC LIMIT ?2"
     ))?;

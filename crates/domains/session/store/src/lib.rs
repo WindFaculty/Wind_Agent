@@ -3,11 +3,10 @@
 //!
 //! # Disk layout (DES-G3-006)
 //!
-//! A profile root holds `sessions/<yyyy>/<session_id>.jsonl`,
-//! `index/windagent.sqlite`, `audit/<yyyy-mm>.jsonl`,
-//! `store/objects/<aa>/<sha256>`, `journal/<workspace_id>/`, `catalog/`,
-//! `config/` and `logs/`. Workspace-local storage keeps only session logs
-//! under `<workspace>/.windagent/`; index, audit and objects stay in AppData.
+//! `data-v4/` of a profile holds `sessions/<yyyy>/<session_id>.jsonl` and
+//! their index `session.db`. Workspace-local storage keeps only the session
+//! logs, under `<workspace>/.windagent/data-v4/`; the index stays in the
+//! profile.
 //!
 //! # Event log (DES-G3-043, ADR-G3-003)
 //!
@@ -65,11 +64,13 @@
 //! dedicated thread owns the write connection; readers use separate read-only
 //! connections. Rebuilds go to a temporary database and are swapped in.
 
+pub mod config;
 pub mod eventlog;
 pub mod index;
 mod log_files;
 pub mod retention;
 
+pub use config::{SessionConfig, SessionConfigStore, SessionPermission};
 pub use eventlog::{
     BatchWriter, FLUSH_INTERVAL, MAX_BATCH_EVENTS, append_batch, coalesce_item_deltas, read_log,
     repair_tail,

@@ -629,9 +629,8 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
 
     // The escalation is a row of the approvals table, sent by no message.
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         let (kind, state, message_id): (String, String, Option<String>) = conn
             .query_row(
                 "SELECT kind, state, message_id FROM orch_approvals WHERE action_key=?1",
@@ -684,9 +683,8 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     );
     assert_eq!(common::error_code(&again), "answer_conflict", "{again}");
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         let (state, decided_by, decision_reason, decided_ms): (
             String,
             Option<String>,

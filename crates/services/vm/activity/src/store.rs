@@ -1,20 +1,20 @@
-use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use tokio::sync::broadcast;
+use windagent_db::rusqlite::{self, Connection, OptionalExtension, Transaction, params};
+use windagent_db::{Db, Migration};
 
 use crate::{
     Activity, Category, Error, FrameStore, Kind, MAX_FRAME_BYTES, MAX_ITEMS, NewActivity, Page,
     Query,
 };
 
-/// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 2;
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
-const SCHEMA: &str = "
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
 CREATE TABLE activities (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     activity_id TEXT NOT NULL UNIQUE,
@@ -39,7 +39,8 @@ CREATE TABLE activities (
     exit_code INTEGER
 );
 CREATE INDEX activities_newest ON activities(vm_id, at_ms DESC, activity_id);
-";
+",
+)];
 
 const SELECT: &str = "SELECT activity_id, at_ms, kind, session_id, worker, summary, text, text_len, x, y, screen_width, screen_height, frame, ok, tool_call_id, exec_id, exit_code FROM activities";
 
@@ -60,10 +61,10 @@ impl Default for StoreOptions {
     }
 }
 
-/// Activities kept in a SQLite file, with frames in a [`FrameStore`]. Safe to
+/// Activities kept in a database, with frames in a [`FrameStore`]. Safe to
 /// share between threads; each call takes the connection lock.
 pub struct ActivityStore {
-    conn: Mutex<Connection>,
+    db: Arc<Db>,
     frames: Arc<dyn FrameStore>,
     options: StoreOptions,
     added: broadcast::Sender<(String, Activity)>,
@@ -88,24 +89,24 @@ struct Record {
 }
 
 impl ActivityStore {
-    /// Opens or creates the database at `path` with the default limits.
+    /// Creates the tables of this store in `db` when they are missing.
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
-    pub fn open(path: impl AsRef<Path>, frames: Arc<dyn FrameStore>) -> Result<Self, Error> {
-        Self::open_with(path, frames, StoreOptions::default())
+    pub fn open(db: Arc<Db>, frames: Arc<dyn FrameStore>) -> Result<Self, Error> {
+        Self::open_with(db, frames, StoreOptions::default())
     }
 
-    /// Opens or creates the database at `path` with other limits.
+    /// Like [`Self::open`], with other limits.
     ///
     /// Blocks on SQLite; call it from a blocking thread (`spawn_blocking`).
     pub fn open_with(
-        path: impl AsRef<Path>,
+        db: Arc<Db>,
         frames: Arc<dyn FrameStore>,
         options: StoreOptions,
     ) -> Result<Self, Error> {
-        let conn = open_connection(path.as_ref())?;
+        db.migrate("vm_activity", MIGRATIONS)?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            db,
             frames,
             options,
             added: broadcast::Sender::new(256),
@@ -214,7 +215,7 @@ impl ActivityStore {
             .map(|category| i64::from(category == Category::Command));
         let from = query.from_ms.map(millis);
         let to = query.to_ms.map(millis);
-        let conn = lock(&self.conn);
+        let conn = self.db.lock()?;
         let mut statement = conn.prepare(&format!(
             "{SELECT}
              WHERE vm_id = ?1
@@ -274,7 +275,7 @@ impl ActivityStore {
         let frame_bytes = frame
             .map(|(_, bytes)| i64::try_from(*bytes).unwrap_or(i64::MAX))
             .unwrap_or(0);
-        let mut conn = lock(&self.conn);
+        let mut conn = self.db.lock()?;
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO activities
@@ -314,35 +315,6 @@ impl ActivityStore {
         tx.commit()?;
         Ok((activity, evicted))
     }
-}
-
-fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
-    conn.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn open_connection(path: &Path) -> Result<Connection, Error> {
-    let conn = Connection::open(path)?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = u32::try_from(version).unwrap_or(u32::MAX);
-    match version {
-        0 => {
-            conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        1 => {
-            conn.execute_batch("ALTER TABLE activities ADD COLUMN exit_code INTEGER")?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        found if found == SCHEMA_VERSION => {}
-        found => {
-            return Err(Error::SchemaVersion {
-                found,
-                expected: SCHEMA_VERSION,
-            });
-        }
-    }
-    Ok(conn)
 }
 
 /// Drops the oldest frames while the machine is over its frame bytes, then
@@ -469,92 +441,4 @@ fn millis(value: u64) -> i64 {
 
 fn from_millis(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct NoFrames;
-
-    impl FrameStore for NoFrames {
-        fn put(&self, _bytes: &[u8]) -> std::io::Result<String> {
-            Ok("frame".to_owned())
-        }
-
-        fn remove(&self, _id: &str) {}
-    }
-
-    #[test]
-    fn an_unknown_schema_version_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("activity.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.pragma_update(None, "user_version", 99).unwrap();
-        }
-        let error = ActivityStore::open(&path, Arc::new(NoFrames))
-            .err()
-            .unwrap();
-        assert!(matches!(
-            error,
-            Error::SchemaVersion {
-                found: 99,
-                expected: SCHEMA_VERSION
-            }
-        ));
-    }
-
-    #[test]
-    fn a_version_one_database_is_migrated_to_exit_code() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("activity.db");
-        {
-            let conn = Connection::open(&path).unwrap();
-            let old = SCHEMA.replace(
-                "    exec_id TEXT,\n    exit_code INTEGER\n",
-                "    exec_id TEXT\n",
-            );
-            assert_ne!(old, SCHEMA);
-            conn.execute_batch(&old).unwrap();
-            conn.pragma_update(None, "user_version", 1).unwrap();
-        }
-        let store = ActivityStore::open(&path, Arc::new(NoFrames)).unwrap();
-        let mut new = NewActivity {
-            at_ms: 100,
-            kind: Kind::Command,
-            session_id: "ses_1".to_owned(),
-            worker: Some("Việc A".to_owned()),
-            summary: "echo ok".to_owned(),
-            text: Some("echo ok".to_owned()),
-            x: None,
-            y: None,
-            screen_width: None,
-            screen_height: None,
-            ok: Some(true),
-            tool_call_id: None,
-            exec_id: None,
-            exit_code: None,
-        };
-        new.exit_code = Some(3);
-        let saved = store.add("host", new, None).unwrap();
-        assert_eq!(saved.exit_code, Some(3));
-        let conn = Connection::open(&path).unwrap();
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, i64::from(SCHEMA_VERSION));
-    }
-
-    #[test]
-    fn a_new_database_records_its_schema_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("activity.db");
-        drop(ActivityStore::open(&path, Arc::new(NoFrames)).unwrap());
-        let conn = Connection::open(&path).unwrap();
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(version, i64::from(SCHEMA_VERSION));
-    }
 }

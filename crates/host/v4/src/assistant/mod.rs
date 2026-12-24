@@ -6,15 +6,15 @@ mod voice_audio;
 mod voice_live;
 
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
 use tokio::sync::Notify;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::value::{BlobId, Cursor, Empty, SafeU64};
+use windagent_assistant::history::{HistoryEntry, HistoryStore, MAX_HISTORY, Speaker};
+use windagent_db::Db;
 use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_rpc::Router;
@@ -30,8 +30,6 @@ pub fn voice_project(bridge: &Arc<Bridge>, event: &AnyEvent) {
     voice::project(bridge, event);
 }
 
-const MAX_HISTORY: usize = 2000;
-
 /// Lịch sử nói/nghe của trợ lý và câu hỏi đang chờ xác nhận. Không nằm
 /// trong phiên chat nào; lịch sử lưu trong SQLite của hồ sơ host.
 pub struct Assistant {
@@ -42,7 +40,7 @@ pub struct Assistant {
 }
 
 struct Inner {
-    conn: Connection,
+    store: Arc<HistoryStore>,
     history: VecDeque<q::AssistantHistoryEntry>,
     next_id: u64,
     pending: Option<q::AssistantConfirm>,
@@ -83,77 +81,21 @@ impl ScreenFrames {
 }
 
 impl Assistant {
-    pub fn open(profile: &Path) -> std::io::Result<Self> {
-        let conn = Connection::open(profile.join("assistant-history.sqlite"))
-            .map_err(std::io::Error::other)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS assistant_history (
-                entry_id INTEGER PRIMARY KEY,
-                at_ms INTEGER NOT NULL,
-                speaker TEXT NOT NULL,
-                text TEXT NOT NULL,
-                spoken INTEGER NOT NULL
-            );",
-        )
-        .map_err(std::io::Error::other)?;
-        let spoken = Spoken::open(profile)?;
-        let mut history = VecDeque::new();
-        let mut next_id = 0u64;
-        {
-            let mut statement = conn
-                .prepare(
-                    "SELECT entry_id, at_ms, speaker, text, spoken
-                     FROM assistant_history ORDER BY entry_id ASC",
-                )
-                .map_err(std::io::Error::other)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, i64>(4)?,
-                    ))
-                })
-                .map_err(std::io::Error::other)?;
-            for row in rows {
-                let (entry_id, at_ms, speaker, text, spoken) =
-                    row.map_err(std::io::Error::other)?;
-                let speaker = match speaker.as_str() {
-                    "assistant" => q::AssistantSpeaker::Assistant,
-                    _ => q::AssistantSpeaker::User,
-                };
-                let id = u64::try_from(entry_id).unwrap_or(0);
-                next_id = next_id.max(id);
-                history.push_back(q::AssistantHistoryEntry {
-                    entry_id: SafeU64::new(id),
-                    at_ms: SafeU64::new(u64::try_from(at_ms).unwrap_or(0)),
-                    speaker,
-                    text,
-                    spoken: spoken != 0,
-                });
-            }
-        }
-        while history.len() > MAX_HISTORY {
-            history.pop_front();
-        }
-        if let Some(oldest) = history.front().map(|entry| entry.entry_id.get()) {
-            let _ = conn.execute(
-                "DELETE FROM assistant_history WHERE entry_id < ?1",
-                params![i64::try_from(oldest).unwrap_or(0)],
-            );
-        }
+    pub fn open(db: Arc<Db>) -> std::io::Result<Self> {
+        let store = Arc::new(HistoryStore::open(db).map_err(std::io::Error::other)?);
+        let entries = store.entries().map_err(std::io::Error::other)?;
+        let next_id = entries.last().map_or(0, |entry| entry.id);
+        let history = entries.into_iter().map(history_view).collect();
         Ok(Self {
             inner: Mutex::new(Inner {
-                conn,
+                store: Arc::clone(&store),
                 history,
                 next_id,
                 pending: None,
                 pending_transcript: None,
             }),
             screen: Arc::new(ScreenFrames::default()),
-            spoken,
+            spoken: Spoken::new(store),
         })
     }
 
@@ -172,38 +114,23 @@ impl Assistant {
         spoken: bool,
     ) -> q::AssistantHistoryEntry {
         inner.next_id += 1;
-        let entry = q::AssistantHistoryEntry {
-            entry_id: SafeU64::new(inner.next_id),
-            at_ms: SafeU64::new(store_now()),
-            speaker,
-            text: text.clone(),
+        let entry = HistoryEntry {
+            id: inner.next_id,
+            at_ms: store_now(),
+            speaker: match speaker {
+                q::AssistantSpeaker::User => Speaker::User,
+                q::AssistantSpeaker::Assistant => Speaker::Assistant,
+            },
+            text,
             spoken,
         };
-        let speaker_name = match speaker {
-            q::AssistantSpeaker::User => "user",
-            q::AssistantSpeaker::Assistant => "assistant",
-        };
-        if let Err(error) = inner.conn.execute(
-            "INSERT OR REPLACE INTO assistant_history (entry_id, at_ms, speaker, text, spoken)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                i64::try_from(entry.entry_id.get()).unwrap_or(i64::MAX),
-                i64::try_from(entry.at_ms.get()).unwrap_or(i64::MAX),
-                speaker_name,
-                entry.text,
-                i64::from(spoken),
-            ],
-        ) {
+        if let Err(error) = inner.store.add(&entry) {
             eprintln!("windagent-runtime-host: api v4: assistant history: {error}");
         }
+        let entry = history_view(entry);
         inner.history.push_back(entry.clone());
         while inner.history.len() > MAX_HISTORY {
-            if let Some(old) = inner.history.pop_front() {
-                let _ = inner.conn.execute(
-                    "DELETE FROM assistant_history WHERE entry_id <= ?1",
-                    params![i64::try_from(old.entry_id.get()).unwrap_or(0)],
-                );
-            }
+            inner.history.pop_front();
         }
         entry
     }
@@ -279,6 +206,19 @@ impl Assistant {
 /// Ghi nốt các mảnh chép lời đang gom khi cuộc gọi/trợ lý dừng.
 pub(super) fn flush_pending_transcript(bridge: &Bridge) {
     bridge.assistant.flush_transcript(bridge);
+}
+
+fn history_view(entry: HistoryEntry) -> q::AssistantHistoryEntry {
+    q::AssistantHistoryEntry {
+        entry_id: SafeU64::new(entry.id),
+        at_ms: SafeU64::new(entry.at_ms),
+        speaker: match entry.speaker {
+            Speaker::User => q::AssistantSpeaker::User,
+            Speaker::Assistant => q::AssistantSpeaker::Assistant,
+        },
+        text: entry.text,
+        spoken: entry.spoken,
+    }
 }
 
 fn store_now() -> u64 {
@@ -914,8 +854,8 @@ mod tests {
     #[test]
     fn assistant_history_survives_restart_and_continues_ids() {
         let tmp = tempfile::tempdir().expect("temp");
-        let profile = tmp.path();
-        let first = Assistant::open(profile).expect("open");
+        let db = Arc::new(Db::open(tmp.path().join("library.db")).expect("database"));
+        let first = Assistant::open(Arc::clone(&db)).expect("open");
         {
             let mut inner = first.lock();
             Assistant::append_locked(
@@ -935,7 +875,7 @@ mod tests {
         }
         drop(first);
 
-        let second = Assistant::open(profile).expect("reopen");
+        let second = Assistant::open(db).expect("reopen");
         {
             let mut inner = second.lock();
             assert_eq!(inner.history.len(), 2);
@@ -950,39 +890,5 @@ mod tests {
             );
             assert_eq!(entry.entry_id.get(), 3);
         }
-    }
-
-    #[test]
-    fn assistant_history_keeps_only_the_latest_2000() {
-        let tmp = tempfile::tempdir().expect("temp");
-        let assistant = Assistant::open(tmp.path()).expect("open");
-        {
-            let mut inner = assistant.lock();
-            for index in 1..=2005u64 {
-                Assistant::append_locked(
-                    &mut inner,
-                    q::AssistantSpeaker::User,
-                    format!("m{index}"),
-                    false,
-                );
-            }
-            assert_eq!(inner.history.len(), MAX_HISTORY);
-            assert_eq!(
-                inner.history.front().map(|entry| entry.entry_id.get()),
-                Some(6)
-            );
-            assert_eq!(
-                inner.history.back().map(|entry| entry.entry_id.get()),
-                Some(2005)
-            );
-        }
-        drop(assistant);
-        let reopened = Assistant::open(tmp.path()).expect("reopen");
-        let inner = reopened.lock();
-        assert_eq!(inner.history.len(), MAX_HISTORY);
-        assert_eq!(
-            inner.history.front().map(|entry| entry.entry_id.get()),
-            Some(6)
-        );
     }
 }

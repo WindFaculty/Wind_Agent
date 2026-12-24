@@ -8,7 +8,7 @@ use windagent_note::{
 
 fn open() -> (tempfile::TempDir, NoteStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = NoteStore::open(dir.path().join("notes.db")).unwrap();
+    let store = NoteStore::open(db(dir.path().join("notes.db"))).unwrap();
     (dir, store)
 }
 
@@ -251,12 +251,12 @@ fn the_store_survives_reopening_and_threads() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes.db");
     {
-        let store = NoteStore::open(&path).unwrap();
+        let store = NoteStore::open(db(&path)).unwrap();
         store
             .add(new_note("a.rs", quote_anchor("một hai ba"), "đầu"), 100)
             .unwrap();
     }
-    let store = Arc::new(NoteStore::open(&path).unwrap());
+    let store = Arc::new(NoteStore::open(db(&path)).unwrap());
     assert_eq!(list(&store, "ws_1", None, None).len(), 1);
     let second = store
         .add(new_note("a.rs", quote_anchor("bốn năm sáu"), "tiếp"), 200)
@@ -356,4 +356,8 @@ fn a_one_megabyte_file_is_located_quickly() {
             assert!(elapsed.as_millis() < 50, "locate took {elapsed:?}");
         }
     }
+}
+
+fn db(path: impl AsRef<std::path::Path>) -> Arc<windagent_db::Db> {
+    Arc::new(windagent_db::Db::open(path).expect("open the database"))
 }

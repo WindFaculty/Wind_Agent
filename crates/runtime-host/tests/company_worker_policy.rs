@@ -196,7 +196,7 @@ fn approvals(host: &mut HostProcess) -> Vec<Value> {
 }
 
 fn orch_approval_kinds(profile: &ProfileFixture) -> Vec<(String, String)> {
-    let conn = rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+    let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
         .expect("open scheduler db");
     let mut stmt = conn
         .prepare("SELECT kind, state FROM orch_approvals ORDER BY rowid")
@@ -233,7 +233,7 @@ fn approval_body(host: &mut HostProcess, run_id: &str) -> String {
 }
 
 fn audit_records(profile: &ProfileFixture) -> Vec<Value> {
-    let dir = profile.root().join("audit");
+    let dir = profile.root().join("data-v4").join("audit");
     let mut records = Vec::new();
     let Ok(entries) = fs::read_dir(&dir) else {
         return records;

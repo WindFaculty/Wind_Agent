@@ -16,6 +16,7 @@ pub mod decide;
 mod executor;
 mod frames;
 pub mod gate;
+pub mod history;
 mod host;
 mod instant;
 mod live;

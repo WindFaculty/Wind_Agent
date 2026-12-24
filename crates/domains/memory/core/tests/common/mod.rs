@@ -144,7 +144,8 @@ impl FakeHost {
 
     pub fn open(self: &Arc<Self>) -> Arc<Memory> {
         let profile = windagent_disk::ProfileRoot::new(self.root.join("profile"));
-        Memory::open(profile, self.clone(), CancellationToken::new()).expect("open memory")
+        let db = Arc::new(windagent_db::Db::open(profile.library_db()).expect("open database"));
+        Memory::open(db, profile, self.clone(), CancellationToken::new()).expect("open memory")
     }
 }
 

@@ -9,7 +9,9 @@ use windagent_agent_api::orchestration::{
 };
 use windagent_gateway::ReasoningEffort;
 use windagent_host_base::work::WorkStore;
+use windagent_orchestration::store::bare;
 use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};
+use windagent_orchestration_api::OrchTaskState;
 
 fn open_store() -> (WorkStore, tempfile::TempDir) {
     let dir = tempdir().unwrap();

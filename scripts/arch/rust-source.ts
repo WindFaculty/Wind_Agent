@@ -5,8 +5,11 @@
 
 const IDENT = /[A-Za-z0-9_]/;
 
-/** Thay chú thích và nội dung chuỗi bằng khoảng trắng, giữ nguyên vị trí và số dòng. */
-export function stripRust(source: string): string {
+/**
+ * Thay chú thích và nội dung chuỗi bằng khoảng trắng, giữ nguyên vị trí và số dòng.
+ * `keepStrings` để lại nội dung chuỗi, dùng khi cần đọc câu SQL.
+ */
+export function stripRust(source: string, keepStrings = false): string {
   const out = source.split("");
   const blank = (from: number, to: number) => {
     for (let k = from; k < to && k < out.length; k++) if (out[k] !== "\n") out[k] = " ";
@@ -37,7 +40,7 @@ export function stripRust(source: string): string {
     } else if (c === '"') {
       let j = i + 1;
       while (j < source.length && source[j] !== '"') j += source[j] === "\\" ? 2 : 1;
-      blank(i + 1, j);
+      if (!keepStrings) blank(i + 1, j);
       i = j + 1;
     } else if (
       (c === "r" || ((c === "b" || c === "c") && next === "r")) &&
@@ -52,7 +55,7 @@ export function stripRust(source: string): string {
       const close = `"${open[1]}`;
       let end = source.indexOf(close, from);
       if (end < 0) end = source.length;
-      blank(from, end);
+      if (!keepStrings) blank(from, end);
       i = end + close.length;
     } else if (c === "'") {
       // Ký tự như 'a', '\n', '\u{1F}'; nếu không khớp thì là lifetime.
@@ -76,8 +79,11 @@ function closeBrace(text: string, open: number): number {
   return text.length;
 }
 
-/** Xóa các mục `#[cfg(test)]`; trả thêm tên module test khai báo dạng `mod x;`. */
-export function stripTests(stripped: string): { text: string; testModules: string[] } {
+/**
+ * Xóa các mục `#[cfg(test)]`; trả thêm tên module test khai báo dạng `mod x;`.
+ * `parallel` là bản khác của cùng mã (cùng vị trí), được xóa ở đúng những chỗ đó.
+ */
+export function stripTests(stripped: string, parallel = ""): { text: string; parallel: string; testModules: string[] } {
   let text = stripped;
   const testModules: string[] = [];
   const attribute = /#\[cfg\((?:test|all\(test\b[^\]]*)\)?\)?\]/g;
@@ -97,9 +103,12 @@ export function stripTests(stripped: string): { text: string; testModules: strin
     let end = text.length;
     if (semicolon >= 0 && (isUse || brace < 0 || semicolon < brace)) end = semicolon + 1;
     else if (brace >= 0) end = closeBrace(text, brace);
-    text = text.slice(0, m.index) + text.slice(m.index, end).replace(/[^\n]/g, " ") + text.slice(end);
+    const from = m.index;
+    const cut = (whole: string) => whole.slice(0, from) + whole.slice(from, end).replace(/[^\n]/g, " ") + whole.slice(end);
+    text = cut(text);
+    parallel = cut(parallel);
   }
-  return { text, testModules };
+  return { text, parallel, testModules };
 }
 
 /** `src/a/b.rs` → `["a","b"]`; `lib.rs`, `main.rs`, `mod.rs` không thêm đoạn. */

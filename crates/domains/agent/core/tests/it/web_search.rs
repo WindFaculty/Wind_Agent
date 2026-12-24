@@ -256,8 +256,7 @@ async fn web_search_persists_gemini_exhaustion_until_local_midnight() {
     let state_file = fixture
         .workspace
         .profile()
-        .root()
-        .join("usage")
+        .data_dir()
         .join("gemini_search.json");
     let day = Arc::new(Mutex::new((2026i32, 12u32, 8u32)));
     let day_clone = Arc::clone(&day);

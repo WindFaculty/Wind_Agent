@@ -6,22 +6,19 @@ use std::time::Duration;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use windagent_clock::now_ms;
-use windagent_db::DbError;
+use windagent_db::{Db, DbError};
 use windagent_disk::ProfileRoot;
 use windagent_memory_api::{
     MemoryAction, MemoryEntry, MemoryScope, MemorySource, MemoryUpkeepReport, MemoryUpkeepSettings,
-    MemoryUpkeepStatus,
 };
 use windagent_types::{ErrorCode, SessionId, WorkspaceId};
 
-use crate::reports::{Reports, UpkeepReportPage, status_text};
+use crate::reports::{Reports, UpkeepReportPage};
 use crate::upkeep::{Target, changed_since, dir_has_memory};
 use crate::{
     Extraction, ExtractionOutcome, FinishedSession, MemoryChange, MemoryHost, ScopeExtractionLocks,
     UndoOutcome, has_new_user_messages, store, upkeep,
 };
-
-const DATABASE_FILE: &str = "memory.sqlite";
 
 /// The memory of one profile and its workspaces.
 pub struct Memory {
@@ -37,13 +34,14 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// Blocks on SQLite.
+    /// Keeps its reports in `db`. Blocks on SQLite.
     pub fn open(
+        db: Arc<Db>,
         profile: ProfileRoot,
         host: Arc<dyn MemoryHost>,
         shutdown: CancellationToken,
     ) -> Result<Arc<Self>, DbError> {
-        let reports = Reports::open(&profile.root().join(DATABASE_FILE))?;
+        let reports = Reports::open(db)?;
         Ok(Arc::new(Self {
             profile,
             host,
@@ -243,15 +241,14 @@ impl Memory {
             if !memory.reports.take_due(&settings, started_ms) {
                 return;
             }
-            let failures = memory.run_scheduled_upkeep(&settings).await;
+            memory.run_scheduled_upkeep(&settings).await;
             // The start, not the end: what changed while the model was thinking
             // still counts as changed next time.
-            let error = (!failures.is_empty()).then(|| failures.join("; "));
-            memory.reports.record_run(started_ms, error.as_deref());
+            memory.reports.record_run(started_ms);
         });
     }
 
-    async fn run_scheduled_upkeep(&self, settings: &MemoryUpkeepSettings) -> Vec<String> {
+    async fn run_scheduled_upkeep(&self, settings: &MemoryUpkeepSettings) {
         let mut workspaces = self.host.workspaces();
         workspaces.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         let mut targets = vec![(None, self.profile.memory_dir())];
@@ -265,9 +262,8 @@ impl Memory {
         {
             self.host
                 .log("memory_upkeep_skipped", json!({ "reason": "no_changes" }));
-            return Vec::new();
+            return;
         }
-        let mut failures = Vec::new();
         for (workspace, dir) in &targets {
             if !dir_has_memory(dir) {
                 continue;
@@ -281,19 +277,12 @@ impl Memory {
                 dir,
             };
             let host = self.host.as_ref();
-            match upkeep::run(host, &self.reports, &target, settings, "schedule").await {
-                Ok(report) => {
-                    if matches!(
-                        report.status,
-                        MemoryUpkeepStatus::Failed | MemoryUpkeepStatus::InvalidOutput
-                    ) {
-                        failures.push(format!("{}: {}", report.id, status_text(report.status)));
-                    }
-                }
-                Err(code) => failures.push(format!("{code:?}")),
+            if let Err(code) = upkeep::run(host, &self.reports, &target, settings, "schedule").await
+            {
+                self.host
+                    .log("memory_upkeep_failed", json!({ "code": code.as_str() }));
             }
         }
-        failures
     }
 
     /// A turn starts, or the session goes: stop waiting for it or reading it.

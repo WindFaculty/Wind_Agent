@@ -73,10 +73,8 @@ fn upsert_and_run(host: &mut HostProcess, workspace_id: &str, schedule: Value) -
 }
 
 fn registry(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(
-        &windagent_disk::ProfileRoot::new(profile.root().to_path_buf()).schedules_path(),
-    )
-    .unwrap()
+    WorkStore::open(&windagent_disk::ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .unwrap()
 }
 
 fn schedule_json(isolation: &str) -> Value {
@@ -168,7 +166,7 @@ fn wait_worktree_discarded(
 }
 
 fn audit_text(profile: &ProfileFixture) -> String {
-    let mut stack = vec![profile.root().join("audit")];
+    let mut stack = vec![profile.root().join("data-v4").join("audit")];
     let mut text = String::new();
     while let Some(directory) = stack.pop() {
         if let Ok(entries) = fs::read_dir(&directory) {
@@ -1055,7 +1053,7 @@ fn broken_audit_log_blocks_automatic_command_approval() {
     let workspace = WorkspaceFixture::new(&[("old.txt", "keep if audit fails")]);
     let mut host = spawn_host(&profile);
     let ws = host.open_workspace(workspace.path());
-    let audit = profile.root().join("audit");
+    let audit = profile.root().join("data-v4").join("audit");
     fs::rename(&audit, profile.root().join("audit-before")).unwrap();
     fs::write(&audit, "blocks audit directory creation").unwrap();
     let id = upsert_and_run(&mut host, &ws, schedule_json("shared"));

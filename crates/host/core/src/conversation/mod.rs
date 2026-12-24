@@ -172,12 +172,8 @@ pub async fn delete(state: &Arc<HostState>, session_id: &SessionId) -> Result<()
     windagent_session_store::retention::delete_session(&access.writer, session_id)
         .map_err(|_| ErrorCode::Internal)?;
     state
-        .work
-        .with_conn(|conn| {
-            Ok(windagent_host_base::session_config::delete(
-                conn, session_id,
-            )?)
-        })
+        .session_config
+        .delete(session_id)
         .map_err(|_| ErrorCode::Internal)?;
     Ok(())
 }

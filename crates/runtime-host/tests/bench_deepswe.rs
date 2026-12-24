@@ -140,7 +140,7 @@ fn session_artifact_targets(files: &[PathBuf], session_id: &str) -> Vec<(PathBuf
 /// `DEEP_OUT` (best effort). The parent log is selected by `session_id`;
 /// sub-agent logs go to `subagent-<stem>.jsonl` instead of overwriting it.
 fn copy_artifacts(profile_root: &Path, out: &Path, session_id: &str) {
-    let mut files: Vec<PathBuf> = walk(&profile_root.join("sessions"))
+    let mut files: Vec<PathBuf> = walk(&profile_root.join("data-v4").join("sessions"))
         .into_iter()
         .filter(|entry| entry.extension().is_some_and(|e| e == "jsonl"))
         .collect();
@@ -1320,7 +1320,7 @@ fn provider_wait_secs(lines: &[Value], extra_secs: f64) -> f64 {
 
 fn find_session_jsonl(profile_root: &Path, session_id: &str) -> Option<PathBuf> {
     let wanted = format!("{session_id}.jsonl");
-    let candidates: Vec<PathBuf> = walk(&profile_root.join("sessions"))
+    let candidates: Vec<PathBuf> = walk(&profile_root.join("data-v4").join("sessions"))
         .into_iter()
         .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
         .collect();
@@ -2500,7 +2500,7 @@ fn session_stall_watchdog_threshold() {
 fn session_log_len_reads_the_live_log() {
     let dir = tempfile::tempdir().expect("tempdir");
     assert_eq!(session_log_len(dir.path(), "s1"), 0);
-    let sessions = dir.path().join("sessions").join("2026");
+    let sessions = dir.path().join("data-v4").join("sessions").join("2026");
     std::fs::create_dir_all(&sessions).expect("sessions dir");
     std::fs::write(sessions.join("s1.jsonl"), b"{}\n{}\n").expect("log");
     assert_eq!(session_log_len(dir.path(), "s1"), 6);
@@ -2620,7 +2620,7 @@ fn session_artifact_targets_fall_back_to_first_file() {
 #[test]
 fn copy_artifacts_puts_parent_log_in_session_jsonl() {
     let base = std::env::temp_dir().join(format!("wa-bench-copy-artifacts-{}", std::process::id()));
-    let sessions = base.join("profile").join("sessions");
+    let sessions = base.join("profile").join("data-v4").join("sessions");
     let out = base.join("out");
     std::fs::create_dir_all(&sessions).expect("sessions dir");
     std::fs::create_dir_all(&out).expect("out dir");

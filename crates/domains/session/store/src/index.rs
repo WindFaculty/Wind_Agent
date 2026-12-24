@@ -25,15 +25,14 @@ use windagent_session_api::log::{
 use crate::eventlog::read_log;
 use crate::{Result, StoreError};
 
-/// Index schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: u32 = 6;
-/// Oldest schema version that is migrated in place on open instead of rebuilt.
-pub const MIN_MIGRATABLE_VERSION: u32 = 4;
+/// Index schema version stored in `PRAGMA user_version`. Raise it with every
+/// change of the tables: an index of another version is rebuilt from the logs.
+pub const SCHEMA_VERSION: u32 = 1;
 /// Checkpoint the WAL after this long without writes.
 pub const IDLE_CHECKPOINT: Duration = Duration::from_secs(60);
 
 const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS workspaces (
+CREATE TABLE workspaces (
     id TEXT PRIMARY KEY,
     root TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -41,7 +40,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
     last_opened INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS sessions (
+CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -54,9 +53,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seq INTEGER NOT NULL,
     log_path TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS sessions_workspace ON sessions(workspace_id, updated DESC);
+CREATE INDEX sessions_workspace ON sessions(workspace_id, updated DESC);
 
-CREATE TABLE IF NOT EXISTS turns (
+CREATE TABLE turns (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
     parent_turn_id TEXT,
@@ -65,9 +64,9 @@ CREATE TABLE IF NOT EXISTS turns (
     started INTEGER,
     ended INTEGER
 );
-CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id, started);
+CREATE INDEX turns_session ON turns(session_id, started);
 
-CREATE TABLE IF NOT EXISTS items (
+CREATE TABLE items (
     session_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     turn_id TEXT,
@@ -77,27 +76,27 @@ CREATE TABLE IF NOT EXISTS items (
     text_preview TEXT,
     PRIMARY KEY (session_id, seq)
 );
-CREATE INDEX IF NOT EXISTS items_item ON items(session_id, item_id);
+CREATE INDEX items_item ON items(session_id, item_id);
 
-CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
+CREATE VIRTUAL TABLE items_fts USING fts5(
     text_preview,
     content='items',
     content_rowid='rowid'
 );
-CREATE TRIGGER IF NOT EXISTS items_ai AFTER INSERT ON items BEGIN
+CREATE TRIGGER items_ai AFTER INSERT ON items BEGIN
     INSERT INTO items_fts(rowid, text_preview) VALUES (new.rowid, new.text_preview);
 END;
-CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
+CREATE TRIGGER items_ad AFTER DELETE ON items BEGIN
     INSERT INTO items_fts(items_fts, rowid, text_preview)
     VALUES ('delete', old.rowid, old.text_preview);
 END;
-CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE ON items BEGIN
+CREATE TRIGGER items_au AFTER UPDATE ON items BEGIN
     INSERT INTO items_fts(items_fts, rowid, text_preview)
     VALUES ('delete', old.rowid, old.text_preview);
     INSERT INTO items_fts(rowid, text_preview) VALUES (new.rowid, new.text_preview);
 END;
 
-CREATE TABLE IF NOT EXISTS changesets (
+CREATE TABLE changesets (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
     session_id TEXT,
@@ -107,10 +106,10 @@ CREATE TABLE IF NOT EXISTS changesets (
     review_state TEXT NOT NULL,
     created INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS changesets_workspace ON changesets(workspace_id, created DESC);
-CREATE INDEX IF NOT EXISTS changesets_review ON changesets(review_state);
+CREATE INDEX changesets_workspace ON changesets(workspace_id, created DESC);
+CREATE INDEX changesets_review ON changesets(review_state);
 
-CREATE TABLE IF NOT EXISTS changeset_files (
+CREATE TABLE changeset_files (
     changeset_id TEXT NOT NULL,
     path TEXT NOT NULL,
     old_path TEXT,
@@ -123,7 +122,7 @@ CREATE TABLE IF NOT EXISTS changeset_files (
     PRIMARY KEY (changeset_id, path)
 );
 
-CREATE TABLE IF NOT EXISTS review_notes (
+CREATE TABLE review_notes (
     id TEXT PRIMARY KEY,
     changeset_id TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -136,9 +135,9 @@ CREATE TABLE IF NOT EXISTS review_notes (
     updated_ms INTEGER NOT NULL,
     anchor_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS review_notes_changeset ON review_notes(changeset_id);
+CREATE INDEX review_notes_changeset ON review_notes(changeset_id);
 
-CREATE TABLE IF NOT EXISTS review_note_receipts (
+CREATE TABLE review_note_receipts (
     method TEXT NOT NULL,
     request_id TEXT NOT NULL,
     payload_hash TEXT NOT NULL,
@@ -146,7 +145,7 @@ CREATE TABLE IF NOT EXISTS review_note_receipts (
     PRIMARY KEY (method, request_id)
 );
 
-CREATE TABLE IF NOT EXISTS model_calls (
+CREATE TABLE model_calls (
     call_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
     turn_id TEXT,
@@ -169,8 +168,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     routing TEXT,
     attempts TEXT
 );
-CREATE INDEX IF NOT EXISTS model_calls_session ON model_calls(session_id, started);
-CREATE INDEX IF NOT EXISTS model_calls_started ON model_calls(started);
+CREATE INDEX model_calls_session ON model_calls(session_id, started);
+CREATE INDEX model_calls_started ON model_calls(started);
 ";
 
 /// A workspace row from the index.
@@ -528,45 +527,16 @@ fn open_writer_connection(index_path: &Path) -> Result<Connection> {
     if version == 0 {
         create_schema(&conn)?;
     } else if version != i64::from(SCHEMA_VERSION) {
-        let found = u32::try_from(version).unwrap_or(0);
-        if (MIN_MIGRATABLE_VERSION..SCHEMA_VERSION).contains(&found) {
-            migrate_schema(&conn, found)?;
-        } else {
-            return Err(StoreError::SchemaVersion {
-                found,
-                expected: SCHEMA_VERSION,
-            });
-        }
+        return Err(StoreError::SchemaVersion {
+            found: u32::try_from(version).unwrap_or(u32::MAX),
+            expected: SCHEMA_VERSION,
+        });
     }
     Ok(conn)
 }
 
 fn create_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)?;
-    conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    Ok(())
-}
-
-/// Adds columns introduced after schema 4 in place; additive and idempotent.
-fn migrate_schema(conn: &Connection, from: u32) -> Result<()> {
-    if from < 6 {
-        let mut stmt = conn.prepare("PRAGMA table_info(model_calls)")?;
-        let existing: Vec<String> = stmt
-            .query_map([], |row| row.get::<_, String>(1))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        for (name, ddl) in [
-            ("caller", "caller TEXT"),
-            ("task_kind", "task_kind TEXT"),
-            ("routing", "routing TEXT"),
-            ("attempts", "attempts TEXT"),
-            ("error_code", "error_code TEXT"),
-        ] {
-            if !existing.iter().any(|column| column == name) {
-                conn.execute(&format!("ALTER TABLE model_calls ADD COLUMN {ddl}"), [])?;
-            }
-        }
-    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -1815,8 +1785,8 @@ fn fts_query(input: &str) -> String {
         .join(" ")
 }
 
-/// Returns true when the index is missing or was written by a schema version
-/// that cannot be migrated in place.
+/// Returns true when the index is missing, unreadable or of another schema
+/// version.
 pub fn needs_rebuild(index_path: &Path) -> Result<bool> {
     if !index_path.is_file() {
         return Ok(true);
@@ -1826,10 +1796,7 @@ pub fn needs_rebuild(index_path: &Path) -> Result<bool> {
         Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
     })();
     match version {
-        Ok(version) => {
-            let version = u32::try_from(version).unwrap_or(u32::MAX);
-            Ok(!(MIN_MIGRATABLE_VERSION..=SCHEMA_VERSION).contains(&version))
-        }
+        Ok(version) => Ok(version != i64::from(SCHEMA_VERSION)),
         // A corrupt or unreadable index is a rebuild case; startup must not
         // fail because of the projection.
         Err(_) => Ok(true),
@@ -1989,7 +1956,7 @@ fn temporary_database_path(index_path: &Path) -> PathBuf {
     let name = index_path
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("windagent.sqlite");
+        .unwrap_or("session.db");
     let unique = format!(
         ".{name}.rebuild-{}-{}.tmp",
         std::process::id(),

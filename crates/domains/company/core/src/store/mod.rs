@@ -8,7 +8,14 @@ pub mod team;
 use std::sync::{Arc, MutexGuard};
 
 use windagent_db::rusqlite::Connection;
-use windagent_db::{Db, DbResult, enum_text};
+use windagent_db::{Db, DbResult, Migration, enum_text};
+
+const MIGRATIONS: &[Migration] = &[Migration::function(1, |tx| {
+    for tables in [org::TABLES, tasks::TABLES, team::TABLES, eval::TABLES] {
+        tx.execute_batch(tables)?;
+    }
+    Ok(())
+})];
 
 pub struct CompanyStore {
     db: Arc<Db>,
@@ -16,13 +23,7 @@ pub struct CompanyStore {
 
 impl CompanyStore {
     pub fn open(db: Arc<Db>) -> DbResult<Self> {
-        {
-            let conn = db.lock()?;
-            org::ensure_schema(&conn)?;
-            tasks::ensure_schema(&conn)?;
-            team::ensure_schema(&conn)?;
-            eval::ensure_schema(&conn)?;
-        }
+        db.migrate("company", MIGRATIONS)?;
         Ok(Self { db })
     }
 

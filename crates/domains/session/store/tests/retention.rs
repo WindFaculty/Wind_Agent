@@ -64,12 +64,12 @@ fn delete_session_removes_the_log_and_index_rows_but_leaves_cas_to_gc() {
     let object = store.put_bytes(b"pre-image").unwrap();
     assert_eq!(object.as_str().len(), 64);
 
-    let writer = IndexWriter::open(&profile.index_path()).unwrap();
+    let writer = IndexWriter::open(&profile.session_db()).unwrap();
     writer.submit(&log_path, created).unwrap();
     writer.submit(&log_path, message).unwrap();
     writer.flush().unwrap();
     {
-        let reader = IndexReader::open(&profile.index_path()).unwrap();
+        let reader = IndexReader::open(&profile.session_db()).unwrap();
         assert_eq!(
             reader
                 .sessions(&WorkspaceId::from(common::WORKSPACE))
@@ -84,7 +84,7 @@ fn delete_session_removes_the_log_and_index_rows_but_leaves_cas_to_gc() {
     writer.close().unwrap();
 
     assert!(!log_path.exists(), "session log must be deleted");
-    let reader = IndexReader::open(&profile.index_path()).unwrap();
+    let reader = IndexReader::open(&profile.session_db()).unwrap();
     assert!(
         reader
             .sessions(&WorkspaceId::from(common::WORKSPACE))

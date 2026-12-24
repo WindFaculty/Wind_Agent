@@ -16,7 +16,6 @@ pub mod models;
 pub mod ports;
 pub mod provider_probes;
 pub mod safety;
-pub mod session_config;
 pub mod settings_check;
 pub mod usage_ledger;
 pub mod work;

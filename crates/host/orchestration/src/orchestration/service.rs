@@ -17,7 +17,7 @@ use std::sync::{Arc, Weak};
 
 use super::workers::{DESKTOP_KIND_DISABLED, browser_enabled, worker_tools};
 use futures_util::future::BoxFuture;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Transaction, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -54,7 +54,7 @@ use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, se
 use super::tokens::WorkerToken;
 use crate::orchestration::Orchestrator;
 use windagent_host_base::work::{StoreError, WorkStore};
-use windagent_orchestration::store::{bare, new_orch_run_id, to_i64};
+use windagent_orchestration::store::{bare, new_orch_run_id, touch_orch_run_row};
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -165,22 +165,8 @@ fn load_owned_dispatch(
 
 fn touch_run(store: &WorkStore, run_id: &OrchRunId, now: SafeU64) -> Result<(), String> {
     store
-        .with_conn(|conn| {
-            conn.execute(
-                "UPDATE orch_runs SET updated_ms=?2 WHERE id=?1",
-                params![run_id.as_str(), to_i64(now)],
-            )?;
-            Ok(())
-        })
+        .with_conn(|conn| touch_orch_run_row(conn, run_id, now))
         .map_err(store_error)
-}
-
-fn touch_run_tx(tx: &Connection, run_id: &OrchRunId, now: SafeU64) -> Result<(), LifecycleError> {
-    tx.execute(
-        "UPDATE orch_runs SET updated_ms=?2 WHERE id=?1",
-        params![run_id.as_str(), to_i64(now)],
-    )?;
-    Ok(())
 }
 
 /// Runs `with_receipt` in one transaction on `store`, committing only when it
@@ -643,7 +629,7 @@ fn apply_reply(
         thread_id: Some(root.to_string()),
     };
     let sent = send_message_tx(tx, &draft, &SendOptions::default(), now)?;
-    touch_run_tx(tx, &original.run_id, now)?;
+    touch_orch_run_row(tx, &original.run_id, now)?;
     Ok(sent)
 }
 

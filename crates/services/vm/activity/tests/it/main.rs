@@ -78,7 +78,8 @@ fn open_with(options: StoreOptions) -> Opened {
     let dir = tempfile::tempdir().unwrap();
     let frames = Frames::new();
     let store =
-        ActivityStore::open_with(dir.path().join("activity.db"), frames.clone(), options).unwrap();
+        ActivityStore::open_with(db(dir.path().join("activity.db")), frames.clone(), options)
+            .unwrap();
     Opened { dir, frames, store }
 }
 
@@ -523,10 +524,10 @@ fn the_store_survives_reopening_and_threads() {
     let path = dir.path().join("activity.db");
     let frames = Frames::new();
     {
-        let store = ActivityStore::open(&path, frames.clone()).unwrap();
+        let store = ActivityStore::open(db(&path), frames.clone()).unwrap();
         store.add("vm1", activity(100, Kind::Click), None).unwrap();
     }
-    let store = Arc::new(ActivityStore::open(&path, frames.clone()).unwrap());
+    let store = Arc::new(ActivityStore::open(db(&path), frames.clone()).unwrap());
     assert_eq!(store.list("vm1", &Query::default()).unwrap().items.len(), 1);
     let second = store.add("vm1", activity(200, Kind::Click), None).unwrap();
     assert_eq!(second.activity_id, "act_000002");
@@ -560,4 +561,8 @@ fn the_store_survives_reopening_and_threads() {
     assert_eq!(total, 32);
     assert_eq!(ids_seen.len(), 32);
     assert_eq!(frames.puts(), 0);
+}
+
+fn db(path: impl AsRef<std::path::Path>) -> Arc<windagent_db::Db> {
+    Arc::new(windagent_db::Db::open(path).expect("open the database"))
 }

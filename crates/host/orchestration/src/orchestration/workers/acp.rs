@@ -27,12 +27,12 @@ use super::{
     ExecutorPhase, PreambleTools, WorkerCleanup, WorkerExecutor, WorkerMerge, WorkerPreambleInput,
     complete_worker_dispatch, complete_worker_dispatch_with_display, failure_display,
     finish_worker, flush_orch_updates, lifecycle_msg, mark_worker_started, merge_worktree_slot,
-    notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, worker_done_draft,
-    worker_preamble,
+    notify_completion_messages, now_safe, stop_worker_between_turns, store_msg, worker_preamble,
 };
 use crate::orchestration::Orchestrator;
 use crate::orchestration::{approvals, bridge, limits, mailbox};
 use windagent_host_sessions::sessions::SessionActor;
+use windagent_orchestration::worker::{self, worker_done_draft};
 
 pub(super) struct ExternalWorkerArgs {
     pub dispatch: OrchDispatch,
@@ -329,13 +329,7 @@ async fn settle_company_exit(
     match complete_worker_dispatch(store, &request, &draft, threshold, now) {
         Ok(completion) => {
             if let Some(reason) = failure_reason {
-                let _ = store.with_conn(|conn| {
-                    conn.execute(
-                        "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
-                        rusqlite::params![dispatch.id.as_str(), reason],
-                    )?;
-                    Ok(())
-                });
+                let _ = worker::record_error(store, &dispatch.id, reason);
             }
             notify_completion_messages(state, &completion.result);
         }
@@ -402,7 +396,7 @@ pub(super) async fn run_external_worker(
     let agent = dispatch.worker.agent.trim().to_string();
     let config = worker_gate(state, &agent).await?;
 
-    // PH22: company tasks carry metadata in orch_company_task_meta; their
+    // PH22: company tasks carry metadata in company_task_meta; their
     // external workers get the employee profile, company policy and the
     // company context pack (SOUL/MEMORY) in the preamble.
     let company_meta = store
@@ -1024,14 +1018,7 @@ pub(super) async fn run_external_worker(
     ) {
         Ok(outcome) => {
             if let Some(reason) = &forced_failure {
-                let _ = store.with_conn(|conn| {
-                    let line = reason.summary();
-                    conn.execute(
-                        "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
-                        rusqlite::params![dispatch.id.as_str(), line.as_str()],
-                    )?;
-                    Ok(())
-                });
+                let _ = worker::record_error(store, &dispatch.id, &reason.summary());
             }
             notify_completion_messages(state, &outcome.result);
         }

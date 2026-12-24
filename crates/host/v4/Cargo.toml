@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-db.workspace = true
 windagent-agent.workspace = true
 windagent-agent-api.workspace = true
 windagent-agent-context.workspace = true

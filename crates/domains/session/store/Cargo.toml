@@ -6,6 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+windagent-setting-api = { path = "../../setting/api" }
+windagent-db.workspace = true
 windagent-clock = { path = "../../../foundation/clock" }
 windagent-disk = { path = "../../../foundation/disk" }
 windagent-redaction = { path = "../../../foundation/redaction" }

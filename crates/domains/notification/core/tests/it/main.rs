@@ -8,7 +8,7 @@ use windagent_notification::{
 
 fn open() -> (tempfile::TempDir, NotificationStore) {
     let dir = tempfile::tempdir().unwrap();
-    let store = NotificationStore::open(dir.path().join("notifications.db")).unwrap();
+    let store = NotificationStore::open(db(dir.path().join("notifications.db"))).unwrap();
     (dir, store)
 }
 
@@ -400,10 +400,10 @@ fn the_store_is_shared_between_threads_and_reopens() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notifications.db");
     {
-        let store = NotificationStore::open(&path).unwrap();
+        let store = NotificationStore::open(db(&path)).unwrap();
         add(&store, Level::Info, "first", 100);
     }
-    let store = Arc::new(NotificationStore::open(&path).unwrap());
+    let store = Arc::new(NotificationStore::open(db(&path)).unwrap());
     assert_eq!(all(&store).len(), 1);
     add(&store, Level::Info, "second", 200);
     assert!(
@@ -459,4 +459,8 @@ fn a_cause_is_reported_once_until_it_is_resolved() {
     assert!(store.unresolved_keys("approval:").unwrap().is_empty());
     let again = store.add_once(new("ba"), &settings, 4).unwrap();
     assert!(matches!(again, Some(Change::Updated(changed)) if changed.title == "ba"));
+}
+
+fn db(path: impl AsRef<std::path::Path>) -> Arc<windagent_db::Db> {
+    Arc::new(windagent_db::Db::open(path).expect("open the database"))
 }

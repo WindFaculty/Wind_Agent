@@ -344,7 +344,7 @@ fn run_task(
     let _ = host.shutdown_with_timeout(Duration::from_secs(20));
 
     std::fs::create_dir_all(out.join("sessions")).expect("out dir");
-    for (index, entry) in walk(&profile.root().join("sessions"))
+    for (index, entry) in walk(&profile.root().join("data-v4").join("sessions"))
         .into_iter()
         .filter(|entry| entry.extension().is_some_and(|e| e == "jsonl"))
         .enumerate()

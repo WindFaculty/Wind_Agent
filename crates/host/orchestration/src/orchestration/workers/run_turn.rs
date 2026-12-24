@@ -17,12 +17,13 @@ use windagent_host_sessions::sessions::SessionActor;
 use super::run_state::{WaitingKind, WorkerRun, WorkerStep, missing, require};
 use super::run_vm;
 use super::{
-    ACTIVITY_WORKING, ExecutorPhase, SharedLockOutcome, WorkerCleanup, WorkerExecutor,
-    acquire_shared_write_lock, finalize_stopped, finish_worker, flush_orch_updates,
-    mark_worker_stop_unknown, now_safe, stop_worker_between_turns, try_pause_worker_now,
+    ExecutorPhase, SharedLockOutcome, WorkerCleanup, WorkerExecutor, acquire_shared_write_lock,
+    finalize_stopped, finish_worker, flush_orch_updates, mark_worker_stop_unknown, now_safe,
+    stop_worker_between_turns, try_pause_worker_now,
 };
 use crate::orchestration::approvals;
 use crate::orchestration::limits;
+use windagent_orchestration::worker;
 
 enum LockTurn {
     Proceed,
@@ -93,7 +94,7 @@ pub(super) async fn run_turn(
         LockTurn::Exit => return Ok(run.exit_step()),
     }
     executor.set_phase(ExecutorPhase::Running);
-    if record_worker_activity(store, &dispatch.id, ACTIVITY_WORKING, now_safe()) {
+    if record_worker_activity(store, &dispatch.id, worker::WORKING_ACTIVITY, now_safe()) {
         flush_orch_updates(state).await;
     }
     let turn_run = if let Some(guest) = &run.guest {

@@ -13,7 +13,7 @@ import { devTransport } from "../../../src/transports/dev";
 import type { OpenHost } from "../suite";
 import { MODEL_IDS, ORCH_SETUP_PROMPT, PROVIDER_ID, startModelServer } from "./model";
 
-const START_MS = 30_000;
+export const START_MS = 30_000;
 const STOP_MS = 5_000;
 
 const HOST_ENV = {
@@ -26,7 +26,7 @@ const HOST_ENV = {
   WINDAGENT_ACP_REGISTRY_URL: "http://127.0.0.1:1/registry.json",
 };
 
-const spawnHost = (binary: string, profile: string, extra: string[]) =>
+export const spawnHost = (binary: string, profile: string, extra: string[]) =>
   Bun.spawn([binary, "--profile", "dev", "--profile-root", profile, ...extra], {
     env: HOST_ENV,
     stdin: "pipe",
@@ -37,13 +37,13 @@ const spawnHost = (binary: string, profile: string, extra: string[]) =>
 
 type Host = ReturnType<typeof spawnHost>;
 
-interface DevTarget {
+export interface DevTarget {
   url: string;
   token: string;
 }
 
 /** Reads the first line of the dev port: its address and token. */
-async function devTarget(host: Host): Promise<DevTarget> {
+export async function devTarget(host: Host): Promise<DevTarget> {
   const reader = host.stdout.getReader();
   const buffered = { bytes: Buffer.alloc(0) };
   try {
@@ -86,7 +86,7 @@ async function within<T>(promise: Promise<T>, ms: number, what: string): Promise
 }
 
 /** Closing stdin is how the host is asked to stop. */
-async function stop(host: Host): Promise<void> {
+export async function stop(host: Host): Promise<void> {
   try {
     await host.stdin.end();
     await within(host.exited, STOP_MS, "tự dừng");

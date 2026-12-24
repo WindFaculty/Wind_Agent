@@ -2,21 +2,21 @@
 
 use std::collections::HashSet;
 use windagent_company_api::{EvalResult, EvalRun, EvalSuite};
-use windagent_db::rusqlite::{Connection, OptionalExtension, params};
+use windagent_db::rusqlite::{OptionalExtension, params};
 use windagent_types::{EmployeeId, RunState, SafeU64, WorkspaceId};
 
 use super::{CompanyStore, bare, json};
-use windagent_db::{DbResult, ensure_columns, enum_text, parse_enum, parse_json, to_i64, to_u64};
+use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS eval_suites (
+pub(super) const TABLES: &str = "
+CREATE TABLE company_eval_suites (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     workspace_id TEXT NOT NULL,
     cases_json TEXT NOT NULL,
     created_ms INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS eval_runs (
+CREATE TABLE company_eval_runs (
     id TEXT PRIMARY KEY,
     suite_id TEXT NOT NULL,
     skill_version TEXT,
@@ -29,20 +29,8 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     notes TEXT NOT NULL DEFAULT '',
     created_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS eval_runs_employee_state ON eval_runs(employee_id, state);
+CREATE INDEX company_eval_runs_employee_state ON company_eval_runs(employee_id, state);
 ";
-
-pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    ensure_columns(
-        conn,
-        "eval_runs",
-        &[
-            ("case_ids_json", "case_ids_json TEXT NOT NULL DEFAULT '[]'"),
-            ("notes", "notes TEXT NOT NULL DEFAULT ''"),
-        ],
-    )
-}
 
 impl CompanyStore {
     /// Promotion gate: a completed (`done`) eval run for `(employee_id,
@@ -56,7 +44,7 @@ impl CompanyStore {
         let conn = self.lock()?;
         let done = bare(&RunState::Done);
         let mut stmt = conn.prepare(
-            "SELECT case_ids_json, results_json FROM eval_runs \
+            "SELECT case_ids_json, results_json FROM company_eval_runs \
              WHERE employee_id=?1 AND skill_version=?2 AND state=?3",
         )?;
         let rows = stmt.query_map(
@@ -99,7 +87,7 @@ impl CompanyStore {
     pub fn upsert_eval_suite(&self, suite: &EvalSuite, created_ms: i64) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO eval_suites (id, name, workspace_id, cases_json, created_ms) \
+            "INSERT INTO company_eval_suites (id, name, workspace_id, cases_json, created_ms) \
              VALUES (?1,?2,?3,?4,?5) \
              ON CONFLICT(id) DO UPDATE SET name=excluded.name, \
              workspace_id=excluded.workspace_id, cases_json=excluded.cases_json",
@@ -117,7 +105,7 @@ impl CompanyStore {
     pub fn get_eval_suite(&self, id: &str) -> DbResult<Option<EvalSuite>> {
         let conn = self.lock()?;
         conn.query_row(
-            "SELECT id, name, workspace_id, cases_json FROM eval_suites WHERE id=?1",
+            "SELECT id, name, workspace_id, cases_json FROM company_eval_suites WHERE id=?1",
             params![id],
             |row| {
                 Ok(EvalSuite {
@@ -135,7 +123,7 @@ impl CompanyStore {
     pub fn insert_eval_run(&self, run: &EvalRun) -> DbResult<()> {
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
+            "INSERT INTO company_eval_runs (id, suite_id, skill_version, employee_id, model_ref, \
              state, case_ids_json, results_json, spent_usd, notes, created_ms) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
@@ -158,7 +146,7 @@ impl CompanyStore {
     pub fn save_eval_run(&self, run: &EvalRun) -> DbResult<bool> {
         let conn = self.lock()?;
         Ok(conn.execute(
-            "UPDATE eval_runs SET state=?2, results_json=?3, spent_usd=?4, notes=?5 WHERE id=?1",
+            "UPDATE company_eval_runs SET state=?2, results_json=?3, spent_usd=?4, notes=?5 WHERE id=?1",
             params![
                 run.id.as_str(),
                 enum_text(&run.state)?,
@@ -174,7 +162,7 @@ impl CompanyStore {
         conn.query_row(
             "SELECT id, suite_id, skill_version, employee_id, model_ref, state, \
              case_ids_json, results_json, spent_usd, notes, created_ms \
-             FROM eval_runs WHERE id=?1",
+             FROM company_eval_runs WHERE id=?1",
             params![id],
             |row| {
                 let state_text: String = row.get("state")?;
@@ -203,7 +191,7 @@ impl CompanyStore {
     pub fn reconcile_eval_runs(&self, note: &str) -> DbResult<u64> {
         let conn = self.lock()?;
         let changed = conn.execute(
-            "UPDATE eval_runs SET state=?1, notes=?2 WHERE state=?3",
+            "UPDATE company_eval_runs SET state=?1, notes=?2 WHERE state=?3",
             params![bare(&RunState::Failed), note, bare(&RunState::Running)],
         )?;
         Ok(to_u64(changed as i64))

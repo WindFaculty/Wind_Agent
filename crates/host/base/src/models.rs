@@ -130,8 +130,7 @@ impl Models {
         browser_search: Arc<dyn BrowserSearchBackend>,
         usage: Arc<dyn UsageSink>,
     ) -> io::Result<Arc<Self>> {
-        let ledger =
-            windagent_gateway::SqliteBudgetLedger::open(&base.profile_root.budget_ledger_path())?;
+        let ledger = windagent_gateway::SqliteBudgetLedger::open(&base.profile_root.gateway_db())?;
         let mut gateway_config = GatewayConfig::new(
             base.profile_root.catalog_dir().join("models.user.json"),
             base.profile,
@@ -148,12 +147,7 @@ impl Models {
         ))
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(base.profile_root.cache_dir().join("openrouter-prices.json"))
-        .with_rate_limits_path(
-            base.profile_root
-                .root()
-                .join("usage")
-                .join("rate_limits.json"),
-        );
+        .with_rate_limits_path(base.profile_root.data_dir().join("rate_limits.json"));
         let idle_timeout_env = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false);
         if let Some(idle_timeout) = idle_timeout_env {
             gateway_config = gateway_config.with_idle_timeout(idle_timeout);
@@ -209,8 +203,7 @@ impl Models {
         let search_config = SearchClientConfig::default()
             .with_gemini_state_path(
                 base.profile_root
-                    .root()
-                    .join("usage")
+                    .data_dir()
                     .join("gemini_search_quota.json"),
             )
             .with_browser(browser_search);
@@ -224,7 +217,7 @@ impl Models {
             settings.web_search.clone(),
         ));
         let provider_probes = crate::provider_probes::ProviderProbeStore::load(
-            base.profile_root.root().join("provider_probes.json"),
+            base.profile_root.data_dir().join("provider_probes.json"),
         );
         Ok(Arc::new(Self {
             base,
@@ -263,7 +256,7 @@ impl Models {
     }
 
     pub fn seed_rate_limits_from_index(&self) {
-        let index_path = self.profile_root.index_path();
+        let index_path = self.profile_root.session_db();
         if !index_path.exists() {
             return;
         }

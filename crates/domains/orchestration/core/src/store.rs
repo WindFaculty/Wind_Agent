@@ -1383,6 +1383,39 @@ pub fn count_orch_changes(conn: &Connection) -> StoreResult<i64> {
 }
 
 /// Bumps `orch_runs.updated_ms` on `conn` (the caller owns the transaction).
+/// Names the session that coordinates a run.
+pub fn set_run_coordinator(
+    conn: &Connection,
+    run_id: &OrchRunId,
+    session_id: &SessionId,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_runs SET coordinator_session_id=?2 WHERE id=?1",
+        params![run_id.as_str(), session_id.as_str()],
+    )?;
+    Ok(())
+}
+
+/// Moves a task to `state`; without a `result` the stored one stays.
+pub fn set_orch_task_state(
+    conn: &Connection,
+    task_id: &OrchTaskId,
+    state: OrchTaskState,
+    result: Option<&str>,
+    now: i64,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE orch_tasks SET state=?2, result=COALESCE(?3, result), updated_ms=?4 WHERE id=?1",
+        params![
+            task_id.as_str(),
+            windagent_db::enum_text(&state)?,
+            result,
+            now
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn touch_orch_run_row(
     conn: &Connection,
     run_id: &OrchRunId,
@@ -1608,7 +1641,7 @@ pub struct OrchStore {
 
 impl OrchStore {
     pub fn open(db: Arc<Db>) -> StoreResult<Self> {
-        db.read(crate::schema::ensure_schema)?;
+        db.migrate("orchestration", crate::schema::MIGRATIONS)?;
         Ok(Self { db })
     }
 

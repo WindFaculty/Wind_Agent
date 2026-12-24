@@ -10,6 +10,7 @@ publish.workspace = true
 testkit = []
 
 [dependencies]
+windagent-db.workspace = true
 windagent-agent.workspace = true
 windagent-agent-api.workspace = true
 windagent-audit.workspace = true
@@ -41,7 +42,6 @@ windagent-workspace.workspace = true
 windagent-workspace-api = { path = "../../domains/workspace/api" }
 futures-util.workspace = true
 ignore.workspace = true
-rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

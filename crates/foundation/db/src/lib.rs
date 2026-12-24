@@ -148,22 +148,6 @@ impl From<serde_json::Error> for DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
-/// Adds the columns that a table from an older version lacks; each entry is a
-/// name and its definition.
-pub fn ensure_columns(conn: &Connection, table: &str, columns: &[(&str, &str)]) -> DbResult<()> {
-    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
-    let existing: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(stmt);
-    for (name, ddl) in columns {
-        if !existing.iter().any(|column| column == name) {
-            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {ddl}"), [])?;
-        }
-    }
-    Ok(())
-}
-
 const VERSION_TABLE: &str = "\
 CREATE TABLE IF NOT EXISTS schema_version (
     domain TEXT PRIMARY KEY NOT NULL CHECK (length(domain) > 0),
@@ -181,8 +165,14 @@ impl Db {
         Self::open_with(path, DbOptions::default())
     }
 
-    /// Opens or creates a database and applies its pragmas.
+    /// Opens or creates a database, with its folder, and applies its pragmas.
     pub fn open_with(path: impl AsRef<Path>, options: DbOptions) -> Result<Self, DbError> {
+        let path = path.as_ref();
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| {
+                DbError::Rejected(format!("cannot create {}: {error}", folder.display()))
+            })?;
+        }
         let conn = Connection::open(path)?;
         conn.busy_timeout(options.busy_timeout)?;
         let mode = enter_wal(&conn, options.busy_timeout)?;

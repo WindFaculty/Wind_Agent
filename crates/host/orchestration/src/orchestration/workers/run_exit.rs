@@ -14,11 +14,12 @@ use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{
     WorkerCleanup, WorkerExecutor, complete_worker_dispatch_with_display, exit_reason,
     failure_display, finish_worker, flush_orch_updates, merge_worktree_slot,
-    notify_completion_messages, now_safe, record_worker_error, worker_done_draft,
+    notify_completion_messages, now_safe,
 };
 use crate::orchestration::approvals;
 use crate::orchestration::lifecycle::CompleteDispatchRequest;
 use crate::orchestration::limits;
+use windagent_orchestration::worker::{self, worker_done_draft};
 
 /// Bước `ExitCompany`: task công ty kết thúc theo turn cuối, không gộp
 /// worktree ở đây (review gate của công ty lo phần gộp).
@@ -106,7 +107,7 @@ pub(super) async fn exit_company(
     ) {
         Ok(completion) => {
             if !succeeded {
-                record_worker_error(store, &dispatch.id, &summary);
+                let _ = worker::record_error(store, &dispatch.id, &summary);
             }
             notify_completion_messages(state, &completion.result);
         }
@@ -229,7 +230,7 @@ pub(super) async fn exit_legacy(
         Some(&display),
     ) {
         Ok(outcome) => {
-            record_worker_error(store, &dispatch.id, &summary);
+            let _ = worker::record_error(store, &dispatch.id, &summary);
             notify_completion_messages(state, &outcome.result);
         }
         Err(error) => {

@@ -6155,6 +6155,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windagent-assistant-api",
+ "windagent-db",
  "windagent-desktop-api",
  "windagent-events",
  "windagent-gateway-api",
@@ -6480,13 +6481,13 @@ dependencies = [
  "getrandom 0.4.3",
  "httpdate",
  "reqwest 0.12.28",
- "rusqlite",
  "rustls",
  "serde",
  "serde_json",
  "tokio",
  "tokio-util",
  "windagent-clock",
+ "windagent-db",
  "windagent-gateway-api",
  "windagent-model-routing",
  "windagent-platform",
@@ -6553,7 +6554,6 @@ name = "windagent-guestd"
 version = "0.1.0"
 dependencies = [
  "libc",
- "serde_json",
  "windagent-guestd-proto",
 ]
 
@@ -6572,7 +6572,6 @@ dependencies = [
  "axum",
  "futures-util",
  "reqwest 0.12.28",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6680,7 +6679,6 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "ignore",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6692,6 +6690,7 @@ dependencies = [
  "windagent-agent-api",
  "windagent-audit",
  "windagent-clock",
+ "windagent-db",
  "windagent-disk",
  "windagent-gateway",
  "windagent-gateway-api",
@@ -6907,6 +6906,7 @@ dependencies = [
  "windagent-code-api",
  "windagent-company",
  "windagent-company-api",
+ "windagent-db",
  "windagent-desktop-api",
  "windagent-disk",
  "windagent-events",
@@ -7021,21 +7021,21 @@ version = "0.1.0"
 name = "windagent-note"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
  "serde",
  "serde_json",
  "similar",
  "tempfile",
+ "windagent-db",
 ]
 
 [[package]]
 name = "windagent-notification"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
+ "windagent-db",
 ]
 
 [[package]]
@@ -7303,6 +7303,7 @@ dependencies = [
  "windagent-company-api",
  "windagent-db",
  "windagent-events",
+ "windagent-memory-api",
  "windagent-redaction",
  "windagent-run-api",
  "windagent-schedule-api",
@@ -7380,6 +7381,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "windagent-clock",
+ "windagent-db",
  "windagent-disk",
  "windagent-extension-api",
  "windagent-gateway-api",
@@ -7388,6 +7390,7 @@ dependencies = [
  "windagent-policy-api",
  "windagent-redaction",
  "windagent-session-api",
+ "windagent-setting-api",
  "windagent-types",
  "windagent-workspace-api",
 ]
@@ -7700,11 +7703,11 @@ dependencies = [
 name = "windagent-vm-activity"
 version = "0.1.0"
 dependencies = [
- "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "windagent-db",
 ]
 
 [[package]]

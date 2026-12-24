@@ -141,10 +141,10 @@ impl Host {
     /// Takes over the events of the host, so a process speaks either v3
     /// or v4.
     pub fn start(state: Arc<HostState>) -> io::Result<Self> {
-        let notifications = notification::Notifications::open(state.profile_root.root())?;
+        let notifications = notification::Notifications::open(Arc::clone(&state.library))?;
         let vm = vm::Vm::open(&state)?;
-        let assistant = assistant::Assistant::open(state.profile_root.root())?;
-        let notes = notes::Notes::open(state.profile_root.root())?;
+        let assistant = assistant::Assistant::open(Arc::clone(&state.library))?;
+        let notes = notes::Notes::open(Arc::clone(&state.library))?;
         let models = model::Models::new(&state);
         let (feed, events) = mpsc::unbounded_channel();
         state.events.listen(Arc::new(Feed(feed.clone())));

@@ -1042,7 +1042,7 @@ pub enum PendingRestoreOutcome {
 }
 
 fn restore_backup_file(profile_root: &ProfileRoot, backup: &Path) -> Result<(), String> {
-    let target = profile_root.schedules_path();
+    let target = profile_root.work_db();
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("cannot create usage dir: {error}"))?;
     }
@@ -1283,7 +1283,7 @@ mod tests {
                 })
                 .unwrap();
         }
-        let target = root.schedules_path();
+        let target = root.work_db();
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"junk").unwrap();
         for suffix in ["-wal", "-shm", "-journal"] {

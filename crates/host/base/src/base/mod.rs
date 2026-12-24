@@ -16,8 +16,10 @@ use std::sync::{Arc, RwLock};
 
 use tokio_util::sync::CancellationToken;
 use windagent_audit::AuditLog;
+use windagent_db::Db;
 use windagent_disk::{ObjectStore, ProfileRoot};
 use windagent_events::Events;
+use windagent_session_store::SessionConfigStore;
 use windagent_setting_api::HostSettings;
 use windagent_types::Profile;
 
@@ -40,6 +42,10 @@ pub struct Base {
     pub index: Arc<IndexHandle>,
     /// Schedules, runs, worktrees, the company tier and orchestration.
     pub work: Arc<WorkStore>,
+    /// The database of what the user keeps; each domain opens its own tables
+    /// in it.
+    pub library: Arc<Db>,
+    pub session_config: SessionConfigStore,
     pub log: Arc<HostLog>,
     pub shutdown: CancellationToken,
     pub events: Events,
@@ -65,10 +71,15 @@ impl Base {
         let profile_root = Self::profile_root(&paths);
         let audit = AuditLog::open(profile_root.clone())
             .map_err(|error| io::Error::other(error.to_string()))?;
-        let work = WorkStore::open(&profile_root.schedules_path())
+        let work = WorkStore::open(&profile_root.work_db())
             .map_err(|error| io::Error::other(error.to_string()))?;
+        let library = Db::open(profile_root.library_db()).map_err(io::Error::other)?;
+        let library = Arc::new(library);
         Ok(Arc::new(Self {
             work: Arc::new(work),
+            session_config: SessionConfigStore::open(Arc::clone(&library))
+                .map_err(io::Error::other)?,
+            library,
             profile: paths.profile,
             objects: ObjectStore::new(&profile_root),
             audit: Arc::new(audit),

@@ -12,9 +12,9 @@ use windagent_vm_api::{SessionExecution, VmSettings};
 use super::refused;
 use crate::state::HostState;
 use windagent_host_base::models::validate_model;
-use windagent_host_base::session_config::SessionConfig;
 use windagent_host_machines::vm::session::VmSessionManager;
 use windagent_host_sessions::sessions::SessionActor;
+use windagent_session_store::SessionConfig;
 
 /// A session as the client wants it.
 pub struct NewSession {
@@ -315,7 +315,7 @@ mod tests {
             .expect("session registered");
         assert_eq!(
             actor.effective_permission(),
-            windagent_host_base::session_config::SessionPermission::Auto
+            windagent_session_store::SessionPermission::Auto
         );
 
         state.shutdown.cancel();
@@ -446,7 +446,7 @@ mod tests {
         let actor = state.session(&result.session_id).expect("actor");
         assert_eq!(
             actor.effective_permission(),
-            windagent_host_base::session_config::SessionPermission::Auto
+            windagent_session_store::SessionPermission::Auto
         );
 
         state.shutdown.cancel();

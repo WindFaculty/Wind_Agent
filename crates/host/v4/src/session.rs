@@ -24,9 +24,9 @@ use windagent_session_store::index::SessionRow;
 
 use super::history::History;
 use super::{Bridge, Result, convert, error};
-use windagent_host_base::session_config::{SessionConfig, SessionPermission};
 use windagent_host_core::conversation;
 use windagent_host_sessions::sessions::SessionActor;
+use windagent_session_store::{SessionConfig, SessionPermission};
 
 /// Sessions whose history stays in memory. Running ones are never dropped.
 const MAX_OPEN: usize = 64;
@@ -567,9 +567,10 @@ async fn summary(bridge: &Bridge, row: SessionRow) -> Result<Session> {
         .await
         .map_err(error::internal)?;
     let model = row.model_ref.split_once('/');
-    let store = &bridge.state.work;
-    let own = store
-        .with_conn(|conn| Ok(windagent_host_base::session_config::load(conn, &row.id)?))
+    let own = bridge
+        .state
+        .session_config
+        .load(&row.id)
         .map_err(error::internal)?;
     Ok(Session {
         workspace_id: row.workspace_id.0.into(),

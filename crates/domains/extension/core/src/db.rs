@@ -1,6 +1,6 @@
-//! The domain's own SQLite file (`extension.sqlite`) and its schema.
+//! The tables of the domain.
 
-use std::path::Path;
+use std::sync::Arc;
 
 use windagent_db::{Db, DbError, Migration};
 
@@ -31,11 +31,10 @@ CREATE TABLE skill_bindings (
 ",
 )];
 
-pub(crate) struct Store(pub(crate) Db);
+pub(crate) struct Store(pub(crate) Arc<Db>);
 
 impl Store {
-    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
-        let db = Db::open(path)?;
+    pub(crate) fn open(db: Arc<Db>) -> Result<Self, DbError> {
         db.migrate("extension", MIGRATIONS)?;
         Ok(Self(db))
     }

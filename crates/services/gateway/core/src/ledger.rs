@@ -1,21 +1,23 @@
 //! Persisted USD budget ledger (DES-G4-025).
 //!
-//! A dedicated SQLite database under `usage/`, not the rebuildable session
-//! index: spend must survive an index rebuild. Reservations are dropped when
-//! the ledger is reopened, so a host crash never strands budget.
+//! Its own database, not the rebuildable session index: spend must survive an
+//! index rebuild. Reservations are dropped when the ledger is reopened, so a
+//! host crash never strands budget.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, MutexGuard};
 
-use rusqlite::{Connection, params};
+use windagent_db::rusqlite::{Connection, params};
+use windagent_db::{Db, Migration};
 
 use crate::budget::BudgetLedger;
 
 type Result<T> = std::result::Result<T, String>;
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS budget_ledger (
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
+CREATE TABLE budget_ledger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     budget_id TEXT NOT NULL,
     period_key TEXT NOT NULL,
@@ -23,14 +25,15 @@ CREATE TABLE IF NOT EXISTS budget_ledger (
     state TEXT NOT NULL,
     created INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS budget_ledger_period
+CREATE INDEX budget_ledger_period
     ON budget_ledger(budget_id, period_key, state);
-";
+",
+)];
 
 /// Spend kept in SQLite. A ledger that cannot write says so and lets the
 /// caller decide; only background calls are refused then.
 pub struct SqliteBudgetLedger {
-    conn: Mutex<Connection>,
+    db: Db,
 }
 
 impl SqliteBudgetLedger {
@@ -42,19 +45,13 @@ impl SqliteBudgetLedger {
     }
 
     fn open_db(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(text)?;
-        }
-        let conn = Connection::open(path).map_err(text)?;
-        conn.busy_timeout(Duration::from_secs(5)).map_err(text)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+        let db = Db::open(path).map_err(text)?;
+        db.migrate("budget", MIGRATIONS).map_err(text)?;
+        db.lock()
+            .map_err(text)?
+            .execute("DELETE FROM budget_ledger WHERE state = 'reserved'", [])
             .map_err(text)?;
-        conn.execute_batch(SCHEMA_SQL).map_err(text)?;
-        conn.execute("DELETE FROM budget_ledger WHERE state = 'reserved'", [])
-            .map_err(text)?;
-        Ok(Self {
-            conn: Mutex::new(conn),
-        })
+        Ok(Self { db })
     }
 
     fn try_reserve(&self, budget_id: &str, period_key: &str, micros: u64) -> Result<u64> {
@@ -111,10 +108,8 @@ impl SqliteBudgetLedger {
         .map_err(text)
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
-        self.conn
-            .lock()
-            .map_err(|_| "budget ledger lock poisoned".to_string())
+    fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.db.lock().map_err(text)
     }
 }
 
@@ -158,7 +153,7 @@ mod tests {
     #[test]
     fn spend_survives_restart_and_dangling_reservations_are_dropped() {
         let dir = windagent_testkit::TempDir::new();
-        let path = dir.path().join("usage").join("budgets.sqlite");
+        let path = dir.path().join("gateway.db");
         {
             let ledger = SqliteBudgetLedger::open(&path).unwrap();
             let settled = ledger.reserve("daily", "2026-12-08", 100);

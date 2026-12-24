@@ -494,7 +494,9 @@ fn handle_revoked_request(
             }),
             Err(_) => return business_error("internal", "stored receipt result is invalid"),
         },
-        "done" => match serde_json::from_str::<workers::WorkerCompletion>(&receipt.result_json) {
+        "done" => match serde_json::from_str::<windagent_orchestration::worker::WorkerCompletion>(
+            &receipt.result_json,
+        ) {
             Ok(completion) => {
                 let outcome =
                     workers::done_outcome_from_completion(completion, OrchOutcome::Failed);

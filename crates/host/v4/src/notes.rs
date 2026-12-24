@@ -1,6 +1,6 @@
 //! `change.note.*`: notes pinned to a file or a passage of it.
 //!
-//! Notes live in one SQLite file of the profile. A line anchor is captured
+//! A line anchor is captured
 //! from the file as it is now; when a file changes, `relocate` follows the
 //! anchor and `note.updated` is published for the ones that moved or got lost.
 //! A quote taken on an HTML preview page carries a selector: the page finds it
@@ -8,7 +8,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest, Sha256};
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
@@ -19,6 +19,7 @@ use windagent_api_v4::ns::change::{
 };
 use windagent_api_v4::ns::workspace::{WorkspaceEvent, WorkspaceTopic};
 use windagent_api_v4::value::{ChangeNoteId, Empty, LineRange, SafeU64, TextQuote};
+use windagent_db::Db;
 use windagent_disk::Sha256Hex;
 use windagent_events::AnyEvent;
 use windagent_note::{
@@ -29,7 +30,7 @@ use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
 
-/// The note store of a host; one file of the profile. A change is published
+/// The note store of a host. A change is published
 /// while the store is locked, so events leave in the order of the writes.
 pub struct Notes {
     store: Mutex<NoteStore>,
@@ -39,9 +40,8 @@ pub struct Notes {
 }
 
 impl Notes {
-    pub fn open(profile: &Path) -> io::Result<Self> {
-        std::fs::create_dir_all(profile)?;
-        let store = NoteStore::open(profile.join("notes.sqlite")).map_err(io::Error::other)?;
+    pub fn open(db: Arc<Db>) -> io::Result<Self> {
+        let store = NoteStore::open(db).map_err(io::Error::other)?;
         Ok(Self {
             store: Mutex::new(store),
             files: tokio::sync::Mutex::default(),

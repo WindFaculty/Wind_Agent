@@ -20,7 +20,7 @@ pub struct ObjectMeta {
     pub modified: SystemTime,
 }
 
-/// Objects live at `store/objects/<aa>/<sha256>`.
+/// Objects live at `data-v4/objects/<aa>/<sha256>`.
 #[derive(Debug, Clone)]
 pub struct ObjectStore {
     root: PathBuf,

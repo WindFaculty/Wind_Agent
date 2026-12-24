@@ -12,15 +12,15 @@ use windagent_types::ModelRef;
 
 use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS orch_company_runs (
+pub(crate) const TABLES: &str = "
+CREATE TABLE company_runs (
     goal_id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL UNIQUE,
     workspace_id TEXT NOT NULL,
     project_id TEXT,
     created_ms INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS orch_company_task_meta (
+CREATE TABLE company_task_meta (
     orch_task_id TEXT PRIMARY KEY,
     company_task_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
@@ -46,19 +46,13 @@ CREATE TABLE IF NOT EXISTS orch_company_task_meta (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS orch_company_task_meta_company
-    ON orch_company_task_meta(company_task_id, is_current);
-CREATE UNIQUE INDEX IF NOT EXISTS orch_company_task_meta_current
-    ON orch_company_task_meta(company_task_id) WHERE is_current = 1;
-CREATE INDEX IF NOT EXISTS orch_company_task_meta_run_state
-    ON orch_company_task_meta(run_id, company_state);
+CREATE INDEX company_task_meta_company
+    ON company_task_meta(company_task_id, is_current);
+CREATE UNIQUE INDEX company_task_meta_current
+    ON company_task_meta(company_task_id) WHERE is_current = 1;
+CREATE INDEX company_task_meta_run_state
+    ON company_task_meta(run_id, company_state);
 ";
-
-/// Creates the tables when missing; idempotent.
-pub fn ensure_schema(conn: &Connection) -> DbResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    Ok(())
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanyRunRow {
@@ -172,7 +166,7 @@ fn meta_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompanyTaskMeta> {
 // -- Runs -------------------------------------------------------------------
 pub fn get_company_run_by_run(conn: &Connection, run_id: &str) -> DbResult<Option<CompanyRunRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {RUN_COLUMNS} FROM orch_company_runs WHERE run_id=?1"
+        "SELECT {RUN_COLUMNS} FROM company_runs WHERE run_id=?1"
     ))?;
     stmt.query_row(params![run_id], run_from_row)
         .optional()
@@ -181,7 +175,7 @@ pub fn get_company_run_by_run(conn: &Connection, run_id: &str) -> DbResult<Optio
 
 pub fn list_company_runs(conn: &Connection) -> DbResult<Vec<CompanyRunRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {RUN_COLUMNS} FROM orch_company_runs ORDER BY created_ms, goal_id"
+        "SELECT {RUN_COLUMNS} FROM company_runs ORDER BY created_ms, goal_id"
     ))?;
     let rows = stmt.query_map([], run_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -189,7 +183,7 @@ pub fn list_company_runs(conn: &Connection) -> DbResult<Vec<CompanyRunRow>> {
 
 pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> DbResult<()> {
     conn.execute(
-        "INSERT INTO orch_company_runs (goal_id, run_id, workspace_id, project_id, created_ms) \
+        "INSERT INTO company_runs (goal_id, run_id, workspace_id, project_id, created_ms) \
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             row.goal_id,
@@ -207,7 +201,7 @@ pub fn insert_company_run(conn: &Connection, row: &CompanyRunRow) -> DbResult<()
 pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
     conn.execute(
         &format!(
-            "INSERT INTO orch_company_task_meta ({META_COLUMNS}) \
+            "INSERT INTO company_task_meta ({META_COLUMNS}) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
                      ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)"
         ),
@@ -254,7 +248,7 @@ pub fn insert_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
 /// stay fixed).
 pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
     conn.execute(
-        "UPDATE orch_company_task_meta SET parent_company_task_id=?2, kind=?3, assignee=?4, \
+        "UPDATE company_task_meta SET parent_company_task_id=?2, kind=?3, assignee=?4, \
          department_id=?5, title=?6, brief=?7, acceptance_json=?8, company_deps_json=?9, \
          review_of_company_task_id=?10, company_state=?11, review_json=?12, resolved_model=?13, \
          worktree_id=?14, changeset_id=?15, checkout_json=?16, attempt=?17, is_current=?18, \
@@ -295,7 +289,7 @@ pub fn update_meta(conn: &Connection, meta: &CompanyTaskMeta) -> DbResult<()> {
 
 pub fn get_meta(conn: &Connection, orch_task_id: &str) -> DbResult<Option<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {META_COLUMNS} FROM orch_company_task_meta WHERE orch_task_id=?1"
+        "SELECT {META_COLUMNS} FROM company_task_meta WHERE orch_task_id=?1"
     ))?;
     stmt.query_row(params![orch_task_id], meta_from_row)
         .optional()
@@ -307,7 +301,7 @@ pub fn get_current_meta_by_company_id(
     company_task_id: &str,
 ) -> DbResult<Option<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {META_COLUMNS} FROM orch_company_task_meta \
+        "SELECT {META_COLUMNS} FROM company_task_meta \
          WHERE company_task_id=?1 AND is_current=1"
     ))?;
     stmt.query_row(params![company_task_id], meta_from_row)
@@ -321,7 +315,7 @@ pub fn list_current_meta(
     state: Option<&str>,
 ) -> DbResult<Vec<CompanyTaskMeta>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {META_COLUMNS} FROM orch_company_task_meta \
+        "SELECT {META_COLUMNS} FROM company_task_meta \
          WHERE is_current=1 AND (?1 IS NULL OR goal_id=?1) \
            AND (?2 IS NULL OR company_state=?2) \
          ORDER BY created_ms, orch_task_id"
@@ -335,7 +329,7 @@ pub fn count_current_by_state(
     conn: &Connection,
 ) -> DbResult<std::collections::BTreeMap<String, u64>> {
     let mut stmt = conn.prepare(
-        "SELECT company_state, COUNT(*) FROM orch_company_task_meta \
+        "SELECT company_state, COUNT(*) FROM company_task_meta \
          WHERE is_current=1 GROUP BY company_state",
     )?;
     let rows = stmt.query_map([], |row| Ok((row.get(0)?, to_u64(row.get::<_, i64>(1)?))))?;
@@ -361,7 +355,7 @@ pub fn set_state(
 /// Makes room for the next attempt at a task: no stored row is current.
 pub fn retire(conn: &Connection, company_task_id: &str) -> DbResult<()> {
     conn.execute(
-        "UPDATE orch_company_task_meta SET is_current=0 WHERE company_task_id=?1",
+        "UPDATE company_task_meta SET is_current=0 WHERE company_task_id=?1",
         params![company_task_id],
     )?;
     Ok(())

@@ -18,7 +18,7 @@ use windagent_memory_api::{
 };
 use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
 use windagent_redaction::redact_secrets;
-use windagent_types::{ErrorCode, Event, ModelRef, RunState, SafeU64, WorkspaceId};
+use windagent_types::{ErrorCode, Event, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use windagent_clock::cron::next_due_ms;
@@ -26,11 +26,10 @@ use windagent_text::{clip_chars, extract_json_array};
 
 use crate::scheduler::Schedules;
 use windagent_host_machines::maintenance::{
-    MaintenanceService, last_run_ms, maintenance_workspace, now_ms_i64, record_run,
-    resolve_maintenance_model, run_maintenance_prompt, safe_ts, slot_due, take_due_slot,
+    MaintenanceService, maintenance_workspace, now_ms_i64, resolve_maintenance_model,
+    run_maintenance_prompt, safe_ts,
 };
 
-pub const LOOK_AROUND_KIND: &str = "look_around";
 /// A new report was stored, or one was dismissed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookAroundChanged {
@@ -39,7 +38,6 @@ pub struct LookAroundChanged {
 
 impl Event for LookAroundChanged {}
 
-const MAX_REPORTS: usize = 20;
 const MAX_SNAPSHOT_ITEMS: usize = 30;
 const MAX_SNAPSHOT_BYTES: usize = 12 * 1024;
 
@@ -56,37 +54,26 @@ pub async fn tick(state: &Arc<Schedules>, maintenance: &Arc<MaintenanceService>)
     let now = now_ms_i64();
     // Check the slot before taking the run lock: a manual run must not see a
     // busy lock while this tick is only reading/writing the schedule row.
-    if !slot_due(
-        state,
-        LOOK_AROUND_KIND,
-        &cfg.schedule,
-        cfg.timezone.as_deref(),
-        now,
-    ) {
+    let store = state.work.look_around();
+    if !store.is_due(&cfg, now).unwrap_or(false) {
         return;
     }
     if !maintenance.try_lock_look_around() {
         return;
     }
-    if !take_due_slot(
-        state,
-        LOOK_AROUND_KIND,
-        &cfg.schedule,
-        cfg.timezone.as_deref(),
-        now,
-    ) {
+    if !store.take_due(&cfg, now).unwrap_or(false) {
         maintenance.unlock_look_around();
         return;
     }
     let state = Arc::clone(state);
     let maintenance = Arc::clone(maintenance);
     tokio::spawn(async move {
-        let result = execute(&state, "schedule").await;
-        let (ok, error) = match &result {
-            Ok(report) => (report.status == LookAroundStatus::Ok, None),
-            Err(code) => (false, Some(format!("{code:?}"))),
-        };
-        record_run(&state, LOOK_AROUND_KIND, ok, error.as_deref(), now_ms_i64());
+        if let Err(code) = execute(&state, "schedule").await {
+            state
+                .log
+                .log("look_around_failed", json!({ "code": code.as_str() }));
+        }
+        let _ = state.work.look_around().record_run(now_ms_i64());
         maintenance.unlock_look_around();
     });
 }
@@ -114,24 +101,15 @@ pub fn next_due(settings: &windagent_memory_api::LookAroundSettings, now_ms: i64
     next_due_ms(&settings.schedule, settings.timezone.as_deref(), now_ms)
 }
 
-/// `look_around/list`: newest first, at most 20.
+/// The newest `limit` reports; the store keeps at most 20.
 pub fn list_reports(
     state: &windagent_host_sessions::sessions::Sessions,
     limit: usize,
 ) -> Result<Vec<LookAroundReport>, ErrorCode> {
-    let limit = limit.clamp(1, MAX_REPORTS) as i64;
     state
         .work
-        .with_conn(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, created_ms, trigger_kind, workspace_id, model_ref, status, summary, \
-             suggestions_json, input_counts_json, dismissed_ms \
-             FROM look_around_reports ORDER BY created_ms DESC, rowid DESC LIMIT ?1",
-            )?;
-            let rows = stmt.query_map([limit], report_from_row)?;
-            let reports = rows.collect::<Result<Vec<_>, _>>()?;
-            Ok(reports)
-        })
+        .look_around()
+        .reports(limit)
         .map_err(|_| ErrorCode::Internal)
 }
 
@@ -143,119 +121,19 @@ pub async fn dismiss(
     if report_id.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    let now = now_ms_i64();
-    let result: Result<Option<i64>, ErrorCode> = state.work
-        .with_conn(|conn| {
-            let existing: Option<Option<i64>> = conn
-                .query_row(
-                    "SELECT dismissed_ms FROM look_around_reports WHERE id=?1",
-                    [report_id],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let Some(existing) = existing else {
-                return Ok(None);
-            };
-            if let Some(ms) = existing {
-                return Ok(Some(ms));
-            }
-            conn.execute(
-                "UPDATE look_around_reports SET dismissed_ms=?2 WHERE id=?1 AND dismissed_ms IS NULL",
-                rusqlite::params![report_id, now],
-            )?;
-            Ok(Some(now))
-        })
-        .map_err(|_| ErrorCode::Internal);
-    let Some(dismissed_ms) = result? else {
-        return Err(ErrorCode::NotFound);
-    };
+    let dismissed_ms = state
+        .work
+        .look_around()
+        .dismiss(report_id, now_ms_i64())
+        .map_err(|_| ErrorCode::Internal)?
+        .ok_or(ErrorCode::NotFound)?;
     state
         .events
         .emit(LookAroundChanged {
             report_id: report_id.to_string(),
         })
         .await;
-    Ok(safe_ts(dismissed_ms))
-}
-
-use rusqlite::OptionalExtension as _;
-
-fn report_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LookAroundReport> {
-    let status_text: String = row.get(5)?;
-    let suggestions_json: String = row.get(7)?;
-    let counts_json: String = row.get(8)?;
-    let model_json: Option<String> = row.get(4)?;
-    let workspace_id: Option<String> = row.get(3)?;
-    Ok(LookAroundReport {
-        id: row.get(0)?,
-        created_ms: safe_ts(row.get(1)?),
-        trigger_kind: row.get(2)?,
-        workspace_id: workspace_id.map(WorkspaceId::new),
-        model_ref: model_json.and_then(|raw| serde_json::from_str::<ModelRef>(&raw).ok()),
-        status: parse_status(&status_text),
-        summary: row.get(6)?,
-        suggestions: serde_json::from_str(&suggestions_json).unwrap_or_default(),
-        input_counts: serde_json::from_str(&counts_json).unwrap_or_default(),
-        dismissed_ms: row.get::<_, Option<i64>>(9)?.map(safe_ts),
-    })
-}
-
-fn status_text(status: LookAroundStatus) -> &'static str {
-    match status {
-        LookAroundStatus::Ok => "ok",
-        LookAroundStatus::InvalidOutput => "invalid_output",
-        LookAroundStatus::Failed => "failed",
-    }
-}
-
-fn parse_status(text: &str) -> LookAroundStatus {
-    match text {
-        "ok" => LookAroundStatus::Ok,
-        "invalid_output" => LookAroundStatus::InvalidOutput,
-        _ => LookAroundStatus::Failed,
-    }
-}
-
-fn store_report(
-    state: &windagent_host_sessions::sessions::Sessions,
-    report: &LookAroundReport,
-) -> Result<(), ErrorCode> {
-    let model_json = report
-        .model_ref
-        .as_ref()
-        .and_then(|model| serde_json::to_string(model).ok());
-    let suggestions_json =
-        serde_json::to_string(&report.suggestions).unwrap_or_else(|_| "[]".into());
-    let counts_json = serde_json::to_string(&report.input_counts).unwrap_or_else(|_| "{}".into());
-    state.work
-        .with_conn(|conn| {
-            conn.execute(
-                "INSERT OR REPLACE INTO look_around_reports \
-                 (id, created_ms, trigger_kind, workspace_id, model_ref, status, summary, \
-                  suggestions_json, input_counts_json, dismissed_ms) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                rusqlite::params![
-                    report.id,
-                    i64::try_from(report.created_ms.get()).unwrap_or(i64::MAX),
-                    report.trigger_kind,
-                    report.workspace_id.as_ref().map(WorkspaceId::as_str),
-                    model_json,
-                    status_text(report.status),
-                    report.summary,
-                    suggestions_json,
-                    counts_json,
-                    report.dismissed_ms.map(|ms| i64::try_from(ms.get()).unwrap_or(i64::MAX)),
-                ],
-            )?;
-            // Retention: keep only the newest MAX_REPORTS rows.
-            conn.execute(
-                "DELETE FROM look_around_reports WHERE id NOT IN \
-                 (SELECT id FROM look_around_reports ORDER BY created_ms DESC, rowid DESC LIMIT ?1)",
-                [MAX_REPORTS as i64],
-            )?;
-            Ok(())
-        })
-        .map_err(|_| ErrorCode::Internal)
+    Ok(dismissed_ms)
 }
 
 async fn execute(state: &Schedules, trigger_kind: &str) -> Result<LookAroundReport, ErrorCode> {
@@ -389,12 +267,16 @@ async fn finish_report(
     state: &windagent_host_sessions::sessions::Sessions,
     report: LookAroundReport,
 ) -> Result<LookAroundReport, ErrorCode> {
-    store_report(state, &report)?;
+    state
+        .work
+        .look_around()
+        .add_report(&report)
+        .map_err(|_| ErrorCode::Internal)?;
     state.log.log(
         "look_around_completed",
         json!({
             "report_id": report.id,
-            "status": status_text(report.status),
+            "status": report.status,
             "suggestions": report.suggestions.len(),
             "trigger_kind": report.trigger_kind,
         }),
@@ -405,7 +287,7 @@ async fn finish_report(
             "kind": "look_around",
             "report_id": report.id,
             "trigger_kind": report.trigger_kind,
-            "status": status_text(report.status),
+            "status": report.status,
             "suggestions": report.suggestions.len(),
             "model": report.model_ref.as_ref().map(|m| m.model_id.as_str()),
         }),
@@ -450,7 +332,7 @@ impl Snapshot {
 }
 
 /// PH20 hook: PR/CI/mention input comes only from the trigger cache table
-/// `orch_trigger_events` (last 7 days, newest 20 events); Look around never
+/// `trigger_events` (last 7 days, newest 20 events); Look around never
 /// opens its own `gh` poll. Events with status denied/failed/ignored are left
 /// out. Returns lines, PR count, CI count and valid `(kind, event_id)` refs.
 fn github_snapshot(state: &Schedules) -> (Vec<String>, u64, u64, Vec<(LookAroundRefKind, String)>) {
@@ -843,5 +725,5 @@ fn parse_suggestions(
 /// Last completion time recorded for the schedule (diagnostics/tests).
 #[must_use]
 pub fn last_run(state: &windagent_host_sessions::sessions::Sessions) -> Option<i64> {
-    last_run_ms(state, LOOK_AROUND_KIND)
+    state.work.look_around().last_run_ms().ok().flatten()
 }

@@ -211,7 +211,8 @@ mod tests {
 
     fn open_store() -> (Store, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("temp dir");
-        let store = Store::open(&dir.path().join("extension.sqlite")).expect("open store");
+        let db = windagent_db::Db::open(dir.path().join("library.db")).expect("open database");
+        let store = Store::open(std::sync::Arc::new(db)).expect("open store");
         (store, dir)
     }
 

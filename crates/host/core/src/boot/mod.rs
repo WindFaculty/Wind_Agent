@@ -160,13 +160,14 @@ impl HostState {
         let background_executor =
             Arc::new(windagent_host_schedules::scheduler::executor::BackgroundExecutor::new());
         let vm_activities = windagent_host_machines::vm::activity::open(
-            models.profile_root.root(),
+            &models.profile_root.vm_db(),
             models.objects.clone(),
         )?;
 
         let git = windagent_scm::Scm::open(Arc::clone(&models));
         let extension_port = Arc::new(ExtensionPort::default());
         let extension = Extension::open(ExtensionParts {
+            db: Arc::clone(&models.library),
             profile: models.profile,
             profile_root: profile_root.clone(),
             host: Arc::clone(&extension_port) as Arc<dyn ExtensionHost>,
@@ -249,6 +250,7 @@ impl HostState {
         });
         schedules.plug_in();
         let memory = windagent_memory::Memory::open(
+            Arc::clone(&schedules.library),
             profile_root,
             Arc::new(MemoryPort(Arc::clone(&schedules.layer.layer.layer))),
             shutdown,
@@ -319,7 +321,7 @@ impl HostState {
             self.index.set_state("rebuilding", 0);
             return;
         }
-        let index_path = self.profile_root.index_path();
+        let index_path = self.profile_root.session_db();
         // A leftover shutdown marker means the previous shutdown could not
         // finish projecting the session logs: keep the index pending so
         // recovery rebuilds it before any reader sees the stale projection.

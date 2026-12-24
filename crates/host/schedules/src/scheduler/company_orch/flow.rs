@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, Transaction};
 use serde_json::json;
 use windagent_agent_api::company_review::{
     CompanyReviewService, ReviewOutcome as SubmissionOutcome, SubmittedReview,
@@ -26,7 +26,8 @@ use windagent_gateway_api::Budget;
 use windagent_orchestration::store::{
     claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
     finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
-    new_orch_run_id, new_orch_task_id, release_company_review_claim,
+    new_orch_run_id, new_orch_task_id, release_company_review_claim, set_orch_task_state,
+    set_run_coordinator,
 };
 use windagent_orchestration_api::{OrchDispatch, OrchOutcome, OrchRun, OrchTask, OrchTaskState};
 use windagent_run::RunRow;
@@ -211,13 +212,7 @@ pub async fn ensure_company_coordinators(state: &Arc<Schedules>) -> Result<(), S
         state.register_session(Arc::clone(&actor));
         state
             .work
-            .with_conn(|conn| {
-                conn.execute(
-                    "UPDATE orch_runs SET coordinator_session_id=?2 WHERE id=?1",
-                    params![row.run_id.as_str(), session_id.as_str()],
-                )?;
-                Ok(())
-            })
+            .with_conn(|conn| set_run_coordinator(conn, &run_id, &session_id))
             .map_err(store_msg)?;
     }
     Ok(())
@@ -326,25 +321,6 @@ fn insert_task(
 // Heartbeat dispatch
 // ---------------------------------------------------------------------------
 
-fn set_orch_task_state(
-    conn: &Connection,
-    task_id: &OrchTaskId,
-    state: OrchTaskState,
-    result: Option<&str>,
-    now: i64,
-) -> StoreResult<()> {
-    conn.execute(
-        "UPDATE orch_tasks SET state=?2, result=COALESCE(?3, result), updated_ms=?4 WHERE id=?1",
-        params![
-            task_id.as_str(),
-            windagent_db::enum_text(&state)?,
-            result,
-            now
-        ],
-    )?;
-    Ok(())
-}
-
 /// Dispatches that have not ended yet, of this employee and of the department.
 fn count_active_dispatches(
     conn: &Connection,
@@ -354,7 +330,7 @@ fn count_active_dispatches(
         let count: i64 = conn.query_row(
             &format!(
                 "SELECT COUNT(*) FROM orch_dispatches d \
-                 JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id \
+                 JOIN company_task_meta m ON m.orch_task_id = d.task_id \
                  WHERE m.is_current=1 AND m.{column}=?1 \
                    AND d.state IN ('pending', 'dispatched')"
             ),
@@ -1085,7 +1061,7 @@ pub async fn pause_company(state: &Arc<Schedules>) -> Result<u64, String> {
         .with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT d.id FROM orch_dispatches d \
-                 JOIN orch_company_task_meta m ON m.orch_task_id = d.task_id \
+                 JOIN company_task_meta m ON m.orch_task_id = d.task_id \
                  WHERE m.is_current=1 AND d.state IN ('pending', 'dispatched') \
                  ORDER BY d.created_ms, d.id",
             )?;

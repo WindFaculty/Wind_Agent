@@ -1,6 +1,7 @@
 /**
- * Luật kiến trúc backend (ADR-BE-001). Phụ thuộc sai tầng và vòng module mới làm
- * lệnh thất bại; tệp, hàm, crate quá cỡ chỉ được cảnh báo.
+ * Luật kiến trúc backend (ADR-BE-001). Phụ thuộc sai tầng, vòng module mới và
+ * bảng có hơn một crate ghi làm lệnh thất bại; tệp, hàm, crate quá cỡ chỉ được
+ * cảnh báo.
  *
  *   bun scripts/check-arch.ts            kiểm tra
  *   bun scripts/check-arch.ts --sizes    liệt kê mọi tệp, hàm, crate quá cỡ
@@ -10,6 +11,7 @@ import { join } from "node:path";
 import { changedFiles } from "./affected";
 import { type Baseline, type Config, checkCycles, checkDependencies, cyclicEdges, type ModuleGraph, shrinkBaseline } from "./arch/rules";
 import { functionSizes, modulePath, rootReexports, rootReferences, stripRust, stripTests } from "./arch/rust-source";
+import { checkTables, type SqlSource } from "./arch/tables";
 import { loadCrates, root } from "./arch/workspace";
 
 interface ArchConfig extends Config {
@@ -23,18 +25,20 @@ const crates = await loadCrates();
 const graphs = new Map<string, ModuleGraph>();
 const places = new Map<string, string>();
 const oversize: { path: string; text: string }[] = [];
+const sql: SqlSource[] = [];
 
 for (const crate of crates) {
   const source = `${crate.path}/src`;
-  const files: { path: string; relative: string; text: string }[] = [];
+  const files: { path: string; relative: string; text: string; sql: string }[] = [];
   const tests = new Set<string>();
   for await (const found of new Bun.Glob("**/*.rs").scan({ cwd: join(root, source) })) {
     const relative = found.replaceAll("\\", "/");
     if (relative.startsWith("bin/")) continue;
-    const { text, testModules } = stripTests(stripRust(await Bun.file(join(root, source, relative)).text()));
+    const raw = await Bun.file(join(root, source, relative)).text();
+    const { text, parallel, testModules } = stripTests(stripRust(raw), stripRust(raw, true));
     const parent = modulePath(relative);
     for (const name of testModules) tests.add([...parent, name].join("/"));
-    files.push({ path: `${source}/${relative}`, relative, text });
+    files.push({ path: `${source}/${relative}`, relative, text, sql: parallel });
   }
   const live = files
     .filter(({ relative }) => {
@@ -42,6 +46,8 @@ for (const crate of crates) {
       return !path.some((_, i) => tests.has(path.slice(0, i + 1).join("/")));
     })
     .sort((a, b) => a.path.localeCompare(b.path));
+
+  for (const { path, sql: text } of live) sql.push({ crate: crate.name, path, text });
 
   const modules = new Set(live.map(({ relative }) => modulePath(relative)[0]).filter((name) => name !== undefined));
   const reexports = rootReexports(live.find(({ relative }) => relative === "lib.rs")?.text ?? "", modules);
@@ -83,6 +89,7 @@ if (process.argv.includes("--update")) {
 const known = process.argv.includes("--update") ? ((await Bun.file(baselinePath).json()) as Baseline) : (baseline ?? {});
 const errors = [
   ...checkDependencies(crates, config),
+  ...checkTables(sql),
   ...checkCycles(graphs, known, (crate, edge) => {
     const place = places.get(`${crate} ${edge}`);
     return place ? ` (${place})` : "";

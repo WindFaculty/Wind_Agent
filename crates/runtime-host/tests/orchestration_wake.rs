@@ -695,7 +695,7 @@ fn f09_3_restart_marks_worker_unknown_wakes_coordinator_and_abandon_fences_it() 
 }
 
 fn open_seed_store(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
         .expect("open scheduler store")
 }
 

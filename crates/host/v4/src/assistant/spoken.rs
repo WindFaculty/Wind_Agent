@@ -5,36 +5,26 @@
 //! the message, also after the host restarts.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rusqlite::{Connection, params};
+use windagent_assistant::history::HistoryStore;
+use windagent_db::DbResult;
 
 pub struct Spoken(Mutex<Inner>);
 
 struct Inner {
-    conn: Connection,
+    store: Arc<HistoryStore>,
     /// Sentences on their way into a session, by session. The message they
     /// become has no id before the session writes it down.
     said: HashMap<String, Vec<String>>,
 }
 
 impl Spoken {
-    pub fn open(profile: &Path) -> std::io::Result<Self> {
-        let conn = Connection::open(profile.join("assistant-history.sqlite"))
-            .map_err(std::io::Error::other)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS spoken_item (
-                session_id TEXT NOT NULL,
-                item_id TEXT NOT NULL,
-                PRIMARY KEY (session_id, item_id)
-            ) WITHOUT ROWID;",
-        )
-        .map_err(std::io::Error::other)?;
-        Ok(Self(Mutex::new(Inner {
-            conn,
+    pub fn new(store: Arc<HistoryStore>) -> Self {
+        Self(Mutex::new(Inner {
+            store,
             said: HashMap::new(),
-        })))
+        }))
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -83,9 +73,9 @@ impl Spoken {
     }
 
     pub fn of_session(&self, session_id: &str) -> HashSet<String> {
-        let inner = self.lock();
-        inner.items(session_id).unwrap_or_else(|error| {
-            report(&error);
+        let marks = self.lock().store.spoken_items(session_id);
+        marks.unwrap_or_else(|error| {
+            report::<()>(Err(error));
             HashSet::new()
         })
     }
@@ -93,12 +83,7 @@ impl Spoken {
     pub fn forget_session(&self, session_id: &str) {
         let mut inner = self.lock();
         inner.said.remove(session_id);
-        if let Err(error) = inner.conn.execute(
-            "DELETE FROM spoken_item WHERE session_id = ?1",
-            params![session_id],
-        ) {
-            report(&error);
-        }
+        report(inner.store.forget_session(session_id));
     }
 }
 
@@ -118,22 +103,12 @@ impl Inner {
     }
 
     fn mark(&self, session_id: &str, item_id: &str) {
-        if let Err(error) = self.conn.execute(
-            "INSERT OR IGNORE INTO spoken_item (session_id, item_id) VALUES (?1, ?2)",
-            params![session_id, item_id],
-        ) {
-            report(&error);
-        }
-    }
-
-    fn items(&self, session_id: &str) -> rusqlite::Result<HashSet<String>> {
-        self.conn
-            .prepare_cached("SELECT item_id FROM spoken_item WHERE session_id = ?1")?
-            .query_map(params![session_id], |row| row.get(0))?
-            .collect()
+        report(self.store.mark_spoken(session_id, item_id));
     }
 }
 
-fn report(error: &rusqlite::Error) {
-    eprintln!("windagent-runtime-host: api v4: spoken messages: {error}");
+fn report<T>(result: DbResult<T>) {
+    if let Err(error) = result {
+        eprintln!("windagent-runtime-host: api v4: spoken messages: {error}");
+    }
 }

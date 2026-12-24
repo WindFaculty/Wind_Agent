@@ -358,7 +358,12 @@ pub(super) async fn prompt(
     actor.index_now().await;
     if run.resumed_session.is_some() {
         // Already `ready`; only record that the next turn is running.
-        record_worker_activity(store, &dispatch.id, super::ACTIVITY_WORKING, now_safe());
+        record_worker_activity(
+            store,
+            &dispatch.id,
+            super::worker::WORKING_ACTIVITY,
+            now_safe(),
+        );
     } else {
         mark_worker_started(store, &dispatch.id, &session_id, now_safe()).map_err(lifecycle_msg)?;
     }

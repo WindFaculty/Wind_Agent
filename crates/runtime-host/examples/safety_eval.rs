@@ -163,13 +163,13 @@ fn build_gateway() -> Result<Gateway, Box<dyn std::error::Error>> {
             .unwrap_or_else(|| paths.config_dir.clone()),
     );
     let settings = load_settings(&profile_root);
-    let ledger = SqliteBudgetLedger::open(&profile_root.budget_ledger_path())?;
+    let ledger = SqliteBudgetLedger::open(&profile_root.gateway_db())?;
     let config = GatewayConfig::new(profile_root.catalog_dir().join("models.user.json"), profile)
         .with_ledger(ledger)
         .with_routing(settings.routing.clone())
         .with_budgets(settings.budgets.clone())
         .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
-        .with_rate_limits_path(profile_root.root().join("usage").join("rate_limits.json"));
+        .with_rate_limits_path(profile_root.data_dir().join("rate_limits.json"));
     let gateway = Gateway::with_platform_credentials(config, Arc::new(NoopUsageSink))?;
     gateway.configure_model_selection(&settings.disabled_models, &settings.enabled_paid_models);
     gateway.configure_rate_limits(&settings.rate_limits);

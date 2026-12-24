@@ -21,7 +21,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-pub use store::{ActivityStore, SCHEMA_VERSION, StoreOptions};
+pub use store::{ActivityStore, StoreOptions};
 
 /// Entries kept per machine.
 pub const MAX_ITEMS: usize = 2000;
@@ -151,12 +151,13 @@ pub trait FrameStore: Send + Sync + 'static {
 
 #[derive(Debug)]
 pub enum Error {
-    Sqlite(rusqlite::Error),
+    Sqlite(windagent_db::rusqlite::Error),
     Json(serde_json::Error),
     Io(std::io::Error),
     InvalidCursor,
     InvalidLimit,
-    SchemaVersion { found: u32, expected: u32 },
+    /// The database cannot be used by this version of the app.
+    Database(windagent_db::DbError),
 }
 
 impl fmt::Display for Error {
@@ -167,18 +168,22 @@ impl fmt::Display for Error {
             Self::Io(error) => write!(formatter, "lỗi kho ảnh: {error}"),
             Self::InvalidCursor => formatter.write_str("con trỏ phân trang không hợp lệ"),
             Self::InvalidLimit => formatter.write_str("limit phải lớn hơn 0"),
-            Self::SchemaVersion { found, expected } => {
-                write!(formatter, "phiên bản lược đồ {found}, cần {expected}")
-            }
+            Self::Database(error) => write!(formatter, "lỗi cơ sở dữ liệu: {error}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-impl From<rusqlite::Error> for Error {
-    fn from(error: rusqlite::Error) -> Self {
+impl From<windagent_db::rusqlite::Error> for Error {
+    fn from(error: windagent_db::rusqlite::Error) -> Self {
         Self::Sqlite(error)
+    }
+}
+
+impl From<windagent_db::DbError> for Error {
+    fn from(error: windagent_db::DbError) -> Self {
+        Self::Database(error)
     }
 }
 

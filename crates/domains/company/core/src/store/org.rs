@@ -9,15 +9,15 @@ use windagent_types::{DepartmentId, EmployeeId, GoalId, ProjectId, SafeU64};
 use super::{CompanyStore, json};
 use windagent_db::{DbResult, enum_text, parse_enum, parse_json, to_i64, to_u64};
 
-const SCHEMA_SQL: &str = "
-CREATE TABLE IF NOT EXISTS company_departments (
+pub(super) const TABLES: &str = "
+CREATE TABLE company_departments (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     parent_id TEXT,
     path TEXT NOT NULL,
     enabled INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS company_employees (
+CREATE TABLE company_employees (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS company_employees (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS company_employees_department ON company_employees(department_id);
-CREATE TABLE IF NOT EXISTS company_goals (
+CREATE INDEX company_employees_department ON company_employees(department_id);
+CREATE TABLE company_goals (
     id TEXT PRIMARY KEY,
     parent_id TEXT,
     title TEXT NOT NULL,
@@ -50,8 +50,8 @@ CREATE TABLE IF NOT EXISTS company_goals (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS company_goals_state ON company_goals(state);
-CREATE TABLE IF NOT EXISTS company_projects (
+CREATE INDEX company_goals_state ON company_goals(state);
+CREATE TABLE company_projects (
     id TEXT PRIMARY KEY,
     goal_id TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS company_projects (
     created_ms INTEGER NOT NULL,
     updated_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS company_projects_goal ON company_projects(goal_id);
-CREATE TABLE IF NOT EXISTS company_connectors (
+CREATE INDEX company_projects_goal ON company_projects(goal_id);
+CREATE TABLE company_connectors (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -79,11 +79,6 @@ const GOAL_COLUMNS: &str = "id, parent_id, title, statement, done_criteria, owne
     created_ms, updated_ms";
 const PROJECT_COLUMNS: &str = "id, goal_id, name, instructions_path, state, created_ms, updated_ms";
 const CONNECTOR_COLUMNS: &str = "id, label, kind, credential_target, owner_employee, enabled";
-
-pub(crate) fn ensure_schema(conn: &Connection) -> DbResult<()> {
-    conn.execute_batch(SCHEMA_SQL)?;
-    Ok(())
-}
 
 fn department_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Department> {
     Ok(Department {

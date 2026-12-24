@@ -139,7 +139,7 @@ impl HostState {
                 .await;
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
         }
-        let index_path = self.profile_root.index_path();
+        let index_path = self.profile_root.session_db();
         let dirty_marker = shutdown_marker_path(&index_path);
         let needs = dirty_marker.exists() || needs_rebuild(&index_path).unwrap_or(true);
         let log_dirs = self.log_dirs();
@@ -330,7 +330,7 @@ impl HostState {
         // committed (deadline, crash or kill), the next start rebuilds the
         // index from the flushed session logs instead of serving a stale
         // projection that misses sessions created just before exit.
-        let dirty_marker = shutdown_marker_path(&self.profile_root.index_path());
+        let dirty_marker = shutdown_marker_path(&self.profile_root.session_db());
         if let Some(parent) = dirty_marker.parent() {
             let _ = std::fs::create_dir_all(parent);
         }

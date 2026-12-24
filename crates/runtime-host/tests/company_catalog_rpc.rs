@@ -28,7 +28,7 @@ const TEAM_KEY: &str = "demo-team";
 const TEAM_VERSION: &str = "1.0.0";
 
 fn store_for(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
         .expect("open scheduler store")
 }
 

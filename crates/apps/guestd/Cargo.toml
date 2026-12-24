@@ -15,7 +15,6 @@ name = "windagent-guestd"
 path = "src/main.rs"
 
 [dependencies]
-serde_json.workspace = true
 windagent-guestd-proto = { path = "../../services/vm/guestd-proto" }
 
 [target.'cfg(target_os = "linux")'.dependencies]

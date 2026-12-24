@@ -180,7 +180,7 @@ fn step_version() -> StepResult {
 }
 
 fn step_sqlite(profile: &ProfileRoot) -> StepResult {
-    let index_path = profile.index_path();
+    let index_path = profile.session_db();
     let writer = match IndexWriter::open(&index_path) {
         Ok(writer) => writer,
         Err(error) => return StepResult::err("sqlite", format!("mở IndexWriter lỗi: {error}")),

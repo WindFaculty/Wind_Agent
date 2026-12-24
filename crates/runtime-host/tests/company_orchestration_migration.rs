@@ -221,7 +221,7 @@ fn seed_tasks(store: &WorkStore) -> Vec<CompanyTask> {
 }
 
 fn open_store(root: &ProfileRoot) -> WorkStore {
-    WorkStore::open(&root.schedules_path()).unwrap()
+    WorkStore::open(&root.work_db()).unwrap()
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn rollback_restores_backup_and_legacy_tables() {
     drop(store);
 
     // Restore procedure: copy the backup over schedules.sqlite and drop WAL.
-    let db = root.schedules_path();
+    let db = root.work_db();
     fs::copy(&backup_path, &db).unwrap();
     let _ = fs::remove_file(db.with_extension("sqlite-wal"));
     let _ = fs::remove_file(db.with_extension("sqlite-shm"));
@@ -530,7 +530,7 @@ fn approvals_submigration_backfills_previously_migrated_db_with_backup_and_marke
     // approval row has not been moved yet (the old table is untouched).
     drop(store);
     {
-        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        let conn = rusqlite::Connection::open(root.work_db()).unwrap();
         conn.execute(
             "DELETE FROM company_orch_migration WHERE id='orch_approvals'",
             [],
@@ -579,7 +579,7 @@ fn approvals_submigration_backfills_previously_migrated_db_with_backup_and_marke
         assert_eq!(legacy, 1);
     }
 
-    let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+    let conn = rusqlite::Connection::open(root.work_db()).unwrap();
     let row = conn
         .query_row(
             "SELECT kind, run_id, task_id, review_of, requested_by, category, reason, details, \
@@ -685,7 +685,7 @@ fn approvals_submigration_failure_rolls_back_and_can_retry() {
     drop(store);
 
     {
-        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        let conn = rusqlite::Connection::open(root.work_db()).unwrap();
         conn.execute(
             "DELETE FROM company_orch_migration WHERE id='orch_approvals'",
             [],
@@ -716,7 +716,7 @@ fn approvals_submigration_failure_rolls_back_and_can_retry() {
         "{error}"
     );
     {
-        let conn = rusqlite::Connection::open(root.schedules_path()).unwrap();
+        let conn = rusqlite::Connection::open(root.work_db()).unwrap();
         let status: String = conn
             .query_row(
                 "SELECT status FROM company_orch_migration WHERE id='orch_approvals'",

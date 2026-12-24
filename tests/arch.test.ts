@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { affectedCrates, changedFiles } from "../scripts/affected";
 import { type Config, type Crate, checkCycles, checkDependencies, matchPath, type ModuleGraph, shrinkBaseline } from "../scripts/arch/rules";
 import { functionSizes, modulePath, rootReexports, rootReferences, stripRust, stripTests } from "../scripts/arch/rust-source";
+import { checkTables } from "../scripts/arch/tables";
 import { output, root } from "../scripts/arch/workspace";
 
 const config = Bun.TOML.parse(await Bun.file(join(root, "arch.toml")).text()) as unknown as Config;
@@ -164,4 +165,25 @@ test("changed files include commits, edits, deletions and untracked paths", asyn
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test("only the crate that creates a table may write it", () => {
+  const sql = (source: string) => stripTests(stripRust(source), stripRust(source, true)).parallel;
+  const owner = {
+    crate: "run",
+    path: "run.rs",
+    text: sql('const A: &str = "CREATE TABLE runs (id TEXT);"; f("INSERT INTO runs (id) VALUES (?1) ON CONFLICT(id) DO UPDATE SET id=?1");'),
+  };
+  const other = (source: string) => checkTables([owner, { crate: "company", path: "company.rs", text: sql(source) }]);
+
+  expect(other('f("SELECT id FROM runs");')).toEqual([]);
+  expect(other('// UPDATE runs SET id=1\n#[cfg(test)] mod t { fn a() { f("DELETE FROM runs"); } }')).toEqual([]);
+  for (const text of ['"UPDATE runs SET id=1"', '"DELETE FROM runs"', '"INSERT OR IGNORE INTO \\\n   runs (id)"', 'r#"REPLACE INTO runs (id)"#']) {
+    const errors = other(`f(${text});`);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("(company) ghi bảng runs của run");
+  }
+  expect(other('f("UPDATE missing SET id=1");')[0]).toContain("không crate nào tạo");
+  expect(other('f(&format!("UPDATE {table} SET id=1"));')[0]).toContain("tên ghép lúc chạy");
+  expect(other('f("CREATE TABLE runs (id TEXT)");')[0]).toContain("được tạo ở cả run và company");
 });

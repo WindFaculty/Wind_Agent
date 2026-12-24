@@ -23,7 +23,7 @@ use windagent_testkit::git_repo;
 use windagent_types::WorkspaceId;
 
 fn store_for(profile: &ProfileFixture) -> WorkStore {
-    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
         .expect("open scheduler store")
 }
 
@@ -310,9 +310,8 @@ fn merge_failure_marks_company_approval_denied_with_reason() {
         "{listed}"
     );
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         let (state, decision_reason, decided_by): (String, Option<String>, Option<String>) = conn
             .query_row(
                 "SELECT state, decision_reason, decided_by FROM orch_approvals \
@@ -358,9 +357,8 @@ fn unified_inbox_lists_worker_and_company_approvals_with_distinct_shapes() {
         "company-review-review-1",
     );
     {
-        let conn =
-            rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
-                .expect("open scheduler db");
+        let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db");
         conn.execute(
             "INSERT INTO orch_approvals (id, kind, run_id, task_id, dispatch_id, session_id, \
              workspace_id, message_id, schedule_id, action_key, tool, category, reason, details, \
@@ -411,7 +409,7 @@ fn unified_inbox_lists_worker_and_company_approvals_with_distinct_shapes() {
     let entries = listed["result"]["approvals"].as_array().expect("approvals");
     assert_eq!(entries.len(), 1, "{listed}");
     assert_eq!(entries[0]["action_key"], "worker-key", "{listed}");
-    let conn = rusqlite::Connection::open(profile.root().join("usage").join("schedules.sqlite"))
+    let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
         .expect("open scheduler db");
     let worker_state: String = conn
         .query_row(

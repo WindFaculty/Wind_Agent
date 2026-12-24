@@ -18,7 +18,7 @@ use windagent_run::WorktreeRow;
 
 use super::run_state::{WorkerRun, WorkerStep, require};
 use super::{WorkerCleanup, WorkerExecutor, WorkerWorktree};
-use super::{ignore_scratch, save_worker_worktree_baseline, set_worker_worktree_id, store_msg};
+use super::{ignore_scratch, save_worker_worktree_baseline, store_msg};
 
 /// Bước `Load`: kiểm tra dispatch/resume, nạp task/company/run/coordinator,
 /// cửa sổ cấu hình background và deadline.
@@ -58,7 +58,7 @@ pub(super) async fn load(
         .get_orch_task(&dispatch.task_id)
         .map_err(store_msg)?
         .ok_or_else(|| format!("task {} not found", dispatch.task_id))?;
-    // PH22: company tasks carry metadata in orch_company_task_meta; their
+    // PH22: company tasks carry metadata in company_task_meta; their
     // workers use the employee profile, company context and company prompts.
     let company_meta = store
         .with_conn(|conn| windagent_company::store::tasks::get_meta(conn, task.id.as_str()))
@@ -281,8 +281,8 @@ async fn create_new_worktree(
                     "warnings": created.config_warnings.len(),
                 }),
             );
-            set_worker_worktree_id(store, &dispatch.id, &worktree_id)
-                .map_err(super::lifecycle_msg)?;
+            windagent_orchestration::worker::set_worktree(store, &dispatch.id, &worktree_id)
+                .map_err(store_msg)?;
             save_worker_worktree_baseline(state, &worktree_id, &created.before);
             Ok((worktree_id, created, true))
         }

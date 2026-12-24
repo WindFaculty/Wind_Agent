@@ -27,7 +27,7 @@ use windagent_workspace::Workspace;
 use super::WorkspaceActor;
 use crate::sessions::Sessions;
 use windagent_host_base::models::{context_window_of, protocol_of};
-use windagent_host_base::session_config::{SessionConfig, SessionPermission};
+use windagent_session_store::{SessionConfig, SessionPermission};
 
 /// `WINDAGENT_TEMPERATURE` (P5.4): mẫu nhiệt sampling cho phiên tạo qua
 /// đường này; unset/không hợp lệ = `None` (mặc định của provider, hành vi
@@ -407,13 +407,8 @@ impl SessionActor {
         });
         let config = actor
             .state
-            .work
-            .with_conn(|conn| {
-                Ok(windagent_host_base::session_config::load(
-                    conn,
-                    actor.session.id(),
-                )?)
-            })
+            .session_config
+            .load(actor.session.id())
             .map_err(|_| ErrorCode::Internal)?;
         actor.apply_config(config);
         actor.index_now().await;
@@ -448,14 +443,8 @@ impl SessionActor {
     pub fn configure(&self, change: SessionConfig) -> Result<(), ErrorCode> {
         let config = self.config().with(change);
         self.state
-            .work
-            .with_conn(|conn| {
-                Ok(windagent_host_base::session_config::save(
-                    conn,
-                    self.session.id(),
-                    config,
-                )?)
-            })
+            .session_config
+            .save(self.session.id(), config)
             .map_err(|_| ErrorCode::Internal)?;
         self.apply_config(config);
         // More workers may be allowed to start now.

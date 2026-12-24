@@ -33,7 +33,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn schedules_path(profile: &ProfileFixture) -> PathBuf {
-    ProfileRoot::new(profile.root().to_path_buf()).schedules_path()
+    ProfileRoot::new(profile.root().to_path_buf()).work_db()
 }
 
 fn worktree_dir(profile: &ProfileFixture, id: &str) -> PathBuf {

@@ -842,45 +842,6 @@ fn with_receipt_helper_replays_stored_result_and_rejects_conflicts() {
 }
 
 #[test]
-fn stuck_marker_column_migrates_pre_ph05_orch_runs() {
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("scheduler.sqlite");
-    {
-        let conn = Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE orch_runs (
-                id TEXT PRIMARY KEY,
-                objective TEXT NOT NULL,
-                coordinator_session_id TEXT NOT NULL,
-                created_ms INTEGER NOT NULL,
-                updated_ms INTEGER NOT NULL
-            );
-            INSERT INTO orch_runs VALUES ('run_old', 'old', 'sess', 1, 1);",
-        )
-        .unwrap();
-    }
-    let store = OrchStore::open_file(&path).unwrap();
-    let columns: Vec<String> = store
-        .with_conn(|conn| {
-            let mut stmt = conn.prepare("PRAGMA table_info(orch_runs)")?;
-            let names = stmt
-                .query_map([], |row| row.get::<_, String>(1))?
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(names)
-        })
-        .unwrap();
-    assert!(columns.iter().any(|column| column == "stuck_reported"));
-    assert_eq!(
-        store
-            .get_orch_run(&OrchRunId::from("run_old"))
-            .unwrap()
-            .unwrap()
-            .objective,
-        "old"
-    );
-}
-
-#[test]
 fn escalation_tripped_by_completion_is_delivered_through_run_mailbox() {
     let (store, _dir) = open_store();
     let run_id = insert_run(&store, "run_mail_escalation");

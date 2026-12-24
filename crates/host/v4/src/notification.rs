@@ -1,15 +1,15 @@
 //! `notification.*`: what happened while the user looked elsewhere. The
-//! notifications are kept in a file of the profile, so they outlive a restart.
+//! notifications are stored, so they outlive a restart.
 
 use std::io;
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use windagent_api_v4::ns::approval::Approval;
 use windagent_api_v4::ns::notification::{
     self as v4, NotificationEvent, NotificationLevel, NotificationTarget, NotificationTopic,
 };
 use windagent_api_v4::ns::turn::TurnState;
+use windagent_db::Db;
 use windagent_events::AnyEvent;
 use windagent_gateway_api::ApiCallLogEntry;
 use windagent_gateway_api::UsageRecorded;
@@ -34,10 +34,8 @@ const MAX_TEXT: usize = 300;
 pub struct Notifications(Mutex<NotificationStore>);
 
 impl Notifications {
-    pub fn open(profile: &Path) -> io::Result<Self> {
-        std::fs::create_dir_all(profile)?;
-        let store = NotificationStore::open(profile.join("notifications.sqlite"))
-            .map_err(io::Error::other)?;
+    pub fn open(db: Arc<Db>) -> io::Result<Self> {
+        let store = NotificationStore::open(db).map_err(io::Error::other)?;
         Ok(Self(Mutex::new(store)))
     }
 

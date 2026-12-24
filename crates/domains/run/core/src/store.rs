@@ -5,8 +5,10 @@ use std::sync::{Arc, MutexGuard};
 use windagent_db::rusqlite::Connection;
 use windagent_db::{Db, DbResult, Migration};
 
-const RUNS_SQL: &str = "
-CREATE TABLE IF NOT EXISTS runs (
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
+CREATE TABLE runs (
     id TEXT PRIMARY KEY,
     schedule_id TEXT NOT NULL,
     state TEXT NOT NULL,
@@ -43,13 +45,10 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at_ms INTEGER,
     finished_at_ms INTEGER
 );
-CREATE INDEX IF NOT EXISTS runs_state_queue ON runs(state, queue_order_at_ms, id);
-CREATE INDEX IF NOT EXISTS runs_schedule_state ON runs(schedule_id, state);
-CREATE INDEX IF NOT EXISTS runs_workspace_state ON runs(workspace_id, state);
-";
-
-const WORKTREES_SQL: &str = "
-CREATE TABLE IF NOT EXISTS background_worktrees (
+CREATE INDEX runs_state_queue ON runs(state, queue_order_at_ms, id);
+CREATE INDEX runs_schedule_state ON runs(schedule_id, state);
+CREATE INDEX runs_workspace_state ON runs(workspace_id, state);
+CREATE TABLE run_worktrees (
     worktree_id TEXT PRIMARY KEY,
     run_id TEXT,
     workspace_id TEXT,
@@ -60,13 +59,9 @@ CREATE TABLE IF NOT EXISTS background_worktrees (
     created_at_ms INTEGER NOT NULL,
     finished_at_ms INTEGER
 );
-CREATE INDEX IF NOT EXISTS background_worktrees_state ON background_worktrees(state);
-";
-
-const MIGRATIONS: &[Migration] = &[
-    Migration::sql(1, RUNS_SQL),
-    Migration::sql(2, WORKTREES_SQL),
-];
+CREATE INDEX run_worktrees_state ON run_worktrees(state);
+",
+)];
 
 /// Background runs and their worktrees, in the database that all background
 /// work shares.

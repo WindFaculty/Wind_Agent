@@ -1,12 +1,26 @@
 //! Settings of one session that outlive the host process: how the agent gets
 //! permission and how many workers may run at the same time.
 //!
-//! They sit in the scheduler's SQLite file, not in the session log: they are
-//! about the host the session runs on, and changing them is not history.
+//! They are not in the session log: they are about the host the session runs
+//! on, and changing them is not history.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use std::sync::Arc;
+
+use windagent_db::rusqlite::{OptionalExtension, params};
+use windagent_db::{Db, DbResult, Migration};
 use windagent_setting_api::HostPermissionMode;
 use windagent_types::SessionId;
+
+const MIGRATIONS: &[Migration] = &[Migration::sql(
+    1,
+    "
+CREATE TABLE session_config (
+    session_id TEXT PRIMARY KEY,
+    permission TEXT,
+    max_workers INTEGER
+) WITHOUT ROWID;
+",
+)];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionPermission {
@@ -75,54 +89,62 @@ impl SessionConfig {
     }
 }
 
-pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS session_config (
-            session_id TEXT PRIMARY KEY,
-            permission TEXT,
-            max_workers INTEGER
-        ) WITHOUT ROWID;",
-    )?;
-    Ok(())
+pub struct SessionConfigStore {
+    db: Arc<Db>,
 }
 
-pub fn load(conn: &Connection, id: &SessionId) -> rusqlite::Result<SessionConfig> {
-    let config = conn
-        .query_row(
-            "SELECT permission, max_workers FROM session_config WHERE session_id=?1",
-            params![id.as_str()],
-            |row| {
-                let permission: Option<String> = row.get(0)?;
-                Ok(SessionConfig {
-                    permission: permission.as_deref().map(SessionPermission::parse),
-                    max_workers: row.get(1)?,
-                })
-            },
-        )
-        .optional()?;
-    Ok(config.unwrap_or_default())
-}
+impl SessionConfigStore {
+    pub fn open(db: Arc<Db>) -> DbResult<Self> {
+        db.migrate("session_config", MIGRATIONS)?;
+        Ok(Self { db })
+    }
 
-pub fn save(conn: &Connection, id: &SessionId, config: SessionConfig) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO session_config (session_id, permission, max_workers) VALUES (?1, ?2, ?3)
-         ON CONFLICT(session_id) DO UPDATE SET
-            permission=excluded.permission, max_workers=excluded.max_workers",
-        params![
-            id.as_str(),
-            config.permission.map(SessionPermission::as_str),
-            config.max_workers
-        ],
-    )?;
-    Ok(())
-}
+    /// The default when nothing was saved for this session.
+    pub fn load(&self, id: &SessionId) -> DbResult<SessionConfig> {
+        self.db.read(|conn| {
+            let config = conn
+                .query_row(
+                    "SELECT permission, max_workers FROM session_config WHERE session_id=?1",
+                    [id.as_str()],
+                    |row| {
+                        let permission: Option<String> = row.get(0)?;
+                        Ok(SessionConfig {
+                            permission: permission.as_deref().map(SessionPermission::parse),
+                            max_workers: row.get(1)?,
+                        })
+                    },
+                )
+                .optional()?;
+            Ok(config.unwrap_or_default())
+        })
+    }
 
-pub fn delete(conn: &Connection, id: &SessionId) -> rusqlite::Result<()> {
-    conn.execute(
-        "DELETE FROM session_config WHERE session_id=?1",
-        params![id.as_str()],
-    )?;
-    Ok(())
+    pub fn save(&self, id: &SessionId, config: SessionConfig) -> DbResult<()> {
+        self.db.read(|conn| {
+            conn.execute(
+                "INSERT INTO session_config (session_id, permission, max_workers) \
+                 VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(session_id) DO UPDATE SET \
+                 permission=excluded.permission, max_workers=excluded.max_workers",
+                params![
+                    id.as_str(),
+                    config.permission.map(SessionPermission::as_str),
+                    config.max_workers
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn delete(&self, id: &SessionId) -> DbResult<()> {
+        self.db.read(|conn| {
+            conn.execute(
+                "DELETE FROM session_config WHERE session_id=?1",
+                [id.as_str()],
+            )?;
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -131,30 +153,30 @@ mod tests {
 
     #[test]
     fn a_config_is_kept_changed_and_deleted_per_session() {
-        let conn = Connection::open_in_memory().unwrap();
-        ensure_schema(&conn).unwrap();
-        ensure_schema(&conn).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(dir.path().join("library.db")).unwrap());
+        let store = SessionConfigStore::open(db).unwrap();
         let (one, two) = (SessionId::from("ses-1"), SessionId::from("ses-2"));
-        assert_eq!(load(&conn, &one).unwrap(), SessionConfig::default());
+        assert_eq!(store.load(&one).unwrap(), SessionConfig::default());
 
         let first = SessionConfig {
             permission: Some(SessionPermission::ReadOnly),
             max_workers: None,
         };
-        save(&conn, &one, first).unwrap();
-        save(&conn, &two, SessionConfig::default()).unwrap();
-        let both = load(&conn, &one).unwrap().with(SessionConfig {
+        store.save(&one, first).unwrap();
+        store.save(&two, SessionConfig::default()).unwrap();
+        let both = store.load(&one).unwrap().with(SessionConfig {
             permission: None,
             max_workers: Some(2),
         });
-        save(&conn, &one, both).unwrap();
-        let loaded = load(&conn, &one).unwrap();
+        store.save(&one, both).unwrap();
+        let loaded = store.load(&one).unwrap();
         assert_eq!(loaded.permission, Some(SessionPermission::ReadOnly));
         assert_eq!(loaded.max_workers, Some(2));
-        assert_eq!(load(&conn, &two).unwrap(), SessionConfig::default());
+        assert_eq!(store.load(&two).unwrap(), SessionConfig::default());
 
-        delete(&conn, &one).unwrap();
-        assert_eq!(load(&conn, &one).unwrap(), SessionConfig::default());
+        store.delete(&one).unwrap();
+        assert_eq!(store.load(&one).unwrap(), SessionConfig::default());
     }
 
     #[test]
