@@ -552,7 +552,7 @@ pub(crate) async fn poll_trigger(
     trigger_id: &TriggerId,
     manual: bool,
 ) -> OrchTriggerPollResult {
-    let store_ref = state.scheduler.store();
+    let store_ref = &state.work;
     let trigger = match store_ref.with_conn(|conn| triggers::get_trigger(conn, trigger_id)) {
         Ok(Some(trigger)) => trigger,
         Ok(None) => {

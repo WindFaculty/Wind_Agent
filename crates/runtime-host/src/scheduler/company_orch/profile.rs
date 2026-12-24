@@ -127,7 +127,7 @@ pub(crate) fn company_context_for_task(
     meta: &CompanyTaskMeta,
     settings: &HostSettings,
 ) -> Option<CompanyContext> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let goal = store
         .get_goal(&windagent_protocol::v3::GoalId::new(meta.goal_id.clone()))
         .ok()

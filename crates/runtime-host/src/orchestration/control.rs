@@ -112,7 +112,7 @@ pub async fn pause_worker(
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     runtime_enabled(state)?;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let current = store
         .get_orch_dispatch(worker_id)
         .map_err(LifecycleError::from)?
@@ -189,7 +189,7 @@ pub async fn resume_worker(
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
     runtime_enabled(state)?;
-    let store = state.scheduler.store();
+    let store = &state.work;
     if state.orchestration_workers.has_active_children(worker_id) {
         return Err(LifecycleError::lifecycle_conflict(format!(
             "worker {worker_id} has helper workers running"
@@ -314,7 +314,7 @@ fn spawn_resumed(
             if wait_state.shutdown.is_cancelled() {
                 return;
             }
-            let store = wait_state.scheduler.store();
+            let store = &wait_state.work;
             let Ok(dispatch) = store.get_orch_dispatch(&dispatch_id) else {
                 return;
             };
@@ -402,7 +402,7 @@ pub async fn reassign_worker(
             "place vm is not supported: host workers only run on the host",
         ));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let old = store
         .get_orch_dispatch(&input.worker_id)
         .map_err(LifecycleError::from)?
@@ -505,7 +505,7 @@ fn stop_begin(
     threshold: u32,
     now: SafeU64,
 ) -> Result<OrchDispatch, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         let outcome = commands::stop_dispatch_tx(
@@ -561,7 +561,7 @@ async fn finish_reassignment(
             )));
         }
     };
-    let store = state.scheduler.store();
+    let store = &state.work;
     let replacement = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         match finish_reassignment_tx(&tx, &old.id, takeover, agent, model_ref, now) {

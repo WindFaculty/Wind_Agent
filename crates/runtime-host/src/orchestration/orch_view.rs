@@ -479,7 +479,7 @@ async fn read_worker_with(
     task: Option<&windagent_protocol::v3::OrchTask>,
     facts_map: &HashMap<SessionId, SessionFacts>,
 ) -> OrchWorkerView {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let meta = store
         .with_conn(|conn| fetch_orch_worker_meta(conn, &dispatch.id))
         .ok()
@@ -538,7 +538,7 @@ pub async fn read_worker_with_facts(
     worker_id: &OrchDispatchId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchWorkerView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(dispatch) = store
         .get_orch_dispatch(worker_id)
         .map_err(LifecycleError::from)?
@@ -569,7 +569,7 @@ async fn build_tasks(
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Vec<OrchTaskView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let tasks = store
         .with_conn(|conn| fetch_orch_tasks(conn, run_id, None))
         .map_err(LifecycleError::from)?;
@@ -724,7 +724,7 @@ pub async fn read_task_with_facts(
     task_id: &OrchTaskId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchTaskView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(task) = store.get_orch_task(task_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };
@@ -747,7 +747,7 @@ pub async fn read_run_with_facts(
     run_id: &OrchRunId,
     facts: &HashMap<SessionId, SessionFacts>,
 ) -> Result<Option<OrchRunView>, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(run) = store.get_orch_run(run_id).map_err(LifecycleError::from)? else {
         return Ok(None);
     };

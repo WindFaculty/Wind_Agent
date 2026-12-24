@@ -204,12 +204,8 @@ pub(crate) async fn create_ci_fix_task(
         .map(str::to_string)
         .unwrap_or_else(|| format!("Sửa CI run {}", params.run_id));
     let spec = build_ci_fix_task_spec(&params.run_id, &branch, &log_text);
-    let claim = trigger_run::claim_ci_fix(
-        state.scheduler.store(),
-        &params.workspace_id,
-        &params.run_id,
-    )
-    .map_err(GitError::internal)?;
+    let claim = trigger_run::claim_ci_fix(&state.work, &params.workspace_id, &params.run_id)
+        .map_err(GitError::internal)?;
     match claim {
         trigger_run::CiFixClaim::Existing {
             session_id,
@@ -250,7 +246,7 @@ pub(crate) async fn create_ci_fix_task(
                     dispatch_id,
                 }),
                 Err(error) => {
-                    let _ = trigger_run::fail_ci_fix(state.scheduler.store(), &event_id, &error);
+                    let _ = trigger_run::fail_ci_fix(&state.work, &event_id, &error);
                     Err(GitError::internal(error))
                 }
             }

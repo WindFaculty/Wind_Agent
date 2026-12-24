@@ -23,8 +23,8 @@
 //!   (DES-ORCH-005).
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use windagent_protocol::v3::{
     ApprovalEntry, ChangeSetId, OrchDispatch, OrchDispatchId, OrchGate, OrchGateId, OrchMessage,
@@ -33,6 +33,22 @@ use windagent_protocol::v3::{
 };
 
 use crate::work::{StoreResult, WorkStore};
+
+/// One line of a worker's log: the shape of `WorkerLogEntry` in API v4.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrchLogEntry {
+    pub at_ms: SafeU64,
+    /// In Vietnamese.
+    pub text: String,
+}
+
+/// A line just committed, for the host event feed (`worker.logged`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerLogNotice {
+    pub run_id: OrchRunId,
+    pub worker_id: OrchDispatchId,
+    pub entry: OrchLogEntry,
+}
 
 const ORCH_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_runs (
@@ -1771,7 +1787,7 @@ pub(crate) fn max_worker_log_seq(conn: &Connection) -> StoreResult<i64> {
 pub(crate) fn fetch_worker_log_notices_after(
     conn: &Connection,
     after_seq: i64,
-) -> StoreResult<Vec<(i64, crate::base::notify::WorkerLogNotice)>> {
+) -> StoreResult<Vec<(i64, WorkerLogNotice)>> {
     let mut stmt = conn.prepare(
         "SELECT seq, worker_id, run_id, at_ms, text FROM orch_worker_logs \
          WHERE seq > ?1 ORDER BY seq",
@@ -1784,10 +1800,10 @@ pub(crate) fn fetch_worker_log_notices_after(
         let text: String = row.get(4)?;
         Ok((
             seq,
-            crate::base::notify::WorkerLogNotice {
+            WorkerLogNotice {
                 run_id: OrchRunId::from(run_id),
                 worker_id: OrchDispatchId::from(worker_id),
-                entry: crate::base::notify::OrchLogEntry {
+                entry: OrchLogEntry {
                     at_ms: SafeU64::new(to_u64(at_ms)),
                     text,
                 },

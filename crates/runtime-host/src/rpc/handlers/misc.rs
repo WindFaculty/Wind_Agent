@@ -1182,7 +1182,7 @@ pub(crate) async fn apply_settings(
             .map(|record| record.workspace_id);
         let outcome = tokio::task::spawn_blocking(move || {
             crate::scheduler::company_orch::ensure_migrated(
-                migration_state.scheduler.store(),
+                &migration_state.work,
                 &migration_state.profile_root,
                 fallback.as_ref(),
             )

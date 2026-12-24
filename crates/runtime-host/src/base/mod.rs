@@ -24,6 +24,7 @@ use self::log::HostLog;
 use self::notify::Notifier;
 use self::settings::default_settings;
 use crate::memory::HostPaths;
+use crate::work::WorkStore;
 
 pub struct Base {
     pub profile: Profile,
@@ -36,6 +37,8 @@ pub struct Base {
     /// Rules a changed `settings` must follow, from the modules above.
     pub(crate) check_settings: fn(&HostSettings) -> Result<(), String>,
     pub index: Arc<IndexHandle>,
+    /// Schedules, runs, worktrees, the company tier and orchestration.
+    pub work: Arc<WorkStore>,
     pub log: Arc<HostLog>,
     pub shutdown: CancellationToken,
     notifier: RwLock<Option<Notifier>>,
@@ -61,7 +64,10 @@ impl Base {
         let profile_root = Self::profile_root(&paths);
         let audit = AuditLog::open(profile_root.clone())
             .map_err(|error| io::Error::other(error.to_string()))?;
+        let work = WorkStore::open(&profile_root.schedules_path())
+            .map_err(|error| io::Error::other(error.to_string()))?;
         Ok(Arc::new(Self {
+            work: Arc::new(work),
             profile: paths.profile,
             objects: ObjectStore::new(&profile_root),
             audit: Arc::new(audit),

@@ -119,7 +119,7 @@ impl HostState {
         &self,
         min_free_disk_gb: u64,
     ) -> Option<(OrchDispatch, Option<crate::actors::ExclusiveHolderGuard>)> {
-        let store = self.scheduler.store();
+        let store = &self.work;
         let pending = match store.list_pending_orch_dispatches() {
             Ok(pending) => pending,
             Err(error) => {
@@ -217,7 +217,7 @@ impl HostState {
 
     /// Workers of every run this session coordinates that hold a slot.
     pub(crate) fn running_workers_of(&self, coordinator: &SessionId) -> u32 {
-        let store = self.scheduler.store();
+        let store = &self.work;
         let of_session = |id: &OrchDispatchId| {
             let dispatch = store.get_orch_dispatch(id).ok().flatten()?;
             let run = store.get_orch_run(&dispatch.run_id).ok().flatten()?;
@@ -279,7 +279,7 @@ impl HostState {
             thread_id: None,
         };
         match crate::orchestration::mailbox::send_message(
-            self.scheduler.store(),
+            &self.work,
             &draft,
             &crate::orchestration::mailbox::SendOptions::default(),
             SafeU64::new(u64::try_from(windagent_store::now_ms().max(0)).unwrap_or(0)),

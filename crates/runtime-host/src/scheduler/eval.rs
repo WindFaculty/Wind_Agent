@@ -213,7 +213,7 @@ struct CaseOutcome {
 /// `spend_scope` flows through the normal gateway path) and the background
 /// per-run caps. No network or VM is required beyond the session's model.
 pub(crate) async fn execute_eval(state: Arc<HostState>, run_id: String) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(mut run)) = store.get_eval_run(&run_id) else {
         return;
     };
@@ -303,7 +303,7 @@ fn finish_failed(state: &Arc<HostState>, run: &mut EvalRun, message: &str) {
     run.state = RunState::Failed;
     run.notes = message.to_string();
     run.spent_usd = "0".to_string();
-    if let Err(error) = state.scheduler.store().save_eval_run(run) {
+    if let Err(error) = state.work.save_eval_run(run) {
         state.log.log(
             "eval_run_save_failed",
             json!({ "run_id": run.id, "error": error.to_string() }),
@@ -1180,7 +1180,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();
@@ -1251,8 +1251,11 @@ mod tests {
             let store = WorkStore::open(&store_path).unwrap();
             store.insert_eval_run(&run).unwrap();
         }
-        let scheduler =
-            Scheduler::open(&store_path, Arc::new(crate::scheduler::SystemClock::new())).unwrap();
+        let scheduler = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&store_path).unwrap()),
+            Arc::new(crate::scheduler::SystemClock::new()),
+        )
+        .unwrap();
         let loaded = scheduler.eval_get_run("eval-left").unwrap().unwrap();
         assert_eq!(loaded.state, RunState::Failed);
         assert_eq!(loaded.notes, "host stopped");

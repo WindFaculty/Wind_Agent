@@ -537,8 +537,7 @@ async fn delete(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     windagent_store::retention::delete_session(&access.writer, &session_id)
         .map_err(|_| ErrorCode::Internal)?;
     state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| Ok(crate::session_config::delete(conn, &session_id)?))
         .map_err(|_| ErrorCode::Internal)?;
     to_value(SessionDeleteResult {})

@@ -146,8 +146,7 @@ pub async fn flush_orch_updates(state: &Arc<HostState>) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let result = state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| drain_orch_changes(conn, &mut last_seq));
         match result {
             Ok(notifications) => {
@@ -175,7 +174,7 @@ pub async fn flush_orch_updates(state: &Arc<HostState>) {
             .last_log_seq
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = state.scheduler.store().with_conn(|conn| {
+        let result = state.work.with_conn(|conn| {
             let rows = fetch_worker_log_notices_after(conn, last_log_seq)?;
             if let Some((seq, _)) = rows.last() {
                 last_log_seq = *seq;

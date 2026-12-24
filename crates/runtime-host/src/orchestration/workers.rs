@@ -1708,7 +1708,7 @@ fn resolve_binding(
 ) -> Result<WorkerBinding, String> {
     let pool = &state.orchestration_workers;
     let executor = pool.lookup_session(session_id);
-    let store = state.scheduler.store();
+    let store = &state.work;
     let dispatch_id = match &executor {
         Some(executor) => executor.dispatch_id.clone(),
         None => find_worker_dispatch_by_session(store, session_id)?,
@@ -1743,7 +1743,7 @@ fn binding_for_dispatch_with_executor(
     dispatch: OrchDispatch,
     executor: Option<Arc<WorkerExecutor>>,
 ) -> Result<WorkerBinding, String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let task = store
         .get_orch_task(&dispatch.task_id)
         .map_err(store_msg)?
@@ -1903,8 +1903,7 @@ pub(crate) async fn ask_binding(
     let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
     let now = now_safe();
     let outcome = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let outcome = with_receipt(
@@ -1939,11 +1938,7 @@ pub(crate) async fn ask_binding(
         .map_err(store_msg)?
         .map_err(lifecycle_msg)?;
     if !outcome.replayed {
-        if let Ok(Some(sent)) = state
-            .scheduler
-            .store()
-            .get_orch_message(&outcome.result.message_id)
-        {
+        if let Ok(Some(sent)) = state.work.get_orch_message(&outcome.result.message_id) {
             state.orchestration_wake.notify_message(&sent);
         }
         // PH13: an external (MCP) worker calling `ask` marks its session as
@@ -1989,8 +1984,7 @@ pub(crate) async fn note_binding(
     let payload = serde_json::to_value(&params).map_err(|error| format!("internal: {error}"))?;
     let now = now_safe();
     let outcome = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let outcome = with_receipt(
@@ -2059,8 +2053,7 @@ pub(crate) async fn done_binding(
     let mut summary = params.summary.trim().to_string();
     let is_worktree = binding.dispatch.worker.isolation == OrchIsolation::Worktree;
     let company_meta = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| crate::work::company_runs::get_meta(conn, binding.task.id.as_str()))
         .ok()
         .flatten();
@@ -2116,7 +2109,7 @@ pub(crate) async fn done_binding(
         &files_modified,
     );
     let outcome = complete_worker_dispatch_with_payload(
-        state.scheduler.store(),
+        &state.work,
         &request,
         &receipt_payload,
         &draft,
@@ -2429,10 +2422,10 @@ pub(crate) async fn launch_reserved(
     let mut executor_to_spawn: Option<Arc<WorkerExecutor>> = None;
     if state.orchestration_runtime_enabled()
         && !pool.has_executor(&dispatch_id)
-        && let Ok(Some(dispatch)) = state.scheduler.store().get_orch_dispatch(&dispatch_id)
+        && let Ok(Some(dispatch)) = state.work.get_orch_dispatch(&dispatch_id)
         && dispatch.state == OrchDispatchState::Pending
         && dispatch.worker.state == OrchWorkerState::Starting
-        && let Ok(Some(run)) = state.scheduler.store().get_orch_run(&dispatch.run_id)
+        && let Ok(Some(run)) = state.work.get_orch_run(&dispatch.run_id)
         && state.session(&run.coordinator_session_id).is_some()
     {
         let parent = parent_dispatch_id
@@ -2525,7 +2518,7 @@ fn transition_child_stopping(
     threshold: u32,
     cause: StopCause,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let result = store.with_conn(|conn| {
         let tx = conn.unchecked_transaction()?;
         let outcome = commands::stop_dispatch_tx(&tx, dispatch_id, threshold, now, cause);
@@ -2567,8 +2560,7 @@ pub(crate) async fn stop_tree_and_wait(
     for child in children {
         let child_id = child.dispatch_id.clone();
         let dispatch = state
-            .scheduler
-            .store()
+            .work
             .get_orch_dispatch(&child_id)
             .map_err(LifecycleError::from)?;
         if let Some(dispatch) = dispatch
@@ -2609,7 +2601,7 @@ pub(crate) async fn finish_stop(
     threshold: u32,
     cause: StopCause,
 ) -> Result<OrchDispatch, LifecycleError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let current = store
         .get_orch_dispatch(&initial.id)
         .map_err(LifecycleError::from)?
@@ -2690,7 +2682,7 @@ pub(crate) async fn stop_dispatch_rpc(
             message: "orchestration đang tắt (orchestration.enabled=false)".to_string(),
         });
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let dispatch = store
         .get_orch_dispatch(dispatch_id)
         .map_err(LifecycleError::from)?
@@ -2827,7 +2819,7 @@ pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecut
                     .settings_snapshot()
                     .effective_circuit_breaker_failures();
                 if let Ok(Some(settlement)) = fail_worker_launch(
-                    state.scheduler.store(),
+                    &state.work,
                     &executor.dispatch_id,
                     &error,
                     threshold,
@@ -2868,7 +2860,7 @@ pub(crate) async fn run_worker(state: Arc<HostState>, executor: Arc<WorkerExecut
 /// session is gone): completes the dispatch as failed, which reports the
 /// failure to the coordinator like any other worker failure.
 async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecutor>, error: &str) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id) else {
         return;
     };
@@ -3123,17 +3115,11 @@ async fn finalize_stopped(
     };
     limits::cleanup_worker_target(state, dispatch.id.as_str());
     let company_meta = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| crate::work::company_runs::get_meta(conn, dispatch.task_id.as_str()))
         .ok()
         .flatten();
-    let company_task = state
-        .scheduler
-        .store()
-        .get_orch_task(&dispatch.task_id)
-        .ok()
-        .flatten();
+    let company_task = state.work.get_orch_task(&dispatch.task_id).ok().flatten();
     let merged = if !keep_worktree
         && dispatch.worker.isolation == OrchIsolation::Worktree
         && company_meta.is_none()
@@ -3144,7 +3130,7 @@ async fn finalize_stopped(
             turn_id: turn_id.cloned(),
             tool_call_id: None,
         };
-        let Some(run) = state.scheduler.store().get_orch_run(run_id).ok().flatten() else {
+        let Some(run) = state.work.get_orch_run(run_id).ok().flatten() else {
             return;
         };
         merge_worktree_slot(state, &run, &dispatch.id, executor, meta, now).await
@@ -3174,8 +3160,7 @@ async fn finalize_stopped(
         StopCause::Reassign
     } else {
         state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| fetch_worker_stop_cause(conn, &dispatch.id))
             .unwrap_or_default()
     };
@@ -3186,7 +3171,7 @@ async fn finalize_stopped(
         cause,
     };
     if let Ok(settlement) = settle_worker_stopped(
-        state.scheduler.store(),
+        &state.work,
         &dispatch.id,
         &settlement,
         threshold,
@@ -3251,8 +3236,7 @@ async fn try_pause_worker_now(
 ) -> bool {
     let _decision = executor.pause_decision().lock().await;
     let still_paused = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &dispatch.id))
         .unwrap_or(false);
     if !still_paused {
@@ -3353,7 +3337,7 @@ async fn run_worker_inner(
     executor: &Arc<WorkerExecutor>,
     cleanup: &mut WorkerCleanup,
 ) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let dispatch_id = executor.dispatch_id.clone();
     let resumed_session = executor.resume_session();
     let Some(dispatch) = store.get_orch_dispatch(&dispatch_id).map_err(store_msg)? else {

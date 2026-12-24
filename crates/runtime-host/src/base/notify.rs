@@ -1,9 +1,10 @@
 //! Notifications of the host: frames for a v3 client, or events for API v4.
 
+use crate::work::orchestration::WorkerLogNotice;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use tokio::{
     io::AsyncWrite,
@@ -15,9 +16,9 @@ use windagent_protocol::{
     v3::{
         ASSISTANT_UPDATE, AssistantUpdate, AssistantUpdateNotification, BROWSER_UPDATE,
         BrowserUpdate, CallId, HOST_UPDATE, HostUpdate, HostUpdateNotification, LSP_STATUS,
-        LspStatusNotification, MCP_STATUS, McpStatusNotification, ORCH_UPDATE, OrchDispatchId,
-        OrchRunId, OrchUpdateNotification, RUNS_CHANGED, RunsChangedNotification,
-        SCHEDULES_CHANGED, SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
+        LspStatusNotification, MCP_STATUS, McpStatusNotification, ORCH_UPDATE,
+        OrchUpdateNotification, RUNS_CHANGED, RunsChangedNotification, SCHEDULES_CHANGED,
+        SESSION_UPDATE, SKILLS_CHANGED, SafeU64, SchedulesChangedNotification,
         SessionUpdateNotification, SkillsChangedNotification, WORKSPACE_UPDATE,
         WorkspaceUpdateNotification, write_frame,
     },
@@ -26,22 +27,6 @@ use windagent_protocol::{
 /// Bounded queue between request/notification producers and the one task that
 /// owns stdout. Producers await when the queue is full (GAP-10).
 pub(crate) const WRITER_QUEUE_CAPACITY: usize = 1024;
-
-/// One line of a worker's log: the shape of `WorkerLogEntry` in API v4.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrchLogEntry {
-    pub at_ms: SafeU64,
-    /// In Vietnamese.
-    pub text: String,
-}
-
-/// A line just committed, for the host event feed (`worker.logged`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerLogNotice {
-    pub run_id: OrchRunId,
-    pub worker_id: OrchDispatchId,
-    pub entry: OrchLogEntry,
-}
 
 enum WriterMessage {
     Frame(Vec<u8>),

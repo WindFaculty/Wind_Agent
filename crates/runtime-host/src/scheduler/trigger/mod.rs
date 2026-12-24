@@ -199,7 +199,7 @@ async fn trigger_loop(state: Arc<HostState>, service: Arc<TriggerService>) {
 }
 
 fn poll_trigger_rows(state: &HostState) -> Vec<(OrchTrigger, i64)> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = now_i64();
     let triggers = match store.with_conn(triggers::list_triggers) {
         Ok(triggers) => triggers,
@@ -245,7 +245,7 @@ fn due_poll_trigger_ids(state: &HostState, now: i64) -> Vec<TriggerId> {
 
 /// `orch/trigger.list`: triggers with computed `has_secret` and poll state.
 pub fn list(state: &Arc<HostState>) -> Result<OrchTriggerListResult, String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = now_i64();
     let (mut triggers, states) = store
         .with_conn(|conn| {
@@ -322,7 +322,7 @@ pub async fn upsert(
             input.workspace_id.as_str()
         ));
     }
-    let store_ref = state.scheduler.store();
+    let store_ref = &state.work;
     let id = match input.id.clone() {
         Some(id) => id,
         None => generate_trigger_id(store_ref)?,
@@ -435,7 +435,7 @@ pub fn remove(
     state: &Arc<HostState>,
     trigger_id: &TriggerId,
 ) -> Result<OrchTriggerRemoveResult, String> {
-    let store_ref = state.scheduler.store();
+    let store_ref = &state.work;
     let existing = store_ref
         .with_conn(|conn| triggers::get_trigger(conn, trigger_id))
         .map_err(|error| format!("internal: {error}"))?;
@@ -464,8 +464,7 @@ pub async fn poll(
     trigger_id: &TriggerId,
 ) -> Result<OrchTriggerPollResult, String> {
     let exists = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| triggers::get_trigger(conn, trigger_id))
         .map_err(|error| format!("internal: {error}"))?
         .is_some();

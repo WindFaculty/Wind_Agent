@@ -113,8 +113,7 @@ async fn shared_company_session_uses_scoped_credential_on_first_mcp_connect() {
     employee.id = EmployeeId::from("emp-scope");
     employee.connector_accounts = vec!["acct-scope".to_string()];
     state
-        .scheduler
-        .store()
+        .work
         .upsert_employee(&employee)
         .expect("seed employee");
     let account = ConnectorAccount {

@@ -209,7 +209,7 @@ pub fn seed_worker(
     model: ModelRef,
     spec: &str,
 ) -> (OrchDispatchId, OrchTaskId, OrchRunId) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let run_id = OrchRunId::from("run_control");
     let task_id = OrchTaskId::from("task_control");
     let dispatch_id = OrchDispatchId::from("disp_control");
@@ -312,6 +312,6 @@ where
 }
 
 pub fn log_texts(state: &Arc<HostState>, worker: &OrchDispatchId) -> Vec<String> {
-    let page = list_worker_log(state.scheduler.store(), worker, None, Some(200)).expect("log page");
+    let page = list_worker_log(&state.work, worker, None, Some(200)).expect("log page");
     page.items.into_iter().map(|entry| entry.text).collect()
 }

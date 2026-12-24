@@ -52,7 +52,7 @@ pub(crate) fn claim_event(
     trigger: &windagent_protocol::v3::OrchTrigger,
     raw: &RawEvent,
 ) -> Result<ClaimOutcome, String> {
-    let store_ref = state.scheduler.store();
+    let store_ref = &state.work;
     let now = now_i64();
     let actor = raw.actor.trim().to_ascii_lowercase();
     let kind = match trigger.kind {
@@ -268,8 +268,7 @@ pub(crate) async fn create_run_with_spec(
         updated_ms: now,
     };
     let result: Result<(OrchRun, OrchTask, OrchDispatch, WorkerToken), String> = state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             let outcome =
@@ -350,7 +349,7 @@ pub(crate) async fn create_run_with_spec(
             state.unregister_session(&session_id);
             let _ = coordinator.close().await;
             if let Some((trigger_id, event_id)) = event {
-                if let Err(store_error) = state.scheduler.store().with_conn(|conn| {
+                if let Err(store_error) = state.work.with_conn(|conn| {
                     triggers::mark_event_failed(conn, trigger_id, event_id, &error)
                 }) {
                     state.log.log(

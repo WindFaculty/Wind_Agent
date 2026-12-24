@@ -231,7 +231,7 @@ async fn worker_call(
         }
     };
     let hash = tokens::hash_token(&raw);
-    let store = state.scheduler.store();
+    let store = &state.work;
     let (dispatch_id, revoked) =
         match store.with_conn(|conn| tokens::find_worker_token_by_hash(conn, &hash)) {
             Ok(Some(found)) => (found.dispatch_id, found.revoked),
@@ -463,7 +463,7 @@ fn handle_revoked_request(
         }
         _ => return revoked_denied(state, &tool_hint, dispatch),
     };
-    let store = state.scheduler.store();
+    let store = &state.work;
     let receipt = match store.with_conn(|conn| {
         crate::work::orchestration::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
     }) {
@@ -519,7 +519,7 @@ pub async fn ensure_worker_token(
     state: &Arc<HostState>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(WorkerToken, String), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let dispatch = store
         .get_orch_dispatch(dispatch_id)
         .map_err(|error| format!("internal: {error}"))?

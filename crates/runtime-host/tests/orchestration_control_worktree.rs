@@ -29,8 +29,7 @@ fn worktree_path(
     worker: &windagent_protocol::v3::OrchDispatchId,
 ) -> PathBuf {
     let dispatch = state
-        .scheduler
-        .store()
+        .work
         .get_orch_dispatch(worker)
         .unwrap()
         .expect("dispatch");
@@ -380,12 +379,7 @@ async fn resume_refuses_missing_worktree_and_keeps_paused() {
             .state,
         OrchWorkerViewState::Paused
     );
-    let stored = state
-        .scheduler
-        .store()
-        .get_orch_worker(&worker_id)
-        .unwrap()
-        .unwrap();
+    let stored = state.work.get_orch_worker(&worker_id).unwrap().unwrap();
     assert_eq!(stored.state, OrchWorkerState::Ready);
     assert!(
         !refused.message.is_empty(),

@@ -333,8 +333,7 @@ async fn restore(bridge: &Bridge, params: SkillVersionRestoreParams) -> Result<S
     };
     let head = bridge
         .state
-        .scheduler
-        .store()
+        .work
         .get_skill_head(&params.name)
         .map_err(error::internal)?;
     if head.as_deref() != Some(params.expected_version.as_str()) {

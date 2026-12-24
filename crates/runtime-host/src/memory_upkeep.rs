@@ -110,8 +110,7 @@ pub(crate) fn list_reports(
     let scope_text = scope.map(scope_text);
     let limit = limit.unwrap_or(20).clamp(1, MAX_REPORTS as u64) as i64;
     state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, created_ms, scope, workspace_id, model_ref, status, summary, \
@@ -160,8 +159,7 @@ pub(crate) fn list_reports_page(
     };
     let scope_text = scope.map(scope_text);
     state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, created_ms, scope, workspace_id, model_ref, status, summary, \
@@ -205,7 +203,7 @@ pub(crate) fn mark_undone(
 ) {
     let scope_text = scope_text(scope);
     let ws = workspace_id.map(WorkspaceId::as_str);
-    let _ = state.scheduler.store().with_conn(|conn| {
+    let _ = state.work.with_conn(|conn| {
         conn.execute(
             "UPDATE memory_upkeep_reports SET undone=1 \
              WHERE batch_id=?1 AND scope=?2 \
@@ -267,9 +265,7 @@ fn store_report(state: &HostState, report: &MemoryUpkeepReport) -> Result<(), Er
         .and_then(|model| serde_json::to_string(model).ok());
     let diff_json = serde_json::to_string(&report.diff).unwrap_or_else(|_| "[]".into());
     let skipped_json = serde_json::to_string(&report.skipped).unwrap_or_else(|_| "[]".into());
-    state
-        .scheduler
-        .store()
+    state.work
         .with_conn(|conn| {
             conn.execute(
                 "INSERT OR REPLACE INTO memory_upkeep_reports \

@@ -155,8 +155,7 @@ async fn skills_confirm_install(ctx: Arc<HostContext>, params: Value) -> Result<
             .map_err(|_| RpcError::from_code(ErrorCode::Internal))?;
         let version = crate::hooks::sha256_hex(content.as_bytes());
         state
-            .scheduler
-            .store()
+            .work
             .record_skill_version(
                 &confirmed.name,
                 &version,
@@ -210,8 +209,7 @@ async fn skills_upsert(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         |content| {
             let version = crate::hooks::sha256_hex(content.as_bytes());
             state
-                .scheduler
-                .store()
+                .work
                 .record_skill_version(
                     &params.name,
                     &version,
@@ -368,8 +366,7 @@ async fn skills_versions(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     }
     let versions = ctx
         .state()
-        .scheduler
-        .store()
+        .work
         .list_skill_versions(&params.name)
         .map_err(|_| ErrorCode::Internal)?;
     to_value(SkillsVersionsResult { versions })
@@ -381,7 +378,7 @@ async fn skills_restore(ctx: Arc<HostContext>, params: Value) -> Result<Value, R
     if validate_skill_name(&params.name).is_err() {
         return Err(RpcError::from_code(ErrorCode::InvalidParams));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some((_, body)) = store
         .get_skill_version(&params.name, &params.version)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?
@@ -456,7 +453,7 @@ async fn skills_set_binding(ctx: Arc<HostContext>, params: Value) -> Result<Valu
     {
         return Err(RpcError::from_code(ErrorCode::NotFound));
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let version_exists = store
         .get_skill_version(&params.skill, &params.version)
         .map_err(|_| RpcError::from_code(ErrorCode::Internal))?

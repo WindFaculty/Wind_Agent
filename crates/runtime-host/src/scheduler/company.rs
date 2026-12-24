@@ -3047,7 +3047,7 @@ mod tests {
     fn connector_upsert_validates_fields_and_owner() {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();
@@ -3097,7 +3097,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Arc::new(
             Scheduler::open(
-                &dir.path().join("schedules.sqlite"),
+                Arc::new(
+                    crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap(),
+                ),
                 Arc::new(crate::scheduler::SystemClock::new()),
             )
             .unwrap(),
@@ -3129,7 +3131,7 @@ mod tests {
     fn company_summary_counts_tasks_company_runs_and_employees() {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .unwrap();

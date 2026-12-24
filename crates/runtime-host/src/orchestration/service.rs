@@ -434,8 +434,7 @@ fn check_brief_for_dispatch(
         return Ok(());
     };
     let Some(task) = state
-        .scheduler
-        .store()
+        .work
         .get_orch_task(&OrchTaskId::from(params.task_id.clone()))
         .map_err(store_error)?
     else {
@@ -936,12 +935,7 @@ impl OrchestrationService for HostOrchestrationService {
     ) -> BoxFuture<'a, Result<OrchPlanOutcome, String>> {
         Box::pin(async move {
             let state = self.enabled_state()?;
-            let outcome = plan_in_store(
-                state.scheduler.store(),
-                &caller.session_id,
-                params,
-                now_safe(),
-            );
+            let outcome = plan_in_store(&state.work, &caller.session_id, params, now_safe());
             if outcome.is_ok() {
                 flush_orch_updates(&state).await;
             }
@@ -973,18 +967,13 @@ impl OrchestrationService for HostOrchestrationService {
                 .and_then(|actor| actor.session.worker_context().ok().flatten());
             let (outcome, parent, token) = match caller_worker {
                 Some(worker) => {
-                    let (outcome, token) = start_helper_in_store_issued(
-                        state.scheduler.store(),
-                        &worker,
-                        params,
-                        now,
-                        max_depth,
-                    )?;
+                    let (outcome, token) =
+                        start_helper_in_store_issued(&state.work, &worker, params, now, max_depth)?;
                     (outcome, Some(worker.dispatch_id), token)
                 }
                 None => {
                     let (outcome, token) = start_in_store_issued(
-                        state.scheduler.store(),
+                        &state.work,
                         &caller.session_id,
                         params,
                         now,
@@ -1010,7 +999,7 @@ impl OrchestrationService for HostOrchestrationService {
         Box::pin(async move {
             let state = self.enabled_state()?;
             flush_orch_updates(&state).await;
-            status_in_store(state.scheduler.store(), &caller.session_id, params)
+            status_in_store(&state.work, &caller.session_id, params)
         })
     }
 
@@ -1022,7 +1011,7 @@ impl OrchestrationService for HostOrchestrationService {
         Box::pin(async move {
             let state = self.enabled_state()?;
             let now = now_safe();
-            let store = state.scheduler.store();
+            let store = &state.work;
             let message_id = OrchMessageId::from(params.message_id.clone());
             let original = store
                 .get_orch_message(&message_id)
@@ -1082,7 +1071,7 @@ impl OrchestrationService for HostOrchestrationService {
         Box::pin(async move {
             let state = self.enabled_state()?;
             let outcome = gate_in_store(
-                state.scheduler.store(),
+                &state.work,
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
@@ -1110,7 +1099,7 @@ impl OrchestrationService for HostOrchestrationService {
                 .effective_circuit_breaker_failures();
             let now = now_safe();
             let dispatch = stop_in_store(
-                state.scheduler.store(),
+                &state.work,
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,
@@ -1145,7 +1134,7 @@ impl OrchestrationService for HostOrchestrationService {
         Box::pin(async move {
             let state = self.enabled_state()?;
             let (dispatch, token) = retry_in_store_issued(
-                state.scheduler.store(),
+                &state.work,
                 &caller.session_id,
                 caller.tool_call_id.as_str(),
                 params,

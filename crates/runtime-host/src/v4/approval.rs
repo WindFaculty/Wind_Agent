@@ -306,7 +306,7 @@ fn background(bridge: &Bridge, id: String, entry: v3::ApprovalEntry) -> Entry {
         (_, None) => (entry.reason, None),
     };
     let worker = entry.dispatch_id.as_ref().map(|dispatch_id| {
-        let store = bridge.state.scheduler.store();
+        let store = &bridge.state.work;
         let run = store
             .get_orch_run(&v3::OrchRunId::from(entry.run_id.as_str()))
             .ok()

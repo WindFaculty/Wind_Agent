@@ -30,6 +30,6 @@ impl crate::state::HostState {
     pub fn company_migration_applied(&self) -> bool {
         self.company_core_active
             .load(std::sync::atomic::Ordering::SeqCst)
-            || old_path_blocked(self.scheduler.store()).unwrap_or(false)
+            || old_path_blocked(&self.work).unwrap_or(false)
     }
 }

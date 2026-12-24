@@ -85,7 +85,10 @@ fn company_start_refuses_without_background_budget() {
     // Service level: refusal leaves no goal/org behind.
     let dir = tempfile::tempdir().unwrap();
     let scheduler = Scheduler::open(
-        &dir.path().join("schedules.sqlite"),
+        Arc::new(
+            windagent_runtime_host::work::WorkStore::open(&dir.path().join("schedules.sqlite"))
+                .unwrap(),
+        ),
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
@@ -177,7 +180,10 @@ fn company_start_refuses_without_background_budget() {
 fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
     let dir = tempfile::tempdir().unwrap();
     let scheduler = Scheduler::open(
-        &dir.path().join("schedules.sqlite"),
+        Arc::new(
+            windagent_runtime_host::work::WorkStore::open(&dir.path().join("schedules.sqlite"))
+                .unwrap(),
+        ),
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
@@ -273,7 +279,10 @@ fn company_start_creates_default_project_and_ceo_tasks_carry_its_id() {
 fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_blocks_claim() {
     let dir = tempfile::tempdir().unwrap();
     let scheduler = Scheduler::open(
-        &dir.path().join("schedules.sqlite"),
+        Arc::new(
+            windagent_runtime_host::work::WorkStore::open(&dir.path().join("schedules.sqlite"))
+                .unwrap(),
+        ),
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),
@@ -375,7 +384,10 @@ fn set_employee_enabled_false_pauses_employee_schedules_cancels_queued_and_block
 fn started_scheduler() -> (Arc<Scheduler>, tempfile::TempDir, GoalId) {
     let dir = tempfile::tempdir().unwrap();
     let scheduler = Scheduler::open(
-        &dir.path().join("schedules.sqlite"),
+        Arc::new(
+            windagent_runtime_host::work::WorkStore::open(&dir.path().join("schedules.sqlite"))
+                .unwrap(),
+        ),
         Arc::new(FakeClock {
             wall: AtomicI64::new(1_700_000_000_000),
         }),

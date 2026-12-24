@@ -105,8 +105,7 @@ impl OrchestrationWake {
             return;
         };
         let mailboxes = state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| list_orch_message_recipients(conn, &message.id));
         match mailboxes {
             Ok(list) if !list.is_empty() => {
@@ -133,7 +132,7 @@ impl OrchestrationWake {
         if !state.orchestration_runtime_enabled() {
             return;
         }
-        let store = state.scheduler.store();
+        let store = &state.work;
         let lookup = store.with_conn(|conn| {
             if let Some(run) = find_orch_run_by_coordinator(conn, session_id)? {
                 return Ok(Some(run_mailbox(&run.id)));
@@ -212,7 +211,7 @@ pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Resul
     if !state.orchestration_runtime_enabled() {
         return Ok(());
     }
-    let store = state.scheduler.store();
+    let store = &state.work;
     let has_pending = store
         .with_conn(|conn| mailbox_has_pending(conn, mailbox))
         .map_err(store_msg)?;
@@ -229,7 +228,7 @@ pub(crate) async fn pump_mailbox(state: &Arc<HostState>, mailbox: &str) -> Resul
 }
 
 async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let run = store
         .get_orch_run(run_id)
         .map_err(store_msg)?
@@ -333,7 +332,7 @@ async fn pump_dispatch_mailbox(
     state: &Arc<HostState>,
     dispatch_id: &OrchDispatchId,
 ) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(dispatch) = store.get_orch_dispatch(dispatch_id).map_err(store_msg)? else {
         return Ok(());
     };
@@ -665,7 +664,7 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
         .map(|executor| executor.dispatch_id)
         .collect();
     let now = now_safe();
-    let plan = match reconcile_store(state.scheduler.store(), &live, now) {
+    let plan = match reconcile_store(&state.work, &live, now) {
         Ok(plan) => plan,
         Err(error) => {
             state
@@ -692,7 +691,7 @@ pub async fn reconcile_startup(state: Arc<HostState>) {
     // Pending dispatches need their coordinator session loaded (workspace +
     // log dir); reload it from the index when the host just booted.
     for run_id in &plan.relaunch_runs {
-        if let Ok(Some(run)) = state.scheduler.store().get_orch_run(run_id)
+        if let Ok(Some(run)) = state.work.get_orch_run(run_id)
             && state.session(&run.coordinator_session_id).is_none()
         {
             let _ = state.ensure_session(&run.coordinator_session_id).await;

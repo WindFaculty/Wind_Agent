@@ -83,18 +83,12 @@ pub(crate) enum CompanyApprovalError {
 pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Result<(), String> {
     let _guard = state.company_lock.lock().await;
     let rows = state
-        .scheduler
-        .store()
+        .work
         .with_conn(company_runs::list_company_runs)
         .map_err(store_msg)?;
     for row in rows {
         let run_id = OrchRunId::new(row.run_id.clone());
-        let Some(orch_run) = state
-            .scheduler
-            .store()
-            .get_orch_run(&run_id)
-            .map_err(store_msg)?
-        else {
+        let Some(orch_run) = state.work.get_orch_run(&run_id).map_err(store_msg)? else {
             continue;
         };
         if state.session(&orch_run.coordinator_session_id).is_some() {
@@ -133,8 +127,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
         let session_id = actor.session.id().clone();
         state.register_session(Arc::clone(&actor));
         state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| {
                 conn.execute(
                     "UPDATE orch_runs SET coordinator_session_id=?2 WHERE id=?1",
@@ -440,7 +433,7 @@ pub(crate) async fn dispatch_from_heartbeat(
         return Ok(HeartbeatOutcome::NoWork);
     }
     let settings = state.settings_snapshot();
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = now_i64();
     let now_s = now_safe();
     let dept_cap = settings
@@ -654,7 +647,7 @@ impl CompanyReviewService for CoreCompanyReviewService {
             .and_then(|actor| actor.session.last_model_call_model())
             .filter(|model| !model.is_auto())
             .or_else(|| self.reviewer_model.clone().filter(|model| !model.is_auto()));
-        let store = state.scheduler.store();
+        let store = &state.work;
         let outcome: Result<SubmissionOutcome, String> = store
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
@@ -772,7 +765,7 @@ pub(crate) async fn after_dispatch(
     executor: Option<&Arc<workers::WorkerExecutor>>,
     final_text: Option<&str>,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Some(mut meta) = store
         .with_conn(|conn| company_runs::get_meta(conn, dispatch.task_id.as_str()))
         .ok()
@@ -832,7 +825,7 @@ async fn handle_synthesis_done(
     outcome: OrchOutcome,
     now: i64,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
     if outcome != OrchOutcome::Succeeded {
         let _ = store.with_conn(|conn| {
@@ -1078,7 +1071,7 @@ async fn handle_work_done(
     executor: Option<&Arc<workers::WorkerExecutor>>,
     now: i64,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
     let fresh_task = store.get_orch_task(&orch_task_id).ok().flatten();
     let task_state = fresh_task
@@ -1285,7 +1278,7 @@ async fn create_revision_work(
     new_brief: String,
     now: i64,
 ) -> Result<(), String> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let new_company_id = company_task_id_of(work_meta);
     let new_orch_id = new_orch_task_id();
     let stamp = SafeU64::new(u64::try_from(now).unwrap_or(0));
@@ -1387,7 +1380,7 @@ async fn handle_review_done(
     final_text: Option<&str>,
     now: i64,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let orch_task_id = OrchTaskId::new(meta.orch_task_id.clone());
     let settings = state.settings_snapshot();
     let company_settings = settings.company.clone().unwrap_or_default();
@@ -1624,7 +1617,7 @@ async fn handle_review_done(
 /// Reconciles a company metadata row after a dispatch ended without running
 /// the async post-dispatch hook (launch failure, pending stop).
 pub(crate) fn sync_meta_after_settlement(state: &HostState, dispatch_id: &OrchDispatchId) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(dispatch_id) else {
         return;
     };
@@ -1720,7 +1713,7 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
         .scheduler
         .company_pause()
         .map_err(|error| error.to_string())?;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let settings = state.settings_snapshot();
     let threshold = settings.effective_circuit_breaker_failures();
     let now = now_safe();
@@ -1796,7 +1789,7 @@ pub(crate) async fn decide_company_approval_core(
     entry: &ApprovalEntry,
     allow: bool,
 ) -> Result<RunState, CompanyApprovalError> {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let work_id = entry
         .review_of
         .clone()

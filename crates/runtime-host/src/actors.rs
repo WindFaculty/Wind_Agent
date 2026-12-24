@@ -887,8 +887,7 @@ impl SessionActor {
         });
         let config = actor
             .state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| Ok(crate::session_config::load(conn, actor.session.id())?))
             .map_err(|_| ErrorCode::Internal)?;
         actor.apply_config(config);
@@ -901,8 +900,7 @@ impl SessionActor {
     pub fn configure(&self, change: SessionConfig) -> Result<(), ErrorCode> {
         let config = self.config().with(change);
         self.state
-            .scheduler
-            .store()
+            .work
             .with_conn(|conn| {
                 Ok(crate::session_config::save(
                     conn,

@@ -78,7 +78,7 @@ pub(crate) fn slot_due(
     now_ms: i64,
 ) -> bool {
     let kind = maintenance_kind(kind);
-    let Ok(result) = state.scheduler.store().with_conn(|conn| {
+    let Ok(result) = state.work.with_conn(|conn| {
         let existing: Option<Option<i64>> = conn
             .query_row(
                 "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
@@ -114,7 +114,7 @@ pub(crate) fn take_due_slot(
     now_ms: i64,
 ) -> bool {
     let kind = maintenance_kind(kind);
-    let Ok(result) = state.scheduler.store().with_conn(|conn| {
+    let Ok(result) = state.work.with_conn(|conn| {
         let next: Option<Option<i64>> = conn
             .query_row(
                 "SELECT next_run_ms FROM maintenance_state WHERE kind=?1",
@@ -144,8 +144,7 @@ pub(crate) fn take_due_slot(
 pub(crate) fn last_run_ms(state: &HostState, kind: &str) -> Option<i64> {
     let kind = maintenance_kind(kind);
     state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             Ok(conn
                 .query_row(
@@ -168,7 +167,7 @@ pub(crate) fn record_run(
     now_ms: i64,
 ) {
     let kind = maintenance_kind(kind);
-    let _ = state.scheduler.store().with_conn(|conn| {
+    let _ = state.work.with_conn(|conn| {
         let failures: i64 = conn
             .query_row(
                 "SELECT consecutive_failures FROM maintenance_state WHERE kind=?1",

@@ -160,7 +160,7 @@ pub fn record_host_commands(state: &Arc<HostState>) {
 fn worker_name(state: &HostState, session_id: &str, session_title: Option<&str>) -> Option<String> {
     let sid: SessionId = session_id.to_owned().into();
     if let Some(executor) = state.orchestration_workers.lookup_session(&sid) {
-        let store = state.scheduler.store();
+        let store = &state.work;
         if let Ok(Some(dispatch)) = store.get_orch_dispatch(&executor.dispatch_id)
             && let Ok(Some(task)) = store.get_orch_task(&dispatch.task_id)
         {

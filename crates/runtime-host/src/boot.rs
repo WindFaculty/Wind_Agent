@@ -230,7 +230,7 @@ impl HostState {
             shutdown,
         ));
         let scheduler = crate::scheduler::Scheduler::open(
-            &profile_root.schedules_path(),
+            Arc::clone(&base.work),
             Arc::new(crate::scheduler::SystemClock::new()),
         )
         .map_err(|error| io::Error::other(error.to_string()))?;

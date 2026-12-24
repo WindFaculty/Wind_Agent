@@ -175,8 +175,7 @@ fn owner_of(bridge: &Bridge, state: &mut State, session_id: &v3::SessionId) -> O
     let sid = session_id.clone();
     let found = bridge
         .state
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             Ok(conn
                 .query_row(
@@ -345,7 +344,7 @@ async fn run_list(
     let after = parse_cursor(params.cursor.as_ref())?;
     bridge.settled().await;
     let limit = session::page_size(params.limit);
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let mut runs = store.list_orch_runs().map_err(error::internal)?;
     runs.sort_by(|left, right| {
         (right.created_ms.get(), right.id.as_str()).cmp(&(left.created_ms.get(), left.id.as_str()))
@@ -408,8 +407,7 @@ async fn task_list(
         .watermark::<OrchestrationTopic>(Some(run_id.as_str()));
     let exists = bridge
         .state
-        .scheduler
-        .store()
+        .work
         .get_orch_run(&run_id)
         .map_err(error::internal)?
         .is_some();
@@ -441,8 +439,7 @@ pub(super) async fn overview_runs(bridge: &Bridge) -> Result<Vec<OrchestrationOv
     let mut state = bridge.orchestration.inner.lock().await;
     let runs = bridge
         .state
-        .scheduler
-        .store()
+        .work
         .list_open_orch_runs()
         .map_err(error::internal)?;
     let mut items = Vec::new();
@@ -557,7 +554,7 @@ async fn worker_log_list(
     bridge.settled().await;
     let worker_id = OrchDispatchId::from(params.worker_id.0);
     let state = bridge.orchestration.inner.lock().await;
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let Some(dispatch) = store
         .get_orch_dispatch(&worker_id)
         .map_err(error::internal)?
@@ -592,7 +589,7 @@ async fn message_list(
     let watermark = bridge
         .hub
         .watermark::<OrchestrationTopic>(Some(run_id.as_str()));
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     if store
         .get_orch_run(&run_id)
         .map_err(error::internal)?
@@ -616,7 +613,7 @@ async fn current_worker(
 ) -> Result<OrchestrationWorker> {
     bridge.settled().await;
     let mut state = bridge.orchestration.inner.lock().await;
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let Some(dispatch) = store
         .get_orch_dispatch(worker_id)
         .map_err(error::internal)?

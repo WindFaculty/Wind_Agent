@@ -192,8 +192,7 @@ async fn webhook_handler(
     }
     let trigger = match state
         .host
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| triggers::get_trigger(conn, &trigger_id))
     {
         Ok(Some(trigger)) => trigger,
@@ -269,8 +268,7 @@ async fn webhook_handler(
     };
     let workspace_id: Option<WorkspaceId> = state
         .host
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| triggers::get_trigger_workspace(conn, &trigger_id))
         .ok()
         .flatten();

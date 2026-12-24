@@ -779,7 +779,7 @@ mod tests {
     fn scheduler() -> (Arc<Scheduler>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let scheduler = Scheduler::open(
-            &dir.path().join("schedules.sqlite"),
+            Arc::new(crate::work::WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap()),
             Arc::new(SystemClock::new()),
         )
         .unwrap();

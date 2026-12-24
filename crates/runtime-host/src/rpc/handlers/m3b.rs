@@ -398,8 +398,7 @@ async fn approvals_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         .collect();
     if !host.company_migration_applied() {
         approvals.extend(
-            host.scheduler
-                .store()
+            host.work
                 .list_company_approvals(params.workspace_id.as_ref())
                 .map_err(|error| {
                     scheduler_error(crate::scheduler::SchedulerError::Internal(
@@ -422,8 +421,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
     // Unified storage: company review approvals live in orch_approvals
     // (kind='company_review') once the one-way migration has been applied.
     let unified = host
-        .scheduler
-        .store()
+        .work
         .with_conn(|conn| {
             crate::work::orchestration::fetch_company_review_approval_by_action_key(
                 conn,
@@ -459,15 +457,14 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
     // Legacy path before migration: company_approvals table is still the
     // source of truth. Once migrated, the old snapshot is ignored.
     if !host.company_migration_applied() {
-        let company_approval = host
-            .scheduler
-            .store()
-            .get_company_approval(&params.action_key)
-            .map_err(|error| {
-                RpcError::from_code(scheduler_error(crate::scheduler::SchedulerError::Internal(
-                    error.to_string(),
-                )))
-            })?;
+        let company_approval =
+            host.work
+                .get_company_approval(&params.action_key)
+                .map_err(|error| {
+                    RpcError::from_code(scheduler_error(
+                        crate::scheduler::SchedulerError::Internal(error.to_string()),
+                    ))
+                })?;
         if let Some(entry) = company_approval {
             return decide_company_approval_legacy(host, &params, &entry)
                 .await
@@ -625,7 +622,7 @@ async fn decide_company_approval_legacy(
             state,
         });
     }
-    let store = host.scheduler.store();
+    let store = &host.work;
     match params.decision {
         RunApprovalDecision::Allow => {
             let changeset_id =

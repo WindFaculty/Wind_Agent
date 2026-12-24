@@ -114,8 +114,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
             let run_id = update.run_id.clone();
             let run = bridge
                 .state
-                .scheduler
-                .store()
+                .work
                 .with_conn(|conn| crate::work::orchestration::fetch_orch_run(conn, &run_id));
             if let Ok(Some(run)) = run
                 && let Some(actor) = bridge.state.session(&run.coordinator_session_id)
@@ -322,7 +321,7 @@ fn orchestration_run(
     bridge: &Bridge,
     id: &v3::SessionId,
 ) -> Option<windagent_api_v4::value::OrchestrationRunId> {
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     store
         .with_conn(|conn| crate::work::orchestration::find_orch_run_by_coordinator(conn, id))
         .ok()
@@ -538,7 +537,7 @@ async fn summary(bridge: &Bridge, row: SessionRow) -> Result<Session> {
         .await
         .map_err(error::internal)?;
     let model = row.model_ref.split_once('/');
-    let store = bridge.state.scheduler.store();
+    let store = &bridge.state.work;
     let own = store
         .with_conn(|conn| Ok(crate::session_config::load(conn, &row.id)?))
         .map_err(error::internal)?;

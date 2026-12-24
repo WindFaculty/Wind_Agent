@@ -320,9 +320,7 @@ fn run_in_use(state: &HostState, row: &WorktreeRow) -> bool {
 }
 
 fn is_in_use(state: &HostState, row: &WorktreeRow) -> bool {
-    active_state(row)
-        || run_in_use(state, row)
-        || orch_in_use(state.scheduler.store(), &row.worktree_id)
+    active_state(row) || run_in_use(state, row) || orch_in_use(&state.work, &row.worktree_id)
 }
 
 /// Main checkout root for the registry row's workspace, when known.
@@ -353,7 +351,7 @@ async fn inspect_row(state: &HostState, row: &WorktreeRow, now_ms: u64) -> Workt
     };
     let in_use = is_in_use(state, row);
     let (orch_run_id, orch_dispatch_id, orch_task_id) =
-        match orch_source(state.scheduler.store(), &row.worktree_id) {
+        match orch_source(&state.work, &row.worktree_id) {
             Some((run_id, dispatch_id, task_id)) => {
                 (Some(run_id), Some(dispatch_id), Some(task_id))
             }

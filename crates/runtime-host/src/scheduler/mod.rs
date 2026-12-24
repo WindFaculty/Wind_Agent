@@ -479,7 +479,7 @@ pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
 }
 
 pub struct Scheduler {
-    store: WorkStore,
+    store: Arc<WorkStore>,
     clock: Arc<dyn SchedulerClock>,
     /// run_id -> claim_token for attempts executing in this process.
     live: Mutex<HashMap<RunId, String>>,
@@ -511,10 +511,9 @@ impl Scheduler {
     /// Opens the store and runs crash recovery: rows left `running` by a
     /// previous host become `interrupted`; `queued` rows stay queued.
     pub fn open(
-        path: &std::path::Path,
+        store: Arc<WorkStore>,
         clock: Arc<dyn SchedulerClock>,
     ) -> Result<Arc<Self>, SchedulerError> {
-        let store = WorkStore::open(path)?;
         let scheduler = Arc::new(Self {
             store,
             clock,
@@ -549,8 +548,8 @@ impl Scheduler {
         Ok(scheduler)
     }
 
-    /// Direct store access for the company service helpers (Phase 1).
-    pub fn store(&self) -> &WorkStore {
+    /// The work database this scheduler runs on.
+    pub fn store(&self) -> &Arc<WorkStore> {
         &self.store
     }
 
@@ -1504,7 +1503,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("schedules.sqlite");
         let clock = Arc::new(FakeClock::new(wall));
-        let scheduler = Scheduler::open(&path, clock.clone()).unwrap();
+        let scheduler = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&path).unwrap()),
+            clock.clone(),
+        )
+        .unwrap();
         (scheduler, clock, dir, path)
     }
 
@@ -1950,7 +1953,11 @@ mod tests {
             1
         );
         drop(scheduler);
-        let reopened = Scheduler::open(&path, clock.clone()).unwrap();
+        let reopened = Scheduler::open(
+            Arc::new(crate::work::WorkStore::open(&path).unwrap()),
+            clock.clone(),
+        )
+        .unwrap();
         let runs = reopened.list_runs(None, None, None, 10).unwrap();
         assert_eq!(runs.len(), 2);
         assert!(runs.iter().any(|run| run.state == RunState::Interrupted));

@@ -12,7 +12,7 @@ use rusqlite::{Connection, params};
 use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::lifecycle::LifecycleError;
-pub use crate::base::notify::{OrchLogEntry, WorkerLogNotice};
+use crate::work::orchestration::OrchLogEntry;
 use crate::work::orchestration::{mark_worker_finished, set_worker_activity, to_i64, to_u64};
 use crate::work::{StoreResult, WorkStore};
 

@@ -234,7 +234,7 @@ async fn finish_worker_turn(
 /// the agent's cwd was still inside it (registry row `leftover`). A merge
 /// conflict keeps its `leftover` worktree for inspection.
 async fn retry_terminal_worktree_discard(state: &Arc<HostState>, dispatch_id: &OrchDispatchId) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let Ok(Some(dispatch)) = store.get_orch_dispatch(dispatch_id) else {
         return;
     };
@@ -275,7 +275,7 @@ async fn settle_company_exit(
     final_text: &str,
     failure_reason: Option<&str>,
 ) {
-    let store = state.scheduler.store();
+    let store = &state.work;
     let now = now_safe();
     let cancel_reason = if failure_reason.is_some_and(|reason| reason.starts_with("timeout:")) {
         "worker timeout"
@@ -397,7 +397,7 @@ pub(super) async fn run_external_worker(
         cap_timeout_secs,
         max_depth,
     } = args;
-    let store = state.scheduler.store();
+    let store = &state.work;
     let agent = dispatch.worker.agent.trim().to_string();
     let config = worker_gate(state, &agent).await?;
 
