@@ -75,13 +75,34 @@ export const vmScenarios: Scenario[] = [
       expect(status.vm.state).toBe("stopped");
       const listed = await api.vm.list({});
       expect(listed.items.some((item) => item.vm.vm_id === name)).toBe(true);
-      await expect(api.vm.status({ vm_id: "default" })).rejects.toMatchObject({
-        code: "unsupported",
-      });
 
       expect(await api.vm.delete({ vm_id: name, delete_data: true })).toEqual({});
       await until(() => deleted.includes(name), "vm.deleted");
       await expect(api.vm.status({ vm_id: name })).rejects.toMatchObject({ code: "not_found" });
+    },
+  },
+  {
+    name: "máy ảo dùng chung: là một máy, màn hình theo phiên",
+    needs: ["vm.list", "vm.status", "vm.activity.list", "vm.exec.list", "vm.display.status", "vm.delete"],
+    async run({ api }) {
+      const vm_id = "default";
+      const { items } = await api.vm.list({});
+      const listed = items.filter((item) => item.vm.vm_id === vm_id);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.vm).toMatchObject({ name: "Máy ảo dùng chung" });
+      expect(listed[0]?.vm.session_id).toBeUndefined();
+      expect((await api.vm.status({ vm_id })).vm).toMatchObject({ vm_id, name: "Máy ảo dùng chung" });
+      expect((await api.vm.activity.list({ vm_id })).items).toEqual([]);
+      expect((await api.vm.exec.list({ vm_id })).items).toEqual([]);
+      const missing = { code: "invalid_params", details: { field: "session_id" } };
+      await expect(api.vm.display.status({ vm_id })).rejects.toMatchObject(missing);
+      await expect(api.vm.display.open({ vm_id })).rejects.toMatchObject(missing);
+      await expect(
+        api.vm.display.status({ vm_id, session_id: "không có" }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(api.vm.delete({ vm_id, delete_data: true })).rejects.toMatchObject({
+        code: "unsupported",
+      });
     },
   },
 ];

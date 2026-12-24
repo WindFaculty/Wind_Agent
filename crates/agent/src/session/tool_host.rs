@@ -252,7 +252,7 @@ impl ToolServices for Session {
     }
 
     fn gui_recorder(&self) -> Option<Arc<dyn GuiRecorder>> {
-        self.gui_recorder.get().cloned()
+        Session::gui_recorder(self)
     }
 
     fn company_review_service(

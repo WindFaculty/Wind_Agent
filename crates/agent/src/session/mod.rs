@@ -2947,6 +2947,11 @@ impl Session {
         let _ = self.gui_recorder.set(recorder);
     }
 
+    #[must_use]
+    pub fn gui_recorder(&self) -> Option<Arc<dyn crate::tool_api::session::GuiRecorder>> {
+        self.gui_recorder.get().cloned()
+    }
+
     /// Đặt cấu hình GUI (màn hình X, socket cua-driver) cho công cụ GUI chạy
     /// trực tiếp trong guest-runtime.
     pub fn set_gui_driver(&self, display: Option<String>, socket: Option<String>) {

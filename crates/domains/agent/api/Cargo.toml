@@ -8,11 +8,9 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 windagent-extension-api = { path = "../../extension/api" }
 windagent-gateway-api = { path = "../../../services/gateway/api" }
 windagent-session-api = { path = "../../session/api" }
 windagent-types = { path = "../../../foundation/types" }
 windagent-workspace-api = { path = "../../workspace/api" }
-
-[dev-dependencies]
-serde_json.workspace = true

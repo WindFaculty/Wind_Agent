@@ -96,7 +96,7 @@ impl SessionHooks for HostWiring {
     }
 }
 
-/// Ghi thao tác màn hình của các phiên có máy ảo riêng vào nhật ký của máy đó.
+/// Ghi thao tác màn hình vào nhật ký của máy ảo mà phiên chạy trong đó.
 struct GuiLog(Weak<HostState>);
 
 impl GuiRecorder for GuiLog {
@@ -105,9 +105,10 @@ impl GuiRecorder for GuiLog {
             return;
         };
         drop(tokio::task::spawn_blocking(move || {
-            let vm_id = root_session(&state, &step.session_id);
+            let root = root_session(&state, &step.session_id);
+            let vm_id = shared_vm(&state, &root).unwrap_or_else(|| root.as_str().to_owned());
             let worker = worker_name(&state, step.session_id.as_str(), None);
-            activity::record_step(&state.vm_activities, vm_id.as_str(), step, worker);
+            activity::record_step(&state.vm_activities, &vm_id, step, worker);
         }));
     }
 }
@@ -124,16 +125,32 @@ fn root_session(state: &HostState, id: &SessionId) -> SessionId {
     root
 }
 
-/// Ghi mọi lệnh agent chạy trên máy này vào nhật ký hoạt động của host.
-pub(crate) fn record_host_commands(state: &Arc<HostState>) {
-    let host = Arc::downgrade(state);
-    let worker: activity::WorkerResolver = Arc::new(move |session_id, session_title| {
-        host.upgrade()
-            .and_then(|state| worker_name(&state, session_id, session_title))
-    });
+/// Tên máy dùng chung mà phiên chạy trong đó.
+fn shared_vm(state: &HostState, id: &SessionId) -> Option<String> {
+    let actor = state.session(id)?;
+    let meta = crate::vm::session::read_proxy_metadata(actor.session.log_path());
+    meta.ok().flatten().map(|meta| meta.vm_name)
+}
+
+struct SessionOrigins(Weak<HostState>);
+
+impl activity::Origins for SessionOrigins {
+    fn worker(&self, session_id: &str, session_title: Option<&str>) -> Option<String> {
+        worker_name(&*self.0.upgrade()?, session_id, session_title)
+    }
+
+    fn shared_vm(&self, session_id: &str) -> Option<String> {
+        shared_vm(&*self.0.upgrade()?, &session_id.to_owned().into())
+    }
+}
+
+/// Ghi mọi lệnh agent chạy trên máy này và trong máy ảo dùng chung vào nhật ký
+/// hoạt động.
+pub(crate) fn record_commands(state: &Arc<HostState>) {
+    let origins = Arc::new(SessionOrigins(Arc::downgrade(state)));
     state
         .audit
-        .add_sink(activity::sink(Arc::clone(&state.vm_activities), worker));
+        .add_sink(activity::sink(Arc::clone(&state.vm_activities), origins));
 }
 
 /// Tên việc ghi kèm hoạt động của một lệnh host: tên task của worker điều

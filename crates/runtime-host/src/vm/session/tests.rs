@@ -361,7 +361,12 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     std::fs::write(guest_root.join("work").join("base.txt"), "ban goc\n").expect("copy base");
 
     let profile = ProfileRoot::new(profile_dir);
-    let registry = WorkspaceRegistry::new(profile);
+    let audit = Arc::new(windagent_store::AuditLog::open(profile.clone()).expect("audit"));
+    let (heard, mut commands) = mpsc::unbounded_channel();
+    audit.add_sink(Arc::new(move |record| {
+        let _ = heard.send(record);
+    }));
+    let registry = WorkspaceRegistry::with_audit(profile, audit);
     let workspace = registry.open(&host_ws_dir).expect("open ws");
 
     let write_args = serde_json::to_string(&json!({
@@ -448,6 +453,17 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
     )
     .await
     .expect("start_new proxy");
+
+    // Guest chỉ nói được về phiên của nó, dù bản ghi ghi tên phiên khác.
+    proxy.take_activity(GuestActivity::Command {
+        ts: SafeU64::new(42),
+        record: json!({ "command": "ls", "session_id": "ses_khac", "sandbox": "job_only" }),
+    });
+    let command = commands.recv().await.expect("bản ghi lệnh");
+    assert_eq!(command.ts, 42);
+    assert_eq!(command.data["session_id"], session.id().as_str());
+    assert_eq!(command.data["session_title"], "Phiên proxy test");
+    assert_eq!(command.data["sandbox"], "vm");
 
     // 1) Lượt 1: chạy qua proxy, sự kiện vào event log host + sink đúng seq.
     let turn1 = proxy

@@ -5835,6 +5835,10 @@ export interface VmDeleteParams {
 }
 export interface VmDisplayLeaseParams {
   holder: VmDisplayHolder;
+  /**
+   * Needed for the shared machine.
+   */
+  session_id?: string;
   vm_id: VmId;
 }
 export interface VmDisplayOpenParams {
@@ -5842,6 +5846,10 @@ export interface VmDisplayOpenParams {
    * 720 when omitted.
    */
   height?: number;
+  /**
+   * Needed for the shared machine.
+   */
+  session_id?: string;
   vm_id: VmId;
   /**
    * 1280 when omitted.
@@ -5858,7 +5866,18 @@ export interface VmDisplayStatus {
    */
   guest_connected: boolean;
   holder: VmDisplayHolder;
+  /**
+   * Whose screen it is, in the shared machine.
+   */
+  session_id?: string;
   viewer_connected: boolean;
+  vm_id: VmId;
+}
+export interface VmDisplayParams {
+  /**
+   * Needed for the shared machine.
+   */
+  session_id?: string;
   vm_id: VmId;
 }
 export interface VmStatus {

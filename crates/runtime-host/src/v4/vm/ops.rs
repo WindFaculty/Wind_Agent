@@ -7,13 +7,21 @@ use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 
 use super::super::{Bridge, Result, error};
-use super::{convert, not_session};
+use super::{convert, not_session, shared};
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmExecList, _, _>(|bridge, params| async move {
         let watermark = bridge
             .hub
             .watermark::<q::VmTopic>(Some(params.vm_id.as_str()));
+        if shared::is_machine_name(&bridge.state, &params.vm_id.0) {
+            // Agent chạy ngay trong máy dùng chung, nên host không giữ lệnh nào
+            // của nó; các lệnh đã xong nằm trong nhật ký hoạt động.
+            return Ok(q::VmExecListResult {
+                items: Vec::new(),
+                watermark,
+            });
+        }
         session_machine(&bridge, &params.vm_id.0)?;
         let result: p::VmExecListResult = bridge
             .v3("vm/exec_list", &json!({ "session_id": params.vm_id.0 }))
@@ -204,6 +212,12 @@ fn register_terminals(router: &mut Router<Bridge>) {
 fn session_machine(bridge: &Bridge, vm_id: &str) -> Result<()> {
     if vm_id == "host" || bridge.vm.machines.contains(vm_id) {
         return Err(not_session());
+    }
+    if shared::is_machine_name(&bridge.state, vm_id) {
+        return Err(error::unsupported(
+            "vm_id",
+            "Lệnh, tiến trình và terminal trong máy ảo dùng chung thuộc về từng phiên; hãy dùng mã phiên.",
+        ));
     }
     if bridge.state.session(&vm_id.to_owned().into()).is_none()
         && bridge

@@ -15,7 +15,7 @@ import type {
 import type { CancelTimer, Clock } from "./clock";
 import type { EventBus } from "./events";
 import { fail, invalid } from "./fail";
-import { recordCommand } from "./ns/vm";
+import { recordCommand, SHARED_NAME } from "./ns/vm";
 import type { SessionRecord, Store } from "./state";
 
 const APPROVAL_TIMEOUT_MS = 600_000;
@@ -236,7 +236,7 @@ export class TurnRun {
     }
     if (!command.trim()) return;
     const failed = spec.status === "failed";
-    const vmId = this.record.session.execution === "vm" ? this.record.session.session_id : "host";
+    const vmId = this.record.session.execution === "vm" ? SHARED_NAME : "host";
     const data = recordCommand(this.store, vmId, {
       sessionId: this.record.session.session_id,
       worker: this.record.session.title ?? "Phiên mới",

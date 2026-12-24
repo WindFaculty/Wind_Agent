@@ -4,7 +4,7 @@
 //! An element token says neither the name nor the place of its element; those
 //! come from [`crate::gui_screen`].
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -17,6 +17,9 @@ use crate::tool_api::ToolContext;
 use crate::tool_api::session::GuiRecorder;
 
 const MAX_NAME_CHARS: usize = 60;
+/// The driver answers before the application draws its first window. The agent
+/// does not wait for this.
+const FIRST_WINDOW: Duration = Duration::from_millis(1000);
 
 /// Everything about a step that is known before the action changes the screen.
 pub(super) struct Draft {
@@ -186,6 +189,9 @@ async fn finish(ctx: &ToolContext, recorder: &dyn GuiRecorder, draft: Draft, ok:
         in_window,
     } = draft;
     step.ok = ok;
+    if ok && step.action == GuiAction::LaunchApp {
+        tokio::time::sleep(FIRST_WINDOW).await;
+    }
     let run = run_driver(ctx, ctx.vm.as_ref(), "get_desktop_state", &json!({})).await;
     let state = run
         .ok()

@@ -1,9 +1,12 @@
-//! Nhật ký thao tác và lệnh chạy trên máy của bạn (`vm_id = "host"`).
+//! Nhật ký thao tác và lệnh của máy tính này (`vm_id = "host"`) và của máy ảo
+//! dùng chung.
 //!
-//! Lệnh agent chạy trên host đi qua `run_and_report` và để lại một bản ghi
-//! audit `Command` đã che bí mật. [`sink`] nghe các bản ghi đó và ghi vào
-//! [`ActivityStore`] dưới `host`, để `vm.activity.list` và `vm.activity_added`
-//! có cả lệnh của phiên thường, worker điều phối và chạy nền.
+//! Lệnh agent chạy qua `run_and_report` để lại một bản ghi audit `Command` đã
+//! che bí mật; guest của máy dùng chung gửi bản ghi của nó về đây. [`sink`] nghe
+//! các bản ghi đó và ghi vào [`ActivityStore`] dưới đúng máy, để
+//! `vm.activity.list` và `vm.activity_added` có cả lệnh của phiên thường,
+//! worker điều phối và chạy nền. Máy ảo riêng của một phiên có danh sách lệnh
+//! của chính nó.
 
 use std::io;
 use std::path::Path;
@@ -19,8 +22,13 @@ use windagent_vm_activity::{ActivityStore, FrameStore, Kind, NewActivity};
 /// `vm_id` của máy đang chạy host.
 pub const HOST_VM_ID: &str = "host";
 
-/// Trả tên việc của một phiên: tên task của worker điều phối, hoặc tên phiên.
-pub type WorkerResolver = Arc<dyn Fn(&str, Option<&str>) -> Option<String> + Send + Sync>;
+/// Những điều nhật ký cần biết về phiên đã làm một việc.
+pub trait Origins: Send + Sync {
+    /// Tên task của worker điều phối, hoặc tên phiên.
+    fn worker(&self, session_id: &str, session_title: Option<&str>) -> Option<String>;
+    /// Tên máy dùng chung mà phiên chạy trong đó.
+    fn shared_vm(&self, session_id: &str) -> Option<String>;
+}
 
 /// Ảnh chụp của nhật ký hoạt động nằm trong object store của hồ sơ.
 pub struct ObjectFrames {
@@ -57,18 +65,15 @@ pub fn open(root: &Path, objects: ObjectStore) -> io::Result<Arc<ActivityStore>>
     Ok(Arc::new(store))
 }
 
-/// Đổi một bản ghi audit lệnh host thành hoạt động của máy chủ; `None` nếu
-/// bản ghi không đến từ một lệnh của phiên.
-pub fn host_command(record: &AuditRecord, worker: Option<String>) -> Option<NewActivity> {
+/// Đổi một bản ghi audit lệnh thành hoạt động; `None` nếu bản ghi không đến từ
+/// một lệnh của phiên.
+pub fn command_of(record: &AuditRecord, worker: Option<String>) -> Option<NewActivity> {
     if record.kind != AuditKind::Command {
         return None;
     }
     let data = &record.data;
     let session_id = data.get("session_id").and_then(Value::as_str)?.to_owned();
     if session_id.is_empty() {
-        return None;
-    }
-    if data.get("sandbox").and_then(Value::as_str) == Some("vm") {
         return None;
     }
     let command = data.get("command").and_then(Value::as_str)?.to_owned();
@@ -151,15 +156,15 @@ pub fn record_step(store: &ActivityStore, vm_id: &str, step: GuiStep, worker: Op
     }
 }
 
-/// Nghe audit và ghi mọi lệnh chạy trên host vào [`ActivityStore`] của máy
-/// chủ. Việc ghi SQLite chạy trên blocking pool để không giữ luồng async.
-pub fn sink(store: Arc<ActivityStore>, worker: WorkerResolver) -> AuditSink {
+/// Nghe audit và ghi mọi lệnh vào [`ActivityStore`]. Việc ghi SQLite chạy trên
+/// blocking pool để không giữ luồng async.
+pub fn sink(store: Arc<ActivityStore>, origins: Arc<dyn Origins>) -> AuditSink {
     Arc::new(move |record| {
         if record.kind != AuditKind::Command {
             return;
         }
         let store = Arc::clone(&store);
-        let worker = Arc::clone(&worker);
+        let origins = Arc::clone(&origins);
         // Đọc phiên (SQLite) và ghi kho hoạt động (SQLite) đều là việc chặn;
         // để trong blocking pool, không chạy trên luồng gọi `audit.append`.
         let add = move || {
@@ -167,12 +172,21 @@ pub fn sink(store: Arc<ActivityStore>, worker: WorkerResolver) -> AuditSink {
             let Some(session_id) = record.data.get("session_id").and_then(Value::as_str) else {
                 return;
             };
-            let worker = worker(session_id, session_title);
-            let Some(new) = host_command(&record, worker) else {
+            let in_vm = record.data.get("sandbox").and_then(Value::as_str) == Some("vm");
+            let vm_id = if in_vm {
+                match origins.shared_vm(session_id) {
+                    Some(name) => name,
+                    None => return,
+                }
+            } else {
+                HOST_VM_ID.to_owned()
+            };
+            let worker = origins.worker(session_id, session_title);
+            let Some(new) = command_of(&record, worker) else {
                 return;
             };
-            if let Err(error) = store.add(HOST_VM_ID, new, None) {
-                eprintln!("windagent-runtime-host: hoạt động máy chủ: {error}");
+            if let Err(error) = store.add(&vm_id, new, None) {
+                eprintln!("windagent-runtime-host: hoạt động của máy {vm_id}: {error}");
             }
         };
         match tokio::runtime::Handle::try_current() {
@@ -221,7 +235,7 @@ mod tests {
     #[test]
     fn a_host_command_becomes_activity_with_identity_outcome_and_code() {
         let record = command_record();
-        let activity = host_command(&record, Some("Việc A".into())).expect("command activity");
+        let activity = command_of(&record, Some("Việc A".into())).expect("command activity");
         assert_eq!(activity.kind, Kind::Command);
         assert_eq!(activity.session_id, "ses_1");
         assert_eq!(activity.worker.as_deref(), Some("Việc A"));
@@ -241,13 +255,13 @@ mod tests {
     fn a_failed_timed_out_or_cancelled_command_is_not_ok() {
         let mut record = command_record();
         record.data["exit_code"] = json!(7);
-        let failed = host_command(&record, None).expect("activity");
+        let failed = command_of(&record, None).expect("activity");
         assert_eq!(failed.ok, Some(false));
         assert_eq!(failed.exit_code, Some(7));
         for status in ["timed_out", "cancelled", "spawn_failed"] {
             record.data["status"] = json!(status);
             record.data["exit_code"] = json!(null);
-            let activity = host_command(&record, None).expect("activity");
+            let activity = command_of(&record, None).expect("activity");
             assert_eq!(activity.ok, Some(false), "{status}");
             assert_eq!(activity.exit_code, None, "{status}");
         }
@@ -256,35 +270,64 @@ mod tests {
     #[test]
     fn records_without_a_session_or_of_other_kinds_are_not_host_commands() {
         let mut record = command_record();
-        assert!(host_command(&record, None).is_some());
+        assert!(command_of(&record, None).is_some());
         record.data["session_id"] = json!(null);
-        assert!(host_command(&record, None).is_none());
+        assert!(command_of(&record, None).is_none());
         let mut other = command_record();
         other.kind = AuditKind::Permission;
-        assert!(host_command(&other, None).is_none());
-        let mut vm = command_record();
-        vm.data["sandbox"] = json!("vm");
-        assert!(host_command(&vm, None).is_none());
+        assert!(command_of(&other, None).is_none());
+    }
+
+    /// Phiên `ses_shared` chạy trong máy dùng chung.
+    struct Known(std::sync::atomic::AtomicUsize);
+
+    impl Origins for Known {
+        fn worker(&self, _: &str, _: Option<&str>) -> Option<String> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some("Việc A".into())
+        }
+
+        fn shared_vm(&self, session_id: &str) -> Option<String> {
+            (session_id == "ses_shared").then(|| "default".to_owned())
+        }
     }
 
     #[tokio::test]
-    async fn the_sink_ignores_other_audit_kinds_without_resolving_a_worker() {
+    async fn the_sink_files_each_command_under_the_machine_that_ran_it() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let tmp = tempfile::tempdir().expect("temp");
         let objects =
             windagent_store::ObjectStore::new(&windagent_store::ProfileRoot::new(tmp.path()));
         let store = open(tmp.path(), objects).expect("activity store");
-        let calls = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&calls);
-        let resolver: WorkerResolver = Arc::new(move |_, _| {
-            counter.fetch_add(1, Ordering::SeqCst);
-            Some("Việc A".into())
-        });
-        let sink = sink(store, resolver);
+        let origins = Arc::new(Known(AtomicUsize::new(0)));
+        let sink = sink(Arc::clone(&store), Arc::clone(&origins) as Arc<dyn Origins>);
         let mut record = command_record();
         record.kind = AuditKind::Permission;
         sink(record);
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(origins.0.load(Ordering::SeqCst), 0);
+
+        let mut added = store.subscribe();
+        // Máy riêng của phiên tự ghi lệnh của nó nên dòng này bị bỏ qua.
+        for (session, sandbox) in [("ses_own", "vm"), ("ses_shared", "vm"), ("ses_1", "none")] {
+            let mut record = command_record();
+            record.data["session_id"] = json!(session);
+            record.data["sandbox"] = json!(sandbox);
+            sink(record);
+        }
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let (vm_id, activity) = added.recv().await.expect("hoạt động");
+            assert_eq!(activity.worker.as_deref(), Some("Việc A"));
+            seen.push((vm_id, activity.session_id));
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                ("default".to_owned(), "ses_shared".to_owned()),
+                ("host".to_owned(), "ses_1".to_owned()),
+            ]
+        );
     }
 }
