@@ -3,6 +3,8 @@
 //! âm thanh đi qua WebSocket loopback thật của [`AudioServer`].
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
@@ -12,15 +14,15 @@ use windagent_api_v4::ns::assistant as q;
 use windagent_api_v4::ns::session as sq;
 use windagent_api_v4::ns::vm::StreamTicket;
 use windagent_api_v4::value::{Empty, SafeU64};
+use windagent_events::AnyEvent;
 use windagent_rpc::Router;
 use windagent_voice_call::{Action, Call, CallMachine, Outcome, State, Target};
 
 use super::super::convert;
 use super::super::{Bridge, Result, error};
-use crate::base::notify::HostEvent;
 use crate::rpc::handlers::decode_base64;
 
-use super::voice_audio::{AudioServer, TICKET_TTL};
+use super::voice_audio::{AudioEvent, AudioServer, reconnect_grace, ticket_ttl};
 use super::voice_live::{self, LiveCommand, SessionLive};
 
 struct CallAudio {
@@ -215,10 +217,10 @@ async fn apply(
                         .await?;
                     let sink = live.sink();
                     let server =
-                        match AudioServer::bind_with_sink(sink, bridge.stop.clone(), TICKET_TTL)
+                        match AudioServer::bind_with_sink(sink, bridge.stop.clone(), ticket_ttl())
                             .await
                         {
-                            Ok(server) => server,
+                            Ok(server) => Arc::new(server),
                             Err(cause) => {
                                 live.cancel();
                                 return Err(error::internal(format!(
@@ -226,10 +228,11 @@ async fn apply(
                                 )));
                             }
                         };
+                    spawn_audio_watch(bridge, call_id, &server);
                     bridge.voice.lock().audio.insert(
                         call_id.clone(),
                         CallAudio {
-                            server: Arc::new(server),
+                            server: Arc::clone(&server),
                             live: Some(live),
                         },
                     );
@@ -240,27 +243,27 @@ async fn apply(
                     .map_err(|cause| {
                         error::internal(format!("không mở được cổng âm thanh: {cause}"))
                     })?;
-                bridge.voice.lock().audio.insert(
-                    call_id.clone(),
-                    CallAudio {
-                        server: Arc::new(server),
-                        live: None,
-                    },
-                );
+                let server = Arc::new(server);
+                spawn_audio_watch(bridge, call_id, &server);
+                bridge
+                    .voice
+                    .lock()
+                    .audio
+                    .insert(call_id.clone(), CallAudio { server, live: None });
                 if matches!(targets.get(call_id), Some(Target::Assistant)) {
                     start_assistant(bridge).await?;
                 }
             }
             Action::Resume { call_id } => {
-                let server = {
+                let existing = {
                     let inner = bridge.voice.lock();
                     inner
                         .audio
                         .get(call_id)
                         .map(|audio| Arc::clone(&audio.server))
                 };
-                let server = match server {
-                    Some(server) => server,
+                let (server, created) = match existing {
+                    Some(server) => (server, false),
                     None => {
                         let server = Arc::new(
                             AudioServer::bind(Arc::clone(&bridge.state), bridge.stop.clone())
@@ -276,11 +279,14 @@ async fn apply(
                                 live: None,
                             },
                         );
-                        server
+                        (server, true)
                     }
                 };
+                if created {
+                    spawn_audio_watch(bridge, call_id, &server);
+                }
                 if reconnect_resume {
-                    server.reissue(TICKET_TTL).map_err(error::internal)?;
+                    server.reissue(ticket_ttl()).map_err(error::internal)?;
                 }
                 server.pause(false);
                 match targets.get(call_id) {
@@ -313,6 +319,69 @@ async fn apply(
     Ok(())
 }
 
+fn spawn_audio_watch(bridge: &Arc<Bridge>, call_id: &str, server: &AudioServer) {
+    if let Some(events) = server.take_events() {
+        tokio::spawn(watch_audio_call(
+            Arc::downgrade(bridge),
+            call_id.to_owned(),
+            events,
+        ));
+    }
+}
+
+async fn watch_audio_call(
+    bridge: std::sync::Weak<Bridge>,
+    call_id: String,
+    mut events: tokio::sync::mpsc::UnboundedReceiver<AudioEvent>,
+) {
+    let Some(bridge) = bridge.upgrade() else {
+        return;
+    };
+    let grace = reconnect_grace();
+    let mut lost_deadline: Option<tokio::time::Instant> = None;
+    loop {
+        let deadline = lost_deadline;
+        let sleep = async move {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = bridge.stop.cancelled() => return,
+            event = events.recv() => match event {
+                Some(AudioEvent::Connected) => {
+                    lost_deadline = None;
+                }
+                Some(AudioEvent::Disconnected) => {
+                    lost_deadline = Some(tokio::time::Instant::now() + grace);
+                }
+                Some(AudioEvent::TicketExpired) => {
+                    finish_call(
+                        Arc::clone(&bridge),
+                        call_id,
+                        "Kết nối âm thanh của cuộc gọi đã hết hạn.".to_owned(),
+                        false,
+                    )
+                    .await;
+                    return;
+                }
+                None => return,
+            },
+            () = sleep => {
+                finish_call(
+                    Arc::clone(&bridge),
+                    call_id,
+                    "Mất kết nối âm thanh của cuộc gọi.".to_owned(),
+                    false,
+                )
+                .await;
+                return;
+            }
+        }
+    }
+}
+
 async fn start_assistant(bridge: &Arc<Bridge>) -> Result<()> {
     bridge
         .v3::<_, serde_json::Value>("assistant/start", &json!({}))
@@ -324,6 +393,7 @@ async fn stop_assistant(bridge: &Arc<Bridge>) {
     let _ = bridge
         .v3::<_, serde_json::Value>("assistant/stop", &json!({}))
         .await;
+    super::flush_pending_transcript(bridge);
 }
 
 async fn start(
@@ -342,14 +412,19 @@ async fn start(
     }
     let _ops = bridge.voice.ops.lock().await;
     let now_ms = u64::try_from(convert::now_ms()).unwrap_or(0);
-    let (started, reconnect_resume) = {
+    let (started, reconnect_resume, repeated_active) = {
         let mut inner = bridge.voice.lock();
         let reconnect = inner
             .machine
             .paused()
             .is_some_and(|paused| paused.target == target);
         let started = inner.machine.start(target, now_ms);
-        (started, reconnect)
+        let repeated_active = started.outcome.actions.is_empty()
+            && inner
+                .machine
+                .active()
+                .is_some_and(|active| active.call_id == started.call.call_id);
+        (started, reconnect, repeated_active)
     };
     let targets = targets_in(&started.outcome, &started.call);
     if let Err(cause) = apply(bridge, &started.outcome, &targets, reconnect_resume).await {
@@ -377,7 +452,14 @@ async fn start(
     let Some(audio) = inner.audio.get(&started.call.call_id) else {
         return Err(error::internal("thiếu kênh âm thanh của cuộc gọi"));
     };
-    let (url, expires_ms) = audio.server.ticket();
+    let (url, expires_ms) = if repeated_active {
+        audio
+            .server
+            .reissue(ticket_ttl())
+            .map_err(|cause| error::internal(format!("không cấp lại được vé âm thanh: {cause}")))?
+    } else {
+        audio.server.ticket()
+    };
     drop(inner);
     Ok(q::VoiceCallStartResult {
         call: voice_call(started.call),
@@ -470,17 +552,32 @@ pub(super) fn publish_audio_interrupted(bridge: &Arc<Bridge>, session_id: &str) 
 }
 
 /// Phiên Live mất kết nối: kết thúc cuộc gọi với phiên đó kèm lý do.
-pub(super) async fn finish_session_live(bridge: Arc<Bridge>, call_id: String, reason: String) {
+/// Kết thúc cuộc gọi này có thể mở lại cuộc gọi khác cùng tác vụ Live của nó,
+/// nên kiểu trả về phải được đặt tên.
+pub(super) fn finish_session_live(
+    bridge: Arc<Bridge>,
+    call_id: String,
+    reason: String,
+) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(finish_call(bridge, call_id, reason, true))
+}
+
+/// Kết thúc một cuộc gọi còn đang hoạt động hoặc đang tạm dừng kèm lý do.
+async fn finish_call(bridge: Arc<Bridge>, call_id: String, reason: String, session_only: bool) {
     let _ops = bridge.voice.ops.lock().await;
     let outcome = {
         let mut inner = bridge.voice.lock();
-        let is_session = inner
+        let target = inner
             .machine
             .active()
             .into_iter()
             .chain(inner.machine.paused())
-            .any(|call| call.call_id == call_id && matches!(call.target, Target::Session { .. }));
-        if !is_session {
+            .find(|call| call.call_id == call_id)
+            .map(|call| call.target.clone());
+        let Some(target) = target else {
+            return;
+        };
+        if session_only && !matches!(target, Target::Session { .. }) {
             return;
         }
         let mut outcome = inner.machine.stop(&call_id);
@@ -494,43 +591,12 @@ pub(super) async fn finish_session_live(bridge: Arc<Bridge>, call_id: String, re
     if outcome.calls.is_empty() {
         return;
     }
-    for action in &outcome.actions {
-        match action {
-            Action::End { call_id } => {
-                let removed = bridge.voice.lock().audio.remove(call_id);
-                if let Some(live) = removed.and_then(|audio| audio.live) {
-                    live.cancel();
-                }
-            }
-            Action::Resume { call_id } => {
-                let server = {
-                    let inner = bridge.voice.lock();
-                    inner
-                        .audio
-                        .get(call_id)
-                        .map(|audio| Arc::clone(&audio.server))
-                };
-                if let Some(server) = server {
-                    server.pause(false);
-                }
-                let target = outcome
-                    .calls
-                    .iter()
-                    .find(|call| call.call_id == *call_id)
-                    .map(|call| call.target.clone());
-                match target {
-                    Some(Target::Assistant) => {
-                        let _ = start_assistant(&bridge).await;
-                    }
-                    Some(Target::Session { .. }) => {
-                        set_call_phase(&bridge, call_id, State::Listening);
-                    }
-                    None => {}
-                }
-            }
-            Action::Start { .. } | Action::Pause { .. } => {}
-        }
-    }
+    let targets: HashMap<String, Target> = outcome
+        .calls
+        .iter()
+        .map(|call| (call.call_id.clone(), call.target.clone()))
+        .collect();
+    let _ = apply(&bridge, &outcome, &targets, false).await;
     let inner = bridge.voice.lock();
     for call in &outcome.calls {
         publish(&bridge, call);
@@ -595,12 +661,12 @@ async fn auto_end(bridge: Arc<Bridge>, reason: String) {
 
 /// Theo dõi trạng thái trợ lý: đổi pha cuộc gọi, kết thúc khi trợ lý tắt,
 /// và đẩy khung âm thanh 24 kHz ra kênh của cuộc gọi đang nói.
-pub fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
-    if let HostEvent::Session(update) = event {
+pub fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
+    if let Some(update) = event.get::<windagent_protocol::v3::SessionUpdateNotification>() {
         bridge.voice.route_session_update(update);
         return;
     }
-    let HostEvent::Assistant(update) = event else {
+    let Some(update) = event.get::<windagent_protocol::v3::AssistantUpdate>() else {
         return;
     };
     match update {
@@ -645,7 +711,7 @@ pub fn project(bridge: &Arc<Bridge>, event: &HostEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v4::assistant::voice_audio::AudioSink;
+    use crate::v4::assistant::voice_audio::{AudioSink, TICKET_TTL};
     use futures_util::StreamExt;
     use std::future::Future;
     use std::pin::Pin;

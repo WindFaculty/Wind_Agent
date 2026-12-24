@@ -19,13 +19,8 @@ use axum::{
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use windagent_agent::CompanyContext;
-use windagent_protocol::{
-    Profile,
-    v3::{
-        ConnectorAccount, EmployeeId, McpServerConfig, McpTimeouts, McpTransport, McpVarRef,
-        ModelRef, SafeU64, StorageMode,
-    },
-};
+use windagent_company_api::ConnectorAccount;
+use windagent_extension_api::{McpServerConfig, McpTimeouts, McpTransport, McpVarRef};
 use windagent_runtime_host::{
     mcp::{
         credentials::{connector_account_scope_prefix, scoped_connector_target},
@@ -36,6 +31,9 @@ use windagent_runtime_host::{
     sessions::{SessionActor, WorkspaceActor},
     state::HostState,
 };
+use windagent_types::Profile;
+use windagent_types::{EmployeeId, ModelRef, SafeU64};
+use windagent_workspace_api::StorageMode;
 
 async fn handle_mock_mcp(
     State(seen): State<Arc<Mutex<Vec<String>>>>,

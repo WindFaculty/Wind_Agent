@@ -18,11 +18,12 @@ use windagent_api_v4::ns::model::{
     ProviderUpsertParams,
 };
 use windagent_api_v4::value::{Empty, JobAccepted, SafeU64};
+use windagent_events::AnyEvent;
+use windagent_gateway_api::{CatalogChanged, CredentialChanged, UsageRecorded};
 use windagent_protocol::v3;
 use windagent_rpc::Router;
 
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 use crate::models::ops as model_ops;
 
 /// The last model/provider snapshot, to tell what changed on catalog updates.
@@ -77,17 +78,13 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// Turns host updates into events of topic `model`, sending full objects.
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    if let HostEvent::Host(update) = event {
-        match update {
-            v3::HostUpdate::CatalogChanged | v3::HostUpdate::CredentialChanged { .. } => {
-                sync(bridge).await;
-            }
-            v3::HostUpdate::UsageRecorded { call_id } => {
-                super::usage::recorded(bridge, call_id).await;
-            }
-            _ => {}
-        }
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if event.get::<CatalogChanged>().is_some() || event.get::<CredentialChanged>().is_some() {
+        sync(bridge).await;
+    } else if let Some(recorded) = event.get::<UsageRecorded>()
+        && recorded.is_final
+    {
+        super::usage::recorded(bridge, &recorded.call_id).await;
     }
 }
 

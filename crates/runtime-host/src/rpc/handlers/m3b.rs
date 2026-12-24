@@ -246,7 +246,7 @@ async fn run_list(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
         )
         .map_err(scheduler_error)?
         .iter()
-        .map(crate::work::runs::RunRow::to_summary)
+        .map(windagent_run::RunRow::to_summary)
         .collect();
     to_value(RunListResult { runs })
 }
@@ -269,7 +269,7 @@ async fn run_get(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                     && run.merge_state == windagent_protocol::v3::MergeState::Conflict
                     && row.state == windagent_protocol::v3::WorktreeState::Ready)
         })
-        .map(crate::work::worktrees::WorktreeRow::to_dto)
+        .map(windagent_run::WorktreeRow::to_dto)
         .collect();
     to_value(RunGetResult { run })
 }
@@ -296,7 +296,7 @@ async fn run_cancel(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     })
 }
 
-fn run_conflict(row: &crate::work::runs::RunRow) -> ErrorCode {
+fn run_conflict(row: &windagent_run::RunRow) -> ErrorCode {
     ErrorCode::RunStateConflict {
         run_id: row.id.as_str().to_string(),
         state: row.state,
@@ -306,7 +306,7 @@ fn run_conflict(row: &crate::work::runs::RunRow) -> ErrorCode {
 /// Call with run_mutation_lock held and a freshly validated run row.
 async fn rollback_attempt(
     host: &crate::scheduler::Schedules,
-    row: &crate::work::runs::RunRow,
+    row: &windagent_run::RunRow,
 ) -> Result<(), ErrorCode> {
     use crate::runs::worktrees::discard_run_worktree;
     use crate::scheduler::executor::restore_shared_checkpoint;
@@ -552,7 +552,7 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                 .decide_approval(&params.run_id, &params.action_key)
                 .map_err(|error| RpcError::from_code(scheduler_error(error)))?
             {
-                crate::work::runs::DecideOutcome::Approved => {
+                windagent_run::DecideOutcome::Approved => {
                     if let (Some(comment), Some(session_id)) = (&comment, &row.session_id) {
                         append_run_comment(host, session_id, comment).await;
                         record_decision(host, "allow");
@@ -565,14 +565,13 @@ async fn approvals_decide(ctx: Arc<HostContext>, params: Value) -> Result<Value,
                     })
                     .map_err(RpcError::from_code)
                 }
-                crate::work::runs::DecideOutcome::Stale
-                | crate::work::runs::DecideOutcome::NotPending => {
+                windagent_run::DecideOutcome::Stale | windagent_run::DecideOutcome::NotPending => {
                     Err(RpcError::from_code(ErrorCode::RunStateConflict {
                         run_id: params.run_id.as_str().to_string(),
                         state: row.state,
                     }))
                 }
-                crate::work::runs::DecideOutcome::NotFound => {
+                windagent_run::DecideOutcome::NotFound => {
                     Err(RpcError::from_code(ErrorCode::NotFound))
                 }
             }

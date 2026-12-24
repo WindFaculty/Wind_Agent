@@ -18,7 +18,7 @@ use axum::routing::any;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::rpc::handlers::encode_base64;
@@ -27,12 +27,39 @@ use crate::vm::display::{random_token, token_matches};
 
 /// Hạn của vé kết nối; khớp mẫu màn hình.
 pub(crate) const TICKET_TTL: Duration = Duration::from_secs(30);
+/// Thời gian chờ kênh âm thanh nối lại trước khi kết thúc cuộc gọi.
+const RECONNECT_GRACE: Duration = Duration::from_secs(15);
 const MAX_QUEUED_FRAMES: usize = 64;
 const MAX_BATCH_BYTES: usize = 16 * 1024;
 const MIN_OUTPUT_BATCH: usize = 2048;
 const OUTPUT_COALESCE_WAIT: Duration = Duration::from_millis(10);
 const INPUT_BATCH_BYTES: usize = 4096;
 const INPUT_COALESCE_WAIT: Duration = Duration::from_millis(20);
+
+/// Thay đổi của kênh âm thanh mà lớp cuộc gọi cần biết.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AudioEvent {
+    Connected,
+    Disconnected,
+    TicketExpired,
+}
+
+pub(super) fn ticket_ttl() -> Duration {
+    test_ms("WINDAGENT_TEST_VOICE_TICKET_TTL_MS").unwrap_or(TICKET_TTL)
+}
+
+pub(super) fn reconnect_grace() -> Duration {
+    test_ms("WINDAGENT_TEST_VOICE_DISCONNECT_MS").unwrap_or(RECONNECT_GRACE)
+}
+
+/// Bản debug cho test rút ngắn các khoảng chờ của cuộc gọi.
+pub(super) fn test_ms(name: &str) -> Option<Duration> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let ms = std::env::var(name).ok()?.parse().ok()?;
+    Some(Duration::from_millis(ms))
+}
 
 /// Nhận PCM16 16 kHz đã mã base64 từ kênh âm thanh (thay được trong test).
 pub trait AudioSink: Send + Sync + 'static {
@@ -63,16 +90,20 @@ struct Ticket {
     expires_at: Instant,
     expires_ms: u64,
     used: bool,
+    generation: u64,
 }
 
 struct Shared {
     sink: Arc<dyn AudioSink>,
     ticket: Mutex<Ticket>,
+    ticket_changed: watch::Sender<u64>,
     paused: AtomicBool,
     cancel: CancellationToken,
     output: Arc<FrameQueue>,
     connection: Mutex<Option<(u64, CancellationToken)>>,
     next_connection: AtomicU64,
+    ever_connected: AtomicBool,
+    events: mpsc::UnboundedSender<AudioEvent>,
 }
 
 /// Hàng đợi khung có giới hạn: đầy thì bỏ khung cũ nhất.
@@ -138,6 +169,7 @@ impl FrameQueue {
 pub struct AudioServer {
     port: u16,
     shared: Arc<Shared>,
+    events: Mutex<Option<mpsc::UnboundedReceiver<AudioEvent>>>,
 }
 
 impl AudioServer {
@@ -148,7 +180,7 @@ impl AudioServer {
         Self::bind_with_sink(
             Arc::new(HostAudioSink::new(Arc::clone(&state))),
             parent_stop,
-            TICKET_TTL,
+            ticket_ttl(),
         )
         .await
     }
@@ -162,6 +194,8 @@ impl AudioServer {
         let port = listener.local_addr()?.port();
         let token = random_token().map_err(std::io::Error::other)?;
         let now_ms = epoch_ms();
+        let (events, events_rx) = mpsc::unbounded_channel();
+        let (ticket_changed, _) = watch::channel(0u64);
         let shared = Arc::new(Shared {
             sink,
             ticket: Mutex::new(Ticket {
@@ -169,12 +203,16 @@ impl AudioServer {
                 expires_at: Instant::now() + ttl,
                 expires_ms: now_ms.saturating_add(duration_ms(ttl)),
                 used: false,
+                generation: 0,
             }),
+            ticket_changed,
             paused: AtomicBool::new(false),
             cancel: CancellationToken::new(),
             output: Arc::new(FrameQueue::new(MAX_QUEUED_FRAMES)),
             connection: Mutex::new(None),
             next_connection: AtomicU64::new(0),
+            ever_connected: AtomicBool::new(false),
+            events,
         });
         let app = Router::new()
             .route("/", any(ws_route))
@@ -190,7 +228,19 @@ impl AudioServer {
                     .with_graceful_shutdown(serve_cancel.cancelled_owned()) => {}
             }
         });
-        Ok(Self { port, shared })
+        watch_ticket_expiry(Arc::clone(&shared));
+        Ok(Self {
+            port,
+            shared,
+            events: Mutex::new(Some(events_rx)),
+        })
+    }
+
+    pub(super) fn take_events(&self) -> Option<mpsc::UnboundedReceiver<AudioEvent>> {
+        self.events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Vé ban đầu (hoặc vé mới sau `reissue`).
@@ -210,17 +260,20 @@ impl AudioServer {
     pub(crate) fn reissue(&self, ttl: Duration) -> std::io::Result<(String, u64)> {
         let token = random_token().map_err(std::io::Error::other)?;
         let expires_ms = epoch_ms().saturating_add(duration_ms(ttl));
-        {
+        let generation = {
             let mut ticket = self
                 .shared
                 .ticket
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            ticket.generation = ticket.generation.wrapping_add(1);
             ticket.value = token;
             ticket.expires_at = Instant::now() + ttl;
             ticket.expires_ms = expires_ms;
             ticket.used = false;
-        }
+            ticket.generation
+        };
+        let _ = self.shared.ticket_changed.send(generation);
         Ok((self.url(), expires_ms))
     }
 
@@ -275,6 +328,52 @@ impl Drop for AudioServer {
             old.cancel();
         }
     }
+}
+
+fn watch_ticket_expiry(shared: Arc<Shared>) {
+    let mut changed = shared.ticket_changed.subscribe();
+    tokio::spawn(async move {
+        loop {
+            let (generation, expires_at, used) = {
+                let ticket = shared.ticket.lock().unwrap_or_else(PoisonError::into_inner);
+                (ticket.generation, ticket.expires_at, ticket.used)
+            };
+            if used {
+                tokio::select! {
+                    () = shared.cancel.cancelled() => break,
+                    result = changed.changed() => {
+                        if result.is_err() {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            let sleep = tokio::time::sleep_until(tokio::time::Instant::from_std(expires_at));
+            tokio::select! {
+                () = shared.cancel.cancelled() => break,
+                result = changed.changed() => {
+                    if result.is_err() {
+                        break;
+                    }
+                }
+                () = sleep => {
+                    let still_unused = {
+                        let ticket = shared.ticket.lock().unwrap_or_else(PoisonError::into_inner);
+                        ticket.generation == generation
+                            && !ticket.used
+                            && Instant::now() >= ticket.expires_at
+                    };
+                    if still_unused {
+                        if !shared.ever_connected.load(Ordering::Acquire) {
+                            let _ = shared.events.send(AudioEvent::TicketExpired);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    });
 }
 
 #[derive(Deserialize)]
@@ -339,6 +438,8 @@ async fn run_connection(socket: WebSocket, shared: Arc<Shared>) {
     {
         old.cancel();
     }
+    shared.ever_connected.store(true, Ordering::Release);
+    let _ = shared.events.send(AudioEvent::Connected);
     let (mut sink, mut stream) = socket.split();
     let mut pending_input: Vec<u8> = Vec::new();
     let mut flush_at: Option<tokio::time::Instant> = None;
@@ -422,6 +523,10 @@ async fn run_connection(socket: WebSocket, shared: Arc<Shared>) {
         .unwrap_or_else(PoisonError::into_inner);
     if slot.as_ref().is_some_and(|(current, _)| *current == id) {
         *slot = None;
+        drop(slot);
+        if !shared.cancel.is_cancelled() {
+            let _ = shared.events.send(AudioEvent::Disconnected);
+        }
     }
 }
 

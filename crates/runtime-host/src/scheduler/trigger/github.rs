@@ -18,9 +18,9 @@ use windagent_types::TriggerId;
 use super::run;
 use super::template::{self, RawEvent};
 use crate::base::Base;
-use crate::git::exec;
 use crate::scheduler::Schedules;
 use crate::work::triggers::{self, TriggerStateRow};
+use windagent_scm::exec;
 
 const GH_ACCEPT: &str = "application/vnd.github+json";
 const AUTH_REQUIRED_BACKOFF_MS: i64 = 5 * 60 * 1000;
@@ -610,7 +610,7 @@ pub(crate) async fn poll_trigger(
     }
     .clamp(1, 3600);
     let interval_ms = i64::try_from(interval_secs.saturating_mul(1000)).unwrap_or(1_000);
-    let timeout_s = crate::git::git_timeout_s(state);
+    let timeout_s = crate::ports::scm::git_timeout_s(state);
     let root = workspace_root(state, &workspace_id);
     let mut etags = parse_etag_map(&state_row.etag_json);
     let mut cursors = parse_cursor_map(&state_row.cursor_json);

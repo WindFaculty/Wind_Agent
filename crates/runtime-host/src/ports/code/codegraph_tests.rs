@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use windagent_agent::code_graph::{CodeGraphReply, CodeGraphRequest};
 use windagent_code_api::{CodegraphSearchParams, GraphState};
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 use crate::memory::HostPaths;
 use crate::state::HostState;
@@ -221,12 +221,12 @@ async fn dropping_sessions_releases_the_host_bridge() {
         codegraph: source.codegraph.clone(),
         checkpoints: Arc::clone(&source.checkpoints),
         git: Arc::clone(&source.git),
+        extension: Arc::clone(&source.extension),
         supervisor: Arc::clone(&source.supervisor),
         hook_approvals: Arc::clone(&source.hook_approvals),
         mcp_credentials: Arc::clone(&source.mcp_credentials),
         mcp: Arc::clone(&source.mcp),
         hooks: Default::default(),
-        extension_link: Default::default(),
     });
     let weak = Arc::downgrade(&sessions);
     let workspace = source.registry.open(&root).expect("open");

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use windagent_orchestration_api::{OrchDispatch, OrchIsolation, OrchRun, OrchTask};
-use windagent_protocol::redaction::register_secret;
+use windagent_redaction::register_secret;
 use windagent_schedule_api::TriggerKind;
 use windagent_session_api::SessionMode;
 use windagent_store::eventlog::now_ms;
@@ -13,13 +13,12 @@ use windagent_types::{
 };
 
 use super::template::{self, RawEvent};
-use crate::git::ai::{apply_git_guard, resolve_git_ai_model};
-use crate::git::git_timeout_s;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
 use crate::orchestration::lifecycle::{self, NewOrchTask};
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
+use crate::ports::scm::{apply_git_guard, git_timeout_s, resolve_git_ai_model};
 use crate::scheduler::Schedules;
 use crate::sessions::SessionActor;
 use crate::work::WorkStore;
@@ -187,7 +186,8 @@ pub(crate) async fn fetch_ci_log(
     }
     let root = workspace_root(state, workspace_id);
     let timeout_s = git_timeout_s(state);
-    match crate::git::exec::run_gh(&root, &["run", "view", run_id, "--log-failed"], timeout_s).await
+    match windagent_scm::exec::run_gh(&root, &["run", "view", run_id, "--log-failed"], timeout_s)
+        .await
     {
         Ok(output) if output.ok => output.output,
         Ok(output) => format!(
@@ -306,6 +306,7 @@ pub(crate) async fn create_run_with_spec(
                             kind: None,
                             isolation,
                             worktree_id: None,
+                            vm_name: None,
                         },
                         1,
                         None,
@@ -439,7 +440,7 @@ pub(crate) async fn create_run_for_claimed(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn trigger_secret_target(
-    profile: windagent_protocol::Profile,
+    profile: windagent_types::Profile,
     trigger_id: &TriggerId,
 ) -> Result<String, String> {
     if !template::valid_trigger_id(trigger_id.as_str()) {

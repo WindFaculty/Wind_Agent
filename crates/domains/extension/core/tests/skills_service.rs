@@ -163,12 +163,7 @@ async fn upsert_versions_and_restore_keep_cas_and_audit() {
         .await
         .expect_err("stale head must fail");
     assert_eq!(stale.code, ErrorCode::InvalidParams);
-    assert!(
-        stale
-            .message
-            .as_deref()
-            .is_some_and(|message| message.contains("không khớp expected_head_version"))
-    );
+    assert!(stale.message.contains("không khớp expected_head_version"));
     assert_eq!(
         extension.skill_versions("  ").expect_err("blank name"),
         ErrorCode::InvalidParams
@@ -355,12 +350,7 @@ async fn set_binding_checks_employee_version_and_eval_gate() {
         .set_skill_binding(&employee, "bind-skill", &version, "  ")
         .expect_err("gate must require override");
     assert_eq!(gated.code, ErrorCode::InvalidParams);
-    assert!(
-        gated
-            .message
-            .as_deref()
-            .is_some_and(|message| message.contains("chưa có eval run đạt"))
-    );
+    assert!(gated.message.contains("chưa có eval run đạt"));
 
     let overridden = extension
         .set_skill_binding(&employee, "bind-skill", &version, " owner override ")

@@ -22,6 +22,10 @@ pub struct VmProxyMetadata {
     /// Phiên có bật GUI (`params.vm.gui`) để gắn lại dịch vụ GUI sau khi host mở lại.
     #[serde(default)]
     pub gui_enabled: bool,
+    /// Phiên của một worker: lượt chạy do bộ điều phối quyết định, thay đổi về
+    /// thẳng worktree của worker.
+    #[serde(default)]
+    pub worker: bool,
 }
 
 /// Đường dẫn tệp metadata proxy ứng với đường dẫn event log `<sid>.jsonl`.
@@ -43,6 +47,12 @@ pub fn metadata_path_for(log_path: &Path) -> PathBuf {
 #[must_use]
 pub fn has_proxy_metadata(log_path: &Path) -> bool {
     metadata_path_for(log_path).is_file()
+}
+
+/// Phiên còn chạy tiếp được trong máy ảo dùng chung.
+#[must_use]
+pub fn lives_in_shared_vm(log_path: &Path) -> bool {
+    matches!(read_proxy_metadata(log_path), Ok(Some(meta)) if !meta.closed)
 }
 
 /// Quyết định định tuyến phiên vào đường máy ảo dùng chung hay đường cũ

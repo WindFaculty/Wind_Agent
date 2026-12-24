@@ -74,6 +74,8 @@ pub(crate) struct WorkerSpec {
     pub kind: Option<String>,
     pub isolation: OrchIsolation,
     pub worktree_id: Option<String>,
+    /// Shared VM to run in; `None` runs on the host.
+    pub vm_name: Option<String>,
 }
 
 /// Creates a `pending` dispatch + `starting` worker for a `ready` task and
@@ -130,6 +132,9 @@ pub(crate) fn start_dispatch_tx(
         updated_ms: now_ms,
     };
     insert_orch_dispatch_row(tx, &dispatch)?;
+    if let Some(vm_name) = &worker.vm_name {
+        crate::work::orchestration::set_worker_vm(tx, &dispatch.id, vm_name)?;
+    }
     crate::work::orchestration::set_orch_dispatch_parent(tx, &dispatch.id, parent_dispatch_id)?;
     // One token per dispatch (PH12): the raw value goes back to the host's
     // in-memory map; only its sha256 is persisted in the same transaction.
@@ -624,6 +629,7 @@ mod tests {
             kind: None,
             isolation,
             worktree_id: None,
+            vm_name: None,
         }
     }
 

@@ -126,6 +126,17 @@ pub enum ReasoningEffort {
 }
 
 impl ReasoningEffort {
+    /// The effort named by `raw`; `None` when it names none.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
     /// Anthropic thinking budget for each canonical effort.
     #[must_use]
     pub const fn anthropic_budget_tokens(self) -> u32 {

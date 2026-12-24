@@ -17,13 +17,13 @@ use windagent_api_v4::ns::session::{
 };
 use windagent_api_v4::ns::turn::Turn;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, ModelRef, TurnId};
+use windagent_events::AnyEvent;
 use windagent_protocol::v3::{self, SessionUpdateNotification};
 use windagent_rpc::Router;
 use windagent_store::index::SessionRow;
 
 use super::history::History;
 use super::{Bridge, Result, convert, error};
-use crate::base::notify::HostEvent;
 use crate::session_config::{SessionConfig, SessionPermission};
 use crate::sessions::SessionActor;
 
@@ -83,52 +83,69 @@ pub fn register(router: &mut Router<Bridge>) {
     });
 }
 
-pub async fn project(bridge: &Bridge, event: &HostEvent) {
-    match event {
-        HostEvent::Session(SessionUpdateNotification {
-            session_id,
-            seq,
-            update,
-        }) => {
-            // Updates of a session that is being deleted have no reader.
-            let Some(actor) = bridge.state.session(session_id) else {
-                return;
-            };
-            let seq = seq.get();
+pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+    if let Some(SessionUpdateNotification {
+        session_id,
+        seq,
+        update,
+    }) = event.get()
+    {
+        // Updates of a session that is being deleted have no reader.
+        let Some(actor) = bridge.state.session(session_id) else {
+            return;
+        };
+        let spoken = bridge
+            .assistant
+            .spoken
+            .recognise(session_id.as_str(), update);
+        let seq = seq.get();
+        let mut open = bridge.sessions.0.lock().await;
+        let Ok(history) = open.history(bridge, &actor).await else {
+            return;
+        };
+        if seq <= history.last_seq {
+            return;
+        }
+        let mut events = Vec::new();
+        history.spoken.extend(spoken);
+        history.apply(seq, convert::now_ms(), update.clone(), &mut events);
+        publish(bridge, session_id.as_str(), &events);
+        if matches!(update, v3::SessionUpdate::TurnStarted { .. }) {
+            refresh(bridge, history, &actor);
+        }
+    } else if let Some(update) = event.get::<v3::OrchUpdateNotification>() {
+        // The first plan of a session gives it an orchestration run.
+        let run_id = update.run_id.clone();
+        let run = bridge
+            .state
+            .work
+            .with_conn(|conn| crate::work::orchestration::fetch_orch_run(conn, &run_id));
+        if let Ok(Some(run)) = run
+            && let Some(actor) = bridge.state.session(&run.coordinator_session_id)
+        {
             let mut open = bridge.sessions.0.lock().await;
-            let Ok(history) = open.history(bridge, &actor).await else {
-                return;
-            };
-            if seq <= history.last_seq {
-                return;
-            }
-            let mut events = Vec::new();
-            history.apply(seq, convert::now_ms(), update.clone(), &mut events);
-            publish(bridge, session_id.as_str(), &events);
-            if matches!(update, v3::SessionUpdate::TurnStarted { .. }) {
+            if let Ok(history) = open.history(bridge, &actor).await
+                && history.session.orchestration_run_id.is_none()
+            {
                 refresh(bridge, history, &actor);
             }
         }
-        // The first plan of a session gives it an orchestration run.
-        HostEvent::Orchestration(update) => {
-            let run_id = update.run_id.clone();
-            let run = bridge
-                .state
-                .work
-                .with_conn(|conn| crate::work::orchestration::fetch_orch_run(conn, &run_id));
-            if let Ok(Some(run)) = run
-                && let Some(actor) = bridge.state.session(&run.coordinator_session_id)
-            {
-                let mut open = bridge.sessions.0.lock().await;
-                if let Ok(history) = open.history(bridge, &actor).await
-                    && history.session.orchestration_run_id.is_none()
-                {
-                    refresh(bridge, history, &actor);
-                }
-            }
-        }
-        _ => {}
     }
+}
+
+/// Marks an answer that a voice call reads aloud.
+pub(super) async fn read_aloud(bridge: &Bridge, session_id: &str, item_id: &str) {
+    bridge.assistant.spoken.mark(session_id, item_id);
+    let Some(actor) = bridge.state.session(&session_id.into()) else {
+        return;
+    };
+    let mut open = bridge.sessions.0.lock().await;
+    let Ok(history) = open.history(bridge, &actor).await else {
+        return;
+    };
+    let mut events = Vec::new();
+    history.read_aloud(item_id, &mut events);
+    publish(bridge, session_id, &events);
 }
 
 impl Open {
@@ -185,6 +202,10 @@ async fn read(bridge: &Bridge, actor: &Arc<SessionActor>) -> Result<History> {
     session.created_ms = convert::time(replay.created_ms);
     session.updated_ms = session.created_ms;
     let mut history = History::new(session);
+    history.spoken = bridge
+        .assistant
+        .spoken
+        .of_session(actor.session.id().as_str());
     let mut events = Vec::new();
     for (item, at) in replay.updates {
         history.apply(item.seq.get(), at, item.update, &mut events);
@@ -652,6 +673,7 @@ async fn delete(bridge: &Bridge, params: SessionIdParams) -> Result<Empty> {
     let mut open = bridge.sessions.0.lock().await;
     open.histories.remove(&id);
     open.published.remove(&id);
+    bridge.assistant.spoken.forget_session(&id);
     bridge.hub.publish::<SessionsTopic>(
         None,
         &SessionsEvent::Deleted {

@@ -2,7 +2,7 @@
 //! (DES-G5-107, SEC-G5-002, SEC-G5-006, POC-G5-001).
 
 use sha2::{Digest, Sha256};
-use windagent_protocol::Profile;
+use windagent_types::Profile;
 
 /// Maximum tool name length exposed to model providers (DES-G5-107, POC-G5-001).
 pub const MAX_MCP_TOOL_NAME_LEN: usize = 64;

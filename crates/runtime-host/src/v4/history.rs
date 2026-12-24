@@ -3,7 +3,7 @@
 //! The same code reads a stored log and follows a running session, so a
 //! snapshot plus later events always equals a later snapshot.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use windagent_api_v4::ns::session::{
     ActivityKind, Citation, FileChange, FileChangeKind, Item, ItemBody, MessageOrigin, ModelCall,
@@ -35,6 +35,8 @@ pub struct History {
     call: Option<ModelCall>,
     /// Tool call of the question that waits for an answer, by question.
     asked: HashMap<String, String>,
+    /// Messages that were said or read aloud in a voice call.
+    pub spoken: HashSet<String>,
 }
 
 pub struct Page {
@@ -54,6 +56,7 @@ impl History {
             todos: Vec::new(),
             call: None,
             asked: HashMap::new(),
+            spoken: HashSet::new(),
         }
     }
 
@@ -117,6 +120,18 @@ impl History {
         }
     }
 
+    /// Shows that an answer was read aloud.
+    pub fn read_aloud(&mut self, item_id: &str, events: &mut Vec<SessionEvent>) {
+        self.spoken.insert(item_id.to_owned());
+        let Some(at) = self.at(item_id) else { return };
+        let item = &mut self.entries[at].item;
+        if let ItemBody::AssistantMessage { spoken, .. } = &mut item.body
+            && !std::mem::replace(spoken, true)
+        {
+            events.push(SessionEvent::ItemUpdated(item.clone()));
+        }
+    }
+
     /// Adds one update of the log and reports what changed on the screen.
     pub fn apply(
         &mut self,
@@ -161,6 +176,7 @@ impl History {
                         },
                     );
                 } else {
+                    let spoken = log.history.spoken.contains(item_id.as_str());
                     log.add(
                         item_id.0,
                         true,
@@ -171,19 +187,22 @@ impl History {
                             } else {
                                 MessageOrigin::User
                             },
-                            spoken: false,
+                            spoken,
                         },
                     );
                 }
             }
-            SessionUpdate::AgentMessageChunk { item_id, text } => log.text(
-                item_id.0,
-                text,
-                ItemBody::AssistantMessage {
-                    text: String::new(),
-                    spoken: false,
-                },
-            ),
+            SessionUpdate::AgentMessageChunk { item_id, text } => {
+                let spoken = log.history.spoken.contains(item_id.as_str());
+                log.text(
+                    item_id.0,
+                    text,
+                    ItemBody::AssistantMessage {
+                        text: String::new(),
+                        spoken,
+                    },
+                );
+            }
             SessionUpdate::AgentReasoningChunk { item_id, text } => log.text(
                 item_id.0,
                 text,

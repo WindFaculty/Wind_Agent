@@ -2,38 +2,58 @@
 //! settings, workspaces, sessions, audit, work store and notifications.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 use windagent_extension::{ExtensionAudit, ExtensionHost, SkillSettingChange};
-use windagent_extension_api::{SkillSource, SkillStateEntry, SkillsSettings};
-use windagent_protocol::v3::SkillsChangedNotification;
+use windagent_extension_api::{
+    SkillSource, SkillStateEntry, SkillsChangedNotification, SkillsSettings,
+};
 use windagent_store::{AuditKind, AuditRecord};
 use windagent_types::{EmployeeId, ErrorCode, WorkspaceId};
 
 use crate::sessions::Sessions;
-use crate::vm::Machines;
 
-pub(crate) struct ExtensionPort(pub(crate) Arc<Machines>);
+/// Sessions hold the extension domain, so the way back is weak and is filled in
+/// once they exist. Without them there is nothing to answer about.
+#[derive(Default)]
+pub(crate) struct ExtensionPort(OnceLock<Weak<Sessions>>);
+
+impl ExtensionPort {
+    pub(crate) fn attach(&self, sessions: &Arc<Sessions>) {
+        let _ = self.0.set(Arc::downgrade(sessions));
+    }
+
+    fn sessions(&self) -> Option<Arc<Sessions>> {
+        self.0.get()?.upgrade()
+    }
+
+    fn require(&self) -> Result<Arc<Sessions>, ErrorCode> {
+        self.sessions().ok_or(ErrorCode::Internal)
+    }
+}
 
 impl ExtensionHost for ExtensionPort {
     fn skills_settings(&self) -> Option<SkillsSettings> {
-        self.0.settings_snapshot().skills
+        self.sessions()?.settings_snapshot().skills
     }
 
     fn workspace_root(&self, workspace_id: &WorkspaceId) -> Option<PathBuf> {
-        if let Some(actor) = self.0.workspace(workspace_id) {
+        let state = self.sessions()?;
+        if let Some(actor) = state.workspace(workspace_id) {
             return Some(actor.workspace.display_root().to_path_buf());
         }
-        self.0
+        state
             .record(workspace_id)
             .map(|record| PathBuf::from(record.root))
     }
 
     fn known_workspace_roots(&self) -> Vec<PathBuf> {
-        let mut roots: Vec<PathBuf> = self
-            .0
+        let Some(state) = self.sessions() else {
+            return Vec::new();
+        };
+        let mut roots: Vec<PathBuf> = state
             .workspaces
             .read()
             .map(|map| {
@@ -42,7 +62,7 @@ impl ExtensionHost for ExtensionPort {
                     .collect()
             })
             .unwrap_or_default();
-        for record in self.0.records() {
+        for record in state.records() {
             let path = PathBuf::from(record.root);
             if !roots.contains(&path) {
                 roots.push(path);
@@ -56,7 +76,7 @@ impl ExtensionHost for ExtensionPort {
         change: SkillSettingChange,
     ) -> BoxFuture<'a, Result<(), ErrorCode>> {
         Box::pin(async move {
-            let state = &self.0;
+            let state = &self.require()?;
             let _guard = state.settings_lock.lock().await;
             let mut settings = state.settings_snapshot();
             match change {
@@ -102,12 +122,16 @@ impl ExtensionHost for ExtensionPort {
     }
 
     fn invalidate_skills(&self) {
-        invalidate_all_session_skills(&self.0);
+        if let Some(state) = self.sessions() {
+            invalidate_all_session_skills(&state);
+        }
     }
 
     fn skills_changed<'a>(&'a self, workspace_ids: Option<&'a [WorkspaceId]>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let state = &self.0;
+            let Some(state) = &self.sessions() else {
+                return;
+            };
             match workspace_ids {
                 Some(ids) => notify_skills_changed_for(state, ids).await,
                 None => notify_all_workspaces_skills_changed(state).await,
@@ -117,9 +141,10 @@ impl ExtensionHost for ExtensionPort {
 
     fn notify_skills_changed<'a>(&'a self, workspace_id: &'a WorkspaceId) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            if let Some(notifier) = self.0.notifier() {
-                notifier
-                    .notify_skills_changed(SkillsChangedNotification {
+            if let Some(state) = self.sessions() {
+                state
+                    .events
+                    .emit(SkillsChangedNotification {
                         workspace_id: workspace_id.clone(),
                     })
                     .await;
@@ -128,16 +153,19 @@ impl ExtensionHost for ExtensionPort {
     }
 
     fn audit(&self, kind: ExtensionAudit, data: Value) {
+        let Some(state) = self.sessions() else {
+            return;
+        };
         let kind = match kind {
             ExtensionAudit::Skill => AuditKind::Skill,
             ExtensionAudit::Hook => AuditKind::Hook,
             ExtensionAudit::Process => AuditKind::Process,
         };
-        let _ = self.0.audit.append(AuditRecord::new(kind, data));
+        let _ = state.audit.append(AuditRecord::new(kind, data));
     }
 
     fn employee_exists(&self, employee_id: &EmployeeId) -> Result<bool, ErrorCode> {
-        self.0
+        self.require()?
             .work
             .get_employee(employee_id)
             .map(|employee| employee.is_some())
@@ -149,7 +177,7 @@ impl ExtensionHost for ExtensionPort {
         employee_id: &EmployeeId,
         version: &str,
     ) -> Result<bool, ErrorCode> {
-        self.0
+        self.require()?
             .work
             .has_passing_eval_run(employee_id, version)
             .map_err(|_| ErrorCode::Internal)
@@ -201,12 +229,10 @@ pub(crate) fn invalidate_all_session_skills(state: &Sessions) {
 
 pub(crate) async fn notify_skills_changed_for(state: &Sessions, workspace_ids: &[WorkspaceId]) {
     invalidate_all_session_skills(state);
-    let Some(notifier) = state.notifier() else {
-        return;
-    };
     for workspace_id in workspace_ids {
-        notifier
-            .notify_skills_changed(SkillsChangedNotification {
+        state
+            .events
+            .emit(SkillsChangedNotification {
                 workspace_id: workspace_id.clone(),
             })
             .await;

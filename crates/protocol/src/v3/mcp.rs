@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::v3::common::*;
 pub use windagent_extension_api::{
-    McpServerConfig, McpServerState, McpServerView, McpTimeouts, McpTransport, McpVarRef,
+    McpServerConfig, McpServerState, McpServerView, McpStatusNotification, McpTimeouts,
+    McpTransport, McpVarRef,
 };
 
 pub const MCP_LIST: &str = "mcp/list";
@@ -102,32 +103,4 @@ pub struct McpRestartParams {
 pub struct McpRestartResult {
     pub server_id: String,
     pub state: McpServerState,
-}
-
-/// Host-to-UI notification emitted when an MCP server changes state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct McpStatusNotification {
-    pub server_id: String,
-    pub state: McpServerState,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub protocol_version: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub tool_count: Option<u32>,
-    pub read_only_tools: u32,
-    pub ask_tools: u32,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub error: Option<String>,
 }

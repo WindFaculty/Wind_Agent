@@ -4,10 +4,8 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use windagent_protocol::{
-    Profile,
-    v3::{McpServerConfig, McpTransport, McpVarRef},
-};
+use windagent_extension_api::{McpServerConfig, McpTransport, McpVarRef};
+use windagent_types::Profile;
 
 use super::{
     naming::{

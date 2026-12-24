@@ -12,14 +12,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 use tokio::task::JoinHandle;
+use windagent_agent::tool_api::session::GuiRecorder;
 use windagent_agent::{
     Session, SessionError, SessionLoadParams, SessionParams, ToolRegistry, UpdateSink,
     WorkspaceSink,
 };
+use windagent_agent_api::GuiStep;
 use windagent_agent_api::guest::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestChangesExportParams,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangesExportParams,
     GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
     GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
     GuestGuiLeaseHolder, GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams,
@@ -27,8 +29,11 @@ use windagent_agent_api::guest::{
     GuestSessionSetGuiResult, GuestSessionSetModeParams, GuestSessionSetModeResult,
     GuestSessionSetModelParams, GuestSessionSetModelResult, GuestShutdownResult,
     GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_CHANGES_CHUNK,
-    NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestTurnSteerParams, GuestTurnSteerResult, HUMAN_CONTROLS_REASON, NOTIFY_ACTIVITY,
+    NOTIFY_CHANGES_CHUNK, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+};
+use windagent_agent_api::guest_worker::{
+    GuestHostReplyParams, GuestHostReplyResult, GuestWorkerBindParams, GuestWorkerBindResult,
 };
 use windagent_gateway::{
     CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
@@ -38,7 +43,7 @@ use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_policy::Rules;
 use windagent_redaction::register_secret;
 use windagent_session_api::{ContentBlock, ModeSource, SessionUpdateNotification};
-use windagent_store::{ProfileRoot, SessionKind};
+use windagent_store::{AuditKind, AuditLog, ProfileRoot, SessionKind};
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId, WorkspaceId};
 use windagent_workspace::registry::WorkspaceRegistry;
 use windagent_workspace_api::WorkspaceUpdate;
@@ -47,6 +52,7 @@ use crate::journal::EventJournal;
 use crate::transport::{
     ERR_ALREADY_INITIALIZED, ERR_BUSY, ERR_NOT_FOUND, ERR_NOT_INITIALIZED, RpcError, RpcWriter,
 };
+use crate::worker::HostCalls;
 
 const PKG_NAME: &str = env!("CARGO_PKG_NAME");
 const PKG_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -119,6 +125,46 @@ impl WorkspaceSink for GuestWorkspaceSink {
     }
 }
 
+/// Đưa các việc vừa làm xong ra stdout theo đúng thứ tự mà không bắt công cụ
+/// phải chờ.
+#[derive(Clone)]
+struct ActivityOut(mpsc::UnboundedSender<GuestActivity>);
+
+impl ActivityOut {
+    fn start(writer: Arc<RpcWriter>) -> Self {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(activity) = rx.recv().await {
+                if let Err(error) = writer.notify(NOTIFY_ACTIVITY, &activity).await {
+                    eprintln!(
+                        "windagent-guest-runtime: không gửi được activity/add ra stdout: {error}"
+                    );
+                }
+            }
+        });
+        Self(tx)
+    }
+
+    /// Nghe audit của các lệnh agent chạy trong guest.
+    fn follow(&self, audit: &AuditLog) {
+        let out = self.0.clone();
+        audit.add_sink(Arc::new(move |record| {
+            if record.kind == AuditKind::Command {
+                let _ = out.send(GuestActivity::Command {
+                    ts: SafeU64::saturating(u64::try_from(record.ts).unwrap_or(0)),
+                    record: record.data,
+                });
+            }
+        }));
+    }
+}
+
+impl GuiRecorder for ActivityOut {
+    fn record(&self, step: GuiStep) {
+        let _ = self.0.send(GuestActivity::Gui(step));
+    }
+}
+
 struct ActiveSession {
     session: Arc<Session>,
     gateway: Arc<Gateway>,
@@ -133,6 +179,7 @@ pub struct GuestRuntime {
     cli_session_id: SessionId,
     root: PathBuf,
     writer: Arc<RpcWriter>,
+    host_calls: Arc<HostCalls>,
     state: Mutex<Option<ActiveSession>>,
 }
 
@@ -142,6 +189,7 @@ impl GuestRuntime {
         Arc::new(Self {
             cli_session_id,
             root,
+            host_calls: HostCalls::new(Arc::clone(&writer)),
             writer,
             state: Mutex::new(None),
         })
@@ -193,7 +241,12 @@ impl GuestRuntime {
         write_context_files(&work_dir, &home_dir, &profile_dir, &params.context_files)?;
 
         let profile = ProfileRoot::new(profile_dir);
-        let registry = WorkspaceRegistry::new(profile);
+        let activity = ActivityOut::start(Arc::clone(&self.writer));
+        let audit = Arc::new(AuditLog::open(profile.clone()).map_err(|error| {
+            RpcError::internal(format!("Không mở được nhật ký lệnh trong guest: {error}"))
+        })?);
+        activity.follow(&audit);
+        let registry = WorkspaceRegistry::with_audit(profile, audit);
         let workspace = registry.open(&work_dir).map_err(|error| {
             RpcError::internal(format!(
                 "Không mở được workspace tại {}: {error}",
@@ -249,7 +302,7 @@ impl GuestRuntime {
             }
             loaded
         } else {
-            Session::create_with_id(
+            let created = Session::create_with_id(
                 params.session_id.clone(),
                 SessionParams {
                     workspace,
@@ -270,9 +323,13 @@ impl GuestRuntime {
                 },
             )
             .await
-            .map_err(map_session_error)?
+            .map_err(map_session_error)?;
+            // Máy ảo có thể tắt bất cứ lúc nào: phiên phải mở lại được từ đây.
+            created.flush().await.map_err(map_session_error)?;
+            created
         };
 
+        session.set_gui_recorder(Arc::new(activity));
         configure_guest_session(
             &session,
             Arc::clone(&gateway),
@@ -296,6 +353,23 @@ impl GuestRuntime {
         })
     }
 
+    pub async fn worker_bind(
+        &self,
+        params: GuestWorkerBindParams,
+    ) -> Result<GuestWorkerBindResult, RpcError> {
+        let guard = self.state.lock().await;
+        let active = guard
+            .as_ref()
+            .ok_or_else(|| RpcError::new(ERR_NOT_INITIALIZED, "Phiên chưa được khởi tạo."))?;
+        crate::worker::bind(&active.session, &self.host_calls, &params)?;
+        Ok(GuestWorkerBindResult {})
+    }
+
+    pub fn host_reply(&self, params: GuestHostReplyParams) -> GuestHostReplyResult {
+        self.host_calls.reply(params);
+        GuestHostReplyResult {}
+    }
+
     pub async fn turn_start(
         &self,
         params: GuestTurnStartParams,
@@ -313,6 +387,7 @@ impl GuestRuntime {
         }
         content.extend(params.attachments);
 
+        active.session.reset_worker_turn_flags();
         let turn_id = active
             .session
             .prompt(content, None)

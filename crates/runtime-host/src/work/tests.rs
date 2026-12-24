@@ -1,5 +1,4 @@
 use super::company::*;
-use super::runs::*;
 use super::schedules::*;
 use super::*;
 use rusqlite::params;
@@ -10,6 +9,7 @@ use windagent_company_api::{
     ReviewedCriterion, TaskCheckout, TaskKind, TaskReview, TaskState,
 };
 use windagent_policy_api::PermissionCategory;
+use windagent_run::*;
 use windagent_run_api::{ApprovalEntry, RunIsolation};
 use windagent_schedule_api::{SchedulePolicy, ScheduleTrigger, SessionReuse};
 use windagent_types::{
@@ -434,7 +434,7 @@ fn reconcile_returns_task_to_ready_when_run_finished() {
         runs_today: 0,
         runs_day_key: None,
     };
-    let run = RunRow::from_schedule(&schedule, RunId::new("run-1"), 1_000, false, 1_000);
+    let run = schedule.queued_run(RunId::new("run-1"), 1_000, false, 1_000);
     store.insert_schedule(&schedule).unwrap();
     store.insert_run(&run).unwrap();
 
@@ -525,7 +525,7 @@ fn project_crud_round_trip_and_goal_filter() {
 }
 
 fn raw_sql(store: &WorkStore, sql: &str, task_id: &str) {
-    let conn = store.conn.lock().unwrap();
+    let conn = store.db.lock().unwrap();
     conn.execute(sql, rusqlite::params![task_id]).unwrap();
 }
 
@@ -1270,46 +1270,4 @@ fn promotion_gate_requires_exact_snapshotted_case_coverage() {
         .unwrap();
     }
     assert!(!store.has_passing_eval_run(&employee, "v2").unwrap());
-}
-
-#[test]
-fn consume_preapproved_keys_removes_only_consumed_keys_of_claimed_run() {
-    let (store, _dir) = open_store();
-    let schedule = sample_schedule("sched-budget");
-    store.insert_schedule(&schedule).unwrap();
-    let mut run = RunRow::from_schedule(&schedule, RunId::new("run-budget"), 1_000, false, 1_000);
-    run.preapproved_keys = vec!["budget-key".to_string(), "perm-key".to_string()];
-    store.insert_run(&run).unwrap();
-    assert!(store.claim_run(&run.id, "tok", 1_000, 9_999).unwrap());
-
-    let consumed = vec!["budget-key".to_string()];
-    assert!(
-        !store
-            .consume_preapproved_keys(&run.id, "wrong", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["budget-key", "perm-key"]
-    );
-
-    assert!(
-        store
-            .consume_preapproved_keys(&run.id, "tok", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["perm-key"]
-    );
-    // A future attempt sees the permission approval but not the budget one.
-    assert!(
-        store
-            .consume_preapproved_keys(&run.id, "tok", &consumed)
-            .unwrap()
-    );
-    assert_eq!(
-        store.get_run(&run.id).unwrap().unwrap().preapproved_keys,
-        vec!["perm-key"]
-    );
 }

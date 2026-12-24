@@ -14,7 +14,6 @@ mod desktop;
 pub mod employee_docs;
 pub mod exec;
 pub(crate) mod files;
-pub mod git;
 mod git_sessions;
 pub mod guest_io;
 pub mod hooks;

@@ -151,7 +151,8 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
         return Err(RpcError::from_code(ErrorCode::InvalidParams));
     }
     if let Some(shared) = shared_display_target(state, &actor).await {
-        return display_open_shared(state, params, width as u32, height as u32, shared).await;
+        return display_open_shared(state, &actor, params, width as u32, height as u32, shared)
+            .await;
     }
     if actor.session.vm_exec().is_none() {
         return Err(rpc_error(
@@ -271,6 +272,7 @@ async fn display_open(ctx: Arc<HostContext>, params: Value) -> Result<Value, Rpc
 
 async fn display_open_shared(
     state: &crate::vm::Machines,
+    actor: &Arc<SessionActor>,
     params: VmDisplayOpenParams,
     width: u32,
     height: u32,
@@ -296,6 +298,14 @@ async fn display_open_shared(
             ErrorCode::Internal,
             format!("Daemon guest của máy ảo dùng chung {vm_name} chưa kết nối"),
         ));
+    }
+    if shared.gui_enabled {
+        // Máy vừa bật lại: nối lại phiên thì màn hình của nó mới được dựng.
+        state
+            .vm_sessions
+            .connected(state, actor)
+            .await
+            .map_err(|message| rpc_error(ErrorCode::Internal, message))?;
     }
     let display = agent_vm.display();
     if display.screen_port(&sid).is_none() {
@@ -549,7 +559,7 @@ mod tests {
         std::fs::create_dir_all(&ws_dir).expect("workspace dir");
         let profile_dir = dir.join("profile");
         let paths =
-            HostPaths::from_root(windagent_protocol::Profile::Dev, &profile_dir).expect("paths");
+            HostPaths::from_root(windagent_types::Profile::Dev, &profile_dir).expect("paths");
         let state = HostState::new(paths).expect("HostState");
         let workspace = state.registry.open(&ws_dir).expect("open workspace");
         let ws_actor = WorkspaceActor::open(
@@ -593,6 +603,7 @@ mod tests {
             pack_manifest: crate::guest_io::PackManifest::default(),
             closed: false,
             gui_enabled: true,
+            worker: false,
         };
         let meta_path = crate::vm::session::metadata_path_for(actor.session.log_path());
         std::fs::write(&meta_path, serde_json::to_vec(&meta).expect("json")).expect("ghi meta");

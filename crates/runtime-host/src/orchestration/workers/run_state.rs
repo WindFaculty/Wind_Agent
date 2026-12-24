@@ -14,6 +14,7 @@ use windagent_workspace::registry::Workspace;
 
 use super::super::company::CompanyWorkerProfile;
 use crate::sessions::SessionActor;
+use crate::vm::session::VmSessionProxy;
 use crate::work::company_runs::CompanyTaskMeta;
 
 use super::{WorkerExecutor, WorkerWakeItem};
@@ -71,6 +72,9 @@ pub(super) struct WorkerRun {
     pub(super) session_mode: Option<SessionMode>,
     pub(super) actor: Option<Arc<SessionActor>>,
     pub(super) session_id: Option<SessionId>,
+    /// Máy ảo dùng chung worker chạy trong đó; `None` là chạy trên host.
+    pub(super) vm_name: Option<String>,
+    pub(super) guest: Option<Arc<VmSessionProxy>>,
     /// Configure ghi; Prompt đọc.
     pub(super) kind: Option<WorkerKind>,
     /// Prompt khởi tạo; RunTurn/AwaitWake cập nhật; Exit đọc.
@@ -117,6 +121,8 @@ impl WorkerRun {
             session_mode: None,
             actor: None,
             session_id: None,
+            vm_name: None,
+            guest: None,
             kind: None,
             turn: None,
             outcome: None,

@@ -436,7 +436,7 @@ pub(super) async fn run_and_report(
             .unwrap_or(0);
         let sandbox = result
             .as_ref()
-            .map(|result| result.backend.as_str())
+            .map(|result| backend_name(ctx, result))
             .unwrap_or("none");
         let sandbox_note = result
             .as_ref()
@@ -514,7 +514,7 @@ pub(super) async fn run_and_report(
                 } else {
                     result.shell.as_str()
                 },
-                result.backend.as_str()
+                backend_name(ctx, &result)
             );
             if let Some(note) = &result.sandbox_note {
                 header.push_str(&format!("sandbox note: {note}\n"));
@@ -974,6 +974,16 @@ fn cas_full_output(ctx: &ToolContext, result: &exec::CommandResult) -> Option<Ve
 
 /// A restricted run failed with the Schannel credential error: tell the agent
 /// it can re-run with `network: true`.
+/// Nơi lệnh đã chạy, như người đọc và model thấy: guest-runtime chạy lệnh ngay
+/// trong máy ảo nên không có sandbox nào của Windows.
+fn backend_name(ctx: &ToolContext, result: &exec::CommandResult) -> &'static str {
+    if ctx.session.is_guest_mode() {
+        "vm"
+    } else {
+        result.backend.as_str()
+    }
+}
+
 fn network_blocked(result: &exec::CommandResult) -> bool {
     if result.backend != SandboxBackend::Restricted {
         return false;

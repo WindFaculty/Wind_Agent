@@ -26,7 +26,7 @@ use windagent_orchestration_api::{
 };
 use windagent_policy::{Action, AgentKind, CanonicalPath, Decision, auto_mode_block};
 use windagent_policy_api::PermissionCategory;
-use windagent_protocol::redaction::redact_secrets;
+use windagent_redaction::redact_secrets;
 use windagent_run_api::{
     ApprovalEntry, ApprovalsDecideParams, ApprovalsDecideResult, RunApprovalDecision,
 };
@@ -164,7 +164,7 @@ impl From<serde_json::Error> for ApprovalError {
 }
 
 fn mailbox_store_err(error: mailbox::MailboxError) -> StoreError {
-    StoreError::Io(std::io::Error::other(error.to_string()))
+    StoreError::Rejected(error.to_string())
 }
 
 fn category_text(category: PermissionCategory) -> String {
@@ -737,7 +737,7 @@ async fn ensure_approval(
             return Ok(None);
         }
         let dispatch = fetch_orch_dispatch(&tx, dispatch_id)?
-            .ok_or_else(|| StoreError::Io(std::io::Error::other("dispatch not found")))?;
+            .ok_or_else(|| StoreError::Rejected("dispatch not found".to_owned()))?;
         let worker_label = format!(
             "{} ({})",
             dispatch.worker.agent,

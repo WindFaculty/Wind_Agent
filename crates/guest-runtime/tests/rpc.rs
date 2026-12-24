@@ -19,15 +19,16 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use windagent_agent_api::guest::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestAgentSettings, GuestBaseFile, GuestChangeChunk,
-    GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult, GuestContextFile,
-    GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
-    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams,
-    GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
-    GuestPingResult, GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
-    GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
-    GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams,
-    GuestTurnStartResult, GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON, decode_base64,
+    GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestBaseFile,
+    GuestChangeChunk, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
+    GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig,
+    GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder,
+    GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult,
+    GuestJournalEvent, GuestPingResult, GuestSessionSetGuiParams, GuestSessionSetGuiResult,
+    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
+    GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
+    GuestShutdownResult, GuestTurnStartParams, GuestTurnStartResult,
+    GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON, decode_base64,
 };
 use windagent_session_api::{SessionMode, SessionUpdate, ToolStatus, TurnState};
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId};
@@ -97,6 +98,7 @@ struct RpcClient {
     next_id: u64,
     received_events: Vec<GuestJournalEvent>,
     received_chunks: Vec<GuestChangeChunk>,
+    activities: Vec<GuestActivity>,
 }
 
 impl RpcClient {
@@ -132,6 +134,7 @@ impl RpcClient {
             next_id: 1,
             received_events: Vec::new(),
             received_chunks: Vec::new(),
+            activities: Vec::new(),
         }
     }
 
@@ -190,6 +193,10 @@ impl RpcClient {
                 let parsed: GuestChangeChunk =
                     serde_json::from_value(params).expect("parse changes/chunk");
                 self.received_chunks.push(parsed);
+            }
+            "activity/add" => {
+                self.activities
+                    .push(serde_json::from_value(params).expect("parse activity/add"));
             }
             other => panic!("thông báo lạ từ guest-runtime: {other}"),
         }
@@ -869,9 +876,25 @@ async fn rpc_serve_runs_bash_and_rejects_pwsh_on_linux() {
     let state = client.wait_turn_completed(started.turn_id.as_str()).await;
     assert_eq!(state, TurnState::Completed);
 
+    // Lệnh vừa chạy được báo cho host để vào nhật ký của máy.
+    let commands: Vec<_> = client
+        .activities
+        .iter()
+        .map(|activity| match activity {
+            GuestActivity::Command { record, .. } => (
+                record["command"].as_str().unwrap_or_default(),
+                record["tool_call_id"].as_str().unwrap_or_default(),
+                record["exit_code"].as_i64(),
+            ),
+            GuestActivity::Gui(step) => panic!("không có thao tác màn hình: {step:?}"),
+        })
+        .collect();
+    assert_eq!(commands, [("echo linux-bash-ok", "call_bash", Some(0))]);
+
     let bodies = mock_state.received_bodies.lock().await;
     let last_body = serde_json::to_string(bodies.last().expect("last request")).expect("json");
     assert!(last_body.contains("linux-bash-ok"));
+    assert!(last_body.contains("sandbox: vm"));
     assert!(last_body.contains("không hỗ trợ pwsh"));
 
     let shut: GuestShutdownResult = client

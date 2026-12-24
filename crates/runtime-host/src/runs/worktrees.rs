@@ -8,7 +8,7 @@ use windagent_scm_api::WorktreeState;
 use windagent_store::now_ms;
 use windagent_types::WorkspaceId;
 
-use crate::work::runs::RunRow;
+use windagent_run::RunRow;
 
 pub(crate) fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -89,8 +89,8 @@ pub(crate) async fn discard_worktree_by_id(
         && let Some(record) = state.record(ws_id)
     {
         let _worktree_lock =
-            crate::git::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
-        let _ = crate::git::repo::run_git(
+            windagent_scm::repo::lock_worktree_repo(&state.git, Path::new(&record.root)).await;
+        let _ = windagent_scm::repo::run_git(
             Path::new(&record.root),
             &["worktree", "prune"],
             CancellationToken::new(),

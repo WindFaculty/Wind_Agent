@@ -116,11 +116,10 @@ fn background_unsupported(what: &str) -> Result<ExecOutcome, String> {
 
 async fn emit_tasks(service: &AssistantService, state: &Base) {
     let tasks = service.tasks_snapshot();
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_assistant(windagent_assistant_api::AssistantUpdate::TaskList { tasks })
-            .await;
-    }
+    state
+        .events
+        .emit(windagent_assistant_api::AssistantUpdate::TaskList { tasks })
+        .await;
 }
 
 pub async fn execute_command(

@@ -24,6 +24,7 @@ pub(crate) mod skills;
 mod vm;
 mod vm_display;
 mod vm_live;
+pub(crate) use vm::persist_agent_vm_autoscale as persist_shared_autoscale;
 pub(crate) use vm_live::decode_base64;
 mod vm_ops;
 mod vm_sync;
@@ -217,11 +218,9 @@ async fn emit_host_updates(ctx: Arc<HostContext>, params: Value) -> HandlerResul
     let count = params.count.min(10_000);
     let mut tasks = Vec::with_capacity(count as usize);
     for _ in 0..count {
-        let notifier = ctx.notifier().clone();
+        let events = ctx.state().events.clone();
         tasks.push(tokio::spawn(async move {
-            notifier
-                .notify_host(windagent_protocol::v3::HostUpdate::CatalogChanged)
-                .await;
+            events.emit(windagent_gateway_api::CatalogChanged).await;
         }));
     }
     for task in tasks {
@@ -249,14 +248,13 @@ async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerRes
     };
     memory.insert(&params.provider_id, &params.value);
     crate::models::register_key(&params.value);
-    if let Some(notifier) = state.notifier() {
-        notifier
-            .notify_host(windagent_protocol::v3::HostUpdate::CredentialChanged {
-                provider_id: params.provider_id,
-                has_key: true,
-            })
-            .await;
-    }
+    state
+        .events
+        .emit(windagent_gateway_api::CredentialChanged {
+            provider_id: params.provider_id,
+            has_key: true,
+        })
+        .await;
     Ok(serde_json::json!({}))
 }
 

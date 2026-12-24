@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use super::*;
 
 pub(super) fn truncated_marker(dropped_bytes: u64) -> Vec<u8> {
@@ -75,6 +77,14 @@ impl Session {
         self.lock_state().handles.contains_key(exec_id)
     }
 
+    /// Tối đa `max_bytes` byte cuối của lệnh đang có handle theo dõi.
+    pub(super) fn tail(&self, exec_id: &str, max_bytes: usize) -> Option<Vec<u8>> {
+        let state = self.lock_state();
+        let tail = &state.handles.get(exec_id)?.tail;
+        let skip = tail.len().saturating_sub(max_bytes);
+        Some(tail.iter().skip(skip).copied().collect())
+    }
+
     pub(super) fn set_last_error(&self, message: String) {
         self.lock_state().last_error = Some(message);
     }
@@ -140,6 +150,19 @@ pub(super) struct HandleEntry {
     /// Đã từng bỏ output vì vượt giới hạn hàng đợi; lần đầu gửi marker báo cắt.
     pub(super) overflowed: bool,
     pub(super) dropped_bytes: u64,
+    /// Phần cuối của output, để người thứ hai đọc được trong khi lệnh đang
+    /// có người theo dõi (mỗi lệnh chỉ gắn được một handle).
+    pub(super) tail: VecDeque<u8>,
+}
+
+/// Bằng mức đọc tối đa của `vm.exec.output`.
+const MAX_TAIL_BYTES: usize = 128 * 1024;
+
+fn keep_tail(tail: &mut VecDeque<u8>, data: &[u8]) {
+    let data = &data[data.len().saturating_sub(MAX_TAIL_BYTES)..];
+    let over = (tail.len() + data.len()).saturating_sub(MAX_TAIL_BYTES);
+    tail.drain(..over);
+    tail.extend(data);
 }
 
 pub(super) struct ReattachItem {
@@ -419,6 +442,7 @@ pub(super) fn deliver_output(entry: &mut HandleEntry, stream: Stream, offset: u6
     if data.is_empty() {
         return;
     }
+    keep_tail(&mut entry.tail, &data);
     let end = adjusted_offset.saturating_add(data.len() as u64);
     let pending = entry.pending_bytes.load(Ordering::Relaxed);
     let pending_events = entry.pending_events.load(Ordering::Relaxed);
@@ -695,6 +719,7 @@ pub(super) fn create_handle(
                 pending_events: Arc::clone(&pending_events),
                 overflowed: false,
                 dropped_bytes: 0,
+                tail: VecDeque::new(),
             },
         );
         id

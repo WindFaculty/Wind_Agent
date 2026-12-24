@@ -4,6 +4,7 @@
 
 mod context;
 pub(crate) mod handlers;
+mod notify;
 
 use std::{collections::HashMap, future::Future, io, pin::Pin, sync::Arc};
 
@@ -168,7 +169,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let (sender, writer_task) =
-        crate::base::notify::FrameSender::start(output, DEFAULT_MAX_FRAME_BYTES.get() as usize);
+        notify::FrameSender::start(output, DEFAULT_MAX_FRAME_BYTES.get() as usize);
     let (router, capabilities) = handlers::router();
     let router = Arc::new(router);
     let context = Arc::new(HostContext::new(runtime, state, sender, capabilities));

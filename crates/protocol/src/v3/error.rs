@@ -109,8 +109,8 @@ impl RpcError {
     }
 }
 
-impl From<Failure> for RpcError {
-    fn from(failure: Failure) -> Self {
+impl From<windagent_types::Failure> for RpcError {
+    fn from(failure: windagent_types::Failure) -> Self {
         Self {
             code: failure.code.rpc_code(),
             message: failure.message.into(),

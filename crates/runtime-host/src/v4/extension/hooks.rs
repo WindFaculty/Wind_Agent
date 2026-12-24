@@ -145,7 +145,7 @@ async fn approve(bridge: &Bridge, params: HookApproveParams) -> Result<Hook> {
         &params.hook_id,
         &params.approved_hash,
     )
-    .map_err(|failure| error::from_v3(failure.into_rpc()))?;
+    .map_err(error::from_failure)?;
     bridge.settled().await;
     let _sending = bridge.extensions.sending.lock().await;
     let hook = hook_after(&bridge.state, workspace_id.as_ref(), &params.hook_id)

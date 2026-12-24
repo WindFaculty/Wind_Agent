@@ -37,7 +37,6 @@ impl Default for RecoveryView {
 pub struct HostState {
     pub(crate) layer: Arc<Schedules>,
     pub(crate) memory: Arc<windagent_memory::Memory>,
-    pub(crate) extension: Arc<windagent_extension::Extension>,
     /// PH21: Look around lock.
     pub maintenance: Arc<crate::maintenance::MaintenanceService>,
     pub(crate) journals_ready: tokio::sync::watch::Sender<bool>,

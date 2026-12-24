@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::broadcast;
 use tokio::time::{Duration, MissedTickBehavior, interval};
 use windagent_api_v4::ns::vm as q;
-use windagent_api_v4::value::{BlobId, Cursor, ExecId, SafeU64, VmActivityId, VmId};
+use windagent_api_v4::value::{BlobId, Cursor, ExecId, SafeU64, SessionId, VmActivityId, VmId};
 use windagent_protocol::v3 as p;
 use windagent_rpc::Router;
 use windagent_vm_activity::{
@@ -32,7 +32,6 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
-use crate::base::notify::HostEvent;
 
 pub(super) use self::convert::not_session;
 use self::store::{
@@ -56,7 +55,7 @@ pub struct Vm {
     /// Lệnh đã ghi vào nhật ký hoạt động, khóa theo (máy, lệnh).
     recorded: Mutex<HashSet<(String, String)>>,
     /// Trạng thái màn hình đã phát gần nhất.
-    pub(super) displays: Mutex<HashMap<String, q::VmDisplayStatus>>,
+    pub(super) displays: Mutex<HashMap<(VmId, Option<SessionId>), q::VmDisplayStatus>>,
     /// Lỗi gần nhất của máy khi khởi động hỏng.
     errors: Mutex<HashMap<String, String>>,
 }
@@ -308,7 +307,10 @@ impl Vm {
 
     pub(super) fn publish_display(&self, bridge: &Bridge, status: &q::VmDisplayStatus) {
         let mut displays = self.displays.lock().unwrap_or_else(PoisonError::into_inner);
-        let prev = displays.insert(status.vm_id.0.clone(), status.clone());
+        let prev = displays.insert(
+            (status.vm_id.clone(), status.session_id.clone()),
+            status.clone(),
+        );
         if prev.as_ref() != Some(status) {
             bridge.hub.publish::<q::VmTopic>(
                 Some(status.vm_id.as_str()),
@@ -362,6 +364,12 @@ fn emit_status(bridge: &Bridge, status: &q::VmStatus) {
 }
 
 fn emit_shared(bridge: &Bridge, status: &q::SharedVmStatus) {
+    if status.state == q::VmState::Running {
+        bridge.vm.ensure_measured(bridge, &status.name);
+    }
+    bridge
+        .vm
+        .publish_status(bridge, &shared::machine(bridge, status));
     bridge
         .hub
         .publish::<q::VmsTopic>(None, &q::VmsEvent::SharedUpdated(status.clone()));
@@ -418,8 +426,6 @@ pub fn register(router: &mut Router<Bridge>) {
     display::register(router);
     shared::register(router);
 }
-
-pub fn project(_bridge: &Bridge, _event: &HostEvent) {}
 
 /// One machine as the overview shows it: the user's computer first, then the
 /// machines that are switched on.
@@ -633,6 +639,7 @@ fn watch_session_ids(bridge: &Bridge) -> Vec<String> {
         .collect()
 }
 
+/// Phiên đang mở có máy ảo của riêng nó.
 pub(super) fn loaded_vm_sessions(bridge: &Bridge) -> Vec<(String, Option<String>, u64)> {
     let sessions = bridge
         .state
@@ -642,9 +649,9 @@ pub(super) fn loaded_vm_sessions(bridge: &Bridge) -> Vec<(String, Option<String>
         .unwrap_or_default();
     let mut out = Vec::new();
     for actor in sessions {
-        let has_vm = actor.session.vm_exec().is_some()
-            || crate::vm::session::has_proxy_metadata(Path::new(actor.session.log_path()));
-        if !has_vm {
+        if actor.session.vm_exec().is_none()
+            || crate::vm::session::has_proxy_metadata(Path::new(actor.session.log_path()))
+        {
             continue;
         }
         let id = actor.session.id().as_str().to_owned();
@@ -721,26 +728,11 @@ async fn watch_shared(bridge: &Bridge) {
             bridge.state.vm.agent_vm().take_intentional_stop(&name),
         )
     {
-        let fake = q::VmStatus {
-            vm_id: status.name.clone().into(),
-            name: Some(status.name.clone()),
-            session_id: None,
-            state: status.state,
-            pid: None,
-            cpu_percent_x100: None,
-            ram_bytes: None,
-            cpus: Some(status.processors),
-            memory_mib: Some(status.memory_mib),
-            disk_gib: Some(SafeU64::new(u64::from(status.disk_gib))),
-            scratch_used_bytes: None,
-            work_used_bytes: None,
-            network: q::VmNetworkPreset::Default,
-            root: false,
-            message: status.message.clone(),
-            conflicts: Vec::new(),
-            features: Vec::new(),
-        };
-        machine_failed(bridge, &fake, "Máy ảo dùng chung đã tắt đột ngột.");
+        machine_failed(
+            bridge,
+            &shared::machine(bridge, &status),
+            "Máy ảo dùng chung đã tắt đột ngột.",
+        );
     }
 }
 
@@ -771,7 +763,7 @@ async fn watch_execs(bridge: &Bridge) {
         }
         let execs = bridge.state.vm.list_execs_all(&id).await;
         let mut current = HashMap::new();
-        for exec in execs {
+        for exec in execs.into_iter().filter(typed_by_agent) {
             let info = convert::exec(&id, exec);
             current.insert(info.exec_id.0.clone(), info.clone());
             record_command(&bridge.vm, &id, &info);
@@ -805,6 +797,12 @@ async fn watch_execs(bridge: &Bridge) {
                 .publish::<q::VmTopic>(Some(&id), &q::VmEvent::ExecUpdated(info));
         }
     }
+}
+
+/// Lời gọi của công cụ màn hình có dòng riêng trong nhật ký, không phải lệnh
+/// để người dùng đọc.
+pub(super) fn typed_by_agent(exec: &windagent_protocol::v3::VmExecInfo) -> bool {
+    !windagent_agent::tools::gui::is_driver_command(&exec.command)
 }
 
 fn record_command(vm: &Vm, vm_id: &str, info: &q::VmExec) {

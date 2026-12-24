@@ -14,9 +14,8 @@ use windagent_code::host::{
 };
 use windagent_code::lsp::InstallErrorCode;
 use windagent_code::session_graph::SessionGraph;
-use windagent_code_api::{LspInstallResult, LspLanguage, LspSettings};
+use windagent_code_api::{LspInstallResult, LspLanguage, LspSettings, LspStatusNotification};
 use windagent_platform::supervisor::ProcessSupervisor;
-use windagent_protocol::v3::LspStatusNotification;
 use windagent_setting_api::HostSettings;
 use windagent_store::{AuditKind, AuditLog, AuditRecord};
 use windagent_types::{ErrorCode, SafeU64, WorkspaceId};
@@ -192,7 +191,10 @@ impl WorkspaceHost for HostCodeBridge {
             let Some(sessions) = self.sessions.as_ref().and_then(Weak::upgrade) else {
                 return Vec::new();
             };
-            crate::git::uncommitted_files(&sessions, &workspace.display_root).await
+            sessions
+                .git
+                .uncommitted_files(&workspace.display_root)
+                .await
         })
     }
 }

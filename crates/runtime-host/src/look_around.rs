@@ -17,10 +17,9 @@ use windagent_memory_api::{
     LookAroundRefKind, LookAroundReport, LookAroundStatus, LookAroundSuggestion,
 };
 use windagent_orchestration_api::{OrchGateState, OrchMessageKind, OrchTaskState};
-use windagent_protocol::redaction::redact_secrets;
-use windagent_protocol::v3::HostUpdate;
+use windagent_redaction::redact_secrets;
 use windagent_run_api::ApprovalEntry;
-use windagent_types::{ErrorCode, ModelRef, RunState, SafeU64, WorkspaceId};
+use windagent_types::{ErrorCode, Event, ModelRef, RunState, SafeU64, WorkspaceId};
 use windagent_workspace::Workspace;
 
 use crate::cron::next_due_ms;
@@ -33,6 +32,14 @@ use crate::maintenance::{
 use crate::vm::Machines;
 
 pub const LOOK_AROUND_KIND: &str = "look_around";
+/// A new report was stored, or one was dismissed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookAroundChanged {
+    pub report_id: String,
+}
+
+impl Event for LookAroundChanged {}
+
 const MAX_REPORTS: usize = 20;
 const MAX_SNAPSHOT_ITEMS: usize = 30;
 const MAX_SNAPSHOT_BYTES: usize = 12 * 1024;
@@ -164,7 +171,8 @@ pub(crate) async fn dismiss(
         return Err(ErrorCode::NotFound);
     };
     state
-        .notify_host_update(HostUpdate::LookAroundChanged {
+        .events
+        .emit(LookAroundChanged {
             report_id: report_id.to_string(),
         })
         .await;
@@ -407,7 +415,8 @@ async fn finish_report(
         }),
     ));
     state
-        .notify_host_update(HostUpdate::LookAroundChanged {
+        .events
+        .emit(LookAroundChanged {
             report_id: report.id.clone(),
         })
         .await;

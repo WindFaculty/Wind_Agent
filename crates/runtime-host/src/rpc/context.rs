@@ -1,5 +1,5 @@
-//! Shared v3 connection state: the single-owner frame writer, per-scope
-//! notifications and the host-wide shutdown token.
+//! State of one v3 connection: its frame writer, what was negotiated and the
+//! shutdown token.
 
 use std::{
     collections::HashSet,
@@ -10,18 +10,14 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 use windagent_protocol::{
     JSON_RPC, Profile,
     v3::{DEFAULT_MAX_FRAME_BYTES, ErrorCode, IMPLICIT_CAPABILITY, RpcError},
 };
 
-use crate::{
-    base::notify::{FrameSendError, FrameSender, HostEvent, Notifier, Output},
-    host::HostRuntime,
-    state::HostState,
-    win32::CancellationToken,
-};
+use crate::{host::HostRuntime, state::HostState, win32::CancellationToken};
+
+use super::notify::{FrameSendError, FrameSender, Notifications};
 
 /// Maximum time shutdown hooks may take before the process exits anyway.
 const SHUTDOWN_HOOKS_DEADLINE: Duration = Duration::from_secs(2);
@@ -44,7 +40,6 @@ pub struct HostContext {
     runtime: Arc<HostRuntime>,
     state: Arc<HostState>,
     sender: FrameSender,
-    notifier: Notifier,
     state_lock: Mutex<ConnectionState>,
     available_capabilities: Vec<String>,
     shutdown: CancellationToken,
@@ -52,38 +47,33 @@ pub struct HostContext {
 }
 
 impl HostContext {
+    /// Context of a v3 client; from here on the client hears the events.
     pub(crate) fn new(
         runtime: Arc<HostRuntime>,
         state: Arc<HostState>,
         sender: FrameSender,
         available_capabilities: Vec<String>,
     ) -> Self {
-        let notifier = Notifier::new(Output::Frames(sender.clone()));
-        Self::with_notifier(runtime, state, sender, available_capabilities, notifier)
+        state
+            .events
+            .listen(Arc::new(Notifications::new(sender.clone())));
+        Self::open(runtime, state, sender, available_capabilities)
     }
 
-    /// Context for calling v3 handlers from API v4: notifications go to
-    /// `events` and there is no client to write frames to.
-    pub(crate) fn detached(
-        runtime: Arc<HostRuntime>,
-        state: Arc<HostState>,
-        events: mpsc::UnboundedSender<HostEvent>,
-    ) -> Self {
+    /// Context for calling v3 handlers from API v4: there is no client to
+    /// write frames to.
+    pub(crate) fn detached(runtime: Arc<HostRuntime>, state: Arc<HostState>) -> Self {
         let (sender, _) = FrameSender::start(tokio::io::sink(), usize::MAX);
-        let notifier = Notifier::new(Output::Events(events));
-        Self::with_notifier(runtime, state, sender, Vec::new(), notifier)
+        Self::open(runtime, state, sender, Vec::new())
     }
 
-    fn with_notifier(
+    fn open(
         runtime: Arc<HostRuntime>,
         state: Arc<HostState>,
         sender: FrameSender,
         available_capabilities: Vec<String>,
-        notifier: Notifier,
     ) -> Self {
-        state.attach_notifier(notifier.clone());
         Self {
-            notifier,
             runtime,
             state,
             sender,
@@ -101,11 +91,6 @@ impl HostContext {
     #[allow(dead_code)] // consumed by later phases' handlers and recovery.
     pub fn runtime(&self) -> &Arc<HostRuntime> {
         &self.runtime
-    }
-
-    #[allow(dead_code)] // consumed by later phases' handlers and recovery.
-    pub fn notifier(&self) -> &Notifier {
-        &self.notifier
     }
 
     #[allow(dead_code)] // consumed by later phases' handlers and recovery.
