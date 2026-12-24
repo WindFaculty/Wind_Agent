@@ -18,13 +18,13 @@ use windagent_protocol::v3::{
     OrchUpdateNotification,
 };
 
-use super::store::{
+use crate::state::HostState;
+use crate::work::orchestration::{
     clear_orch_changes, delete_orch_changes_through, fetch_orch_changes_after, fetch_orch_dispatch,
     fetch_orch_gate, fetch_orch_message, fetch_orch_run, fetch_orch_task,
     fetch_worker_log_notices_after, max_worker_log_seq,
 };
-use crate::scheduler::store::{SchedulerStore, StoreResult};
-use crate::state::HostState;
+use crate::work::{StoreResult, WorkStore};
 
 /// In-memory cursors of the change log and of the worker log table plus a
 /// lock that serialises flushes so notifications leave in sequence order.
@@ -49,7 +49,7 @@ impl OrchestrationEvents {
     /// previous host process are dropped instead of replayed (the desktop
     /// resyncs with the read RPCs), and worker log lines already in the table
     /// stay quiet until a new line is appended.
-    pub fn startup(store: &SchedulerStore) -> StoreResult<Self> {
+    pub fn startup(store: &WorkStore) -> StoreResult<Self> {
         store.with_conn(clear_orch_changes)?;
         let last_log_seq = store.with_conn(max_worker_log_seq)?;
         Ok(Self {
@@ -216,11 +216,11 @@ mod tests {
 
     use super::*;
     use crate::orchestration::lifecycle::{LifecycleError, with_receipt};
-    use crate::orchestration::store::{count_orch_changes, insert_orch_task_row, to_i64};
+    use crate::work::orchestration::{count_orch_changes, insert_orch_task_row, to_i64};
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
@@ -317,13 +317,13 @@ mod tests {
         }
     }
 
-    fn drain(store: &SchedulerStore, last_seq: &mut i64) -> Vec<OrchUpdateNotification> {
+    fn drain(store: &WorkStore, last_seq: &mut i64) -> Vec<OrchUpdateNotification> {
         store
             .with_conn(|conn| drain_orch_changes(conn, last_seq))
             .unwrap()
     }
 
-    fn change_count(store: &SchedulerStore) -> i64 {
+    fn change_count(store: &WorkStore) -> i64 {
         store.with_conn(count_orch_changes).unwrap()
     }
 

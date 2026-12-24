@@ -12,9 +12,9 @@ use rusqlite::{Connection, params};
 use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::lifecycle::LifecycleError;
-use super::store::{mark_worker_finished, set_worker_activity, to_i64, to_u64};
 pub use crate::base::notify::{OrchLogEntry, WorkerLogNotice};
-use crate::scheduler::store::{SchedulerStore, StoreResult};
+use crate::work::orchestration::{mark_worker_finished, set_worker_activity, to_i64, to_u64};
+use crate::work::{StoreResult, WorkStore};
 
 /// Lines kept per worker; older lines are dropped as new ones arrive.
 pub const MAX_LINES_PER_WORKER: usize = 2000;
@@ -82,7 +82,7 @@ pub(crate) fn append_worker_log_tx(
 /// Appends one line to a worker's log in its own transaction.
 /// Fails with `not_found` when the worker row does not exist.
 pub fn append_worker_log(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worker_id: &OrchDispatchId,
     text: &str,
     at_ms: SafeU64,
@@ -111,7 +111,7 @@ pub fn append_worker_log(
 /// host feed). Store failures are ignored: the activity is informational and
 /// must never break a worker turn.
 pub(crate) fn record_worker_activity(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worker_id: &OrchDispatchId,
     activity: &str,
     at_ms: SafeU64,
@@ -195,7 +195,7 @@ fn page_size(limit: Option<u32>) -> usize {
 /// continues with older lines; lines added meanwhile have larger sequence
 /// numbers and never shift a page already read.
 pub fn list_worker_log(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worker_id: &OrchDispatchId,
     cursor: Option<&str>,
     limit: Option<u32>,
@@ -249,15 +249,15 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
-    use crate::orchestration::store::new_orch_run_id;
+    use crate::work::orchestration::new_orch_run_id;
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn seed_worker(store: &SchedulerStore, worker_id: &OrchDispatchId) {
+    fn seed_worker(store: &WorkStore, worker_id: &OrchDispatchId) {
         use windagent_protocol::v3::{
             OrchDispatch, OrchDispatchState, OrchIsolation, OrchWorker, OrchWorkerState,
         };

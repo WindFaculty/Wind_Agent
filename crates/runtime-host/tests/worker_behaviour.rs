@@ -695,7 +695,24 @@ fn wake_while_worker_session_busy_waits_and_redelivers_once() {
     );
 
     // Một lượt prompt khác trên chính worker session giữ session bận.
-    host.prompt(&worker_session, "việc khác");
+    // Câu hỏi hiện ra trước khi lượt đầu của worker đóng xong, nên chờ phiên rảnh.
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let sent = host.request(
+            "session/prompt",
+            json!({
+                "session_id": worker_session,
+                "client_request_id": uuid::Uuid::new_v4().to_string(),
+                "content": [{ "type": "text", "text": "việc khác" }],
+            }),
+        );
+        if sent.get("error").is_none() {
+            break;
+        }
+        assert_eq!(sent["error"]["data"]["code"], "workspace_busy", "{sent}");
+        assert!(Instant::now() < deadline, "phiên worker không rảnh: {sent}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
     assert!(
         wait_until(Duration::from_secs(8), || mock_worker.requests().len() >= 2),
         "lượt prompt ngoài chưa gọi model"

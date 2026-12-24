@@ -76,6 +76,8 @@ impl IndexHandle {
     /// Returns the ready index, waiting for a background rebuild when needed.
     pub async fn access(&self) -> Result<Arc<IndexAccess>, ErrorCode> {
         loop {
+            // Registered before the check, so a change in between is not missed.
+            let changed = self.notify.notified();
             {
                 let status = self.status.read().map_err(|_| ErrorCode::Internal)?;
                 match &*status {
@@ -87,7 +89,7 @@ impl IndexHandle {
                     IndexStatus::Pending => {}
                 }
             }
-            self.notify.notified().await;
+            changed.await;
         }
     }
 

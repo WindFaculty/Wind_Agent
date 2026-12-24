@@ -1275,7 +1275,7 @@ async fn keep_unmerged_worktree(
     let now = windagent_store::eventlog::now_ms();
     let registered = state
         .scheduler
-        .insert_worktree(&crate::scheduler::store::WorktreeRow {
+        .insert_worktree(&crate::work::worktrees::WorktreeRow {
             worktree_id: worktree_id.clone(),
             run_id: None,
             workspace_id: Some(main_workspace_id.clone()),

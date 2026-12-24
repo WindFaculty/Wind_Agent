@@ -444,7 +444,7 @@ fn github_snapshot(state: &HostState) -> (Vec<String>, u64, u64, Vec<(LookAround
     let events = state
         .scheduler
         .store()
-        .with_conn(|conn| crate::scheduler::trigger::store::recent_events(conn, since_ms, 20))
+        .with_conn(|conn| crate::work::triggers::recent_events(conn, since_ms, 20))
         .unwrap_or_default();
     let mut lines = Vec::new();
     let mut refs = Vec::new();

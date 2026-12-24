@@ -158,7 +158,6 @@
     "state -> vm_session",
     "state -> worktree_cleanup",
     "subagents -> actors",
-    "subagents -> scheduler",
     "subagents -> state",
     "vm -> actors",
     "vm -> agent_vm",

@@ -15,9 +15,8 @@ use windagent_protocol::v3::{
 };
 use windagent_store::eventlog::now_ms;
 
-use crate::orchestration::store::to_i64;
-use crate::scheduler::store::{StoreError, StoreResult};
-use crate::state::HostState;
+use crate::work::orchestration::to_i64;
+use crate::work::{StoreError, StoreResult, WorkStore};
 
 pub(crate) const MAX_ATTENTION_ITEMS: usize = 50;
 
@@ -298,11 +297,9 @@ fn item_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrchAttentionItem>
 /// `orch/attention.list`: newest first; dismissed rows remain listed with
 /// `dismissed_ms` (the desktop filters them) and keep the one-item-per-Run
 /// dedup row.
-pub(crate) fn list(state: &HostState, limit: usize) -> Result<Vec<OrchAttentionItem>, ErrorCode> {
+pub(crate) fn list(store: &WorkStore, limit: usize) -> Result<Vec<OrchAttentionItem>, ErrorCode> {
     let limit = limit.clamp(1, MAX_ATTENTION_ITEMS) as i64;
-    state
-        .scheduler
-        .store()
+    store
         .with_conn(|conn| {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {ITEM_COLUMNS} FROM orch_attention_items \
@@ -316,12 +313,12 @@ pub(crate) fn list(state: &HostState, limit: usize) -> Result<Vec<OrchAttentionI
 
 /// `orch/attention.dismiss`: marks one item dismissed (idempotent). Returns the
 /// first dismissal timestamp; an unknown id is `NotFound`.
-pub(crate) fn dismiss(state: &HostState, item_id: &str) -> Result<SafeU64, ErrorCode> {
+pub(crate) fn dismiss(store: &WorkStore, item_id: &str) -> Result<SafeU64, ErrorCode> {
     if item_id.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
     let now = now_safe();
-    let result: Result<Option<i64>, StoreError> = state.scheduler.store().with_conn(|conn| {
+    let result: Result<Option<i64>, StoreError> = store.with_conn(|conn| {
         let existing: Option<Option<i64>> = conn
             .query_row(
                 "SELECT dismissed_ms FROM orch_attention_items WHERE id=?1",

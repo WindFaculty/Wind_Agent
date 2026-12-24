@@ -1059,7 +1059,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
 
     fn case(id: &str) -> EvalCase {
         EvalCase {
@@ -1248,7 +1248,7 @@ mod tests {
             created_ms: SafeU64::new(1),
         };
         {
-            let store = SchedulerStore::open(&store_path).unwrap();
+            let store = WorkStore::open(&store_path).unwrap();
             store.insert_eval_run(&run).unwrap();
         }
         let scheduler =

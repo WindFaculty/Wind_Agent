@@ -9,8 +9,8 @@ use windagent_protocol::v3::{
     TriggerTemplate, WebhookConfig, WorkspaceId,
 };
 
-use crate::orchestration::store::to_i64;
-use crate::scheduler::store::{SchedulerStore, StoreResult};
+use crate::work::orchestration::to_i64;
+use crate::work::{StoreResult, WorkStore};
 
 const TRIGGER_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_triggers (
@@ -586,7 +586,7 @@ pub(crate) fn is_trigger_run(conn: &Connection, run_id: &str) -> StoreResult<boo
     Ok(found.is_some())
 }
 
-pub(crate) fn store_is_trigger_run(store: &SchedulerStore, run_id: &str) -> StoreResult<bool> {
+pub(crate) fn store_is_trigger_run(store: &WorkStore, run_id: &str) -> StoreResult<bool> {
     store.with_conn(|conn| is_trigger_run(conn, run_id))
 }
 

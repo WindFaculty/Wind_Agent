@@ -465,7 +465,7 @@ fn handle_revoked_request(
     };
     let store = state.scheduler.store();
     let receipt = match store.with_conn(|conn| {
-        super::store::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
+        crate::work::orchestration::fetch_orch_receipt(conn, &dispatch.run_id, method, &request_id)
     }) {
         Ok(Some(receipt)) => receipt,
         Ok(None) => return revoked_denied(state, tool, dispatch),

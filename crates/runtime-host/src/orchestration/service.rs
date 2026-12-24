@@ -4,7 +4,7 @@
 //! `orchestration.enabled` is true and called from
 //! `crates/agent/src/tools/orch.rs`. The pure store-facing logic lives in the
 //! `*_in_store` functions so unit tests can exercise it against a temporary
-//! `SchedulerStore` without a running host.
+//! `WorkStore` without a running host.
 //!
 //! Action tools (`orch_reply`, `orch_gate`, `orch_stop`, `orch_retry`) wrap
 //! their state change in a PH05 receipt keyed by `(method, tool_call_id)`:
@@ -48,10 +48,10 @@ use super::lifecycle::{
     validate_dependency_graph, with_receipt,
 };
 use super::mailbox::{SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx};
-use super::store::{bare, new_orch_run_id, to_i64};
 use super::tokens::WorkerToken;
-use crate::scheduler::store::{SchedulerStore, StoreError};
 use crate::state::HostState;
+use crate::work::orchestration::{bare, new_orch_run_id, to_i64};
+use crate::work::{StoreError, WorkStore};
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -89,7 +89,7 @@ fn parse_model_ref(raw: &str) -> Result<ModelRef, String> {
 /// session's current Run (newest Run coordinated by it). `None` means the
 /// session has no Run yet.
 fn resolve_existing_run(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     run_id: Option<&str>,
 ) -> Result<Option<OrchRun>, String> {
@@ -122,7 +122,7 @@ fn ensure_run_owner(run: &OrchRun, session_id: &SessionId) -> Result<(), String>
 }
 
 fn load_owned_run(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     run_id: &OrchRunId,
 ) -> Result<OrchRun, String> {
@@ -135,7 +135,7 @@ fn load_owned_run(
 }
 
 fn load_owned_task(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     task_id: &OrchTaskId,
 ) -> Result<OrchTask, String> {
@@ -148,7 +148,7 @@ fn load_owned_task(
 }
 
 fn load_owned_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     dispatch_id: &OrchDispatchId,
 ) -> Result<OrchDispatch, String> {
@@ -160,7 +160,7 @@ fn load_owned_dispatch(
     Ok(dispatch)
 }
 
-fn touch_run(store: &SchedulerStore, run_id: &OrchRunId, now: SafeU64) -> Result<(), String> {
+fn touch_run(store: &WorkStore, run_id: &OrchRunId, now: SafeU64) -> Result<(), String> {
     store
         .with_conn(|conn| {
             conn.execute(
@@ -183,7 +183,7 @@ fn touch_run_tx(tx: &Connection, run_id: &OrchRunId, now: SafeU64) -> Result<(),
 /// Runs `with_receipt` in one transaction on `store`, committing only when it
 /// returns `Ok`, and returns the (possibly replayed) stored result.
 fn run_with_receipt<T, F>(
-    store: &SchedulerStore,
+    store: &WorkStore,
     method: &str,
     request_id: &str,
     run_id: &OrchRunId,
@@ -215,7 +215,7 @@ where
 /// batch never leaves an empty Run behind), then creates the tasks in one
 /// transaction via `lifecycle::create_orch_tasks`.
 pub(crate) fn plan_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     params: OrchPlanParams,
     now: SafeU64,
@@ -479,7 +479,7 @@ fn check_brief_for_dispatch(
 /// are validated here and resolved/probed at launch by the runner.
 #[cfg(test)]
 pub(crate) fn start_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     params: OrchStartParams,
     now: SafeU64,
@@ -492,7 +492,7 @@ pub(crate) fn start_in_store(
 /// Like [`start_in_store`] but also returns the raw worker token issued for
 /// the new dispatch (PH12; kept in `HostState.orchestration_tokens`).
 pub(crate) fn start_in_store_issued(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     params: OrchStartParams,
     now: SafeU64,
@@ -521,7 +521,7 @@ pub(crate) fn start_in_store_issued(
 /// `max_depth` (`depth >= max_depth`).
 #[cfg(test)]
 pub(crate) fn start_helper_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worker: &OrchestrationWorkerContext,
     params: OrchStartParams,
     now: SafeU64,
@@ -533,7 +533,7 @@ pub(crate) fn start_helper_in_store(
 
 /// Like [`start_helper_in_store`] but also returns the raw worker token.
 pub(crate) fn start_helper_in_store_issued(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worker: &OrchestrationWorkerContext,
     params: OrchStartParams,
     now: SafeU64,
@@ -576,7 +576,7 @@ pub(crate) fn start_helper_in_store_issued(
 
 /// `orch_status` core: read-only snapshot of the session's current Run.
 pub(crate) fn status_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     params: OrchStatusParams,
 ) -> Result<Value, String> {
@@ -651,7 +651,7 @@ fn apply_reply(
 /// the host-approval path is separate (`approvals::resolve_approval`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn reply_with_from(
-    store: &SchedulerStore,
+    store: &WorkStore,
     original: &OrchMessage,
     request_id: &str,
     body: &str,
@@ -697,7 +697,7 @@ pub(crate) fn reply_with_from(
 /// `answer` message to the worker's dispatch mailbox, wrapped in an
 /// `orch_reply` receipt. `from` is `coordinator`.
 pub(crate) fn reply_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     request_id: &str,
     params: OrchReplyParams,
@@ -746,7 +746,7 @@ pub(crate) fn reply_in_store(
 /// `blocked`) or resolves it (first resolution wins; the task returns to
 /// `ready` once no pending gate remains), wrapped in an `orch_gate` receipt.
 pub(crate) fn gate_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     request_id: &str,
     params: OrchGateParams,
@@ -822,7 +822,7 @@ pub(crate) fn gate_in_store(
 /// circuit breaker applied against `breaker_threshold`); a `dispatched`
 /// worker only moves to `stopping`.
 pub(crate) fn stop_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     request_id: &str,
     params: OrchStopParams,
@@ -845,7 +845,7 @@ pub(crate) fn stop_in_store(
                 &dispatch_id,
                 breaker_threshold,
                 now,
-                super::store::StopCause::Coordinator,
+                crate::work::orchestration::StopCause::Coordinator,
             )
         },
     )?;
@@ -858,7 +858,7 @@ pub(crate) fn stop_in_store(
 /// id), optionally overriding the worker isolation, then touches the Run.
 #[cfg(test)]
 pub(crate) fn retry_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     request_id: &str,
     params: OrchRetryParams,
@@ -871,7 +871,7 @@ pub(crate) fn retry_in_store(
 /// Like [`retry_in_store`] but also returns the raw worker token issued for
 /// the new dispatch (PH12); a replayed receipt returns `None`.
 pub(crate) fn retry_in_store_issued(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
     request_id: &str,
     params: OrchRetryParams,
@@ -1122,7 +1122,7 @@ impl OrchestrationService for HostOrchestrationService {
                 dispatch,
                 now,
                 breaker_threshold,
-                super::store::StopCause::Coordinator,
+                crate::work::orchestration::StopCause::Coordinator,
             )
             .await
             .map_err(|error| error.to_string());
@@ -1219,9 +1219,9 @@ mod tests {
     };
     use super::*;
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
@@ -1235,7 +1235,7 @@ mod tests {
         }
     }
 
-    fn plan_one(store: &SchedulerStore, session: &SessionId, now: SafeU64) -> OrchPlanOutcome {
+    fn plan_one(store: &WorkStore, session: &SessionId, now: SafeU64) -> OrchPlanOutcome {
         plan_in_store(
             store,
             session,
@@ -1285,7 +1285,7 @@ mod tests {
     }
 
     fn worker_question(
-        store: &SchedulerStore,
+        store: &WorkStore,
         run_id: &OrchRunId,
         dispatch: &OrchDispatch,
         now: SafeU64,

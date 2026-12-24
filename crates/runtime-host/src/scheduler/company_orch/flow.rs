@@ -26,25 +26,25 @@ use super::profile::{
     prompt_for_task, worker_profile_for,
 };
 use super::projection::{company_task_view, new_company_task_id, task_kind_to_orch};
-use super::store::{self, CompanyRunRow, CompanyTaskMeta};
 use crate::actors::SessionActor;
 use crate::orchestration::commands::{self, WorkerSpec};
 use crate::orchestration::events::flush_orch_updates;
-use crate::orchestration::store::{
-    claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
-    finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
-    new_orch_run_id, new_orch_task_id, release_company_review_claim,
-};
 use crate::orchestration::tokens::WorkerToken;
 use crate::orchestration::workers;
-use crate::scheduler::RunRow;
 use crate::scheduler::company::{self, ReviewDecision};
 use crate::scheduler::executor::{
     discard_worktree_by_id, emit_approvals_changed, merge_company_worktree, read_ceo_plan,
     read_review_output, write_review_diff,
 };
-use crate::scheduler::store::{SchedulerStore, StoreError};
 use crate::state::HostState;
+use crate::work::company_runs::{self, CompanyRunRow, CompanyTaskMeta};
+use crate::work::orchestration::{
+    claim_company_review_approval, fetch_company_review_approval_by_action_key, fetch_orch_task,
+    finalize_company_review_claim, insert_company_review_approval_row, insert_orch_task_row,
+    new_orch_run_id, new_orch_task_id, release_company_review_claim,
+};
+use crate::work::runs::RunRow;
+use crate::work::{StoreError, WorkStore};
 
 fn now_i64() -> i64 {
     now_ms().max(0)
@@ -85,7 +85,7 @@ pub(crate) async fn ensure_company_coordinators(state: &Arc<HostState>) -> Resul
     let rows = state
         .scheduler
         .store()
-        .with_conn(store::list_company_runs)
+        .with_conn(company_runs::list_company_runs)
         .map_err(store_msg)?;
     for row in rows {
         let run_id = OrchRunId::new(row.run_id.clone());
@@ -270,7 +270,7 @@ pub(crate) async fn company_start_core(
     store
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
-            store::insert_company_run(
+            company_runs::insert_company_run(
                 &tx,
                 &CompanyRunRow {
                     goal_id: goal_id.as_str().to_string(),
@@ -281,7 +281,7 @@ pub(crate) async fn company_start_core(
                 },
             )?;
             insert_orch_task_row(&tx, &orch_task)?;
-            store::insert_meta(&tx, &meta)?;
+            company_runs::insert_meta(&tx, &meta)?;
             tx.commit()?;
             Ok(())
         })
@@ -386,7 +386,12 @@ fn set_orch_task_state_direct(
 ) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE orch_tasks SET state=?2, result=COALESCE(?3, result), updated_ms=?4 WHERE id=?1",
-        params![task_id.as_str(), store::enum_wire(&state)?, result, now,],
+        params![
+            task_id.as_str(),
+            company_runs::enum_wire(&state)?,
+            result,
+            now,
+        ],
     )?;
     Ok(())
 }
@@ -402,7 +407,7 @@ fn set_meta_state(
     if !matches!(state, TaskState::Claimed | TaskState::InProgress) {
         meta.checkout = None;
     }
-    store::update_meta(conn, meta)
+    company_runs::update_meta(conn, meta)
 }
 
 enum TxDispatch {
@@ -449,7 +454,7 @@ pub(crate) async fn dispatch_from_heartbeat(
             let outcome = (|| -> Result<TxDispatch, String> {
                 let mut candidates: Vec<(CompanyTaskMeta, OrchTask)> = Vec::new();
                 for mut meta in
-                    store::list_current_meta(&tx, None, Some("ready")).map_err(store_msg)?
+                    company_runs::list_current_meta(&tx, None, Some("ready")).map_err(store_msg)?
                 {
                     let task_id = OrchTaskId::new(meta.orch_task_id.clone());
                     let Some(task) = fetch_orch_task(&tx, &task_id).map_err(store_msg)? else {
@@ -488,18 +493,19 @@ pub(crate) async fn dispatch_from_heartbeat(
                 if candidates.is_empty() {
                     return Ok(TxDispatch::NoWork);
                 }
-                let (active_assignee, active_department) = store::count_active_company_dispatches(
-                    &tx,
-                    employee.id.as_str(),
-                    Some(employee.department_id.as_str()),
-                )
-                .map_err(store_msg)?;
+                let (active_assignee, active_department) =
+                    company_runs::count_active_company_dispatches(
+                        &tx,
+                        employee.id.as_str(),
+                        Some(employee.department_id.as_str()),
+                    )
+                    .map_err(store_msg)?;
                 if let Some((mut meta, task)) = candidates.into_iter().next() {
                     if meta.kind == TaskKind::Review {
                         let work_meta = meta
                             .review_of_company_task_id
                             .as_deref()
-                            .map(|id| store::get_current_meta_by_company_id(&tx, id))
+                            .map(|id| company_runs::get_current_meta_by_company_id(&tx, id))
                             .transpose()
                             .map_err(store_msg)?
                             .flatten();
@@ -535,7 +541,7 @@ pub(crate) async fn dispatch_from_heartbeat(
                         TaskKind::Review => meta
                             .review_of_company_task_id
                             .as_deref()
-                            .map(|id| store::get_current_meta_by_company_id(&tx, id))
+                            .map(|id| company_runs::get_current_meta_by_company_id(&tx, id))
                             .transpose()
                             .map_err(store_msg)?
                             .flatten()
@@ -584,7 +590,7 @@ pub(crate) async fn dispatch_from_heartbeat(
                         ),
                     });
                     meta.updated_ms = now;
-                    store::update_meta(&tx, &meta).map_err(store_msg)?;
+                    company_runs::update_meta(&tx, &meta).map_err(store_msg)?;
                     return Ok(TxDispatch::Dispatched {
                         dispatch: Box::new(dispatch),
                         token,
@@ -653,7 +659,7 @@ impl CompanyReviewService for CoreCompanyReviewService {
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;
                 let result = (|| -> Result<SubmissionOutcome, String> {
-                    let Some(mut meta) = store::get_current_meta_by_company_id(
+                    let Some(mut meta) = company_runs::get_current_meta_by_company_id(
                         &tx,
                         self.company_task_id.as_str(),
                     )
@@ -671,7 +677,7 @@ impl CompanyReviewService for CoreCompanyReviewService {
                         return Ok(SubmissionOutcome::not_applied("review task not found"));
                     };
                     let Some(work) =
-                        store::get_current_meta_by_company_id(&tx, &work_id).map_err(store_msg)?
+                        company_runs::get_current_meta_by_company_id(&tx, &work_id).map_err(store_msg)?
                     else {
                         return Ok(SubmissionOutcome::not_applied("review task not found"));
                     };
@@ -724,7 +730,7 @@ impl CompanyReviewService for CoreCompanyReviewService {
                     };
                     meta.review = Some(task_review);
                     meta.updated_ms = i64::try_from(now.get()).unwrap_or(i64::MAX);
-                    store::update_meta(&tx, &meta).map_err(store_msg)?;
+                    company_runs::update_meta(&tx, &meta).map_err(store_msg)?;
                     Ok(SubmissionOutcome::applied("review recorded"))
                 })();
                 match result {
@@ -768,7 +774,7 @@ pub(crate) async fn after_dispatch(
 ) {
     let store = state.scheduler.store();
     let Some(mut meta) = store
-        .with_conn(|conn| store::get_meta(conn, dispatch.task_id.as_str()))
+        .with_conn(|conn| company_runs::get_meta(conn, dispatch.task_id.as_str()))
         .ok()
         .flatten()
     else {
@@ -799,7 +805,7 @@ pub(crate) async fn after_dispatch(
             .clone()
             .filter(|model| !model.is_auto());
     }
-    if let Err(error) = store.with_conn(|conn| store::update_meta(conn, &meta)) {
+    if let Err(error) = store.with_conn(|conn| company_runs::update_meta(conn, &meta)) {
         state.log.log(
             "company_meta_update_failed",
             json!({ "error": error.to_string() }),
@@ -876,7 +882,7 @@ async fn handle_synthesis_done(
     let employees = store.list_employees().unwrap_or_default();
     let existing_views: Vec<CompanyTask> = store
         .with_conn(|conn| {
-            let metas = store::list_current_meta(conn, None, None)?;
+            let metas = company_runs::list_current_meta(conn, None, None)?;
             let mut views = Vec::with_capacity(metas.len());
             for meta in metas {
                 let Some(task) =
@@ -994,7 +1000,7 @@ async fn handle_synthesis_done(
                     updated_ms: stamp,
                 };
                 insert_orch_task_row(&tx, &orch_task).map_err(store_msg)?;
-                store::insert_meta(&tx, &task_meta).map_err(store_msg)?;
+                company_runs::insert_meta(&tx, &task_meta).map_err(store_msg)?;
                 key_to_ids.insert(plan_task.key.clone(), (company_id, orch_id));
             }
             set_meta_state(&tx, &mut meta, TaskState::Done, now).map_err(store_msg)?;
@@ -1025,7 +1031,7 @@ async fn handle_synthesis_done(
                 let _ = discard_worktree_by_id(state, &worktree_id).await;
                 let _ = store.with_conn(|conn| {
                     meta.worktree_id = None;
-                    store::update_meta(conn, &meta)
+                    company_runs::update_meta(conn, &meta)
                 });
             }
             state.log.log(
@@ -1090,7 +1096,7 @@ async fn handle_work_done(
             let _ = discard_worktree_by_id(state, &worktree_id).await;
             let _ = store.with_conn(|conn| {
                 meta.worktree_id = None;
-                store::update_meta(conn, &meta)
+                company_runs::update_meta(conn, &meta)
             });
         }
         return;
@@ -1246,7 +1252,7 @@ async fn handle_work_done(
         let result = (|| -> Result<(), String> {
             set_meta_state(&tx, &mut meta, TaskState::Review, now).map_err(store_msg)?;
             insert_orch_task_row(&tx, &review_task).map_err(store_msg)?;
-            store::insert_meta(&tx, &review_meta).map_err(store_msg)?;
+            company_runs::insert_meta(&tx, &review_meta).map_err(store_msg)?;
             Ok(())
         })();
         match result {
@@ -1291,7 +1297,7 @@ async fn create_revision_work(
     let mut deps_done = true;
     for dep in &work_meta.company_deps {
         let dep_meta = store
-            .with_conn(|conn| store::get_current_meta_by_company_id(conn, dep))
+            .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, dep))
             .map_err(store_msg)?;
         if let Some(dep_meta) = dep_meta {
             let dep_orch = OrchTaskId::new(dep_meta.orch_task_id.clone());
@@ -1359,7 +1365,7 @@ async fn create_revision_work(
                 )
                 .map_err(|error| error.to_string())?;
                 insert_orch_task_row(&tx, &new_task).map_err(store_msg)?;
-                store::insert_meta(&tx, &new_meta).map_err(store_msg)?;
+                company_runs::insert_meta(&tx, &new_meta).map_err(store_msg)?;
                 Ok(())
             })();
             match result {
@@ -1405,7 +1411,7 @@ async fn handle_review_done(
         return;
     };
     let work_meta = store
-        .with_conn(|conn| store::get_current_meta_by_company_id(conn, &work_company_id))
+        .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, &work_company_id))
         .ok()
         .flatten();
     let Some(mut work_meta) = work_meta else {
@@ -1467,7 +1473,7 @@ async fn handle_review_done(
         );
         meta.review = Some(review);
         meta.updated_ms = now;
-        let _ = store.with_conn(|conn| store::update_meta(conn, &meta));
+        let _ = store.with_conn(|conn| company_runs::update_meta(conn, &meta));
     }
     let Some(review) = meta.review.clone() else {
         // No verdict: requeue work (revision) and fail the review task.
@@ -1587,7 +1593,7 @@ async fn handle_review_done(
             let work_view = company_task_view(&work_meta);
             let entry = company::escalation_approval_entry(&review_view, &work_view, &review);
             let workspace_id = store
-                .with_conn(|conn| store::get_company_run_by_run(conn, &meta.run_id))
+                .with_conn(|conn| company_runs::get_company_run_by_run(conn, &meta.run_id))
                 .ok()
                 .flatten()
                 .map(|row| WorkspaceId::new(row.workspace_id));
@@ -1623,7 +1629,7 @@ pub(crate) fn sync_meta_after_settlement(state: &HostState, dispatch_id: &OrchDi
         return;
     };
     let Ok(Some(mut meta)) =
-        store.with_conn(|conn| store::get_meta(conn, dispatch.task_id.as_str()))
+        store.with_conn(|conn| company_runs::get_meta(conn, dispatch.task_id.as_str()))
     else {
         return;
     };
@@ -1653,18 +1659,21 @@ pub(crate) fn sync_meta_after_settlement(state: &HostState, dispatch_id: &OrchDi
 // ---------------------------------------------------------------------------
 
 pub fn list_company_tasks(
-    store: &SchedulerStore,
+    store: &WorkStore,
     goal_id: Option<&GoalId>,
     state: Option<TaskState>,
 ) -> Result<Vec<CompanyTask>, String> {
     let state_text = state
-        .map(|value| store::enum_wire(&value))
+        .map(|value| company_runs::enum_wire(&value))
         .transpose()
         .map_err(store_msg)?;
     let mut out = store
         .with_conn(|conn| {
-            let metas =
-                store::list_current_meta(conn, goal_id.map(GoalId::as_str), state_text.as_deref())?;
+            let metas = company_runs::list_current_meta(
+                conn,
+                goal_id.map(GoalId::as_str),
+                state_text.as_deref(),
+            )?;
             let mut tasks = Vec::with_capacity(metas.len());
             for meta in metas {
                 let Some(orch) =
@@ -1685,7 +1694,7 @@ pub fn list_company_tasks(
     Ok(out.into_iter().map(|(_, _, task)| task).collect())
 }
 
-pub(crate) fn tasks_by_state_core(store: &SchedulerStore) -> Result<BTreeMap<String, u64>, String> {
+pub(crate) fn tasks_by_state_core(store: &WorkStore) -> Result<BTreeMap<String, u64>, String> {
     store
         .with_conn(|conn| {
             let mut stmt = conn.prepare(
@@ -1740,7 +1749,7 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
                     &dispatch_id,
                     threshold,
                     now,
-                    crate::orchestration::store::StopCause::Other,
+                    crate::work::orchestration::StopCause::Other,
                 )
                 .map_err(|error| error.to_string());
                 match result {
@@ -1767,7 +1776,7 @@ pub(crate) async fn pause_company(state: &Arc<HostState>) -> Result<u64, String>
             initial,
             now,
             threshold,
-            crate::orchestration::store::StopCause::Other,
+            crate::work::orchestration::StopCause::Other,
         )
         .await;
         sync_meta_after_settlement(state, &dispatch_id);
@@ -1793,7 +1802,7 @@ pub(crate) async fn decide_company_approval_core(
         .clone()
         .ok_or_else(|| CompanyApprovalError::Internal("approval missing review_of".to_string()))?;
     let mut work = store
-        .with_conn(|conn| store::get_current_meta_by_company_id(conn, work_id.as_str()))
+        .with_conn(|conn| company_runs::get_current_meta_by_company_id(conn, work_id.as_str()))
         .map_err(|error| CompanyApprovalError::Internal(error.to_string()))?
         .ok_or(CompanyApprovalError::NotFound)?;
     if work.state() != TaskState::Review {
@@ -1940,7 +1949,7 @@ pub(crate) async fn decide_company_approval_core(
 /// profile (e.g. diagnostics/tests).
 #[allow(dead_code)]
 pub(crate) fn worker_profile(
-    store: &SchedulerStore,
+    store: &WorkStore,
     settings: &windagent_protocol::v3::HostSettings,
     employee_id: &EmployeeId,
     kind: TaskKind,

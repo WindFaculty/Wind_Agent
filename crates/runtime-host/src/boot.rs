@@ -238,7 +238,7 @@ impl HostState {
         // return them to `pending` so the owner can decide again.
         if let Ok(recovered) = scheduler
             .store()
-            .with_conn(crate::orchestration::store::recover_company_review_claims)
+            .with_conn(crate::work::orchestration::recover_company_review_claims)
             && recovered > 0
         {
             host_log.log(

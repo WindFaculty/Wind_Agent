@@ -10,10 +10,10 @@ use windagent_protocol::v3::{
 };
 
 use super::projection::company_task_view;
-use super::store::CompanyTaskMeta;
 use crate::scheduler::company;
-use crate::scheduler::store::SchedulerStore;
 use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::company_runs::CompanyTaskMeta;
 
 /// Host-side worker profile derived from a company employee.
 #[derive(Debug, Clone)]
@@ -69,7 +69,7 @@ pub(crate) fn profile_from_employee(
 /// Builds the worker profile for one company task kind. `schedule_model` is
 /// the heartbeat schedule's pinned model (usually `None`).
 pub(crate) fn worker_profile_for(
-    store: &SchedulerStore,
+    store: &WorkStore,
     settings: &HostSettings,
     employee_id: &EmployeeId,
     kind: TaskKind,
@@ -88,14 +88,14 @@ pub(crate) fn worker_profile_for(
 }
 
 fn dependency_artifacts(
-    store: &SchedulerStore,
+    store: &WorkStore,
     meta: &CompanyTaskMeta,
 ) -> Vec<company::DependencyArtifact> {
     let mut out = Vec::new();
     for dep_id in &meta.company_deps {
-        let Ok(Some(dep_meta)) =
-            store.with_conn(|conn| super::store::get_current_meta_by_company_id(conn, dep_id))
-        else {
+        let Ok(Some(dep_meta)) = store.with_conn(|conn| {
+            crate::work::company_runs::get_current_meta_by_company_id(conn, dep_id)
+        }) else {
             continue;
         };
         let mut body = dep_meta.brief.clone();

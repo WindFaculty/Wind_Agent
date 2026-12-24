@@ -15,11 +15,11 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::now_ms;
 
 use super::run;
-use super::store::{self, TriggerStateRow};
 use super::template::{self, RawEvent};
 use crate::base::Base;
 use crate::git::exec;
 use crate::state::HostState;
+use crate::work::triggers::{self, TriggerStateRow};
 
 const GH_ACCEPT: &str = "application/vnd.github+json";
 const AUTH_REQUIRED_BACKOFF_MS: i64 = 5 * 60 * 1000;
@@ -553,7 +553,7 @@ pub(crate) async fn poll_trigger(
     manual: bool,
 ) -> OrchTriggerPollResult {
     let store_ref = state.scheduler.store();
-    let trigger = match store_ref.with_conn(|conn| store::get_trigger(conn, trigger_id)) {
+    let trigger = match store_ref.with_conn(|conn| triggers::get_trigger(conn, trigger_id)) {
         Ok(Some(trigger)) => trigger,
         Ok(None) => {
             return poll_error("not_found", format!("trigger {trigger_id} not found"));
@@ -573,7 +573,7 @@ pub(crate) async fn poll_trigger(
         return poll_error("error", "trigger is not github_poll".to_string());
     };
     let Some(workspace_id) = store_ref
-        .with_conn(|conn| store::get_trigger_workspace(conn, trigger_id))
+        .with_conn(|conn| triggers::get_trigger_workspace(conn, trigger_id))
         .ok()
         .flatten()
     else {
@@ -581,7 +581,7 @@ pub(crate) async fn poll_trigger(
     };
     let now = now_ms().max(0);
     let mut state_row =
-        match store_ref.with_conn(|conn| store::load_state_or_default(conn, trigger_id, now)) {
+        match store_ref.with_conn(|conn| triggers::load_state_or_default(conn, trigger_id, now)) {
             Ok(row) => row,
             Err(error) => return poll_error("error", format!("internal: {error}")),
         };
@@ -878,7 +878,7 @@ pub(crate) async fn poll_trigger(
     state_row.last_error = outcome.last_error.clone();
     state_row.auth_required = outcome.auth_required;
     state_row.updated_ms = now;
-    if let Err(error) = store_ref.with_conn(|conn| store::save_state(conn, &state_row)) {
+    if let Err(error) = store_ref.with_conn(|conn| triggers::save_state(conn, &state_row)) {
         state.log.log(
             "trigger_state_save_failed",
             serde_json::json!({

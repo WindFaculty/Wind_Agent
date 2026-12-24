@@ -27,8 +27,9 @@ use windagent_protocol::v3::{
 };
 
 use crate::git::repo::run_git;
-use crate::scheduler::store::{SchedulerStore, WorktreeRow};
 use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::worktrees::WorktreeRow;
 
 /// Preview tokens expire after ten minutes and are single-use.
 pub const PREVIEW_TTL_MS: u64 = 10 * 60 * 1000;
@@ -245,7 +246,7 @@ async fn inspect_git(
 
 /// Latest orchestration dispatch whose worker used `worktree_id`.
 fn orch_source(
-    store: &SchedulerStore,
+    store: &WorkStore,
     worktree_id: &str,
 ) -> Option<(OrchRunId, OrchDispatchId, OrchTaskId)> {
     store
@@ -276,7 +277,7 @@ fn orch_source(
         })
 }
 
-fn orch_in_use(store: &SchedulerStore, worktree_id: &str) -> bool {
+fn orch_in_use(store: &WorkStore, worktree_id: &str) -> bool {
     store
         .with_conn(|conn| {
             let count: i64 = conn.query_row(

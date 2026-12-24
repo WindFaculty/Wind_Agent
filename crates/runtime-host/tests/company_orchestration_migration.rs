@@ -14,7 +14,7 @@ use windagent_runtime_host::scheduler::company_orch::{
     ApprovalsMigrationOutcome, MigrationOutcome, ensure_approvals_migrated, ensure_migrated,
     list_company_tasks,
 };
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
 
 fn stamp(value: u64) -> SafeU64 {
@@ -69,7 +69,7 @@ fn review(verdict: ReviewVerdict) -> TaskReview {
     }
 }
 
-fn seed_org(store: &SchedulerStore) {
+fn seed_org(store: &WorkStore) {
     store
         .upsert_department(&Department {
             id: DepartmentId::from("eng"),
@@ -111,7 +111,7 @@ fn seed_org(store: &SchedulerStore) {
         })
         .unwrap();
     store
-        .insert_schedule(&windagent_runtime_host::scheduler::ScheduleRow {
+        .insert_schedule(&windagent_runtime_host::work::schedules::ScheduleRow {
             id: windagent_protocol::v3::ScheduleId::from("sched-company"),
             name: "Company: eng-1".to_string(),
             enabled: true,
@@ -205,7 +205,7 @@ fn sample_tasks() -> Vec<CompanyTask> {
     ]
 }
 
-fn seed_tasks(store: &SchedulerStore) -> Vec<CompanyTask> {
+fn seed_tasks(store: &WorkStore) -> Vec<CompanyTask> {
     let tasks = sample_tasks();
     for task in &tasks {
         store.insert_task(task).unwrap();
@@ -213,8 +213,8 @@ fn seed_tasks(store: &SchedulerStore) -> Vec<CompanyTask> {
     tasks
 }
 
-fn open_store(root: &ProfileRoot) -> SchedulerStore {
-    SchedulerStore::open(&root.schedules_path()).unwrap()
+fn open_store(root: &ProfileRoot) -> WorkStore {
+    WorkStore::open(&root.schedules_path()).unwrap()
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn migration_maps_tasks_deps_states_reviews_and_is_idempotent() {
     assert_eq!(counts["reviews"], 2);
 
     // Backup opens and contains the original company rows.
-    let backup_store = SchedulerStore::open(std::path::Path::new(&backup_path)).unwrap();
+    let backup_store = WorkStore::open(std::path::Path::new(&backup_path)).unwrap();
     assert_eq!(
         backup_store.list_tasks(None, None).unwrap().len(),
         before.len()
@@ -384,7 +384,7 @@ fn migration_failure_rolls_back_and_keeps_old_tables() {
         .map(|entry| entry.unwrap().path())
         .collect();
     assert_eq!(backups.len(), 1);
-    assert!(SchedulerStore::open(&backups[0]).is_ok());
+    assert!(WorkStore::open(&backups[0]).is_ok());
 }
 
 #[test]

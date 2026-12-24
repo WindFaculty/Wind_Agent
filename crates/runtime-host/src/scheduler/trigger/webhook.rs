@@ -24,9 +24,9 @@ use windagent_protocol::v3::{OrchTrigger, TriggerId, WebhookConfig, WorkspaceId}
 
 use super::hmac;
 use super::run;
-use super::store;
 use super::template::{self, RawEvent};
 use crate::state::HostState;
+use crate::work::triggers;
 
 pub(crate) const WEBHOOK_MAX_BODY_BYTES: usize = 1024 * 1024;
 pub(crate) const WEBHOOK_INVALID_RATE_LIMIT_PER_MIN: u64 = 120;
@@ -194,7 +194,7 @@ async fn webhook_handler(
         .host
         .scheduler
         .store()
-        .with_conn(|conn| store::get_trigger(conn, &trigger_id))
+        .with_conn(|conn| triggers::get_trigger(conn, &trigger_id))
     {
         Ok(Some(trigger)) => trigger,
         Ok(None) => {
@@ -271,7 +271,7 @@ async fn webhook_handler(
         .host
         .scheduler
         .store()
-        .with_conn(|conn| store::get_trigger_workspace(conn, &trigger_id))
+        .with_conn(|conn| triggers::get_trigger_workspace(conn, &trigger_id))
         .ok()
         .flatten();
     let Some(workspace_id) = workspace_id else {

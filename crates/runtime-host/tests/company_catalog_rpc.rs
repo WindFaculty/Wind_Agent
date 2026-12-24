@@ -17,15 +17,15 @@ use windagent_protocol::v3::{
     TaskState, WorkspaceId,
 };
 use windagent_runtime_host::hooks::sha256_hex;
-use windagent_runtime_host::scheduler::RunRow;
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::work::runs::RunRow;
 use windagent_store::ProfileRoot;
 
 const TEAM_KEY: &str = "demo-team";
 const TEAM_VERSION: &str = "1.0.0";
 
-fn store_for(profile: &ProfileFixture) -> SchedulerStore {
-    SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+fn store_for(profile: &ProfileFixture) -> WorkStore {
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
         .expect("open scheduler store")
 }
 

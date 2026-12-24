@@ -18,12 +18,12 @@ use windagent_protocol::v3::{
 use windagent_store::eventlog::{StoredEvent, read_log};
 
 use super::lifecycle::LifecycleError;
-use super::store::{fetch_orch_tasks, fetch_orch_worker_meta};
 use super::workers::ExecutorPhase;
 use crate::base::Base;
 use crate::models::Models;
-use crate::scheduler::store::SchedulerStore;
 use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{fetch_orch_tasks, fetch_orch_worker_meta};
 
 /// State of a worker as the v4 screen shows it. Unlike the v3 enum this one
 /// has `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.
@@ -449,7 +449,7 @@ async fn files_of(state: &Base, dispatch: &OrchDispatch) -> Vec<OrchFileChange> 
         .collect()
 }
 
-fn pending_approval(store: &SchedulerStore, worker_id: &OrchDispatchId) -> Option<String> {
+fn pending_approval(store: &WorkStore, worker_id: &OrchDispatchId) -> Option<String> {
     store
         .with_conn(|conn| {
             Ok(conn

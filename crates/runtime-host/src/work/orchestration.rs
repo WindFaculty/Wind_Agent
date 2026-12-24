@@ -1,9 +1,9 @@
 //! SQLite tables for the orchestration core (DOC-AUTO-005 · DES-ORCH-001/005/006).
 //!
 //! The tables share the scheduler's SQLite database and connection:
-//! [`SchedulerStore::open`] calls [`ensure_schema`] next to the existing
+//! [`WorkStore::open`] calls [`ensure_schema`] next to the existing
 //! scheduler/company schema, and every statement below runs through
-//! [`SchedulerStore::with_conn`]. The schedule/company tables are untouched.
+//! [`WorkStore::with_conn`]. The schedule/company tables are untouched.
 //!
 //! Design choices:
 //! - `orch_workers` is split out of `orch_dispatches`, keyed by `dispatch_id`
@@ -32,7 +32,7 @@ use windagent_protocol::v3::{
     OrchWorker, SafeU64, SessionId,
 };
 
-use crate::scheduler::store::{SchedulerStore, StoreResult};
+use crate::work::{StoreResult, WorkStore};
 
 const ORCH_SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS orch_runs (
@@ -985,7 +985,7 @@ pub(crate) fn fetch_orch_worker(
 // -- connection-level mailbox helpers (used inside caller transactions) --
 
 /// Inserts the dispatch row and its worker row on `conn`; the caller owns
-/// the transaction (use [`SchedulerStore::insert_orch_dispatch`] for a
+/// the transaction (use [`WorkStore::insert_orch_dispatch`] for a
 /// standalone atomic insert).
 pub(crate) fn insert_orch_dispatch_row(
     conn: &Connection,
@@ -1771,7 +1771,7 @@ pub(crate) fn max_worker_log_seq(conn: &Connection) -> StoreResult<i64> {
 pub(crate) fn fetch_worker_log_notices_after(
     conn: &Connection,
     after_seq: i64,
-) -> StoreResult<Vec<(i64, super::worker_log::WorkerLogNotice)>> {
+) -> StoreResult<Vec<(i64, crate::base::notify::WorkerLogNotice)>> {
     let mut stmt = conn.prepare(
         "SELECT seq, worker_id, run_id, at_ms, text FROM orch_worker_logs \
          WHERE seq > ?1 ORDER BY seq",
@@ -1784,10 +1784,10 @@ pub(crate) fn fetch_worker_log_notices_after(
         let text: String = row.get(4)?;
         Ok((
             seq,
-            super::worker_log::WorkerLogNotice {
+            crate::base::notify::WorkerLogNotice {
                 run_id: OrchRunId::from(run_id),
                 worker_id: OrchDispatchId::from(worker_id),
-                entry: super::worker_log::OrchLogEntry {
+                entry: crate::base::notify::OrchLogEntry {
                     at_ms: SafeU64::new(to_u64(at_ms)),
                     text,
                 },
@@ -2029,7 +2029,7 @@ pub(crate) fn recompute_message_times(
 
 // -- CRUD ------------------------------------------------------------------
 
-impl SchedulerStore {
+impl WorkStore {
     // -- runs --------------------------------------------------------------
 
     pub fn insert_orch_run(&self, run: &OrchRun) -> StoreResult<()> {
@@ -2266,15 +2266,15 @@ mod tests {
     };
 
     use super::*;
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn table_names(store: &SchedulerStore) -> Vec<String> {
+    fn table_names(store: &WorkStore) -> Vec<String> {
         store
             .with_conn(|conn| {
                 let mut stmt = conn.prepare(
@@ -2289,7 +2289,7 @@ mod tests {
             .unwrap()
     }
 
-    fn schema_snapshot(store: &SchedulerStore) -> Vec<(String, String, String)> {
+    fn schema_snapshot(store: &WorkStore) -> Vec<(String, String, String)> {
         store
             .with_conn(|conn| {
                 let mut stmt = conn.prepare(
@@ -2455,7 +2455,7 @@ mod tests {
             .unwrap();
         }
 
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         assert_eq!(
             table_names(&store),
             vec![
@@ -2500,7 +2500,7 @@ mod tests {
         drop(store);
 
         // Reopening is idempotent: no schema change and the old row is intact.
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         assert_eq!(schema_snapshot(&reopened), before);
         assert!(
             reopened
@@ -2540,7 +2540,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         let columns: Vec<String> = store
             .with_conn(|conn| {
                 let mut stmt = conn.prepare("PRAGMA table_info(orch_workers)")?;
@@ -2573,7 +2573,7 @@ mod tests {
         drop(store);
 
         // Reopening the migrated DB changes nothing.
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         let logs: i64 = reopened
             .with_conn(|conn| {
                 Ok(conn.query_row(
@@ -2596,7 +2596,7 @@ mod tests {
     fn a_workers_table_without_kind_gains_the_column() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("scheduler.sqlite");
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         store
             .with_conn(|conn| {
                 conn.execute_batch(
@@ -2610,7 +2610,7 @@ mod tests {
             .unwrap();
         drop(store);
 
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         let worker = reopened
             .with_conn(|conn| fetch_orch_worker(conn, &OrchDispatchId::from("disp_old")))
             .unwrap()
@@ -2784,8 +2784,8 @@ mod tests {
             )
             .unwrap();
         }
-        let store = SchedulerStore::open(&path).unwrap();
-        let ids = |store: &SchedulerStore| -> Vec<String> {
+        let store = WorkStore::open(&path).unwrap();
+        let ids = |store: &WorkStore| -> Vec<String> {
             store
                 .list_orch_tasks(&OrchRunId::from("run_old"), None)
                 .unwrap()
@@ -3215,7 +3215,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         let legacy = store
             .get_orch_receipt(&OrchRunId::from("run_1"), "orch/test", "req-1")
             .unwrap()
@@ -3242,7 +3242,7 @@ mod tests {
         drop(store);
 
         // Reopening is idempotent and keeps both rows.
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         assert!(
             reopened
                 .get_orch_receipt(&OrchRunId::from("run_1"), "orch/test", "req-1")
@@ -3339,7 +3339,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = SchedulerStore::open(&path).unwrap();
+        let store = WorkStore::open(&path).unwrap();
         let pending = store
             .with_conn(|conn| fetch_orch_approval(conn, "appr_old_pending"))
             .unwrap()
@@ -3393,7 +3393,7 @@ mod tests {
 
         let before = schema_snapshot(&store);
         drop(store);
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         assert_eq!(schema_snapshot(&reopened), before);
         assert!(
             reopened
@@ -3450,7 +3450,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("scheduler.sqlite");
         let (run, task, dispatch, message, gate, delivery, receipt) = {
-            let store = SchedulerStore::open(&path).unwrap();
+            let store = WorkStore::open(&path).unwrap();
             let run = sample_run();
             let task = sample_task();
             let dispatch = sample_dispatch();
@@ -3467,7 +3467,7 @@ mod tests {
             store.insert_orch_receipt(&receipt).unwrap();
             (run, task, dispatch, message, gate, delivery, receipt)
         };
-        let reopened = SchedulerStore::open(&path).unwrap();
+        let reopened = WorkStore::open(&path).unwrap();
         assert_eq!(reopened.get_orch_run(&run.id).unwrap(), Some(run));
         assert_eq!(reopened.get_orch_task(&task.id).unwrap(), Some(task));
         assert_eq!(

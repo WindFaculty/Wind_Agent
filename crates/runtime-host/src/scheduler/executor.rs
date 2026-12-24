@@ -2567,7 +2567,7 @@ pub(crate) async fn emit_approvals_changed(state: &Arc<HostState>) {
     let orch_count = state
         .scheduler
         .store()
-        .with_conn(crate::orchestration::store::count_pending_orch_approvals)
+        .with_conn(crate::work::orchestration::count_pending_orch_approvals)
         .unwrap_or(0);
     notifier
         .notify_approvals_changed(

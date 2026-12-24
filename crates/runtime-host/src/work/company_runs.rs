@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use windagent_protocol::v3::{ModelRef, SafeU64, TaskCheckout, TaskKind, TaskReview, TaskState};
 
-use crate::scheduler::store::StoreResult;
+use crate::work::StoreResult;
 
 pub(crate) const MIGRATION_ID: &str = "orch_core";
 /// Sub-marker recording that legacy `company_approvals` rows were moved into

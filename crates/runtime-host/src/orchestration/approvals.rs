@@ -38,7 +38,11 @@ use super::lifecycle::receipt_payload_hash;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
-use super::store::{
+use crate::base::Base;
+use crate::safety::{describe, judge_worker_approval};
+use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
+use crate::state::HostState;
+use crate::work::orchestration::{
     APPROVAL_KIND_COMPANY_REVIEW, APPROVAL_KIND_WORKER, OrchApprovalRow, OrchReceipt, bare,
     cancel_orch_approvals_tx, claim_orch_approval, consume_allowed_orch_approval,
     fetch_orch_approval, fetch_orch_approval_by_message, fetch_orch_dispatch, fetch_orch_message,
@@ -46,11 +50,7 @@ use super::store::{
     insert_orch_approval_row, insert_orch_receipt_row, list_pending_orch_approvals,
     new_orch_approval_id, release_orch_approval_claim,
 };
-use crate::base::Base;
-use crate::safety::{describe, judge_worker_approval};
-use crate::scheduler::executor::{emit_approvals_changed, pending_for_action};
-use crate::scheduler::store::{SchedulerStore, StoreError};
-use crate::state::HostState;
+use crate::work::{StoreError, WorkStore};
 
 /// Id API v4 gives a background approval (worker, run or review): the same
 /// question keeps its id between two lists, and a worker view reports the
@@ -1247,7 +1247,7 @@ pub(crate) async fn resolve_approval(
 // ---------------------------------------------------------------------------
 
 fn receipt_replay(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run_id: &OrchRunId,
     method: &str,
     request_id: &str,

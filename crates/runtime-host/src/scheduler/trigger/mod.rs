@@ -3,14 +3,13 @@
 //! orchestration Run using the PH08/PH10 worker path; scheduler cron and
 //! background runs are independent and keep running when triggers are off.
 
-pub(crate) mod attention;
 pub(crate) mod github;
 pub(crate) mod hmac;
 pub(crate) mod run;
-pub(crate) mod store;
 pub(crate) mod template;
 pub(crate) mod webhook;
 
+use crate::work::triggers;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -202,7 +201,7 @@ async fn trigger_loop(state: Arc<HostState>, service: Arc<TriggerService>) {
 fn poll_trigger_rows(state: &HostState) -> Vec<(OrchTrigger, i64)> {
     let store = state.scheduler.store();
     let now = now_i64();
-    let triggers = match store.with_conn(store::list_triggers) {
+    let triggers = match store.with_conn(triggers::list_triggers) {
         Ok(triggers) => triggers,
         Err(error) => {
             state
@@ -216,7 +215,7 @@ fn poll_trigger_rows(state: &HostState) -> Vec<(OrchTrigger, i64)> {
         .filter(|trigger| trigger.enabled && trigger.kind == TriggerKind::GithubPoll)
         .filter_map(|trigger| {
             let state_row = store
-                .with_conn(|conn| store::load_state_or_default(conn, &trigger.id, now))
+                .with_conn(|conn| triggers::load_state_or_default(conn, &trigger.id, now))
                 .ok()?;
             let due = state_row
                 .next_poll_at_ms
@@ -250,12 +249,14 @@ pub fn list(state: &Arc<HostState>) -> Result<OrchTriggerListResult, String> {
     let now = now_i64();
     let (mut triggers, states) = store
         .with_conn(|conn| {
-            let triggers = store::list_triggers(conn)?;
+            let triggers = triggers::list_triggers(conn)?;
             let mut states = Vec::with_capacity(triggers.len());
             for trigger in &triggers {
-                let mut state = store::load_state_or_default(conn, &trigger.id, now)?.to_dto();
-                state.runs_created =
-                    Some(SafeU64::new(store::count_trigger_runs(conn, &trigger.id)?));
+                let mut state = triggers::load_state_or_default(conn, &trigger.id, now)?.to_dto();
+                state.runs_created = Some(SafeU64::new(triggers::count_trigger_runs(
+                    conn,
+                    &trigger.id,
+                )?));
                 states.push(state);
             }
             Ok((triggers, states))
@@ -268,14 +269,12 @@ pub fn list(state: &Arc<HostState>) -> Result<OrchTriggerListResult, String> {
     Ok(OrchTriggerListResult { triggers, states })
 }
 
-fn generate_trigger_id(
-    store: &crate::scheduler::store::SchedulerStore,
-) -> Result<TriggerId, String> {
+fn generate_trigger_id(store: &crate::work::WorkStore) -> Result<TriggerId, String> {
     for _ in 0..16 {
         let raw = format!("trg_{}", uuid::Uuid::new_v4().simple());
         let id = TriggerId::from(raw);
         if store
-            .with_conn(|conn| store::get_trigger(conn, &id))
+            .with_conn(|conn| triggers::get_trigger(conn, &id))
             .map_err(|error| format!("internal: {error}"))?
             .is_none()
         {
@@ -329,7 +328,7 @@ pub async fn upsert(
         None => generate_trigger_id(store_ref)?,
     };
     let existing = store_ref
-        .with_conn(|conn| store::get_trigger(conn, &id))
+        .with_conn(|conn| triggers::get_trigger(conn, &id))
         .map_err(|error| format!("internal: {error}"))?;
     match input.kind {
         TriggerKind::Webhook => {
@@ -374,14 +373,14 @@ pub async fn upsert(
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
             if existing.is_some() {
-                store::update_trigger(&tx, &trigger)?;
+                triggers::update_trigger(&tx, &trigger)?;
             } else {
-                store::insert_trigger(&tx, &trigger)?;
+                triggers::insert_trigger(&tx, &trigger)?;
             }
             let now_ms = now_i64();
-            store::ensure_state(&tx, &trigger.id, now_ms)?;
+            triggers::ensure_state(&tx, &trigger.id, now_ms)?;
             if trigger.kind == TriggerKind::GithubPoll && poll_config_changed {
-                let mut row = store::load_state_or_default(&tx, &trigger.id, now_ms)?;
+                let mut row = triggers::load_state_or_default(&tx, &trigger.id, now_ms)?;
                 row.etag_json = "{}".to_string();
                 row.cursor_json = "{}".to_string();
                 let default_interval = state
@@ -405,7 +404,7 @@ pub async fn upsert(
                 row.last_error = None;
                 row.auth_required = false;
                 row.updated_ms = now_ms;
-                store::save_state(&tx, &row)?;
+                triggers::save_state(&tx, &row)?;
             }
             tx.commit()?;
             Ok(())
@@ -420,7 +419,7 @@ pub async fn upsert(
     }
     state.triggers.notify();
     let state_dto: Option<OrchTriggerState> = store_ref
-        .with_conn(|conn| store::get_state(conn, &id))
+        .with_conn(|conn| triggers::get_state(conn, &id))
         .ok()
         .flatten()
         .map(|row| row.to_dto());
@@ -438,12 +437,12 @@ pub fn remove(
 ) -> Result<OrchTriggerRemoveResult, String> {
     let store_ref = state.scheduler.store();
     let existing = store_ref
-        .with_conn(|conn| store::get_trigger(conn, trigger_id))
+        .with_conn(|conn| triggers::get_trigger(conn, trigger_id))
         .map_err(|error| format!("internal: {error}"))?;
     let removed = store_ref
         .with_conn(|conn| {
             let tx = conn.unchecked_transaction()?;
-            let removed = store::delete_trigger(&tx, trigger_id)?;
+            let removed = triggers::delete_trigger(&tx, trigger_id)?;
             tx.commit()?;
             Ok(removed)
         })
@@ -467,7 +466,7 @@ pub async fn poll(
     let exists = state
         .scheduler
         .store()
-        .with_conn(|conn| store::get_trigger(conn, trigger_id))
+        .with_conn(|conn| triggers::get_trigger(conn, trigger_id))
         .map_err(|error| format!("internal: {error}"))?
         .is_some();
     if !exists {
@@ -475,11 +474,4 @@ pub async fn poll(
     }
     let _poll_guard = state.triggers.poll_lock.lock().await;
     Ok(github::poll_trigger(state, trigger_id, true).await)
-}
-
-/// Ensures the trigger schema exists in the scheduler store.
-pub(crate) fn ensure_schema(
-    conn: &rusqlite::Connection,
-) -> crate::scheduler::store::StoreResult<()> {
-    store::ensure_schema(conn)
 }

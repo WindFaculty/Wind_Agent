@@ -19,8 +19,8 @@ use windagent_store::{AuditKind, AuditRecord};
 
 use super::{HandlerResult, HostContext, parse, to_value};
 use crate::rpc::Router;
-use crate::scheduler::store::SkillRestoreOutcome;
 use crate::state::HostState;
+use crate::work::skills::SkillRestoreOutcome;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(SKILLS_LIST, "skills", |ctx, params| {

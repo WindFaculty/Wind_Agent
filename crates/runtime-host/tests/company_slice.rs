@@ -22,8 +22,9 @@ use windagent_runtime_host::scheduler::company::{
     demo_employees, finalize_ceo_plan, finalize_review, parse_employee_marker,
     resolve_review_for_run, submit_review, validate_company_start,
 };
-use windagent_runtime_host::scheduler::store::SchedulerStore;
-use windagent_runtime_host::scheduler::{RunRow, Scheduler, SchedulerClock, SchedulerError};
+use windagent_runtime_host::scheduler::{Scheduler, SchedulerClock, SchedulerError};
+use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::work::runs::RunRow;
 
 struct FakeClock {
     wall: AtomicI64,
@@ -512,7 +513,7 @@ fn task(id: &str, kind: TaskKind, state: TaskState) -> CompanyTask {
 }
 
 struct Fixture {
-    store: SchedulerStore,
+    store: WorkStore,
     work: CompanyTask,
     review_task: CompanyTask,
     counter: Arc<AtomicUsize>,
@@ -525,7 +526,7 @@ fn fixture(work_assignee: &str) -> Fixture {
 
 fn fixture_with_attempt(work_assignee: &str, attempt: u64) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let store = SchedulerStore::open(&dir.path().join("schedules.sqlite")).unwrap();
+    let store = WorkStore::open(&dir.path().join("schedules.sqlite")).unwrap();
     store
         .insert_goal(&Goal {
             id: GoalId::from("goal-1"),

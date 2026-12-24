@@ -405,7 +405,7 @@ pub(super) async fn run_external_worker(
     // external workers get the employee profile, company policy and the
     // company context pack (SOUL/MEMORY) in the preamble.
     let company_meta = store
-        .with_conn(|conn| crate::scheduler::company_orch::store::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     let company_profile = match &company_meta {

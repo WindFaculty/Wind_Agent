@@ -116,7 +116,7 @@ pub async fn project(bridge: &Bridge, event: &HostEvent) {
                 .state
                 .scheduler
                 .store()
-                .with_conn(|conn| crate::orchestration::store::fetch_orch_run(conn, &run_id));
+                .with_conn(|conn| crate::work::orchestration::fetch_orch_run(conn, &run_id));
             if let Ok(Some(run)) = run
                 && let Some(actor) = bridge.state.session(&run.coordinator_session_id)
             {
@@ -324,7 +324,7 @@ fn orchestration_run(
 ) -> Option<windagent_api_v4::value::OrchestrationRunId> {
     let store = bridge.state.scheduler.store();
     store
-        .with_conn(|conn| crate::orchestration::store::find_orch_run_by_coordinator(conn, id))
+        .with_conn(|conn| crate::work::orchestration::find_orch_run_by_coordinator(conn, id))
         .ok()
         .flatten()
         .map(|run| run.id.0.into())

@@ -23,13 +23,13 @@ use windagent_store::eventlog::now_ms;
 use super::events::flush_orch_updates;
 use super::lifecycle::{self, LifecycleError};
 use super::mailbox::{self, DeliveryBatch, dispatch_mailbox, run_mailbox};
-use super::store::{
+use super::workers::{ExecutorPhase, WorkerPool};
+use crate::state::HostState;
+use crate::work::WorkStore;
+use crate::work::orchestration::{
     bare, fetch_orch_dispatch_by_worker_session, find_orch_run_by_coordinator,
     list_orch_message_recipients, mailbox_has_pending, orch_dispatch_parents,
 };
-use super::workers::{ExecutorPhase, WorkerPool};
-use crate::scheduler::store::SchedulerStore;
-use crate::state::HostState;
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -236,17 +236,13 @@ async fn pump_run_mailbox(state: &Arc<HostState>, run_id: &OrchRunId) -> Result<
         .ok_or_else(|| format!("not_found: run {run_id} not found"))?;
     // Trigger-origin Runs (PH20) never wake a coordinator LLM turn; their
     // worker mail stays readable through the read RPCs / manager.
-    if crate::scheduler::trigger::store::store_is_trigger_run(store, run.id.as_str())
-        .unwrap_or(false)
-    {
+    if crate::work::triggers::store_is_trigger_run(store, run.id.as_str()).unwrap_or(false) {
         return Ok(());
     }
     // Company Runs on the orchestration core (PH22) are host-driven too: no
     // coordinator LLM turn is woken by worker mail.
     if store
-        .with_conn(|conn| {
-            crate::scheduler::company_orch::store::get_company_run_by_run(conn, run.id.as_str())
-        })
+        .with_conn(|conn| crate::work::company_runs::get_company_run_by_run(conn, run.id.as_str()))
         .ok()
         .flatten()
         .is_some()
@@ -386,12 +382,7 @@ async fn pump_dispatch_mailbox(
 // Batch formatting
 // ---------------------------------------------------------------------------
 
-fn message_block(
-    store: &SchedulerStore,
-    message: &OrchMessage,
-    index: usize,
-    total: usize,
-) -> String {
+fn message_block(store: &WorkStore, message: &OrchMessage, index: usize, total: usize) -> String {
     let task_id = message
         .dispatch_id
         .as_ref()
@@ -434,7 +425,7 @@ fn message_block(
     out
 }
 
-fn format_batch(store: &SchedulerStore, batch: &DeliveryBatch, header: &str) -> String {
+fn format_batch(store: &WorkStore, batch: &DeliveryBatch, header: &str) -> String {
     let total = batch.messages.len();
     let mut out = String::new();
     out.push_str(header);
@@ -455,7 +446,7 @@ fn format_batch(store: &SchedulerStore, batch: &DeliveryBatch, header: &str) -> 
 
 /// Readable title of a coordinator wake batch, built from the mail kind and
 /// the task title (e.g. "Khảo sát đã xong", "Phần giao diện đang hỏi").
-fn batch_activity_title(store: &SchedulerStore, batch: &DeliveryBatch) -> String {
+fn batch_activity_title(store: &WorkStore, batch: &DeliveryBatch) -> String {
     let titles: Vec<String> = batch
         .messages
         .iter()
@@ -495,7 +486,7 @@ fn batch_activity_title(store: &SchedulerStore, batch: &DeliveryBatch) -> String
 /// message in FIFO order with worker mail wrapped as untrusted data.
 #[must_use]
 pub fn format_batch_for_coordinator(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run: &OrchRun,
     batch: &DeliveryBatch,
 ) -> String {
@@ -510,7 +501,7 @@ pub fn format_batch_for_coordinator(
 /// Formats one worker wake batch (DES-ORCH-007) for the dispatch mailbox.
 #[must_use]
 pub fn format_batch_for_worker(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch: &OrchDispatch,
     batch: &DeliveryBatch,
 ) -> String {
@@ -551,7 +542,7 @@ pub(crate) struct RestartPlan {
 /// has no live executor for a dispatch. Pure with respect to the host (no
 /// sessions/spawns): callers relaunch `plan.relaunch` and notify mailboxes.
 pub(crate) fn reconcile_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     live: &HashSet<OrchDispatchId>,
     now_ms: SafeU64,
 ) -> Result<RestartPlan, LifecycleError> {
@@ -567,7 +558,7 @@ pub(crate) fn reconcile_store(
             // survives the restart, so it is not an orphan to fence.
             if dispatch.state == windagent_protocol::v3::OrchDispatchState::Dispatched
                 && store.with_conn(|conn| {
-                    crate::orchestration::store::worker_is_paused(conn, &dispatch.id)
+                    crate::work::orchestration::worker_is_paused(conn, &dispatch.id)
                 })?
             {
                 continue;
@@ -755,16 +746,16 @@ mod tests {
         CompleteDispatchRequest, transition_dispatch, transition_worker,
     };
     use crate::orchestration::mailbox::{SendMessage, SendOptions, send_message};
-    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
+    use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn insert_run(store: &SchedulerStore, coordinator: &str) -> OrchRun {
+    fn insert_run(store: &WorkStore, coordinator: &str) -> OrchRun {
         let run = OrchRun {
             id: new_orch_run_id(),
             objective: "wake test".to_string(),
@@ -776,7 +767,7 @@ mod tests {
         run
     }
 
-    fn insert_ready_task(store: &SchedulerStore, run: &OrchRun, title: &str) -> OrchTask {
+    fn insert_ready_task(store: &WorkStore, run: &OrchRun, title: &str) -> OrchTask {
         let task = OrchTask {
             id: new_orch_task_id(),
             run_id: run.id.clone(),
@@ -808,7 +799,7 @@ mod tests {
     }
 
     fn start(
-        store: &SchedulerStore,
+        store: &WorkStore,
         task: &OrchTask,
         parent: Option<&OrchDispatchId>,
         now: u64,

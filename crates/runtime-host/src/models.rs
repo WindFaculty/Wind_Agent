@@ -356,7 +356,9 @@ impl Models {
     /// Writes a host-level API call (provider test, catalogue refresh) into
     /// the usage ledger with `caller = system`.
     pub async fn persist_host_call(&self, entry: &ApiCallLogEntry) {
-        let Some(access) = self.index.try_access().await else {
+        // Waits while the index is still opening: a call made right after the
+        // host starts must reach the ledger too.
+        let Ok(access) = self.index.access().await else {
             return;
         };
         let _ = access.writer.insert_model_call(host_call_row(entry));

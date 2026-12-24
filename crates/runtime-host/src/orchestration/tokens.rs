@@ -22,8 +22,8 @@ use windagent_protocol::v3::{OrchDispatchId, OrchRunId, SafeU64};
 use zeroize::Zeroizing;
 
 use super::lifecycle::LifecycleError;
-use super::store::to_i64;
-use crate::scheduler::store::{SchedulerStore, StoreResult};
+use crate::work::orchestration::to_i64;
+use crate::work::{StoreResult, WorkStore};
 
 /// Raw worker token. `Debug` never prints the value and the buffer is
 /// zeroized on drop through [`Zeroizing`].
@@ -166,7 +166,7 @@ pub(crate) fn find_worker_token_by_hash(
 /// dispatch (abnormal state where the token was not revoked with the
 /// transition).
 pub(crate) fn revoke_in_store(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     now_ms: SafeU64,
 ) -> StoreResult<()> {
@@ -240,18 +240,18 @@ mod tests {
     };
 
     use super::*;
-    use crate::orchestration::store::{
+    use crate::work::orchestration::{
         insert_orch_dispatch_row, insert_orch_task_row, new_orch_dispatch_id, new_orch_run_id,
         new_orch_task_id,
     };
 
-    fn open_store() -> (SchedulerStore, TempDir) {
+    fn open_store() -> (WorkStore, TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
-    fn seed_dispatch(store: &SchedulerStore) -> (OrchRunId, OrchDispatchId) {
+    fn seed_dispatch(store: &WorkStore) -> (OrchRunId, OrchDispatchId) {
         let run_id = new_orch_run_id();
         let task_id = new_orch_task_id();
         let dispatch_id = new_orch_dispatch_id();

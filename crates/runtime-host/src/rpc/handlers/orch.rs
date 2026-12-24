@@ -33,8 +33,8 @@ use crate::orchestration::lifecycle::{
     self, AbandonDispatchRequest, LifecycleError, RetryDispatchRequest, with_receipt,
 };
 use crate::orchestration::mailbox::run_mailbox;
-use crate::orchestration::store::touch_orch_run_row;
 use crate::rpc::{DetailedFuture, Router};
+use crate::work::orchestration::touch_orch_run_row;
 
 pub(crate) fn register(router: &mut Router) {
     router.register(ORCH_RUN_LIST, "orch", |ctx, params| {
@@ -478,9 +478,9 @@ fn attention_list(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let _: OrchAttentionListParams =
             parse(params).map_err(|code| detailed_error(code, "invalid attention list params"))?;
         let state = ctx.state();
-        let items = crate::scheduler::trigger::attention::list(
-            state,
-            crate::scheduler::trigger::attention::MAX_ATTENTION_ITEMS,
+        let items = crate::work::attention::list(
+            state.scheduler.store(),
+            crate::work::attention::MAX_ATTENTION_ITEMS,
         )
         .map_err(|code| {
             let message = format!("attention list failed: {}", code.as_str());
@@ -497,11 +497,13 @@ fn attention_dismiss(ctx: Arc<HostContext>, params: Value) -> DetailedFuture {
         let params: OrchAttentionDismissParams = parse(params)
             .map_err(|code| detailed_error(code, "invalid attention dismiss params"))?;
         let state = ctx.state();
-        let dismissed_ms = crate::scheduler::trigger::attention::dismiss(state, &params.item_id)
-            .map_err(|code| {
-                let message = format!("attention dismiss failed: {}", code.as_str());
-                detailed_error(code, message)
-            })?;
+        let dismissed_ms =
+            crate::work::attention::dismiss(state.scheduler.store(), &params.item_id).map_err(
+                |code| {
+                    let message = format!("attention dismiss failed: {}", code.as_str());
+                    detailed_error(code, message)
+                },
+            )?;
         to_value(OrchAttentionDismissResult {
             item_id: params.item_id,
             dismissed_ms,

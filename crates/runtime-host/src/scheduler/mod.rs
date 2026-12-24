@@ -15,7 +15,6 @@ pub mod company_orch;
 pub mod eval;
 pub mod executor;
 mod parallel;
-pub mod store;
 pub mod trigger;
 
 use std::{
@@ -33,10 +32,10 @@ use windagent_protocol::v3::{
     SessionId, WorkspaceId,
 };
 
-pub use store::{
-    DecideOutcome, InsertRunOutcome, MaterializeOutcome, RunRow, ScheduleRow, SchedulerStore,
-    SettleFields, WorktreeRow,
-};
+use crate::work::WorkStore;
+use crate::work::runs::{DecideOutcome, InsertRunOutcome, RunRow, SettleFields};
+use crate::work::schedules::{MaterializeOutcome, ScheduleRow};
+use crate::work::worktrees::WorktreeRow;
 
 /// Injectable clock: wall time decides due rows, monotonic time decides
 /// leases. Tests drive a fake clock and never sleep.
@@ -121,8 +120,8 @@ pub enum SchedulerError {
     Internal(String),
 }
 
-impl From<store::StoreError> for SchedulerError {
-    fn from(error: store::StoreError) -> Self {
+impl From<crate::work::StoreError> for SchedulerError {
+    fn from(error: crate::work::StoreError) -> Self {
         Self::Internal(error.to_string())
     }
 }
@@ -480,7 +479,7 @@ pub fn fifo_worker_wins(worker_ms: i64, run_ms: i64) -> bool {
 }
 
 pub struct Scheduler {
-    store: SchedulerStore,
+    store: WorkStore,
     clock: Arc<dyn SchedulerClock>,
     /// run_id -> claim_token for attempts executing in this process.
     live: Mutex<HashMap<RunId, String>>,
@@ -515,7 +514,7 @@ impl Scheduler {
         path: &std::path::Path,
         clock: Arc<dyn SchedulerClock>,
     ) -> Result<Arc<Self>, SchedulerError> {
-        let store = SchedulerStore::open(path)?;
+        let store = WorkStore::open(path)?;
         let scheduler = Arc::new(Self {
             store,
             clock,
@@ -551,7 +550,7 @@ impl Scheduler {
     }
 
     /// Direct store access for the company service helpers (Phase 1).
-    pub fn store(&self) -> &SchedulerStore {
+    pub fn store(&self) -> &WorkStore {
         &self.store
     }
 

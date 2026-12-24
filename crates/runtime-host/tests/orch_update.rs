@@ -13,7 +13,7 @@ use windagent_protocol::v3::{
     OrchDispatch, OrchDispatchId, OrchIsolation, OrchOutcome, OrchRun, OrchRunId, OrchTask,
     OrchTaskId, OrchTaskState, OrchWorker, OrchWorkerState, SafeU64, SessionId,
 };
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
 
 fn set_mock_credential(host: &mut HostProcess) {
@@ -153,7 +153,7 @@ fn orch_plan_pushes_orch_update_notifications_and_drains_the_change_log() {
 }
 
 fn seed_failed_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     run_id: &OrchRunId,
     task_id: &OrchTaskId,
     dispatch_id: &OrchDispatchId,
@@ -213,7 +213,7 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
     let dispatch_two = OrchDispatchId::from("disp_seed_2");
     {
         let store =
-            SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
+            WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
                 .unwrap();
         store
             .insert_orch_run(&OrchRun {

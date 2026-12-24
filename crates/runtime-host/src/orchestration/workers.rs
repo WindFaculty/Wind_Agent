@@ -52,16 +52,16 @@ use super::limits;
 use super::mailbox::{
     self, SendMessage, SendOptions, dispatch_mailbox, run_mailbox, send_message_tx,
 };
-use super::store::{
-    StopCause, bare, fetch_orch_dispatch, fetch_worker_stop_cause, mark_worker_started_clock,
-    set_worker_activity, to_i64,
-};
 use super::tokens;
 use super::worker_log::{
     append_worker_log_tx, completion_lines, finish_worker_tx, record_worker_activity,
 };
 use crate::actors::SessionActor;
 use crate::base::Base;
+use crate::work::orchestration::{
+    StopCause, bare, fetch_orch_dispatch, fetch_worker_stop_cause, mark_worker_started_clock,
+    set_worker_activity, to_i64,
+};
 
 /// What a running worker is doing, shown as one line in Vietnamese.
 const ACTIVITY_WORKING: &str = "Đang làm việc";
@@ -79,11 +79,12 @@ fn failure_display(failure: &Option<limits::WorkerFailure>, wake_error: &Option<
 }
 
 mod acp;
+use crate::scheduler::SlotGuard;
 use crate::scheduler::executor::discard_worktree_by_id;
-use crate::scheduler::store::SchedulerStore;
-use crate::scheduler::{SlotGuard, WorktreeRow};
 use crate::state::HostState;
 use crate::subagents::{Worktree, create_worktree_from_head, merge_worktree_changes};
+use crate::work::WorkStore;
+use crate::work::worktrees::WorktreeRow;
 
 fn now_safe() -> SafeU64 {
     SafeU64::new(u64::try_from(now_ms().max(0)).unwrap_or(0))
@@ -913,7 +914,7 @@ pub(crate) fn notify_settlement_messages(state: &Arc<HostState>, settlement: &Wo
 /// `pending -> dispatched` and worker `starting -> ready` in one transaction,
 /// recording the worker `session_id`.
 pub(crate) fn mark_worker_started(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     session_id: &SessionId,
     now_ms: SafeU64,
@@ -1004,7 +1005,7 @@ fn mark_worker_started_tx(
 /// Replaying the same key/payload returns the stored completion without
 /// duplicating the message.
 pub(crate) fn complete_worker_dispatch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &CompleteDispatchRequest,
     worker_done: &SendMessage,
     breaker_threshold: u32,
@@ -1026,7 +1027,7 @@ pub(crate) fn complete_worker_dispatch(
 /// `OrchDoneParams` so a revoked-token replay in the bridge can recompute the
 /// same payload hash without knowing the effective merged worktree result.
 pub(crate) fn complete_worker_dispatch_with_display(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &CompleteDispatchRequest,
     worker_done: &SendMessage,
     breaker_threshold: u32,
@@ -1046,7 +1047,7 @@ pub(crate) fn complete_worker_dispatch_with_display(
 }
 
 pub(crate) fn complete_worker_dispatch_with_payload(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &CompleteDispatchRequest,
     payload: &serde_json::Value,
     worker_done: &SendMessage,
@@ -1065,7 +1066,7 @@ pub(crate) fn complete_worker_dispatch_with_payload(
 }
 
 fn complete_worker_dispatch_with_payload_and_display(
-    store: &SchedulerStore,
+    store: &WorkStore,
     request: &CompleteDispatchRequest,
     payload: &serde_json::Value,
     worker_done: &SendMessage,
@@ -1204,7 +1205,7 @@ pub(crate) struct WorkerStopSettlement {
 /// `worker_done` (from `system`) and an `escalation` mail on breaker trip, all
 /// in one transaction. A dispatch that already ended is returned unchanged.
 pub(crate) fn settle_worker_stopped(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     settlement: &WorkerStopSettlement,
     breaker_threshold: u32,
@@ -1367,7 +1368,7 @@ fn settle_worker_stopped_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     let (activity, text) = match settlement.cause {
         StopCause::Reassign => (
             "Đã giao lại cho worker khác".to_string(),
@@ -1389,14 +1390,14 @@ fn settle_worker_stopped_tx(
 }
 
 fn fetch_task_tx(conn: &Connection, task_id: &OrchTaskId) -> Result<OrchTask, LifecycleError> {
-    super::store::fetch_orch_task(conn, task_id)?
+    crate::work::orchestration::fetch_orch_task(conn, task_id)?
         .ok_or_else(|| LifecycleError::not_found(format!("task {task_id} not found")))
 }
 
 /// Marks a `stopping` worker `stop_unknown` (dispatch/task stay as they are)
 /// and inserts one `status` mail into the Run mailbox.
 pub(crate) fn mark_worker_stop_unknown(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     reason: &str,
     now_ms: SafeU64,
@@ -1474,7 +1475,7 @@ fn mark_worker_stop_unknown_tx(
 /// `escalation` on breaker trip, in one transaction. Returns `None` when the
 /// dispatch is no longer pending (e.g. it was stopped before launch).
 pub(crate) fn fail_worker_launch(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     reason: &str,
     breaker_threshold: u32,
@@ -1630,7 +1631,7 @@ fn fail_worker_launch_tx(
     )?);
     touch_run_tx(tx, &dispatch.run_id, now_ms)?;
     tokens::revoke_tx(tx, dispatch_id, now_ms)?;
-    crate::scheduler::trigger::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
+    crate::work::attention::record_terminal_dispatch_tx(tx, &dispatch, now_ms)?;
     let text = "Không khởi động được worker".to_string();
     let activity = "Không khởi động được worker".to_string();
     finish_worker_tx(tx, &dispatch.id, &dispatch.run_id, &activity, &text, now_ms)?;
@@ -1682,7 +1683,7 @@ const MAX_FILES_MODIFIED: usize = 200;
 const MAX_FILE_PATH_CHARS: usize = 500;
 
 fn find_worker_dispatch_by_session(
-    store: &SchedulerStore,
+    store: &WorkStore,
     session_id: &SessionId,
 ) -> Result<OrchDispatchId, String> {
     let found: Option<String> = store
@@ -1752,7 +1753,7 @@ fn binding_for_dispatch_with_executor(
         .map_err(store_msg)?
         .ok_or_else(|| format!("not_found: run {} not found", dispatch.run_id))?;
     let parent_dispatch_id = store
-        .with_conn(|conn| super::store::orch_dispatch_parent(conn, &dispatch.id))
+        .with_conn(|conn| crate::work::orchestration::orch_dispatch_parent(conn, &dispatch.id))
         .map_err(store_msg)?
         .or_else(|| {
             executor
@@ -2060,9 +2061,7 @@ pub(crate) async fn done_binding(
     let company_meta = state
         .scheduler
         .store()
-        .with_conn(|conn| {
-            crate::scheduler::company_orch::store::get_meta(conn, binding.task.id.as_str())
-        })
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, binding.task.id.as_str()))
         .ok()
         .flatten();
     let (files_modified, changeset_id) = if is_worktree && company_meta.is_none() {
@@ -2618,14 +2617,16 @@ pub(crate) async fn finish_stop(
     if !state.orchestration_workers.has_executor(&current.id) {
         // A paused worker has no live runner: settle its stop right here.
         let paused = store
-            .with_conn(|conn| super::store::worker_is_paused(conn, &current.id))
+            .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &current.id))
             .unwrap_or(false);
         if paused
             && current.state == OrchDispatchState::Dispatched
             && current.worker.state == OrchWorkerState::Stopping
         {
             let parent = store
-                .with_conn(|conn| super::store::orch_dispatch_parent(conn, &current.id))
+                .with_conn(|conn| {
+                    crate::work::orchestration::orch_dispatch_parent(conn, &current.id)
+                })
                 .map_err(LifecycleError::from)?;
             let settlement = WorkerStopSettlement {
                 summary: "stopped by coordinator".to_string(),
@@ -2875,7 +2876,7 @@ async fn fail_resumed_launch(state: &Arc<HostState>, executor: &Arc<WorkerExecut
         return;
     }
     let paused = store
-        .with_conn(|conn| super::store::worker_is_paused(conn, &executor.dispatch_id))
+        .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &executor.dispatch_id))
         .unwrap_or(false);
     if paused {
         // Paused again while the resumed runner was starting.
@@ -3048,7 +3049,7 @@ async fn existing_worktree_to_reuse(
 }
 
 fn set_worker_worktree_id(
-    store: &SchedulerStore,
+    store: &WorkStore,
     dispatch_id: &OrchDispatchId,
     worktree_id: &str,
 ) -> Result<(), LifecycleError> {
@@ -3124,9 +3125,7 @@ async fn finalize_stopped(
     let company_meta = state
         .scheduler
         .store()
-        .with_conn(|conn| {
-            crate::scheduler::company_orch::store::get_meta(conn, dispatch.task_id.as_str())
-        })
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, dispatch.task_id.as_str()))
         .ok()
         .flatten();
     let company_task = state
@@ -3254,7 +3253,7 @@ async fn try_pause_worker_now(
     let still_paused = state
         .scheduler
         .store()
-        .with_conn(|conn| super::store::worker_is_paused(conn, &dispatch.id))
+        .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &dispatch.id))
         .unwrap_or(false);
     if !still_paused {
         executor.cancel_pause();
@@ -3362,7 +3361,7 @@ async fn run_worker_inner(
     };
     if let Some(session_id) = &resumed_session {
         let paused = store
-            .with_conn(|conn| super::store::worker_is_paused(conn, &dispatch_id))
+            .with_conn(|conn| crate::work::orchestration::worker_is_paused(conn, &dispatch_id))
             .map_err(store_msg)?;
         if dispatch.state != OrchDispatchState::Dispatched
             || dispatch.worker.state != OrchWorkerState::Ready
@@ -3388,7 +3387,7 @@ async fn run_worker_inner(
     // PH22: company tasks carry metadata in orch_company_task_meta; their
     // workers use the employee profile, company context and company prompts.
     let company_meta = store
-        .with_conn(|conn| crate::scheduler::company_orch::store::get_meta(conn, task.id.as_str()))
+        .with_conn(|conn| crate::work::company_runs::get_meta(conn, task.id.as_str()))
         .map_err(store_msg)?
         .filter(|meta| meta.is_current);
     if resumed_session.is_some() && company_meta.is_some() {
@@ -4469,7 +4468,7 @@ async fn run_worker_inner(
 
 /// Ghi lý do hỏng vào `last_error` của worker: lỗi provider làm turn hỏng
 /// cũng phải thấy được, không chỉ timeout hay trần lượt/token.
-fn record_worker_error(store: &SchedulerStore, dispatch_id: &OrchDispatchId, reason: &str) {
+fn record_worker_error(store: &WorkStore, dispatch_id: &OrchDispatchId, reason: &str) {
     let _ = store.with_conn(|conn| {
         conn.execute(
             "UPDATE orch_workers SET last_error=?2 WHERE dispatch_id=?1",
@@ -4497,13 +4496,13 @@ mod tests {
     use super::*;
     use crate::orchestration::mailbox::{receive_batch, run_mailbox};
     use crate::orchestration::service::{plan_in_store, start_helper_in_store, start_in_store};
-    use crate::orchestration::store::{new_orch_run_id, new_orch_task_id};
-    use crate::scheduler::store::SchedulerStore;
+    use crate::work::WorkStore;
+    use crate::work::orchestration::{new_orch_run_id, new_orch_task_id};
     use windagent_agent::orchestration::{OrchPlanParams, OrchPlanTask, OrchStartParams};
 
-    fn open_store() -> (SchedulerStore, tempfile::TempDir) {
+    fn open_store() -> (WorkStore, tempfile::TempDir) {
         let dir = tempdir().unwrap();
-        let store = SchedulerStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
+        let store = WorkStore::open(&dir.path().join("scheduler.sqlite")).unwrap();
         (store, dir)
     }
 
@@ -4546,7 +4545,7 @@ mod tests {
         }
     }
 
-    fn start_dispatch_on(store: &SchedulerStore, task: &OrchTask) -> OrchDispatch {
+    fn start_dispatch_on(store: &WorkStore, task: &OrchTask) -> OrchDispatch {
         let run = sample_run("sess_coord");
         store.insert_orch_run(&run).unwrap();
         let mut task = task.clone();
@@ -4581,7 +4580,7 @@ mod tests {
         }
     }
 
-    fn stop_to_stopping(store: &SchedulerStore, dispatch_id: &OrchDispatchId, now: SafeU64) {
+    fn stop_to_stopping(store: &WorkStore, dispatch_id: &OrchDispatchId, now: SafeU64) {
         let outcome = store
             .with_conn(|conn| {
                 let tx = conn.unchecked_transaction()?;

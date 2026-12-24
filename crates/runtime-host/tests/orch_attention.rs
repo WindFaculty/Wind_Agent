@@ -9,7 +9,7 @@ use windagent_protocol::v3::{
     OrchGate, OrchGateId, OrchGateState, OrchRun, OrchRunId, OrchTask, OrchTaskId, OrchTaskState,
     SafeU64, SessionId,
 };
-use windagent_runtime_host::scheduler::store::SchedulerStore;
+use windagent_runtime_host::work::WorkStore;
 use windagent_store::ProfileRoot;
 
 fn enable_orchestration(host: &mut HostProcess) {
@@ -46,8 +46,7 @@ fn seed_gate_fixture(profile: &ProfileFixture) -> (OrchRunId, OrchTaskId, OrchGa
     let task_id = OrchTaskId::from("task_gate");
     let gate_id = OrchGateId::from("gate_seed");
     let store =
-        SchedulerStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path())
-            .unwrap();
+        WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).schedules_path()).unwrap();
     store
         .insert_orch_run(&OrchRun {
             id: run_id.clone(),
