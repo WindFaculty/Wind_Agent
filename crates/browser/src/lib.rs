@@ -11,14 +11,15 @@ pub mod process;
 pub mod research;
 pub mod screencast;
 pub mod snapshot;
+pub mod update;
 
 pub use actions::ACTION_TIMEOUT;
 pub use activity::{DOM_QUIET, NET_QUIET, ReadyInfo, SETTLE_CAP, SettleReport};
 pub use error::BrowserError;
 pub use manager::{
-    ActionPageResult, BrowserManager, BrowserSearchItem, BrowserUpdateSink, CompletedDownload,
-    DEFAULT_IDLE_TIMEOUT, DownloadRecord, DownloadRetrigger, NoopBrowserUpdateSink, RunWaitOutcome,
-    ScreenshotResult, SnapshotResult, TabCommand, TabSummary, TabsResult,
+    ActionPageResult, BrowserManager, BrowserSearchItem, CompletedDownload, DEFAULT_IDLE_TIMEOUT,
+    DownloadRecord, DownloadRetrigger, RunWaitOutcome, ScreenshotResult, SnapshotResult,
+    TabCommand, TabSummary, TabsResult,
 };
 pub use process::{
     LaunchOptions, build_cdp_launch_args, build_open_profile_args, profile_looks_live,
@@ -30,3 +31,4 @@ pub use screencast::{
     MemoryFrameStore, NoopFrameStore, SCREENCAST_MAX_WIDTH,
 };
 pub use snapshot::{DEFAULT_MAX_SNAPSHOT_CHARS, SnapEntry, Snapshot, cap_text};
+pub use update::{BrowserUpdateSink, NoopBrowserUpdateSink};

@@ -2,6 +2,7 @@
 //! a credential through the gateway, WebView, command line or logs.
 mod turn;
 
+use crate::providers::CODEX_PROVIDER_ID;
 use crate::{CatalogModel, GatewayError};
 use serde_json::{Value, json};
 use std::{
@@ -18,7 +19,6 @@ use tokio::{
 use windagent_gateway_api::{CodexLimitWindow, Protocol};
 use windagent_types::{ModelId, ProviderId, SafeU64};
 
-pub const CODEX_PROVIDER_ID: &str = "openai-codex";
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LINE: u64 = 16 * 1024 * 1024;
 

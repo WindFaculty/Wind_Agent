@@ -44,7 +44,7 @@ use windagent_store::{ProfileRoot, SessionKind};
 use windagent_workspace::registry::WorkspaceRegistry;
 
 use crate::journal::EventJournal;
-use crate::rpc::{
+use crate::transport::{
     ERR_ALREADY_INITIALIZED, ERR_BUSY, ERR_NOT_FOUND, ERR_NOT_INITIALIZED, RpcError, RpcWriter,
 };
 

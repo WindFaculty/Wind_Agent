@@ -19,7 +19,6 @@ use windagent_workspace_api::VersionToken;
 
 use crate::error::WorkspaceError;
 use crate::paths::ResolvedPath;
-use crate::registry::Workspace;
 use crate::util::sha256_hex;
 
 const BINARY_SCAN_BYTES: usize = 8 * 1024;
@@ -75,14 +74,28 @@ pub struct BinaryRead {
     pub version: VersionToken,
 }
 
+/// What reading needs from an open workspace: its decoded-read cache.
+pub trait ReadCacheHost {
+    fn read_cache(&self) -> std::sync::MutexGuard<'_, ReadCache>;
+}
+
+impl<T: ReadCacheHost + ?Sized> ReadCacheHost for std::sync::Arc<T> {
+    fn read_cache(&self) -> std::sync::MutexGuard<'_, ReadCache> {
+        (**self).read_cache()
+    }
+}
+
 /// Reads a whole text file.
-pub fn read_text(workspace: &Workspace, path: &ResolvedPath) -> Result<ReadResult, WorkspaceError> {
+pub fn read_text<W: ReadCacheHost + ?Sized>(
+    workspace: &W,
+    path: &ResolvedPath,
+) -> Result<ReadResult, WorkspaceError> {
     read_text_range(workspace, path, None, None)
 }
 
 /// Reads lines `start_line..start_line + max_lines` (1-based, inclusive start).
-pub fn read_text_range(
-    workspace: &Workspace,
+pub fn read_text_range<W: ReadCacheHost + ?Sized>(
+    workspace: &W,
     path: &ResolvedPath,
     start_line: Option<u64>,
     max_lines: Option<u64>,
@@ -256,7 +269,7 @@ struct CachedText {
 }
 
 /// LRU cache of decoded reads.
-pub(crate) struct ReadCache {
+pub struct ReadCache {
     capacity: usize,
     map: HashMap<CacheKey, std::sync::Arc<CachedText>>,
     order: VecDeque<CacheKey>,

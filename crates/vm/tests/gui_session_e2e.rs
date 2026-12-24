@@ -13,11 +13,12 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use windagent_vm::build_template;
 use windagent_vm::gui_session::{
     CUA_DRIVER_SOCKET, GUI_ERROR_PREFIX, GUI_READY_LINE, GUI_SERVICE_NAME, gui_service_command,
     install_gui_script,
 };
-use windagent_vm::gui_template::{build_template, template_ready};
+use windagent_vm::gui_template::template_ready;
 use windagent_vm::{ShareSpec, VmManager, VmRoot, VmSpec};
 
 /// RAII dọn dẹp: kill/xóa phiên và gốc dữ liệu tạm kể cả khi test panic.

@@ -63,62 +63,6 @@
     "workflow -> tools",
     "workflow -> verification"
   ],
-  "windagent-browser": [
-    "manager -> screencast",
-    "screencast -> manager"
-  ],
-  "windagent-codegraph": [
-    "graph -> resolve",
-    "resolve -> graph"
-  ],
-  "windagent-desktop-control": [
-    "types -> win",
-    "win -> types"
-  ],
-  "windagent-gateway": [
-    "adapters -> providers",
-    "adapters -> translate",
-    "adapters -> types",
-    "auto -> decision",
-    "auto -> ollama",
-    "budget -> providers",
-    "budget -> types",
-    "catalog -> budget",
-    "catalog -> codex",
-    "catalog -> ollama",
-    "catalog -> providers",
-    "codex -> adapters",
-    "codex -> catalog",
-    "codex -> translate",
-    "codex -> types",
-    "decision -> ollama",
-    "decision -> providers",
-    "ollama -> adapters",
-    "ollama -> providers",
-    "ollama -> translate",
-    "ollama -> types",
-    "providers -> codex",
-    "scheduler -> adapters",
-    "scheduler -> auto",
-    "scheduler -> budget",
-    "scheduler -> catalog",
-    "scheduler -> codex",
-    "scheduler -> decision",
-    "scheduler -> ollama",
-    "scheduler -> providers",
-    "scheduler -> types",
-    "translate -> types",
-    "types -> auto",
-    "types -> scheduler"
-  ],
-  "windagent-guest-runtime": [
-    "rpc -> runtime",
-    "runtime -> rpc"
-  ],
-  "windagent-policy": [
-    "decision -> git_guard",
-    "git_guard -> decision"
-  ],
   "windagent-runtime-host": [
     "actors -> code_graph_agent",
     "actors -> orchestration",
@@ -169,38 +113,5 @@
     "vm_session -> vm",
     "worktree_cleanup -> scheduler",
     "worktree_cleanup -> state"
-  ],
-  "windagent-store": [
-    "cas -> paths",
-    "paths -> cas"
-  ],
-  "windagent-vm": [
-    "gui_session -> gui_template",
-    "gui_session -> manager",
-    "gui_template -> manager",
-    "manager -> gui_session",
-    "manager -> gui_template",
-    "manager -> manifest",
-    "manifest -> manager"
-  ],
-  "windagent-workspace": [
-    "changeset -> paths",
-    "changeset -> read",
-    "changeset -> registry",
-    "changeset -> review",
-    "changeset -> watcher",
-    "paths -> registry",
-    "read -> paths",
-    "read -> registry",
-    "registry -> paths",
-    "registry -> read",
-    "registry -> review",
-    "registry -> watcher",
-    "review -> changeset",
-    "review -> paths",
-    "review -> read",
-    "review -> registry",
-    "watcher -> paths",
-    "watcher -> registry"
   ]
 }

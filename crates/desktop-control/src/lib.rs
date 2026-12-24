@@ -11,6 +11,8 @@
 pub mod types;
 
 #[cfg(windows)]
+mod monitor;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
 pub use win::*;

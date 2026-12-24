@@ -23,6 +23,12 @@ use crate::review::ReviewStore;
 use crate::util::{first16, sha256_hex};
 use crate::watcher::{OwnWrite, WatcherHandle, WorkspaceEvent};
 
+mod commit_ops;
+mod recover_ops;
+mod review_ops;
+
+pub use recover_ops::{recover_workspace, recover_workspace_journals};
+
 /// Lock state of a workspace, queryable for `workspace/update lock_changed`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WorkspaceLockState {
@@ -363,6 +369,60 @@ impl WorkspaceRegistry {
 pub fn workspace_id_for(display_root: &Path) -> WorkspaceId {
     let key = display_root.to_string_lossy().to_lowercase();
     WorkspaceId::from(first16(&sha256_hex(key.as_bytes())))
+}
+
+impl crate::paths::PathWorkspace for Workspace {
+    fn root(&self) -> &Path {
+        Workspace::root(self)
+    }
+
+    fn relative_of(&self, path: &Path) -> Option<PathBuf> {
+        Workspace::relative_of(self, path)
+    }
+
+    fn id(&self) -> &WorkspaceId {
+        Workspace::id(self)
+    }
+}
+
+impl crate::read::ReadCacheHost for Workspace {
+    fn read_cache(&self) -> std::sync::MutexGuard<'_, ReadCache> {
+        Workspace::read_cache(self)
+    }
+}
+
+impl crate::watcher::WatcherHost for Workspace {
+    fn watcher_slot(&self) -> std::sync::MutexGuard<'_, Option<WatcherHandle>> {
+        Workspace::watcher_slot(self)
+    }
+
+    fn root(&self) -> &Path {
+        Workspace::root(self)
+    }
+
+    fn emit(&self, event: WorkspaceEvent) {
+        Workspace::emit(self, event);
+    }
+
+    fn relative_of(&self, path: &Path) -> Option<PathBuf> {
+        Workspace::relative_of(self, path)
+    }
+
+    fn is_own_write(&self, display: &str) -> bool {
+        let now = std::time::Instant::now();
+        let mut writes = self.own_writes();
+        writes.retain(|_, write| now.duration_since(write.at) < crate::watcher::WRITE_ECHO_WINDOW);
+        let Some(write) = writes.get(&display.to_lowercase()) else {
+            return false;
+        };
+        let absolute = self.root().join(Path::new(&write.path));
+        match &write.post_hash {
+            Some(hash) => std::fs::read(&absolute)
+                .map(|bytes| sha256_hex(&bytes) == *hash)
+                .unwrap_or(false),
+            None => !absolute.exists(),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -201,7 +201,7 @@ pub enum InputEvent {
 /// Handle that keeps the low-level input hooks alive until dropped.
 pub struct InputMonitor {
     #[cfg(windows)]
-    pub(crate) inner: crate::win::MonitorHandle,
+    pub(crate) inner: crate::monitor::MonitorHandle,
     #[cfg(not(windows))]
     pub(crate) _private: (),
 }

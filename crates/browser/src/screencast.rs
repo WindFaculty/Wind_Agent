@@ -17,7 +17,16 @@ use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::{BrowserRunState, BrowserUpdate};
 use windagent_types::ContentRef;
 
-use crate::manager::{BrowserUpdateSink, RunHandle};
+use crate::update::BrowserUpdateSink;
+
+/// Minimal view of a browser run needed by live screencast capture.
+pub(crate) trait ScreencastRun: Send + Sync {
+    fn cancel_token(&self) -> &CancellationToken;
+    fn state(&self) -> BrowserRunState;
+    fn record_frame(&self, content_ref: ContentRef, now: Instant) -> Vec<ContentRef>;
+    fn contains_frame(&self, content_ref: &ContentRef) -> bool;
+    fn frame_update(&self, content_ref: ContentRef) -> Option<BrowserUpdate>;
+}
 
 /// Maximum frames per second emitted via `browser/update` (DES-G4-056).
 pub const MAX_SCREENCAST_FPS: u64 = 4;
@@ -175,10 +184,10 @@ impl ScreencastHandle {
 
 pub(crate) async fn start_screencast(
     page: Page,
-    run: Arc<RunHandle>,
+    run: Arc<dyn ScreencastRun>,
     sink_slot: Arc<Mutex<Arc<dyn BrowserUpdateSink>>>,
     store_slot: Arc<Mutex<Arc<dyn FrameStore>>>,
-    all_runs: Arc<Mutex<Vec<Arc<RunHandle>>>>,
+    all_runs: Arc<Mutex<Vec<Arc<dyn ScreencastRun>>>>,
 ) -> Option<ScreencastHandle> {
     let mut stream = page.event_listener::<EventScreencastFrame>().await.ok()?;
     let params = StartScreencastParams::builder()
@@ -202,7 +211,7 @@ pub(crate) async fn start_screencast(
         loop {
             let event = tokio::select! {
                 () = task_cancel.cancelled() => break,
-                () = run.run_cancel.cancelled() => break,
+                () = run.cancel_token().cancelled() => break,
                 maybe_event = stream.next() => match maybe_event {
                     Some(ev) => ev,
                     None => break,
@@ -240,38 +249,12 @@ pub(crate) async fn start_screencast(
                 continue;
             };
 
-            let evicted = {
-                let mut ring = run
-                    .frames
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                ring.record(content_ref.clone(), now)
-            };
+            let evicted = run.record_frame(content_ref.clone(), now);
             remove_unreferenced(&store, &all_runs, evicted);
 
             last_emit = Some(now);
-            let update = {
-                let meta = run
-                    .meta
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if matches!(
-                    meta.state,
-                    BrowserRunState::Paused | BrowserRunState::Closed
-                ) {
-                    continue;
-                }
-                BrowserUpdate {
-                    session_id: meta.session_id.clone(),
-                    run_id: meta.run_id.clone(),
-                    url: meta
-                        .url
-                        .clone()
-                        .unwrap_or_else(|| "about:blank".to_string()),
-                    title: meta.title.clone(),
-                    frame: Some(content_ref),
-                    state: meta.state,
-                }
+            let Some(update) = run.frame_update(content_ref) else {
+                continue;
             };
             if let Ok(sink) = sink_slot.lock() {
                 sink.send(update);
@@ -296,7 +279,7 @@ pub(crate) async fn start_screencast(
 
 pub(crate) fn remove_unreferenced(
     store: &Arc<dyn FrameStore>,
-    all_runs: &Arc<Mutex<Vec<Arc<RunHandle>>>>,
+    all_runs: &Arc<Mutex<Vec<Arc<dyn ScreencastRun>>>>,
     candidates: Vec<ContentRef>,
 ) {
     if candidates.is_empty() {
@@ -307,12 +290,7 @@ pub(crate) fn remove_unreferenced(
         .map(|guard| guard.clone())
         .unwrap_or_default();
     for candidate in candidates {
-        let still_referenced = runs.iter().any(|run| {
-            run.frames
-                .lock()
-                .map(|ring| ring.contains(&candidate))
-                .unwrap_or(false)
-        });
+        let still_referenced = runs.iter().any(|run| run.contains_frame(&candidate));
         if !still_referenced {
             store.remove_frame(&candidate);
         }

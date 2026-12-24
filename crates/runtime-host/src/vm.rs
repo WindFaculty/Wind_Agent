@@ -35,16 +35,17 @@ use windagent_protocol::v3::{
 };
 use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
-    build_template, read_manifest, template_path, template_ready,
+    read_manifest, template_path, template_ready,
 };
 use windagent_vm::manager::{
-    GUEST_PATH, MAX_COLLECT_BYTES, sync_guest_to_work_script, sync_work_to_guest_script,
+    MAX_COLLECT_BYTES, sync_guest_to_work_script, sync_work_to_guest_script,
 };
 use windagent_vm::{
-    AdmissionPolicy, ExecCommand, ExecCommandResult, ExecHooks, MemoryAction, MemoryChange,
-    MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest, ShareSpec, VmManager,
-    VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState, VmStatus, WorkChangeKind,
-    admission_decision, host_memory, memory_plan, saved::GUEST_WORK_TARGET,
+    AdmissionPolicy, ExecCommand, ExecCommandResult, ExecHooks, GUEST_PATH, MemoryAction,
+    MemoryChange, MemoryPlanStep, MemoryState, QuotaDecision, ServiceReply, ServiceRequest,
+    ShareSpec, VmManager, VmNetworkPreset, VmRequest, VmResourceState, VmRoot, VmSpec, VmState,
+    VmStatus, WorkChangeKind, admission_decision, build_template, host_memory, memory_plan,
+    saved::GUEST_WORK_TARGET,
 };
 
 use crate::actors::SessionActor;

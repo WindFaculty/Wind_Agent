@@ -8,10 +8,69 @@ use std::future::Future;
 use futures_util::Stream;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use windagent_types::{CallId, ModelRef};
+use windagent_gateway_api::{ModelTier, Protocol, RoutingSource};
+use windagent_types::{CallId, ModelRef, SessionId, TurnId};
 
-use crate::auto::{AutoResolution, AutoResolveInput};
 use crate::error::GatewayError;
+
+/// Origin of a gateway call for usage accounting and audit (DES-G4-022).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSource {
+    #[default]
+    Internal,
+    ExternalAgent,
+}
+
+impl UsageSource {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Internal => "internal",
+            Self::ExternalAgent => "external_agent",
+        }
+    }
+}
+
+/// Optional attribution attached to a gateway call (used by the loopback
+/// gateway to attribute external-agent calls to a child session and turn).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CallMeta {
+    pub source: UsageSource,
+    pub session_id: Option<SessionId>,
+    pub turn_id: Option<TurnId>,
+}
+
+/// Turn inputs passed from the agent loop to auto model resolution.
+#[derive(Debug, Clone)]
+pub struct AutoResolveInput {
+    /// Who is calling the model, for rule conditions.
+    pub caller: windagent_model_routing::CallerKind,
+    pub user_prompt: String,
+    pub context_summary: String,
+    pub has_tools: bool,
+    pub estimated_tokens: u64,
+}
+
+/// Concrete model and decision metadata emitted as `SessionUpdate::RoutingDecided`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoResolution {
+    pub chosen: ModelRef,
+    pub protocol: Protocol,
+    pub tier: ModelTier,
+    pub task_type: String,
+    pub source: RoutingSource,
+    pub classifier: Option<ModelRef>,
+    pub confidence: Option<String>,
+    pub latency_ms: u64,
+    pub note: Option<String>,
+    /// Model cùng tầng (và tầng kế khi tầng đó chỉ có một model) để thử trước
+    /// khi rơi xuống chuỗi dự phòng suy ra từ catalog (quality guard).
+    pub fallback_models: Vec<ModelRef>,
+    /// Which routing rule, tier or fallback picked the first model; `None`
+    /// when no routing config was saved (legacy path).
+    pub route: Option<windagent_model_routing::Cause>,
+}
 
 /// Company/department/project/employee/task identity carried by a session's
 /// company context (Phase 6); scoped budgets bind when `scope_id` equals the
@@ -245,7 +304,7 @@ pub trait ModelGateway {
     fn stream_with_meta(
         &self,
         req: ModelRequest,
-        _meta: crate::scheduler::CallMeta,
+        _meta: CallMeta,
         cancel: CancellationToken,
     ) -> impl Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
         self.stream(req, cancel)

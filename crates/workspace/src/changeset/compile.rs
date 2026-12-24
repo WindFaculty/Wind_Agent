@@ -38,9 +38,8 @@ use windagent_workspace_api::{ChangeSource, VersionToken};
 
 use crate::changeset::{ChangeSet, ChangeSetHunk, ChangeSetMeta, ChangeSetOp, OpKind, hunk_id};
 use crate::error::WorkspaceError;
-use crate::paths::{self, path_string, validate_relative};
+use crate::paths::{self, PathWorkspace, path_string, validate_relative};
 use crate::read::{Document, read_file_with_version};
-use crate::registry::Workspace;
 use crate::util::sha256_hex;
 
 /// One edit applied to an existing file.
@@ -60,7 +59,7 @@ pub enum Edit {
 
 /// Builds a ChangeSet from file operations.
 pub struct ChangeSetDraft {
-    workspace: Arc<Workspace>,
+    workspace: Arc<dyn PathWorkspace>,
     meta: ChangeSetMeta,
     ops: Vec<ChangeSetOp>,
 }
@@ -76,7 +75,11 @@ impl std::fmt::Debug for ChangeSetDraft {
 }
 
 impl ChangeSetDraft {
-    pub fn new(workspace: Arc<Workspace>) -> Self {
+    pub fn new<W>(workspace: Arc<W>) -> Self
+    where
+        W: PathWorkspace + 'static,
+    {
+        let workspace: Arc<dyn PathWorkspace> = workspace;
         Self {
             workspace,
             meta: ChangeSetMeta::default(),
@@ -420,7 +423,7 @@ impl ChangeSetDraft {
     }
 
     fn resolve(&self, path: &str) -> Result<crate::paths::ResolvedPath, WorkspaceError> {
-        let resolved = paths::resolve(&self.workspace, path, None)?;
+        let resolved = paths::resolve(self.workspace.as_ref(), path, None)?;
         validate_relative(&resolved.relative)?;
         Ok(resolved)
     }

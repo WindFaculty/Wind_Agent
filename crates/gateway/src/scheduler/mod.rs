@@ -35,8 +35,7 @@ use zeroize::Zeroizing;
 
 use crate::adapters::{self, StreamTimeouts};
 use crate::auto::{
-    AutoResolution, AutoResolveInput, DEFAULT_AUTO_DEADLINE_MS, EligibleModel, TierPools,
-    default_classifier, resolve_with_classifier,
+    DEFAULT_AUTO_DEADLINE_MS, EligibleModel, TierPools, default_classifier, resolve_with_classifier,
 };
 use crate::budget::{
     BudgetLedger, MemoryBudgetLedger, OPENROUTER_MODELS_URL, OpenRouterPriceCache, Price,
@@ -48,18 +47,19 @@ use crate::catalog::{
     fetch_remote_models_for_protocol, is_free_model_hint, is_non_chat_model_name,
     ollama_model_kind, remote_from_ollama,
 };
-use crate::codex::{self, CODEX_PROVIDER_ID};
+use crate::codex;
 use crate::credentials::{CredentialSource, PlatformCredentials};
 use crate::decision::{DecisionClient, HttpDecisionClient};
 use crate::error::GatewayError;
 use crate::ollama::{
-    self, OLLAMA_PROVIDER_ID, OllamaDiscoveryCache, OllamaModelInfo, OllamaPullProgress,
-    effective_num_ctx, is_decision_model_name, same_ollama_model,
+    self, OLLAMA_PROVIDER_ID, OllamaDiscoveryCache, OllamaPullProgress, effective_num_ctx,
+    is_decision_model_name, same_ollama_model,
 };
-use crate::providers::{DEFAULT_IDLE_TIMEOUT, Provider};
+use crate::providers::{CODEX_PROVIDER_ID, DEFAULT_IDLE_TIMEOUT, OllamaModelInfo, Provider};
 use crate::ratelimit::RateLimitTracker;
 use crate::types::{
-    ModelEvent, ModelGateway, ModelRequest, Part, RerouteCause, Role, SpendScope, Usage,
+    AutoResolution, AutoResolveInput, CallMeta, ModelEvent, ModelGateway, ModelRequest, Part,
+    RerouteCause, Role, SpendScope, Usage, UsageSource,
 };
 
 const MAX_ATTEMPTS: u32 = 3;
@@ -1374,7 +1374,7 @@ pub use diagnostics::{
     GatewayPolicySnapshot, ModelBreakerSnapshot, ProviderQuarantineSnapshot, RateLimitSnapshot,
 };
 pub use policy::{GatewayConfig, GatewayPolicy};
-pub use usage::{CallMeta, NoopUsageSink, UsageRecord, UsageSink, UsageSource};
+pub use usage::{NoopUsageSink, UsageRecord, UsageSink};
 
 use self::attempt::is_protocol_unsupported_error;
 use self::call::{ChannelStream, PullGuard};

@@ -832,7 +832,7 @@ pub(crate) fn is_non_chat_model_name(model_id: &str, display_name: &str) -> bool
 /// Kind of a discovered Ollama model: its `/api/show` capabilities first,
 /// then the name.
 #[must_use]
-pub(crate) fn ollama_model_kind(info: &crate::ollama::OllamaModelInfo) -> ModelKind {
+pub(crate) fn ollama_model_kind(info: &crate::providers::OllamaModelInfo) -> ModelKind {
     if !info.capabilities.is_empty() {
         let has = |needle: &str| {
             info.capabilities
@@ -1426,7 +1426,7 @@ pub(crate) async fn fetch_remote_models_for_protocol(
     }
 }
 
-pub(crate) fn remote_from_ollama(models: &[crate::ollama::OllamaModelInfo]) -> Vec<RemoteModel> {
+pub(crate) fn remote_from_ollama(models: &[crate::providers::OllamaModelInfo]) -> Vec<RemoteModel> {
     models
         .iter()
         .map(|model| RemoteModel {
@@ -1616,7 +1616,7 @@ mod tests {
 
     #[test]
     fn remote_from_ollama_marks_models_free_with_ollama_protocol() {
-        let remote = remote_from_ollama(&[crate::ollama::OllamaModelInfo {
+        let remote = remote_from_ollama(&[crate::providers::OllamaModelInfo {
             name: "qwen3:8b".to_string(),
             context_length: Some(32_768),
             supports_tools: true,
