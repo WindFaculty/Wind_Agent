@@ -23,7 +23,7 @@ use windagent_store::index::{IndexReader, SessionRow};
 use super::{Bridge, Result, convert, error};
 use crate::base::Base;
 use crate::base::notify::HostEvent;
-use crate::{base::settings::WorkspaceRecord, state::HostState};
+use crate::base::settings::WorkspaceRecord;
 
 /// What the topic `workspaces` last said.
 #[derive(Default)]
@@ -315,7 +315,7 @@ async fn publish_view(bridge: &Bridge, record: &WorkspaceRecord, created: bool) 
     view
 }
 
-async fn view_of(state: &Arc<HostState>, record: &WorkspaceRecord) -> Workspace {
+async fn view_of(state: &crate::scheduler::Schedules, record: &WorkspaceRecord) -> Workspace {
     let sessions = session_count(state, &record.workspace_id).await;
     let workers = running_workers(state, &record.workspace_id);
     Workspace {
@@ -388,7 +388,7 @@ async fn session_count(state: &crate::sessions::Sessions, workspace_id: &v3::Wor
     ids.len()
 }
 
-fn running_workers(state: &HostState, workspace_id: &v3::WorkspaceId) -> usize {
+fn running_workers(state: &crate::scheduler::Schedules, workspace_id: &v3::WorkspaceId) -> usize {
     let runs = state
         .scheduler
         .list_runs(None, Some(workspace_id), Some(RunState::Running), 10_000)

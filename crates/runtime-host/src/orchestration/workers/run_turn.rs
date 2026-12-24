@@ -221,7 +221,7 @@ async fn lock_shared_workspace(
 }
 
 async fn execute_turn(
-    state: &Arc<Orchestrator>,
+    state: &crate::vm::Machines,
     executor: &Arc<WorkerExecutor>,
     actor: &Arc<SessionActor>,
     session_id: &SessionId,

@@ -305,7 +305,7 @@ fn run_conflict(row: &crate::work::runs::RunRow) -> ErrorCode {
 
 /// Call with run_mutation_lock held and a freshly validated run row.
 async fn rollback_attempt(
-    host: &Arc<crate::state::HostState>,
+    host: &crate::scheduler::Schedules,
     row: &crate::work::runs::RunRow,
 ) -> Result<(), ErrorCode> {
     use crate::runs::worktrees::discard_run_worktree;
@@ -633,7 +633,7 @@ async fn decide_company_approval_unified(
 /// Appends an approval comment to the run's session history, like a session
 /// steer, without starting a model call. Older runs may have no session yet.
 async fn append_run_comment(
-    host: &Arc<crate::state::HostState>,
+    host: &crate::vm::Machines,
     session_id: &windagent_protocol::v3::SessionId,
     comment: &str,
 ) {
