@@ -213,6 +213,12 @@ impl Memory {
         .await
     }
 
+    /// Whether the user switched the upkeep on (and memory with it).
+    #[must_use]
+    pub fn upkeep_enabled(&self) -> bool {
+        self.upkeep_settings().is_some()
+    }
+
     fn upkeep_settings(&self) -> Option<MemoryUpkeepSettings> {
         let memory = self.host.config().memory;
         (memory.enabled && memory.upkeep.enabled).then_some(memory.upkeep)

@@ -25,13 +25,6 @@ fn set_mock_credential(host: &mut HostProcess) {
     assert!(res.get("error").is_none(), "{res}");
 }
 
-fn enable_orchestration(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
 fn orch_updates(frames: &[Value]) -> Vec<Value> {
     frames
         .iter()
@@ -75,7 +68,7 @@ fn orch_plan_pushes_orch_update_notifications_and_drains_the_change_log() {
     host.initialize();
     let workspace_id = host.open_workspace(workspace.path());
     set_mock_credential(&mut host);
-    enable_orchestration(&mut host);
+    host.set_orchestration(true);
 
     let created = host.request(
         "session/new",
@@ -241,13 +234,14 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
     );
 
     // Disabled orchestration rejects the action.
+    host.set_orchestration(false);
     let disabled = host.request(
         "orch/worker.retry",
         json!({ "dispatch_id": dispatch_one.as_str(), "request_id": "retry-req-1" }),
     );
     assert_eq!(error_code(&disabled), "policy_denied", "{disabled}");
 
-    enable_orchestration(&mut host);
+    host.set_orchestration(true);
     let frames_before = orch_updates(&host.received_frames()).len();
     assert_eq!(frames_before, 0);
 

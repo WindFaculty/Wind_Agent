@@ -627,6 +627,12 @@ async fn insight_list(
 }
 
 fn insight_run_now(bridge: &Arc<Bridge>) -> Result<JobAccepted> {
+    let settings = bridge.state.settings_snapshot();
+    if !settings.effective_orchestration_enabled() || !settings.effective_look_around().enabled {
+        return Err(error::invalid_state(
+            "Quan sát định kỳ đang tắt. Hãy bật trong Cài đặt rồi chạy lại.",
+        ));
+    }
     let worker = Arc::clone(bridge);
     let jobs = Arc::clone(&bridge.jobs);
     Ok(

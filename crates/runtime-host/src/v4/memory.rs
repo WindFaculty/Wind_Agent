@@ -194,6 +194,11 @@ fn report_view(report: v3::MemoryUpkeepReport) -> MemoryUpkeepReport {
 
 fn upkeep_run(bridge: Arc<Bridge>, params: MemoryUpkeepRunParams) -> Result<JobAccepted> {
     let (scope_v3, workspace_v3) = scope_params(params.scope, params.workspace_id)?;
+    if !bridge.state.memory.upkeep_enabled() {
+        return Err(error::invalid_state(
+            "Dọn bộ nhớ đang tắt. Hãy bật trong Cài đặt rồi chạy lại.",
+        ));
+    }
     let title = match scope_v3 {
         v3::MemoryScope::User => "Chạy dọn bộ nhớ hồ sơ",
         v3::MemoryScope::Workspace => "Chạy dọn bộ nhớ workspace",

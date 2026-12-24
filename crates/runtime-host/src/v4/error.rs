@@ -25,6 +25,10 @@ pub fn invalid(field: &str, message: &str) -> ApiError {
     })
 }
 
+pub fn invalid_state(message: &str) -> ApiError {
+    ApiError::new(ErrorCode::InvalidState, message)
+}
+
 pub fn from_code(code: V3) -> ApiError {
     from_v3(RpcError::from_code(code))
 }

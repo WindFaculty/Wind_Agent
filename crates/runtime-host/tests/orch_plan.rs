@@ -17,13 +17,6 @@ fn set_mock_credential(host: &mut HostProcess) {
     assert!(res.get("error").is_none(), "{res}");
 }
 
-fn enable_orchestration(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
 #[test]
 fn orchestrate_session_orch_plan_creates_three_task_dag() {
     let mock = MockProvider::start(vec![
@@ -48,8 +41,9 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
     host.initialize();
     let workspace_id = host.open_workspace(workspace.path());
 
-    // Orchestration is off by default: Orchestrate mode is rejected on both
+    // While orchestration is off, Orchestrate mode is rejected on both
     // session/new and session/set_mode.
+    host.set_orchestration(false);
     let disabled = host.request(
         "session/new",
         json!({
@@ -98,7 +92,7 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
         "{disabled_mode}"
     );
 
-    enable_orchestration(&mut host);
+    host.set_orchestration(true);
     // Switching an existing session to Orchestrate attaches the coordinator service.
     let switched = host.request(
         "session/set_mode",

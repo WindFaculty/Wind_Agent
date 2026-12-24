@@ -5,7 +5,7 @@
 import { expect } from "bun:test";
 
 import { isApiError, type MemoryUpkeepReport } from "../../../src";
-import type { Scenario } from "../suite";
+import { failure, type Scenario } from "../suite";
 
 const memoryScenario: Scenario = {
   name: "ghi nhớ: thêm, sửa theo revision, xoá và dọn bộ nhớ",
@@ -122,6 +122,15 @@ const memoryScenario: Scenario = {
     }
     expect(isApiError(unknownBatch, "not_found")).toBe(true);
 
+    const start = await api.setting.get({});
+    await api.setting.update({
+      expected_revision: start.setting.revision,
+      memory: {
+        ...start.setting.memory,
+        upkeep: { ...start.setting.memory.upkeep, enabled: false },
+      },
+    });
+    await failure(() => api.memory.upkeep.run({ scope: "user" }), "invalid_state");
     const current = await api.setting.get({});
     const updated = await api.setting.update({
       expected_revision: current.setting.revision,

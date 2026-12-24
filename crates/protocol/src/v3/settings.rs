@@ -170,7 +170,9 @@ mod tests {
         let defaults: HostSettings =
             serde_json::from_str(MINIMAL_HOST_SETTINGS).expect("old settings load");
         assert_eq!(defaults.orchestration, None);
-        assert!(!defaults.effective_orchestration_enabled());
+        assert!(defaults.effective_orchestration_enabled());
+        assert!(!defaults.effective_triggers_enabled());
+        assert!(!defaults.effective_worker_desktop_enabled());
         assert_eq!(defaults.effective_circuit_breaker_failures(), 3);
         assert_eq!(defaults.effective_orchestration_max_depth(), 2);
         assert!(defaults.effective_coordinator_can_approve());
@@ -178,7 +180,7 @@ mod tests {
         let orchestration: OrchestrationSettings =
             serde_json::from_value(json!({})).expect("empty orchestration settings");
         assert_eq!(orchestration, OrchestrationSettings::default());
-        assert!(!orchestration.enabled);
+        assert!(orchestration.enabled);
         assert_eq!(orchestration.circuit_breaker_failures, 3);
         assert_eq!(orchestration.max_depth, 2);
         assert_eq!(orchestration.max_parallel_workers.get(), 6);

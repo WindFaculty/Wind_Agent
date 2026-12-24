@@ -36,7 +36,7 @@ const SKILL_DOWNLOAD_FAILED = "Không tải được skill từ địa chỉ nà
 
 /** Mirrors the host's `validate_source_url(url, false)`. */
 function skillSourceUrlValid(raw: string): boolean {
-  if (!raw || raw.startsWith("-") || /[\u0000-\u001f\u007f-\u009f\s]/.test(raw)) return false;
+  if (!raw || raw.startsWith("-") || /[\p{Cc}\s]/u.test(raw)) return false;
   if (!raw.startsWith("https://")) return false;
   const rest = raw.slice("https://".length);
   return rest.length > 0 && !rest.startsWith("/");
