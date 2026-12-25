@@ -21,3 +21,4 @@
 # Python bytecode (tools/bench)
 __pycache__/
 api_key_cerebras
+run_claude_go.ps1
