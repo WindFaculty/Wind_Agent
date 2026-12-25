@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use futures_util::{StreamExt, future::BoxFuture, stream};
 use serde_json::Value;
@@ -12,6 +13,12 @@ use windagent_gateway_api::*;
 use windagent_types::{Failure, ModelId, ModelRef, ProviderId, SessionId, TurnId};
 
 pub type Snapshot = Arc<RwLock<GatewaySnapshot>>;
+
+/// How long a refused message waits for the event that says why the call ended.
+const LIVE_CLOSE_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the host, while stopping, waits for the gateway to drop its leases.
+const LEASES_CLOSE_WAIT: Duration = Duration::from_millis(500);
 
 pub fn accept_snapshot(cache: &Snapshot, next: GatewaySnapshot) {
     let mut snapshot = cache.write().unwrap_or_else(PoisonError::into_inner);
@@ -36,6 +43,9 @@ struct LeaseBook {
     active: HashMap<String, LoopbackRegistration>,
     /// A direct connection, usable during introduce before Service is ready.
     peer: Option<Arc<dyn GatewayService>>,
+    /// Counts the instances introduced so far.
+    era: u64,
+    closed: bool,
 }
 
 impl GatewayReplay {
@@ -71,6 +81,7 @@ impl GatewayReplay {
         let registrations: Vec<_> = {
             let mut leases = self.leases.lock().unwrap_or_else(PoisonError::into_inner);
             leases.peer = Some(Arc::clone(&peer));
+            leases.era += 1;
             leases.active.values().cloned().collect()
         };
         let mut unavailable_ports = Vec::new();
@@ -87,6 +98,13 @@ impl GatewayReplay {
                     }
                 }
                 Err(error) if matches!(error.code, windagent_types::ErrorCode::Internal) => {
+                    // Asking again for a taken port could cost a live lease
+                    // its own port on the next restart.
+                    self.leases
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .active
+                        .remove(&id);
                     unavailable_ports.push(error);
                 }
                 Err(error) => return Err(error),
@@ -96,6 +114,13 @@ impl GatewayReplay {
         // A change posted before the line above belonged to an unknown instance.
         accept_snapshot(snapshot, peer.snapshot().await?);
         Ok(unavailable_ports)
+    }
+
+    fn era(&self) -> u64 {
+        self.leases
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .era
     }
 
     fn contains_lease(&self, id: &str) -> bool {
@@ -313,7 +338,11 @@ impl GatewayPort {
     }
 
     pub fn diagnostics(&self) -> GatewayDiagnostics {
-        self.read(|snapshot| snapshot.diagnostics.clone())
+        let now_ms = windagent_clock::now_ms().max(0) as u64;
+        self.read(|snapshot| {
+            let age_ms = now_ms.saturating_sub(snapshot.taken_at_ms);
+            snapshot.diagnostics.clone().aged(age_ms)
+        })
     }
 
     pub async fn budget_status(&self) -> Result<Vec<BudgetStatus>, Failure> {
@@ -517,6 +546,9 @@ impl ModelService for GatewayPort {
                 let send = async {
                     while let Some(message) = messages.recv().await {
                         if let Err(error) = service.live_send(id.clone(), message).await {
+                            // The call has ended; why is still on its way
+                            // through `receive`.
+                            tokio::time::sleep(LIVE_CLOSE_WAIT).await;
                             let _ = events.send(LiveEvent::Closed {
                                 reason: Some(error.to_string()),
                             });
@@ -660,18 +692,28 @@ impl GatewayPort {
                 model: run.model,
                 resume: None,
             };
-            let address = service
-                .loopback_acquire(registration.clone())
-                .await
-                .map_err(|failure| io::Error::other(failure.message.into_string()))?;
-            windagent_redaction::register_secret(&address.token);
-            registration.resume = Some(address.clone());
-            replay
-                .leases
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .active
-                .insert(id.clone(), registration);
+            let address = loop {
+                let era = replay.era();
+                let address = service
+                    .loopback_acquire(registration.clone())
+                    .await
+                    .map_err(|failure| io::Error::other(failure.message.into_string()))?;
+                windagent_redaction::register_secret(&address.token);
+                let mut leases = replay.leases.lock().unwrap_or_else(PoisonError::into_inner);
+                if leases.closed {
+                    drop(leases);
+                    service.loopback_revoke(id);
+                    return Err(io::Error::other("Host đang tắt."));
+                }
+                // An instance introduced meanwhile may not know this lease;
+                // one that does answers with the same address.
+                if leases.era != era {
+                    continue;
+                }
+                registration.resume = Some(address.clone());
+                leases.active.insert(id.clone(), registration);
+                break address;
+            };
             let ended = CancellationToken::new();
             let lease = LoopbackLease {
                 replay: Arc::clone(&replay),
@@ -703,12 +745,15 @@ impl GatewayPort {
                 .leases
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            leases.closed = true;
+            // Nothing to drop: do not start a gateway only to say so.
+            if leases.active.is_empty() {
+                return;
+            }
             leases.active.clear();
             leases.peer.clone()
         };
-        let _ = peer
-            .unwrap_or_else(|| Arc::clone(&self.service))
-            .loopback_shutdown()
-            .await;
+        let peer = peer.unwrap_or_else(|| Arc::clone(&self.service));
+        let _ = tokio::time::timeout(LEASES_CLOSE_WAIT, peer.loopback_shutdown()).await;
     }
 }

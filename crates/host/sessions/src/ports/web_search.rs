@@ -73,16 +73,24 @@ impl BrowserSearchBackend for BrowserSearch {
             let session_id = SessionId::from(format!("web-search-{seq}"));
             let url = self.build_search_url(request);
 
-            let result = async {
-                self.manager.open_url(&session_id, &url, cancel).await?;
-                self.manager
-                    .extract_search_results(&session_id, max_results, cancel)
-                    .await
-            }
-            .await;
-
-            self.manager.stop_session(&session_id).await;
-            self.manager.discard_session(&session_id).await;
+            // A caller that goes away must not leave the page open.
+            let stop = cancel.child_token();
+            let _gone = stop.clone().drop_guard();
+            let manager = Arc::clone(&self.manager);
+            let result = tokio::spawn(async move {
+                let result = async {
+                    manager.open_url(&session_id, &url, &stop).await?;
+                    manager
+                        .extract_search_results(&session_id, max_results, &stop)
+                        .await
+                }
+                .await;
+                manager.stop_session(&session_id).await;
+                manager.discard_session(&session_id).await;
+                result
+            })
+            .await
+            .map_err(|error| BrowserSearchError::failed(error.to_string()))?;
 
             match result {
                 Ok(items) if items.is_empty() => Err(BrowserSearchError::failed(
@@ -141,11 +149,12 @@ mod tests {
             .await
             .expect("bind search site");
         let port = listener.local_addr().expect("addr").port();
-        let app = Router::new().route(
-            "/search",
-            get(|| async {
-                Html(
-                    r#"<!doctype html>
+        let app = Router::new()
+            .route(
+                "/search",
+                get(|| async {
+                    Html(
+                        r#"<!doctype html>
 <html>
 <head><title>Search Results</title></head>
 <body>
@@ -159,9 +168,10 @@ mod tests {
   </div>
 </body>
 </html>"#,
-                )
-            }),
-        );
+                    )
+                }),
+            )
+            .route("/slow", get(std::future::pending::<Html<&str>>));
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -199,6 +209,29 @@ mod tests {
             "ephemeral search run leaked into status: {:?}",
             status.runs
         );
+
+        // Nor may a search whose caller went away halfway.
+        backend.search_base_url = format!("http://127.0.0.1:{port}/slow");
+        let cancel = CancellationToken::new();
+        let gone = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            backend.search(&request, 8, &cancel),
+        );
+        assert!(gone.await.is_err(), "the slow page answered");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while manager
+            .status()
+            .await
+            .runs
+            .iter()
+            .any(|run| run.session_id.as_str().starts_with("web-search-"))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "abandoned search left its run behind"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
 
         manager.shutdown().await;
         server.abort();

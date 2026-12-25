@@ -278,6 +278,7 @@ impl GatewayCore {
         GatewaySnapshot {
             instance: self.instance,
             revision: *revision,
+            taken_at_ms: windagent_clock::now_ms().max(0) as u64,
             diagnostics: self.gateway.diagnostics(),
             providers: providers.into_iter().map(Into::into).collect(),
             credentials,

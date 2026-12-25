@@ -258,6 +258,79 @@ fn gateway_restores_live_loopback_leases_at_the_same_address() {
     });
 }
 
+#[test]
+#[ignore = "build windagent-gateway-service first"]
+fn leases_taken_while_the_gateway_dies_work_on_the_new_one() {
+    let upstream = MockProvider::start(Vec::new());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let host = open(true, &upstream).await;
+        let state = &host.state;
+        for round in 0..3 {
+            let asking: Vec<_> = (0..16)
+                .map(|n| {
+                    let state = Arc::clone(state);
+                    tokio::spawn(async move {
+                        state.loopback.acquire(run(&format!("{round}-{n}"))).await
+                    })
+                })
+                .collect();
+            tokio::time::sleep(Duration::from_millis(round)).await;
+            let pid = kill(state);
+            let mut leases = Vec::new();
+            for asked in asking {
+                leases.extend(asked.await.unwrap());
+            }
+            restarted(state, pid).await;
+            for lease in &leases {
+                assert_eq!(models(lease.port(), lease.token()).await, 200);
+            }
+        }
+        state.shutdown().await;
+    });
+}
+
+#[test]
+#[ignore = "build windagent-gateway-service first"]
+fn settings_saved_while_the_gateway_is_down_reach_the_next_one() {
+    let upstream = MockProvider::start(Vec::new());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let host = open(true, &upstream).await;
+        let state = &host.state;
+        let pid = kill(state);
+        let mut settings = state.settings_snapshot();
+        settings.max_steps = 77.into();
+        settings.disabled_providers = vec![model().provider_id];
+        windagent_host_core::setting::ops::update(state, settings)
+            .await
+            .unwrap();
+        assert_eq!(state.settings_snapshot().max_steps.get(), 77);
+        let mut status = service(state).status();
+        tokio::time::timeout(
+            WAIT,
+            status.wait_for(|status| {
+                status.state == ServiceState::Running && status.pid.is_some_and(|new| new != pid)
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!state.gateway.provider_enabled(&model().provider_id));
+        state.shutdown().await;
+    });
+}
+
+#[test]
+fn a_host_that_stopped_hands_out_no_lease() {
+    let upstream = MockProvider::start(Vec::new());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let host = open(false, &upstream).await;
+        let state = &host.state;
+        state.loopback.shutdown_all().await;
+        assert!(state.loopback.acquire(run("late")).await.is_err());
+        state.shutdown().await;
+    });
+}
+
 async fn measured_call(state: &HostState, call: &str, expected: &str) -> f64 {
     let request = request(call);
     let started = Instant::now();

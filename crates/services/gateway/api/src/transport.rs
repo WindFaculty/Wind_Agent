@@ -38,6 +38,7 @@ pub struct GatewaySnapshot {
     pub instance: u64,
     /// Monotonic within a service instance.
     pub revision: u64,
+    pub taken_at_ms: u64,
     pub diagnostics: GatewayDiagnostics,
     pub providers: Vec<Provider>,
     pub credentials: Vec<CredentialStatus>,

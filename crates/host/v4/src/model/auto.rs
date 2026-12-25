@@ -56,9 +56,16 @@ pub(super) async fn auto_set(bridge: &Bridge, params: ModelAutoSetParams) -> Res
         })?;
     let mut guard = bridge.models.lock();
     let model = auto_model_of(&saved);
+    // A later save may have come here first; its event must stay the last one.
+    let latest = bridge
+        .state
+        .gateway
+        .desired_auto_routing()
+        .filter(|config| config.revision > saved.revision)
+        .map_or_else(|| model.clone(), |config| auto_model_of(&config));
     bridge
         .hub
-        .publish::<ModelTopic>(None, &ModelEvent::AutoModelUpdated(model.clone()));
+        .publish::<ModelTopic>(None, &ModelEvent::AutoModelUpdated(latest));
     sync_locked(bridge, &mut guard);
     drop(guard);
     Ok(model)
