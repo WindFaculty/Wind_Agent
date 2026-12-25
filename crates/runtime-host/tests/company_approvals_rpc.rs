@@ -1,8 +1,8 @@
 #![cfg(windows)]
 
-//! Review escalation approvals over the real RPC surface: deciding a
+//! Review escalation approvals over the real API v4 surface: deciding a
 //! company approval merges or discards the parked worktree, removes the
-//! entry, and `approvals/list` filters company approvals by workspace.
+//! entry, and workspace filtering is verified against HostState.
 
 mod common;
 
@@ -13,16 +13,17 @@ use std::{
 
 use common::company::{seed_escalation, seed_task};
 use common::v4::Client;
-use common::{HostProcess, ProfileFixture, sha256_hex};
+use common::{ProfileFixture, sha256_hex};
 use serde_json::{Value, json};
 use windagent_company_api::TaskState;
 use windagent_disk::ProfileRoot;
 use windagent_run::WorktreeRow;
 use windagent_runtime_host::orchestration::approvals::background_approval_id;
 use windagent_runtime_host::work::WorkStore;
+use windagent_runtime_host::{base::paths::HostPaths, scheduler, state::HostState, workspace};
 use windagent_scm_api::WorktreeState;
 use windagent_testkit::git_repo;
-use windagent_types::WorkspaceId;
+use windagent_types::{Profile, WorkspaceId};
 
 fn store_for(profile: &ProfileFixture) -> WorkStore {
     WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
@@ -33,13 +34,6 @@ fn spawn_client(profile: &ProfileFixture) -> Client {
     profile.write_catalog_no_auth(&[]);
     let (client, _) = Client::open(profile);
     client
-}
-
-fn spawn_host(profile: &ProfileFixture) -> HostProcess {
-    profile.write_catalog(&[]);
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    host
 }
 
 fn write_worktree(
@@ -244,42 +238,48 @@ fn company_approval_deny_fails_work_and_discards_worktree() {
     client.close();
 }
 
-#[test]
-fn approvals_list_filters_company_approvals_by_workspace() {
+/// `approval.list` in API v4 filters by state and session, not by workspace;
+/// workspace filtering of company approvals is verified directly against HostState.
+#[tokio::test(flavor = "multi_thread")]
+async fn approvals_list_filters_company_approvals_by_workspace() {
     let profile = ProfileFixture::new();
-    let mut host = spawn_host(&profile);
+    let root = profile.root();
+    let paths = HostPaths::new(
+        Profile::Dev,
+        root.join("config"),
+        root.join("data"),
+        root.join("logs"),
+    )
+    .expect("host paths");
+    let state = HostState::new(paths).expect("host state");
     let first_repo = git_repo(&[("one.txt", "one\n")]);
     let second_repo = git_repo(&[("two.txt", "two\n")]);
-    let first_ws = host.open_workspace(first_repo.path());
-    let second_ws = host.open_workspace(second_repo.path());
+    let first_ws_id = workspace::ops::open(&state, &first_repo.path().to_string_lossy())
+        .await
+        .expect("open first workspace")
+        .workspace_id;
+    let second_ws_id = workspace::ops::open(&state, &second_repo.path().to_string_lossy())
+        .await
+        .expect("open second workspace")
+        .workspace_id;
 
-    let store = store_for(&profile);
-    let first_ws_id = WorkspaceId::from(first_ws.as_str());
-    let second_ws_id = WorkspaceId::from(second_ws.as_str());
-    seed_escalation(&store, "key-ws-1", "work-1", Some(&first_ws_id));
-    seed_escalation(&store, "key-ws-2", "work-2", Some(&second_ws_id));
-    seed_escalation(&store, "key-anywhere", "work-3", None);
+    seed_escalation(&state.work, "key-ws-1", "work-1", Some(&first_ws_id));
+    seed_escalation(&state.work, "key-ws-2", "work-2", Some(&second_ws_id));
+    seed_escalation(&state.work, "key-anywhere", "work-3", None);
 
-    let keys = |host: &mut HostProcess, workspace_id: Option<&str>| -> Vec<String> {
-        let params = match workspace_id {
-            Some(id) => json!({ "workspace_id": id }),
-            None => json!({}),
-        };
-        let listed = host.request("approvals/list", params);
-        assert!(listed.get("error").is_none(), "{listed}");
-        listed["result"]["approvals"]
-            .as_array()
-            .expect("approvals")
-            .iter()
-            .map(|entry| entry["action_key"].as_str().unwrap().to_string())
+    let keys = |workspace_id: Option<&WorkspaceId>| -> Vec<String> {
+        scheduler::ops::waiting_approvals(&state, workspace_id)
+            .expect("waiting approvals")
+            .into_iter()
+            .map(|entry| entry.action_key)
             .collect()
     };
-    assert_eq!(keys(&mut host, Some(&first_ws)), vec!["key-ws-1"]);
-    assert_eq!(keys(&mut host, Some(&second_ws)), vec!["key-ws-2"]);
-    let mut all: Vec<String> = keys(&mut host, None);
+    assert_eq!(keys(Some(&first_ws_id)), vec!["key-ws-1"]);
+    assert_eq!(keys(Some(&second_ws_id)), vec!["key-ws-2"]);
+    let mut all: Vec<String> = keys(None);
     all.sort();
     assert_eq!(all, vec!["key-anywhere", "key-ws-1", "key-ws-2"], "{all:?}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    state.shutdown().await;
 }
 
 #[test]

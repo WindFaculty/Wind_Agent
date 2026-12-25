@@ -279,18 +279,22 @@ enum TestSafetyVerdict {
 #[cfg(debug_assertions)]
 static TEST_SAFETY_VERDICT: Mutex<Option<TestSafetyVerdict>> = Mutex::new(None);
 
-/// Debug-only seam for tests (`debug/set_test_safety_verdict`): overrides the
-/// G7 judge verdict for coordinator approvals in debug builds. `None` runs the
-/// real judge configured in settings.
+#[cfg(debug_assertions)]
+fn parse_test_verdict(name: &str) -> Result<TestSafetyVerdict, String> {
+    match name {
+        "allow" => Ok(TestSafetyVerdict::Allow),
+        "block" => Ok(TestSafetyVerdict::Block),
+        "error" => Ok(TestSafetyVerdict::Error),
+        other => Err(format!("unknown test safety verdict {other:?}")),
+    }
+}
+
+/// Debug-only seam for tests: overrides the G7 judge verdict for coordinator
+/// approvals in debug builds. `None` runs the real judge configured in
+/// settings. A host started as a process takes `WINDAGENT_TEST_SAFETY_VERDICT`.
 #[cfg(debug_assertions)]
 pub fn set_test_safety_verdict(value: Option<&str>) -> Result<(), String> {
-    let parsed = match value {
-        None => None,
-        Some("allow") => Some(TestSafetyVerdict::Allow),
-        Some("block") => Some(TestSafetyVerdict::Block),
-        Some("error") => Some(TestSafetyVerdict::Error),
-        Some(other) => return Err(format!("unknown test safety verdict {other:?}")),
-    };
+    let parsed = value.map(parse_test_verdict).transpose()?;
     *TEST_SAFETY_VERDICT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = parsed;
@@ -303,6 +307,10 @@ fn test_judge_verdict() -> Option<SafetyVerdict> {
     let override_value = *TEST_SAFETY_VERDICT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let override_value = override_value.or_else(|| {
+        let named = std::env::var("WINDAGENT_TEST_SAFETY_VERDICT").ok()?;
+        parse_test_verdict(&named).ok()
+    });
     override_value.map(|value| match value {
         TestSafetyVerdict::Allow => SafetyVerdict {
             kind: VerdictKind::Allow,

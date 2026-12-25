@@ -4,7 +4,8 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -33,7 +34,7 @@ fn enable(profile: &ProfileFixture, enabled: Option<bool>) {
 }
 
 struct Run {
-    host: HostProcess,
+    client: Client,
     session: String,
     _profile: ProfileFixture,
 }
@@ -50,19 +51,16 @@ fn start(
         .collect();
     profile.write_catalog(&catalog);
     enable(&profile, enabled.into());
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
+    let (mut client, _) = Client::open(&profile);
     for (id, _) in providers {
-        let response = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": id, "value": "wa-test-key-123456" }),
-        );
-        assert!(response.get("error").is_none(), "{response}");
+        client.store_key(id, "wa-test-key-123456");
     }
-    let workspace_id = host.open_workspace(workspace.path());
-    let session = host.new_session(&workspace_id, providers[0].0);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session = client.new_session(&workspace_id, providers[0].0);
+    let session_topic = format!("session:{session}");
+    client.subscribe(&[&session_topic, "approval"]);
     Run {
-        host,
+        client,
         session,
         _profile: profile,
     }
@@ -71,31 +69,41 @@ fn start(
 impl Run {
     /// Prompts and approves whatever the turn asks for until it ends.
     fn turn(&mut self, text: &str) {
-        self.host.prompt(&self.session, text);
+        let turn_id = self.client.prompt(&self.session, text);
+        let session_topic = format!("session:{}", self.session);
         loop {
             let message = self
+                .client
                 .host
-                .wait_for_session_update(&self.session, WAIT, |update| {
-                    matches!(
-                        update["type"].as_str(),
-                        Some("permission_requested" | "turn_completed")
-                    )
+                .wait_for(WAIT, |message| {
+                    if message["method"] != "event" {
+                        return false;
+                    }
+                    let params = &message["params"];
+                    (params["topic"] == session_topic
+                        && params["type"] == "turn.updated"
+                        && params["data"]["turn_id"] == turn_id
+                        && matches!(
+                            params["data"]["state"].as_str(),
+                            Some("completed" | "cancelled" | "failed" | "interrupted")
+                        ))
+                        || (params["topic"] == "approval"
+                            && params["type"] == "approval.requested"
+                            && params["data"]["source"]["session_id"] == self.session)
                 })
                 .expect("turn progresses");
-            let update = &message["params"]["update"];
-            if update["type"] == "turn_completed" {
-                assert_eq!(update["state"], "completed", "{update}");
+            let params = &message["params"];
+            if params["type"] == "turn.updated" {
+                assert_eq!(params["data"]["state"], "completed", "{params}");
                 return;
             }
-            let response = self.host.request(
-                "permission/respond",
+            self.client.call(
+                "approval.decide",
                 json!({
-                    "request_id": update["request_id"],
-                    "approval_token": update["approval_token"],
-                    "decision": "allow_once",
+                    "approval_id": params["data"]["approval_id"],
+                    "decision": "allow",
                 }),
             );
-            assert!(response.get("error").is_none(), "{response}");
         }
     }
 }
@@ -169,7 +177,7 @@ fn the_tool_answers_and_sees_what_it_just_wrote() {
     assert!(results[2].contains("index ready"), "{}", results[2]);
     assert!(results[3].contains("0 matches"), "{}", results[3]);
     assert!(!results[3].contains("secrets.ts"), "{}", results[3]);
-    assert_eq!(run.host.shutdown().code(), Some(0));
+    run.client.close();
 }
 
 #[test]
@@ -179,7 +187,7 @@ fn switched_off_the_tools_and_the_instructions_are_unchanged() {
         let workspace = workspace();
         let mut run = start(&workspace, &[("mock-1", &mock)], enabled);
         run.turn("chào");
-        assert_eq!(run.host.shutdown().code(), Some(0));
+        run.client.close();
         let request = &mock.requests()[0];
         let system = request["messages"][0]["content"].to_string();
         (request["tools"].clone(), system)
@@ -226,5 +234,5 @@ fn a_child_session_has_the_tool_too() {
         "{}",
         results[0]
     );
-    assert_eq!(run.host.shutdown().code(), Some(0));
+    run.client.close();
 }

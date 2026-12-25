@@ -9,21 +9,19 @@ use std::{
 };
 
 use tempfile::tempdir;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use windagent_audit::AuditLog;
 use windagent_disk::ProfileRoot;
 use windagent_platform::job::{descendant_pids, is_process_alive};
+use windagent_rpc::{MAX_FRAME_BYTES, frame};
 use windagent_runtime_host::{
     base::paths::HostPaths,
-    host::HostRuntime,
-    rpc,
     state::HostState,
     supervisor::{
         CORE_ENV_WHITELIST, LongLivedSpec, ManagedEnv, OwnerScope, ProcessKey, ProcessKind,
         ProcessState, ProcessSupervisor, RestartPolicy, ShortLivedSpec, ShortLivedStatus,
         resolve_command_spec,
     },
-    win32::InMemoryCredentialStore,
+    v4::Host,
 };
 use windagent_types::Profile;
 
@@ -717,26 +715,23 @@ async fn hook_run_pipes_stdin_captures_stdout_and_redacts_stderr_and_audits() {
     assert!(!content.contains("supersecret_hook_token"), "{content}");
 }
 
-async fn send_rpc_frame(writer: &mut tokio::io::DuplexStream, message: &serde_json::Value) {
+async fn send_rpc_frame(
+    writer: &mut tokio::io::WriteHalf<tokio::io::DuplexStream>,
+    message: &serde_json::Value,
+) {
     let body = serde_json::to_vec(message).expect("encode json");
-    writer
-        .write_all(&(body.len() as u32).to_le_bytes())
-        .await
-        .expect("write length");
-    writer.write_all(&body).await.expect("write body");
-    writer.flush().await.expect("flush");
+    frame::write(writer, &body).await.expect("write frame");
 }
 
 async fn recv_rpc_response(
-    reader: &mut tokio::io::DuplexStream,
+    reader: &mut tokio::io::ReadHalf<tokio::io::DuplexStream>,
     expected_id: u64,
 ) -> serde_json::Value {
     loop {
-        let mut len_buf = [0u8; 4];
-        reader.read_exact(&mut len_buf).await.expect("read length");
-        let len = u32::from_le_bytes(len_buf) as usize;
-        let mut body = vec![0u8; len];
-        reader.read_exact(&mut body).await.expect("read body");
+        let body = frame::read(reader, MAX_FRAME_BYTES)
+            .await
+            .expect("read frame")
+            .expect("host closed before reply");
         let value: serde_json::Value = serde_json::from_slice(&body).expect("parse json");
         if value.get("id").and_then(serde_json::Value::as_u64) == Some(expected_id) {
             return value;
@@ -747,6 +742,11 @@ async fn recv_rpc_response(
 #[tokio::test]
 async fn workspace_close_rpc_kills_workspace_owned_supervised_processes() {
     let _env_lock = ENV_MUTEX.lock().await;
+    let _env_guard = ScopedEnvGuard::set(&[
+        ("WINDAGENT_TEST_CREDENTIALS", "memory"),
+        ("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1"),
+        ("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1"),
+    ]);
     let dir = tempdir().expect("tempdir");
     let ws_dir = dir.path().join("workspace-a");
     std::fs::create_dir_all(&ws_dir).expect("create workspace dir");
@@ -757,47 +757,44 @@ async fn workspace_close_rpc_kills_workspace_owned_supervised_processes() {
         dir.path().join("logs"),
     )
     .expect("host paths");
-    let runtime = Arc::new(
-        HostRuntime::with_defaults(paths, Arc::new(InMemoryCredentialStore::default()))
-            .expect("host runtime"),
-    );
-    let state = runtime.v3_state().expect("v3 state");
+    let state = HostState::new(paths).expect("host state");
+    let host = Arc::new(Host::start(Arc::clone(&state)).expect("v4 host"));
 
-    let (mut client_tx, server_rx) = tokio::io::duplex(64 * 1024);
-    let (server_tx, mut client_rx) = tokio::io::duplex(64 * 1024);
-    let serve_task = tokio::spawn(rpc::serve(
-        server_rx,
-        server_tx,
-        Arc::clone(&runtime),
-        Arc::clone(&state),
-    ));
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let (mut client_rx, mut client_tx) = tokio::io::split(client_io);
+    let (server_rx, server_tx) = tokio::io::split(server_io);
+    let host_for_serve = Arc::clone(&host);
+    let serve_task = tokio::spawn(async move {
+        let _ = host_for_serve.serve(None, server_rx, server_tx).await;
+    });
 
-    // 1) Initialize v3 connection with workspace capability.
+    // 1) Handshake API v4 connection.
     send_rpc_frame(
         &mut client_tx,
         &serde_json::json!({
             "jsonrpc": "2.0",
             "id": 1,
-            "method": "initialize",
+            "method": "system.handshake",
             "params": {
-                "protocol_versions": [3],
-                "client_info": { "name": "test", "version": "0.1.0" },
-                "requested_capabilities": ["workspace"]
-            }
+                "api_version": 4,
+                "client": { "name": "test", "version": "0.1.0" }
+            },
+            "request_id": "ps-1"
         }),
     )
     .await;
     let init_resp = recv_rpc_response(&mut client_rx, 1).await;
     assert!(init_resp.get("result").is_some(), "{init_resp}");
 
-    // 2) Open workspace via RPC.
+    // 2) Open workspace via API v4.
     send_rpc_frame(
         &mut client_tx,
         &serde_json::json!({
             "jsonrpc": "2.0",
             "id": 2,
-            "method": "workspace/open",
-            "params": { "path": ws_dir.to_string_lossy() }
+            "method": "workspace.open",
+            "params": { "path": ws_dir.to_string_lossy() },
+            "request_id": "ps-2"
         }),
     )
     .await;
@@ -831,29 +828,32 @@ async fn workspace_close_rpc_kills_workspace_owned_supervised_processes() {
     let ws_pids = wait_for_tree(ws_proc.pid(), 1).await;
     let mcp_pids = wait_for_tree(mcp_proc.pid(), 1).await;
 
-    // 4) Close workspace via RPC -> workspace process tree must die, profile MCP must survive.
+    // 4) Close workspace via API v4 -> workspace process tree must die, profile MCP must survive.
     send_rpc_frame(
         &mut client_tx,
         &serde_json::json!({
             "jsonrpc": "2.0",
             "id": 3,
-            "method": "workspace/close",
-            "params": { "workspace_id": workspace_id }
+            "method": "workspace.close",
+            "params": { "workspace_id": workspace_id },
+            "request_id": "ps-3"
         }),
     )
     .await;
     let close_resp = recv_rpc_response(&mut client_rx, 3).await;
     assert!(close_resp.get("result").is_some(), "{close_resp}");
 
-    assert_all_dead(&ws_pids, "workspace/close rpc").await;
+    assert_all_dead(&ws_pids, "workspace.close rpc").await;
     assert!(
         is_process_alive(mcp_proc.pid()),
-        "profile-owned MCP must survive workspace/close"
+        "profile-owned MCP must survive workspace.close"
     );
 
-    // 5) Closing connection triggers host shutdown -> remaining profile MCP dies.
+    // 5) Closing connection and shutting down the host kills the remaining profile MCP.
     drop(client_tx);
-    let _ = serve_task.await;
+    drop(client_rx);
+    let _ = tokio::time::timeout(Duration::from_secs(3), serve_task).await;
+    host.shutdown().await;
     assert_all_dead(&mcp_pids, "connection close host shutdown").await;
     assert_eq!(state.supervisor.active_count(), 0);
 }

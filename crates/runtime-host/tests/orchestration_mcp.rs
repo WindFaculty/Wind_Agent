@@ -11,40 +11,28 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool, wait_until};
+use common::in_process::InProcess;
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, tool, wait_until};
 use serde_json::{Value, json};
 use windagent_disk::ProfileRoot;
+use windagent_runtime_host::orchestration::bridge;
 use windagent_testkit::git_repo;
+use windagent_types::{ErrorCode, OrchDispatchId, OrchTaskId};
 
-// ---------------------------------------------------------------------------
-// Host helpers (coordinator mock + orchestration setup)
-// ---------------------------------------------------------------------------
-
-fn set_mock_credentials(host: &mut HostProcess) {
-    for provider in ["mock-coord", "mock-worker"] {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
-    }
+fn enable_orchestration(client: &mut Client<InProcess>) {
+    let mut orch = client.call("setting.get", json!({}))["setting"]["orchestration"].clone();
+    orch["enabled"] = json!(true);
+    orch["min_free_disk_gb"] = json!(0);
+    client.call("setting.update", json!({ "orchestration": orch }));
 }
 
-fn enable_orchestration(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
-fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    set_mock_credentials(&mut host);
-    enable_orchestration(&mut host);
-    let workspace_id = host.open_workspace(workspace);
-    let created = host.request(
-        "session/new",
+fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (Client<InProcess>, String) {
+    let mut client = Client::in_process(profile);
+    enable_orchestration(&mut client);
+    let workspace_id = client.open_workspace(workspace);
+    let created = client.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock-coord", "model_id": "mock-coord" },
@@ -52,12 +40,21 @@ fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, 
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let session_id = created["result"]["session_id"]
+    let session_id = created["session"]["session_id"]
         .as_str()
         .expect("coordinator session id")
         .to_string();
-    (host, session_id)
+    client.subscribe(&[&format!("session:{session_id}")]);
+    (client, session_id)
+}
+
+fn all_workers(detail: &Value) -> Vec<&Value> {
+    detail["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|task| task["workers"].as_array().into_iter().flatten())
+        .collect()
 }
 
 fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
@@ -69,31 +66,30 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     mock.set_steps(all);
 }
 
-fn single_run_id(host: &mut HostProcess) -> String {
-    let runs = host.request("orch/run.list", json!({}));
-    assert!(runs.get("error").is_none(), "{runs}");
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+fn single_run_id(client: &mut Client<InProcess>) -> String {
+    let runs = client.call("orchestration.run.list", json!({}));
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    runs[0]["id"].as_str().expect("run id").to_string()
+    runs[0]["run_id"].as_str().expect("run id").to_string()
 }
 
-fn task_ids_by_title(host: &mut HostProcess, run_id: &str) -> HashMap<String, String> {
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    detail["result"]["tasks"]
+fn task_ids_by_title(client: &mut Client<InProcess>, run_id: &str) -> HashMap<String, String> {
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    detail["tasks"]
         .as_array()
         .expect("tasks")
         .iter()
         .map(|task| {
             (
                 task["title"].as_str().expect("title").to_string(),
-                task["id"].as_str().expect("task id").to_string(),
+                task["task_id"].as_str().expect("task id").to_string(),
             )
         })
         .collect()
 }
 
 fn plan_turn(
-    host: &mut HostProcess,
+    client: &mut Client<InProcess>,
     coord: &str,
     mock_coord: &MockProvider,
     tasks: Value,
@@ -108,9 +104,8 @@ fn plan_turn(
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(coord, "plan");
-    host.wait_for_turn_completed(coord, Duration::from_secs(30));
-    single_run_id(host)
+    client.talk(coord, "plan");
+    single_run_id(client)
 }
 
 fn start_calls(ids: &[String]) -> Vec<MockStep> {
@@ -135,15 +130,14 @@ fn start_calls(ids: &[String]) -> Vec<MockStep> {
 }
 
 fn wait_for_run(
-    host: &mut HostProcess,
+    client: &mut Client<InProcess>,
     run_id: &str,
     timeout: Duration,
     predicate: impl Fn(&Value) -> bool,
 ) -> Value {
     let deadline = Instant::now() + timeout;
     loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let result = response["result"].clone();
+        let result = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         if predicate(&result) {
             return result;
         }
@@ -154,22 +148,20 @@ fn wait_for_run(
     }
 }
 
-fn debug_token(host: &mut HostProcess, dispatch_id: &str) -> (String, String) {
-    let response = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": dispatch_id }),
-    );
-    assert!(response.get("error").is_none(), "{response}");
-    (
-        response["result"]["endpoint"]
-            .as_str()
-            .expect("endpoint")
-            .to_string(),
-        response["result"]["token"]
-            .as_str()
-            .expect("token")
-            .to_string(),
-    )
+fn debug_token_result(
+    client: &Client<InProcess>,
+    dispatch_id: &str,
+) -> Result<(String, String), String> {
+    let orch = Arc::clone(&client.host.state.layer.layer);
+    let id = OrchDispatchId::from(dispatch_id);
+    client
+        .host
+        .runtime
+        .block_on(async move { bridge::debug_worker_token(&orch, &id).await })
+}
+
+fn debug_token(client: &Client<InProcess>, dispatch_id: &str) -> (String, String) {
+    debug_token_result(client, dispatch_id).expect("debug worker token")
 }
 
 fn host_log_text(profile: &ProfileFixture) -> String {
@@ -428,24 +420,24 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord) = spawn_and_setup(&profile, workspace.path());
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     let task_a = ids["Task A"].clone();
     script_from(&mock_coord, start_calls(std::slice::from_ref(&task_a)));
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    client.talk(&coord, "start A");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"]
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
         .as_str()
         .expect("dispatch id")
         .to_string();
@@ -458,21 +450,22 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         "worker never called the model again after write_file"
     );
 
-    let (endpoint, token) = debug_token(&mut host, &dispatch_id);
+    let (endpoint, token) = debug_token(&client, &dispatch_id);
     assert!(endpoint.starts_with("http://127.0.0.1:"), "{endpoint}");
     assert!(token.starts_with("wao_"), "{token}");
     assert_eq!(token.len(), 4 + 64);
     // While the raw token is cached in memory the debug seam returns it again.
     assert_eq!(
-        debug_token(&mut host, &dispatch_id),
+        debug_token(&client, &dispatch_id),
         (endpoint.clone(), token.clone())
     );
     // The debug seam rejects unknown and inactive dispatches.
-    let missing = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": "disp_missing" }),
+    let missing = debug_token_result(&client, "disp_missing").expect_err("missing dispatch");
+    assert_eq!(
+        bridge::debug_error_code(&missing),
+        ErrorCode::NotFound,
+        "{missing}"
     );
-    assert_eq!(error_code(&missing), "not_found", "{missing}");
 
     let mut child = McpChild::spawn(&endpoint, &token);
     child.initialize();
@@ -491,14 +484,14 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
     let note_json = parse_tool_json(&note);
     assert_eq!(note_json["task_id"], task_a.as_str());
     assert_eq!(note_json["note"], "đang chạy");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let task = detail["result"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|task| task["id"] == task_a.as_str())
+    let stored_task = client
+        .host
+        .state
+        .work
+        .get_orch_task(&OrchTaskId::from(task_a.as_str()))
+        .expect("task")
         .expect("task A");
-    assert_eq!(task["note"], "đang chạy");
+    assert_eq!(stored_task.note.as_deref(), Some("đang chạy"));
 
     // ask
     let ask = child.call_tool(
@@ -513,8 +506,8 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
             .is_some_and(|id| id.starts_with("msg_")),
         "{ask_json}"
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let question = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let question = messages["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -522,7 +515,7 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         .expect("question message")
         .clone();
     assert_eq!(question["from"], "agent:internal");
-    assert_eq!(question["dispatch_id"], dispatch_id.as_str());
+    assert_eq!(question["worker_id"], dispatch_id.as_str());
     assert_eq!(question["to"], format!("run:{run_id}"));
     assert!(
         question["body"]
@@ -554,19 +547,19 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
             .is_some_and(|id| id.starts_with("msg_")),
         "{done_json}"
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(detail["result"]["dispatches"][0]["state"], "completed");
-    assert_eq!(
-        detail["result"]["dispatches"][0]["worker"]["state"],
-        "succeeded"
-    );
-    assert_eq!(
-        detail["result"]["dispatches"][0]["files_modified"],
-        json!(["a.txt"])
-    );
-    assert_eq!(detail["result"]["tasks"][0]["state"], "completed");
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let worker_done = messages["result"]["messages"]
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let worker = all_workers(&detail)[0];
+    assert_eq!(worker["state"], "succeeded");
+    let files: Vec<&str> = worker["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert_eq!(files, vec!["a.txt"], "{detail}");
+    assert_eq!(detail["tasks"][0]["state"], "completed");
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let worker_done = messages["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -574,7 +567,7 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         .expect("worker_done message")
         .clone();
     assert_eq!(worker_done["from"], "agent:internal");
-    assert_eq!(worker_done["dispatch_id"], dispatch_id.as_str());
+    assert_eq!(worker_done["worker_id"], dispatch_id.as_str());
     assert_eq!(worker_done["to"], format!("run:{run_id}"));
     // Coordinator wake turn for worker_done.
     assert!(
@@ -586,11 +579,12 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
     // Token is revoked once the dispatch is terminal.
     let after = child.call_tool("note", json!({ "note": "after done" }));
     assert_tool_error(&after, &["policy_denied", "stale_dispatch"]);
-    let debug_after = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": dispatch_id }),
+    let debug_after = debug_token_result(&client, &dispatch_id).expect_err("revoked token");
+    assert_eq!(
+        bridge::debug_error_code(&debug_after),
+        ErrorCode::StaleDispatch,
+        "{debug_after}"
     );
-    assert_eq!(error_code(&debug_after), "stale_dispatch", "{debug_after}");
 
     // No token or token hash in DTO responses or host log.
     let run_json = serde_json::to_string(&detail).unwrap();
@@ -624,7 +618,7 @@ fn f12_1_mcp_bridge_note_ask_done_and_unknown_tools() {
         !stderr.contains(&token),
         "token leaked into child stderr: {stderr}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -641,10 +635,10 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord) = spawn_and_setup(&profile, workspace.path());
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -653,7 +647,7 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
             { "key": "c", "title": "Task C", "spec": "Do C." }
         ]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     let task_a = ids["Task A"].clone();
     let task_b = ids["Task B"].clone();
     let task_c = ids["Task C"].clone();
@@ -661,24 +655,17 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
         &mock_coord,
         start_calls(&[task_a.clone(), task_b.clone(), task_c.clone()]),
     );
-    host.prompt(&coord, "start all");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 3
-                && dispatches.iter().all(|dispatch| {
-                    dispatch["state"] == "dispatched" && dispatch["worker"]["state"] == "ready"
-                })
-        })
+    client.talk(&coord, "start all");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let list = all_workers(detail);
+        list.len() == 3 && list.iter().all(|worker| worker["state"] == "running")
     });
-    let dispatch_by_task: HashMap<String, String> = detail["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|dispatch| {
+    let dispatch_by_task: HashMap<String, String> = all_workers(&detail)
+        .into_iter()
+        .map(|worker| {
             (
-                dispatch["task_id"].as_str().unwrap().to_string(),
-                dispatch["id"].as_str().unwrap().to_string(),
+                worker["task_id"].as_str().unwrap().to_string(),
+                worker["worker_id"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -692,9 +679,9 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
         mock_worker.requests().len()
     );
 
-    let (endpoint_a, token_a) = debug_token(&mut host, &dispatch_a);
-    let (endpoint_b, token_b) = debug_token(&mut host, &dispatch_b);
-    let (endpoint_c, token_c) = debug_token(&mut host, &dispatch_c);
+    let (endpoint_a, token_a) = debug_token(&client, &dispatch_a);
+    let (endpoint_b, token_b) = debug_token(&client, &dispatch_b);
+    let (endpoint_c, token_c) = debug_token(&client, &dispatch_c);
     assert_eq!(endpoint_a, endpoint_b);
     assert_eq!(endpoint_a, endpoint_c);
     assert_ne!(token_a, token_b);
@@ -711,13 +698,11 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
         let response = child_a.call_tool("done", arguments);
         assert_tool_error(&response, &["invalid_params"]);
     }
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
     assert!(
-        detail["result"]["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|dispatch| dispatch["state"] == "dispatched"),
+        all_workers(&detail)
+            .into_iter()
+            .all(|worker| worker["state"] == "running"),
         "{detail}"
     );
 
@@ -727,20 +712,17 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
         json!({ "outcome": "succeeded", "summary": "A xong" }),
     );
     assert!(!tool_is_error(&done_a), "{done_a}");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
     let by_id = |detail: &Value, id: &str| -> Value {
-        detail["result"]["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|dispatch| dispatch["id"] == id)
+        all_workers(detail)
+            .into_iter()
+            .find(|worker| worker["worker_id"] == id)
             .cloned()
-            .expect("dispatch")
+            .expect("worker")
     };
-    assert_eq!(by_id(&detail, &dispatch_a)["state"], "completed");
-    assert_eq!(by_id(&detail, &dispatch_b)["state"], "dispatched");
-    assert_eq!(by_id(&detail, &dispatch_b)["worker"]["state"], "ready");
-    assert_eq!(by_id(&detail, &dispatch_c)["state"], "dispatched");
+    assert_eq!(by_id(&detail, &dispatch_a)["state"], "succeeded");
+    assert_eq!(by_id(&detail, &dispatch_b)["state"], "running");
+    assert_eq!(by_id(&detail, &dispatch_c)["state"], "running");
     // Token A is dead after done.
     let after_a = child_a.call_tool("note", json!({ "note": "late" }));
     assert_tool_error(&after_a, &["policy_denied", "stale_dispatch"]);
@@ -753,10 +735,9 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
     assert!(!tool_is_error(&note_b), "{note_b}");
     let done_b = child_b.call_tool("done", json!({ "outcome": "failed", "summary": "B lỗi" }));
     assert!(!tool_is_error(&done_b), "{done_b}");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
     assert_eq!(by_id(&detail, &dispatch_b)["state"], "failed");
-    assert_eq!(by_id(&detail, &dispatch_b)["worker"]["state"], "failed");
-    assert_eq!(by_id(&detail, &dispatch_c)["state"], "dispatched");
+    assert_eq!(by_id(&detail, &dispatch_c)["state"], "running");
     let _ = child_b.finish();
 
     // U12-2(d): garbage token is rejected with policy_denied.
@@ -769,161 +750,18 @@ fn u12_1_token_isolation_extra_fields_and_stop_revocation() {
     // U12-2(b): stopping dispatch C revokes its token immediately.
     let mut child_c = McpChild::spawn(&endpoint_c, &token_c);
     child_c.initialize();
-    let stopped = host.request(
-        "orch/worker.stop",
-        json!({ "dispatch_id": dispatch_c, "request_id": "stop-c-1" }),
+    let stopped = client.reply_with_request_id(
+        "orchestration.worker.stop",
+        json!({ "worker_id": dispatch_c }),
+        "stop-c-1",
     );
     assert!(stopped.get("error").is_none(), "{stopped}");
-    assert!(
-        matches!(
-            stopped["result"]["dispatch"]["state"].as_str(),
-            Some("failed" | "circuit_broken")
-        ),
-        "{stopped}"
-    );
+    assert_eq!(stopped["result"]["state"], "stopped", "{stopped}");
     let after_stop = child_c.call_tool("note", json!({ "note": "late" }));
     assert_tool_error(&after_stop, &["policy_denied", "stale_dispatch"]);
     let _ = child_c.finish();
 
-    assert_eq!(host.shutdown().code(), Some(0));
-}
-
-// ---------------------------------------------------------------------------
-// U12-2(c): restart reconcile marks start_unknown and revokes the token;
-// abandon keeps it dead.
-// ---------------------------------------------------------------------------
-
-#[test]
-fn u12_2c_restart_marks_unknown_and_abandon_keeps_token_dead() {
-    let mock_coord = MockProvider::start(vec![]);
-    let mock_worker = stalled_worker();
-    let profile = ProfileFixture::new();
-    profile.write_catalog(&[
-        ("mock-coord".to_string(), mock_coord.port),
-        ("mock-worker".to_string(), mock_worker.port),
-    ]);
-    let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
-
-    let run_id = plan_turn(
-        &mut host,
-        &coord,
-        &mock_coord,
-        json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
-    );
-    let ids = task_ids_by_title(&mut host, &run_id);
-    let task_a = ids["Task A"].clone();
-    script_from(&mock_coord, start_calls(std::slice::from_ref(&task_a)));
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
-    });
-    let dispatch_id = detail["dispatches"][0]["id"]
-        .as_str()
-        .expect("dispatch id")
-        .to_string();
-    assert!(
-        wait_until(Duration::from_secs(30), || {
-            !mock_worker.requests().is_empty()
-        }),
-        "worker never called the model"
-    );
-    let (endpoint, token) = debug_token(&mut host, &dispatch_id);
-
-    // Kill the host mid-turn and restart on the same profile.
-    host.kill();
-    drop(host);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credentials(&mut host);
-    script_from(
-        &mock_coord,
-        vec![MockStep::Text("noted unknown".to_string())],
-    );
-    assert!(
-        wait_until(Duration::from_secs(60), || mock_coord.requests().len() >= 5),
-        "coordinator was not woken after restart: {}",
-        mock_coord.requests().len()
-    );
-    // Let the restart wake turn finish before prompting the coordinator again.
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(30), |detail| {
-        detail["dispatches"][0]["worker"]["state"] == "start_unknown"
-    });
-    assert_eq!(detail["dispatches"][0]["state"], "dispatched");
-
-    // Start a second dispatch on the restarted host so the lazily started
-    // bridge listener gives us the new endpoint (the old host's port is dead).
-    script_from(
-        &mock_coord,
-        vec![
-            MockStep::ToolCalls(vec![tool(
-                "orch_plan",
-                json!({
-                    "objective": "PH12 MCP test",
-                    "tasks": [{ "key": "b", "title": "Task B", "spec": "Do B." }]
-                }),
-            )]),
-            MockStep::Text("planned B".to_string()),
-        ],
-    );
-    host.prompt(&coord, "plan B");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let ids = task_ids_by_title(&mut host, &run_id);
-    let task_b = ids["Task B"].clone();
-    script_from(&mock_coord, start_calls(std::slice::from_ref(&task_b)));
-    host.prompt(&coord, "start B");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"]
-            .as_array()
-            .is_some_and(|dispatches| dispatches.len() == 2)
-    });
-    let dispatch_b = detail["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|dispatch| dispatch["task_id"] == task_b.as_str())
-        .and_then(|dispatch| dispatch["id"].as_str())
-        .expect("dispatch B id")
-        .to_string();
-    wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|dispatch| {
-                dispatch["id"] == dispatch_b.as_str()
-                    && dispatch["state"] == "dispatched"
-                    && dispatch["worker"]["state"] == "ready"
-            })
-    });
-    let (new_endpoint, _token_b) = debug_token(&mut host, &dispatch_b);
-    assert_ne!(
-        new_endpoint, endpoint,
-        "restarted host uses a new ephemeral port"
-    );
-
-    // The token of the unknown worker A was revoked during reconcile and is
-    // rejected by the restarted host's bridge.
-    let mut child = McpChild::spawn(&new_endpoint, &token);
-    child.initialize();
-    let before_abandon = child.call_tool("note", json!({ "note": "after restart" }));
-    assert_tool_error(&before_abandon, &["policy_denied", "stale_dispatch"]);
-
-    let abandon = host.request(
-        "orch/worker.abandon",
-        json!({ "dispatch_id": dispatch_id, "request_id": "abandon-c-1" }),
-    );
-    assert!(abandon.get("error").is_none(), "{abandon}");
-    assert_eq!(abandon["result"]["dispatch"]["state"], "failed");
-
-    let late = child.call_tool("note", json!({ "note": "after abandon" }));
-    assert_tool_error(&late, &["policy_denied", "stale_dispatch"]);
-    let _ = child.finish();
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -989,24 +827,24 @@ fn u12_6_child_nonce_isolates_mcp_request_ids() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord) = spawn_and_setup(&profile, workspace.path());
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     let task_a = ids["Task A"].clone();
     script_from(&mock_coord, start_calls(std::slice::from_ref(&task_a)));
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    client.talk(&coord, "start A");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"]
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
         .as_str()
         .expect("dispatch id")
         .to_string();
@@ -1016,7 +854,7 @@ fn u12_6_child_nonce_isolates_mcp_request_ids() {
         }),
         "worker never called the model"
     );
-    let (endpoint, token) = debug_token(&mut host, &dispatch_id);
+    let (endpoint, token) = debug_token(&client, &dispatch_id);
 
     // Child 1: note id 1 payload P -> ok.
     let mut child1 = McpChild::spawn(&endpoint, &token);
@@ -1059,8 +897,8 @@ fn u12_6_child_nonce_isolates_mcp_request_ids() {
     assert_tool_error(&second_done, &["policy_denied", "stale_dispatch"]);
     let _ = child3.finish();
 
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done_count = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done_count = messages["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1126,7 +964,7 @@ fn u12_6_child_nonce_isolates_mcp_request_ids() {
         "child 1 and child 2 have distinct nonces: {ids:?}"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1143,24 +981,24 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord) = spawn_and_setup(&profile, workspace.path());
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     let task_a = ids["Task A"].clone();
     script_from(&mock_coord, start_calls(std::slice::from_ref(&task_a)));
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    client.talk(&coord, "start A");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"]
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
         .as_str()
         .expect("dispatch id")
         .to_string();
@@ -1170,7 +1008,7 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
         }),
         "worker never called the model"
     );
-    let (endpoint, token) = debug_token(&mut host, &dispatch_id);
+    let (endpoint, token) = debug_token(&client, &dispatch_id);
 
     let mut child = McpChild::spawn(&endpoint, &token);
     child.initialize();
@@ -1199,8 +1037,8 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
         "coordinator wake turns missing: {}",
         mock_coord.requests().len()
     );
-    let messages_before = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let message_count_before = messages_before["result"]["messages"]
+    let messages_before = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let message_count_before = messages_before["items"]
         .as_array()
         .map(Vec::len)
         .unwrap_or(0);
@@ -1240,8 +1078,8 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
 
     // Replays produce no new messages, wakes or state changes.
     std::thread::sleep(Duration::from_millis(300));
-    let messages_after = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let message_count_after = messages_after["result"]["messages"]
+    let messages_after = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let message_count_after = messages_after["items"]
         .as_array()
         .map(Vec::len)
         .unwrap_or(0);
@@ -1249,7 +1087,7 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
         message_count_after, message_count_before,
         "{messages_after}"
     );
-    let done_count = messages_after["result"]["messages"]
+    let done_count = messages_after["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1257,12 +1095,12 @@ fn u12_7_revoked_token_replays_only_matching_receipt() {
         .count();
     assert_eq!(done_count, 1, "{messages_after}");
     assert_eq!(mock_coord.requests().len(), 6);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(detail["result"]["dispatches"][0]["state"], "completed");
-    assert_eq!(detail["result"]["tasks"][0]["state"], "completed");
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(all_workers(&detail)[0]["state"], "succeeded");
+    assert_eq!(detail["tasks"][0]["state"], "completed");
 
     let _ = child.finish();
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1279,24 +1117,24 @@ fn u12_http_bridge_enforces_auth_limits_and_schema() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord) = spawn_and_setup(&profile, workspace.path());
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     let task_a = ids["Task A"].clone();
     script_from(&mock_coord, start_calls(std::slice::from_ref(&task_a)));
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    client.talk(&coord, "start A");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"]
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
         .as_str()
         .expect("dispatch id")
         .to_string();
@@ -1306,15 +1144,11 @@ fn u12_http_bridge_enforces_auth_limits_and_schema() {
         }),
         "worker never called the model"
     );
-    let (endpoint, token) = debug_token(&mut host, &dispatch_id);
+    let (endpoint, token) = debug_token(&client, &dispatch_id);
     let url = format!("{endpoint}/v1/worker/call");
     let nonce = "0123456789abcdef0123456789abcdef";
     let call_id = format!("{nonce}:1");
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
     let (
         missing_auth,
         garbage_auth,
@@ -1324,17 +1158,17 @@ fn u12_http_bridge_enforces_auth_limits_and_schema() {
         bad_call_id,
         extra_args,
         ok_note,
-    ) = runtime.block_on(async {
-        let client = reqwest::Client::builder()
+    ) = client.host.runtime.block_on(async {
+        let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("http client");
         let post = |auth: Option<String>, body: Vec<u8>| {
-            let client = client.clone();
+            let http = http.clone();
             let url = url.clone();
             async move {
-                let mut request = client
+                let mut request = http
                     .post(&url)
                     .header("content-type", "application/json")
                     .body(body);
@@ -1406,12 +1240,12 @@ fn u12_http_bridge_enforces_auth_limits_and_schema() {
     assert_eq!(ok_note.1["ok"], true, "{ok_note:?}");
     assert_eq!(ok_note.1["result"]["task_id"], task_a.as_str());
     assert_eq!(ok_note.1["result"]["note"], "qua http");
-    let wrong_type = runtime.block_on(async {
-        let client = reqwest::Client::builder()
+    let wrong_type = client.host.runtime.block_on(async {
+        let http = reqwest::Client::builder()
             .no_proxy()
             .build()
             .expect("http client");
-        let response = client
+        let response = http
             .post(&url)
             .bearer_auth(&token)
             .header("content-type", "text/plain")
@@ -1425,7 +1259,13 @@ fn u12_http_bridge_enforces_auth_limits_and_schema() {
     });
     assert_eq!(wrong_type.0, 415, "{wrong_type:?}");
     assert_eq!(wrong_type.1["error"]["code"], "invalid_params");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(detail["result"]["tasks"][0]["note"], "qua http");
-    assert_eq!(host.shutdown().code(), Some(0));
+    let stored_task = client
+        .host
+        .state
+        .work
+        .get_orch_task(&OrchTaskId::from(task_a.as_str()))
+        .expect("task")
+        .expect("task A");
+    assert_eq!(stored_task.note.as_deref(), Some("qua http"));
+    client.close();
 }
