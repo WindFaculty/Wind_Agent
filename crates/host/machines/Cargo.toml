@@ -13,6 +13,7 @@ testkit = []
 windagent-db.workspace = true
 windagent-agent.workspace = true
 windagent-agent-api.workspace = true
+windagent-agent-context.workspace = true
 windagent-audit.workspace = true
 windagent-clock.workspace = true
 windagent-disk.workspace = true
@@ -30,6 +31,7 @@ windagent-session-api = { path = "../../domains/session/api" }
 windagent-session-store.workspace = true
 windagent-setting-api = { path = "../../domains/setting/api" }
 windagent-text.workspace = true
+windagent-tools-exec.workspace = true
 windagent-toolset.workspace = true
 windagent-types.workspace = true
 windagent-vm.workspace = true

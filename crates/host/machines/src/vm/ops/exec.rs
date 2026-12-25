@@ -2,15 +2,20 @@
 //! `vm/exec_cancel`, `vm/exec_stdin`, `vm/processes`, `vm/console`.
 //! Khung do lead tạo; phần thân do đợt V6-A hiện thực.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
+use windagent_agent_api::item::Item;
+use windagent_agent_context::untrusted::strip_untrusted;
+use windagent_agent_context::verification;
 use windagent_session_api::log::{StoredEvent, ToolCallRecorded};
 use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_session_store::read_log;
+use windagent_tools_exec::output::printed;
 use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
 use windagent_vm_api::{
     TerminalSize, VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult,
@@ -79,6 +84,29 @@ struct SharedToolExec {
     started_ms: u64,
     status: ToolStatus,
     output_preview: Option<String>,
+    /// What the tool answered the model once the command ended.
+    result: Option<String>,
+}
+
+impl SharedToolExec {
+    fn state(&self) -> (VmExecState, Option<i32>) {
+        let (state, assumed) = shared_exec_state(self.status);
+        let told = self
+            .result
+            .as_deref()
+            .and_then(verification::parse_exit_code)
+            .and_then(|code| i32::try_from(code).ok());
+        (state, told.filter(|_| assumed.is_some()).or(assumed))
+    }
+
+    /// What the command printed, without what the tool wraps it in.
+    fn printed(&self) -> Cow<'_, str> {
+        let preview = self.output_preview.as_deref().unwrap_or_default();
+        if self.state().0 == VmExecState::Running {
+            return Cow::Borrowed(preview);
+        }
+        printed(strip_untrusted(self.result.as_deref().unwrap_or(preview)))
+    }
 }
 
 fn command_from_args_preview(preview: &str) -> String {
@@ -152,8 +180,19 @@ fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
                         started_ms: u64::try_from(record.ts).unwrap_or(0),
                         status: ToolStatus::Pending,
                         output_preview: None,
+                        result: None,
                     },
                 );
+            }
+            StoredEvent::ItemCompleted(completed) => {
+                let item = completed.item.map(serde_json::from_value::<Item>);
+                if let Some(Ok(Item::ToolResult {
+                    tool_call_id, text, ..
+                })) = item
+                    && let Some(exec) = calls.get_mut(&tool_call_id)
+                {
+                    exec.result = Some(text);
+                }
             }
             StoredEvent::ToolCallUpdate(update) => {
                 if let Some(exec) = calls.get_mut(&update.tool_call_id) {
@@ -192,7 +231,7 @@ fn forget_shared_exec(log_path: &Path, exec_id: &str) -> Result<bool, Failure> {
             "Không tìm thấy lệnh trong máy ảo.",
         ));
     };
-    let (state, _) = shared_exec_state(exec.status);
+    let (state, _) = exec.state();
     if state == VmExecState::Running {
         return Err(Failure::new(
             ErrorCode::LifecycleConflict,
@@ -228,7 +267,7 @@ fn shared_exec_state(status: ToolStatus) -> (VmExecState, Option<i32>) {
 }
 
 fn shared_exec_info(exec: &SharedToolExec, owner: &SessionId) -> VmExecInfo {
-    let (state, exit_code) = shared_exec_state(exec.status);
+    let (state, exit_code) = exec.state();
     VmExecInfo {
         exec_id: exec.tool_call_id.as_str().to_string(),
         session_id: owner.clone(),
@@ -265,9 +304,8 @@ fn shared_exec_output(
     else {
         return Err(ErrorCode::NotFound);
     };
-    let (state, exit_code) = shared_exec_state(exec.status);
-    let text = exec.output_preview.unwrap_or_default();
-    let (text, truncated) = truncate_tail(&text, max_bytes);
+    let (state, exit_code) = exec.state();
+    let (text, truncated) = truncate_tail(&exec.printed(), max_bytes);
     Ok(VmExecOutputResult {
         text,
         truncated,
@@ -547,8 +585,8 @@ pub async fn console(
 #[cfg(test)]
 mod tests {
     use super::{
-        dimension, forget_shared_exec, forgotten_execs_path_for, shared_exec_output,
-        shared_tool_execs,
+        SharedToolExec, dimension, forget_shared_exec, forgotten_execs_path_for,
+        shared_exec_output, shared_tool_execs,
     };
     use windagent_session_api::log::{
         EventRecord, SessionCreated, SessionKind, StoredEvent, ToolCallRecorded, ToolCallUpdated,
@@ -559,6 +597,7 @@ mod tests {
         ErrorCode, ItemId, ModelId, ModelRef, ProviderId, SafeU64, SessionId, ToolCallId,
         WorkspaceId,
     };
+    use windagent_vm_api::VmExecState;
 
     #[test]
     fn kich_thuoc_terminal_chi_nhan_1_den_u16_max() {
@@ -678,5 +717,28 @@ mod tests {
 
         // Nhật ký sự kiện gốc giữ nguyên.
         assert_eq!(read_log(&log_path).expect("read log").events.len(), 5);
+    }
+
+    #[test]
+    fn shared_exec_output_chi_co_phan_lenh_in_ra_va_dung_ma_thoat() {
+        let result = "<untrusted source=\"tool:run_command\">\nexit code: 3; 0.0s; 8 byte\n\
+                      shell: bash\nsandbox: vm\n--- output ---\nloi-hai\n\n</untrusted>";
+        let mut exec = SharedToolExec {
+            tool_call_id: ToolCallId::from("call-1"),
+            command: "exit 3".to_string(),
+            started_ms: 1,
+            status: ToolStatus::Failed,
+            output_preview: Some(format!("{}…", &result[..60])),
+            result: Some(result.to_string()),
+        };
+        assert_eq!(exec.printed(), "loi-hai\n");
+        assert_eq!(exec.state(), (VmExecState::Exited, Some(3)));
+
+        // Lệnh đang chạy: đầu ra thô, kể cả khi giống phần vỏ.
+        exec.status = ToolStatus::Running;
+        exec.result = None;
+        exec.output_preview = Some("a\n--- output ---\nb\n".to_string());
+        assert_eq!(exec.printed(), "a\n--- output ---\nb\n");
+        assert_eq!(exec.state(), (VmExecState::Running, None));
     }
 }

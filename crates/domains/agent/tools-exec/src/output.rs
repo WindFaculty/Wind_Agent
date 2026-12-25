@@ -614,6 +614,30 @@ pub fn shape_output(
     }
 }
 
+/// What the command itself printed, taken back out of a result shaped by
+/// [`shape_output`]. Text of another shape comes back whole.
+#[must_use]
+pub fn printed(shaped: &str) -> Cow<'_, str> {
+    // Lines of the header are indented when they quote the command, so the
+    // first full line that reads like the separator is the separator.
+    let Some((header, body)) = shaped
+        .split_once("\n--- output ---\n")
+        .filter(|(header, _)| header.starts_with("exit code:"))
+    else {
+        return Cow::Borrowed(shaped);
+    };
+    let marker = format!("{DEDUPED_FAILURES_MARKER}\n");
+    if !body.contains(&marker) {
+        return Cow::Borrowed(body);
+    }
+    let failures: String = header
+        .lines()
+        .skip_while(|line| !line.starts_with("failures"))
+        .filter_map(|line| line.strip_prefix("  "))
+        .fold(String::new(), |all, line| all + line + "\n");
+    Cow::Owned(body.replacen(&marker, &failures, 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1010,5 +1034,28 @@ mod tests {
             "{body}"
         );
         assert!(!body.contains(DEDUPED_FAILURES_MARKER), "{body}");
+    }
+
+    #[test]
+    fn printed_takes_the_output_back_out() {
+        let own = "một\n--- output ---\nhai\n";
+        assert_eq!(
+            printed(&format!(
+                "exit code: 3; 0.0s; 8 byte\nshell: bash\n--- output ---\n{own}"
+            )),
+            own
+        );
+        assert_eq!(
+            printed("đang chạy\n--- output ---\n"),
+            "đang chạy\n--- output ---\n"
+        );
+        assert_eq!(
+            printed("exit code: 1\nTESTS: 1 failed"),
+            "exit code: 1\nTESTS: 1 failed"
+        );
+        let deduped = format!(
+            "exit code: 1; 0.1s; 9 byte\nfailures:\n  error: hỏng\n--- output ---\ntrước\n{DEDUPED_FAILURES_MARKER}\nsau\n"
+        );
+        assert_eq!(printed(&deduped), "trước\nerror: hỏng\nsau\n");
     }
 }

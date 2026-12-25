@@ -923,10 +923,8 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
     );
     assert_eq!(finished["state"], "exited", "{finished}");
     assert_eq!(finished["exit_code"], 0, "{finished}");
-    assert!(
-        finished["output"]["text"]
-            .as_str()
-            .is_some_and(|text| text.contains("buoc-hai-xong")),
+    assert_eq!(
+        finished["output"]["text"], "buoc-mot-dang-chay\nbuoc-hai-xong\n",
         "{finished}"
     );
     let forgotten = client.call(
