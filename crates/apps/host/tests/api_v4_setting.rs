@@ -120,6 +120,7 @@ fn setting_get_returns_every_section_and_a_watermark() {
             .is_some_and(|v| !v.is_empty())
     );
     assert_eq!(setting["vm"]["processors"], 2, "{result}");
+    assert_eq!(setting["vm"]["gui"], true, "{result}");
     assert_eq!(setting["shared_vm"]["disk_gib"], 32, "{result}");
     assert_eq!(setting["routing"]["breaker"]["failures"], 5, "{result}");
     assert_eq!(setting["insight"]["max_items"], 10, "{result}");

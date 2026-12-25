@@ -86,9 +86,13 @@ pub struct VmSettings {
     /// Bật desktop GUI trong guest (Xvfb + openbox + D-Bus + AT-SPI +
     /// cua-driver) và công cụ GUI cho agent. Cần template GUI đã build
     /// (`vm/gui_template`); chưa có thì phiên vẫn chạy, tính năng `gui_tools`
-    /// báo `supported = false` kèm lý do. Mặc định tắt.
-    #[serde(default)]
+    /// báo `supported = false` kèm lý do. Mặc định bật.
+    #[serde(default = "gui_by_default")]
     pub gui: bool,
+}
+
+const fn gui_by_default() -> bool {
+    true
 }
 
 impl Default for VmSettings {
@@ -104,7 +108,7 @@ impl Default for VmSettings {
             data_root: None,
             runtime_root: None,
             scratch_template: None,
-            gui: false,
+            gui: gui_by_default(),
         }
     }
 }

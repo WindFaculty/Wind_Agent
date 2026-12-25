@@ -350,22 +350,7 @@ fn insight_view(settings: &windagent_setting_api::HostSettings) -> v4::InsightSe
 }
 
 fn vm_view(settings: &windagent_setting_api::HostSettings) -> VmSettings {
-    let vm = settings
-        .vm
-        .clone()
-        .unwrap_or_else(|| windagent_vm_api::VmSettings {
-            processors: windagent_types::SafeU64::new(2),
-            ram_mib: windagent_types::SafeU64::new(4096),
-            ram_max_mib: None,
-            scratch_gib: windagent_types::SafeU64::new(8),
-            root_workload: true,
-            network: windagent_vm_api::VmNetworkPreset::Default,
-            work_quota_mib: None,
-            data_root: None,
-            runtime_root: None,
-            scratch_template: None,
-            gui: false,
-        });
+    let vm = settings.vm.clone().unwrap_or_default();
     VmSettings {
         processors: u32_of(vm.processors),
         ram_mib: convert::num(vm.ram_mib),

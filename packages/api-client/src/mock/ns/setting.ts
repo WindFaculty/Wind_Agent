@@ -142,7 +142,7 @@ function defaultSetting(): Setting {
       scratch_gib: 8,
       root_workload: true,
       network: "default",
-      gui: false,
+      gui: true,
     },
     shared_vm: {
       processors: 2,

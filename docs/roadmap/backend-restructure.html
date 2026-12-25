@@ -603,7 +603,7 @@ packages/
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
 <section id="TASK-BE-001" class="entity" data-type="task" data-status="in-review">
-<div class="entity-head"><h3>TASK-BE-001 · BE1 · Hợp đồng API v4, SDK và bản giả lập</h3><span class="chip" data-state="in-review">Đang làm</span></div>
+<div class="entity-head"><h3>TASK-BE-001 · BE1 · Hợp đồng API v4, SDK và bản giả lập</h3><span class="chip" data-state="done">Xong</span></div>
 <p>Mở đường cho việc viết giao diện mới. Chi tiết ở <a href="api-v4.html">hợp đồng API v4</a>.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
@@ -616,7 +616,7 @@ packages/
 <ul>
   <li>Đủ 248 method có kiểu và metadata; script xác nhận mọi method v3 đều có chỗ trong v4 hoặc được ghi là bỏ.</li>
   <li>Một trang mẫu tối thiểu mở phiên, gửi tin, nhận streaming và duyệt quyền trên bản giả lập, chạy trong trình duyệt thường.</li>
-  <li>Chủ dự án duyệt hợp đồng nhóm A.</li>
+  <li>Chủ dự án duyệt hợp đồng nhóm A. Đã duyệt ngày 25/12/2026.</li>
 </ul>
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-000" href="backend-restructure.html#TASK-BE-000">BE0</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
@@ -829,9 +829,9 @@ packages/
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-007" href="backend-restructure.html#TASK-BE-007">BE7</a>, <a data-ref="TASK-BE-011" href="backend-restructure.html#TASK-BE-011">thay giao diện</a>. Theo <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a></li></ul>
 </section>
 <section id="TASK-BE-009" class="entity" data-type="task" data-status="in-review">
-<div class="entity-head"><h3>TASK-BE-009 · BE9 · Nghiệm thu khả năng mở rộng</h3><span class="chip" data-state="in-review">Đang làm</span></div>
+<div class="entity-head"><h3>TASK-BE-009 · BE9 · Nghiệm thu khả năng mở rộng</h3><span class="chip" data-state="done">Xong</span></div>
 <p>Chứng minh đích đến bằng phép thử, không bằng cảm nhận.</p>
-<p><strong>Tiến độ ngày 25/12/2026:</strong> năm tiêu chí đã đạt, kết quả ghi ngay trong bảng <a href="#nghiem-thu">nghiệm thu</a>. Chủ dự án đã bỏ tiêu chí benchmark agent. Phép so token đã chạy xong và chưa đạt ngưỡng 40%; cần chủ dự án chấp nhận ngoại lệ hoặc yêu cầu làm tiếp.</p>
+<p><strong>Tiến độ ngày 25/12/2026:</strong> năm tiêu chí đã đạt, kết quả ghi ngay trong bảng <a href="#nghiem-thu">nghiệm thu</a>. Chủ dự án đã bỏ tiêu chí benchmark agent. Phép so token đã chạy xong và chưa đạt ngưỡng 40%; chủ dự án chấp nhận mức giảm khoảng 26% ngày 25/12/2026.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
   <li>Chạy đủ bảng tiêu chí ở phần <a href="#nghiem-thu">nghiệm thu</a>.</li>
@@ -919,7 +919,7 @@ Trả về:          tệp đã dời, cạnh phụ thuộc đã cắt, lỗi c�
       <tr><th scope="row">Chỉ cần thêm</th><td>Thêm một miền thử có 1 bảng, 3 method, 1 sự kiện, 1 tool</td><td>Chỉ sửa <code>apps/host</code>, danh sách workspace và hợp đồng v4; không sửa crate miền nào khác</td><td>Đạt. Miền thử <code>goal</code> chỉ chạm danh sách workspace, chỗ lắp ráp host, hợp đồng v4 và tệp sinh tự động</td></tr>
       <tr><th scope="row">Build và test nhanh</th><td>Sửa một dòng trong <code>core</code> rồi chạy test của miền đó</td><td>Từ lúc lưu tệp tới lúc test bắt đầu chạy: không quá 10 giây (hiện khoảng 22 giây ở <code>runtime-host</code>). Ngưỡng đề xuất, chốt lại sau BE0</td><td>Đạt ở cả 14 miền có <code>core</code>: từ 0,5 đến 7,1 giây (<code>windagent-agent</code> lâu nhất). Đo bằng <code>bun scripts/measure-rebuild.ts</code></td></tr>
       <tr><th scope="row">Không lan</th><td>Sửa logic trong từng <code>core</code></td><td>Không <code>core</code> nào khác bị biên dịch lại</td><td>Đạt ở cả 14 miền</td></tr>
-      <tr><th scope="row">Ít ngữ cảnh</th><td>Giao cùng 6 việc sửa mẫu cho cùng một model, trước và sau</td><td>Tỷ lệ đúng không giảm, trung vị token giảm ít nhất 40% (ngưỡng đề xuất)</td><td>Chưa đạt mức 40%: trung vị giảm khoảng 26%. Số từng bài ở <a href="#so-token">bảng dưới</a>. Chờ chủ dự án quyết</td></tr>
+      <tr><th scope="row">Ít ngữ cảnh</th><td>Giao cùng 6 việc sửa mẫu cho cùng một model, trước và sau</td><td>Tỷ lệ đúng không giảm, trung vị token giảm ít nhất 40% (ngưỡng đề xuất)</td><td>Chưa đạt mức 40%: trung vị giảm khoảng 26%. Số từng bài ở <a href="#so-token">bảng dưới</a>. Chủ dự án chấp nhận ngoại lệ này ngày 25/12/2026</td></tr>
       <tr><th scope="row">Cô lập lỗi</th><td>Giết lần lượt bốn service</td><td>Lõi và giao diện vẫn trả lời, service tự lên lại</td><td>Đạt. Bộ hợp đồng tắt từng tiến trình dịch vụ trên host thật (<code>packages/api-client/test/contract/host</code>)</td></tr>
       <tr><th scope="row">Rào chắn sống</th><td>Cố ý thêm phụ thuộc sai</td><td>CI đỏ, chỉ đúng cạnh sai</td><td>Đạt trên máy: 5 phụ thuộc sai thử nghiệm đều làm <code>bun run arch</code> thất bại và chỉ đúng cạnh. CI chạy cùng lệnh này</td></tr>
       <tr><th scope="row">Giữ năng lực</th><td>Chạy lại bộ benchmark agent đang dùng</td><td>Không kém mốc BE0 ngoài sai số</td><td>Bỏ theo quyết định của chủ dự án ngày 25/12/2026. Kế hoạch này không có số đo chất lượng agent trước và sau khi tổ chức lại</td></tr>

@@ -101,9 +101,10 @@ impl VmSessionManager {
         requested_model: &ModelRef,
         session_vm: Option<&VmSettings>,
     ) -> Result<Arc<VmSessionProxy>, String> {
-        let gui_enabled = session_vm
-            .or(state.settings_snapshot().vm.as_ref())
-            .is_some_and(|vm| vm.gui);
+        let gui_enabled = match session_vm {
+            Some(vm) => vm.gui,
+            None => state.settings_snapshot().vm.unwrap_or_default().gui,
+        };
         self.open_session(state, actor, requested_model, gui_enabled, false)
             .await
     }
@@ -116,7 +117,7 @@ impl VmSessionManager {
         actor: &Arc<SessionActor>,
         requested_model: &ModelRef,
     ) -> Result<Arc<VmSessionProxy>, String> {
-        let gui_enabled = state.settings_snapshot().vm.is_some_and(|vm| vm.gui);
+        let gui_enabled = state.settings_snapshot().vm.unwrap_or_default().gui;
         self.open_session(state, actor, requested_model, gui_enabled, true)
             .await
     }
