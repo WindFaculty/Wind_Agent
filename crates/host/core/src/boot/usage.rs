@@ -5,43 +5,28 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 use windagent_agent_api::wire::WireCode as _;
-use windagent_gateway::{
-    UsageSource,
-    scheduler::{UsageRecord, UsageSink},
+use windagent_gateway_api::{
+    ApiCallLogEntry, ApiCallSource, CatalogChanged, GatewayEvent, UsageRecorded, UsageSource,
 };
-use windagent_gateway_api::{ApiCallLogEntry, ApiCallSource, UsageRecorded};
 use windagent_types::SafeU64;
 
 use windagent_host_sessions::sessions::Sessions;
 
-pub(super) enum UsageEvent {
-    Final(UsageRecord),
-    Attempt(UsageRecord),
-}
-
-/// Gateway usage records are routed back to the owning session so the indexer
-/// wakes promptly; the agent loop already persists the event itself.
-/// Intermediate failed attempts are also forwarded so `Nhật ký gọi API`
-/// updates immediately when the circuit breaker transitions to degraded/open.
-pub(super) struct UsageQueue {
-    pub(super) tx: mpsc::UnboundedSender<UsageEvent>,
-}
-
-impl UsageSink for UsageQueue {
-    fn record(&self, record: UsageRecord) {
-        let _ = self.tx.send(UsageEvent::Final(record));
-    }
-
-    fn record_attempt(&self, record: UsageRecord) {
-        let _ = self.tx.send(UsageEvent::Attempt(record));
-    }
-}
-
-pub(super) async fn route(state: Arc<Sessions>, mut events: mpsc::UnboundedReceiver<UsageEvent>) {
+pub(super) async fn route(state: Arc<Sessions>, mut events: mpsc::UnboundedReceiver<GatewayEvent>) {
     while let Some(event) = events.recv().await {
-        let (record, is_final) = match event {
-            UsageEvent::Final(record) => (record, true),
-            UsageEvent::Attempt(record) => (record, false),
+        let (record, cost_usd, is_final) = match event {
+            GatewayEvent::Usage {
+                record,
+                cost_usd,
+                is_final,
+            } => (record, cost_usd, is_final),
+            GatewayEvent::CatalogChanged => {
+                state.events.emit(CatalogChanged).await;
+                continue;
+            }
+            GatewayEvent::Snapshot(_) | GatewayEvent::Diagnostic(_) | GatewayEvent::Secret(_) => {
+                continue;
+            }
         };
         let mapped_session = record.session_id.clone().or_else(|| {
             state
@@ -55,16 +40,6 @@ pub(super) async fn route(state: Arc<Sessions>, mut events: mpsc::UnboundedRecei
             (Some(r), None) => Some(SafeU64::saturating(r)),
             (None, Some(w)) => Some(SafeU64::saturating(w)),
             (None, None) => None,
-        };
-        let cost_usd = if record.input_tokens.is_some() || record.output_tokens.is_some() {
-            state.gateway.model_cost_usd(
-                &record.provider_id,
-                &record.model_id,
-                record.input_tokens.unwrap_or(0),
-                record.output_tokens.unwrap_or(0),
-            )
-        } else {
-            None
         };
         let source = match record.source {
             UsageSource::ExternalAgent => ApiCallSource::ExternalAgent,

@@ -27,7 +27,7 @@ pub struct QuotaViolation {
 /// Structured rate-limit metadata extracted from a provider's HTTP 429 response
 /// (notably Google's `google.rpc.QuotaFailure` + `google.rpc.RetryInfo` body)
 /// or standard `x-ratelimit-*` headers.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct RateLimitNotice {
     pub retry_delay: Option<Duration>,
     pub violations: Vec<QuotaViolation>,

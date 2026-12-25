@@ -23,8 +23,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::post;
 use serde_json::json;
-use windagent_gateway::{CatalogModel, Provider};
-use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_gateway_api::{AuthKind, CatalogModel, Protocol, Provider};
 use windagent_guestd_proto::{Signal, Stream};
 use windagent_runtime_host::base::paths::HostPaths;
 use windagent_runtime_host::sessions::SessionActor;
@@ -260,6 +259,7 @@ async fn open_host(
             include_usage: true,
             reasoning_replay: None,
         })
+        .await
         .expect("upsert_provider");
     state
         .gateway
@@ -275,12 +275,13 @@ async fn open_host(
             protocol: Some(Protocol::OpenaiChat),
             price: None,
         })
+        .await
         .expect("upsert_model");
     state
-        .test_credentials
-        .as_ref()
-        .expect("WINDAGENT_TEST_CREDENTIALS=memory phải được bật")
-        .insert(&provider_id, FAKE_PROVIDER_SECRET);
+        .gateway
+        .set_credential(provider_id, FAKE_PROVIDER_SECRET.into(), true)
+        .await
+        .expect("seed test credential");
     state
 }
 

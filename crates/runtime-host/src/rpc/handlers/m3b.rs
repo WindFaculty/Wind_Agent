@@ -269,6 +269,8 @@ async fn manager_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let background_budget = host
         .gateway
         .budget_status()
+        .await
+        .map_err(|error| error.code)?
         .into_iter()
         .find(|budget| budget.scope == windagent_protocol::v3::BudgetScope::Background);
     let next_due_at_ms = host

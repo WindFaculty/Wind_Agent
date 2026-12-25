@@ -69,7 +69,7 @@ async fn worktree_worker_pause_restart_resume_continues_in_worktree() {
     write_settings(profile.path(), &[MOCK_A]);
 
     let state1 = open_host(profile.path()).await;
-    register_provider(&state1, MOCK_A, mock.get().port);
+    register_provider(&state1, MOCK_A, mock.get().port).await;
     let (_workspace_id, coordinator) = open_workspace_with_coordinator(&state1, repo.path()).await;
     let (worker_id, task_id, _run_id) = seed_worker(
         &state1,
@@ -120,7 +120,7 @@ async fn worktree_worker_pause_restart_resume_continues_in_worktree() {
     drop(state1);
     tokio::time::sleep(Duration::from_millis(200)).await;
     let state2 = open_host(profile.path()).await;
-    register_provider(&state2, MOCK_A, mock.get().port);
+    register_provider(&state2, MOCK_A, mock.get().port).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let stored = state2
         .scheduler
@@ -248,8 +248,8 @@ async fn paused_worktree_worker_can_be_reassigned_and_keeps_files() {
     let profile = tempfile::tempdir().expect("profile temp");
     write_settings(profile.path(), &[MOCK_A, MOCK_B]);
     let state = open_host(profile.path()).await;
-    register_provider(&state, MOCK_A, mock_a.get().port);
-    register_provider(&state, MOCK_B, mock_b.get().port);
+    register_provider(&state, MOCK_A, mock_a.get().port).await;
+    register_provider(&state, MOCK_B, mock_b.get().port).await;
     let (_workspace_id, coordinator) = open_workspace_with_coordinator(&state, repo.path()).await;
     let (old_id, task_id, _run_id) = seed_worker(
         &state,
@@ -331,7 +331,7 @@ async fn resume_refuses_missing_worktree_and_keeps_paused() {
     let profile = tempfile::tempdir().expect("profile temp");
     write_settings(profile.path(), &[MOCK_A]);
     let state = open_host(profile.path()).await;
-    register_provider(&state, MOCK_A, mock_a.get().port);
+    register_provider(&state, MOCK_A, mock_a.get().port).await;
     let (_workspace_id, coordinator) = open_workspace_with_coordinator(&state, repo.path()).await;
     let (worker_id, _task_id, _run_id) = seed_worker(
         &state,

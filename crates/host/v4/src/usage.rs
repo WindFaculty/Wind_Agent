@@ -120,7 +120,12 @@ async fn call_list(bridge: &Bridge, params: UsageCallListParams) -> Result<Usage
 }
 
 async fn budgets(bridge: &Bridge) -> Result<UsageBudgetGetResult> {
-    let listed = bridge.state.gateway.budget_status();
+    let listed = bridge
+        .state
+        .gateway
+        .budget_status()
+        .await
+        .map_err(error::from_failure)?;
     Ok(UsageBudgetGetResult {
         items: listed
             .into_iter()
@@ -261,7 +266,7 @@ pub(super) async fn recorded(bridge: &Bridge, call_id: &windagent_types::CallId)
         .ok()
         .flatten();
     let event = match row {
-        Some(row) => Some(call(usage_ledger::call_from_row(&bridge.state, &row))),
+        Some(row) => Some(call(usage_ledger::call_from_row(&bridge.state, &row).await)),
         None => bridge
             .state
             .recent_api_calls_snapshot()

@@ -233,10 +233,13 @@ async fn session_update(
         entry.insert(loaded);
     }
     let seq = notification.seq.get();
-    let changed = state
-        .facts
-        .get_mut(&session_id)
-        .is_some_and(|facts| facts.apply_update(&bridge.state, seq, &notification.update));
+    let changed = if let Some(facts) = state.facts.get_mut(&session_id) {
+        facts
+            .apply_update(&bridge.state, seq, &notification.update)
+            .await
+    } else {
+        false
+    };
     if !changed {
         return;
     }

@@ -28,10 +28,10 @@ use crate::types::{
     Usage,
 };
 
-/// Built-in provider id for local Ollama.
-pub const OLLAMA_PROVIDER_ID: &str = "ollama";
 /// Default loopback base URL for local Ollama.
-pub const OLLAMA_DEFAULT_BASE_URL: &str = "http://127.0.0.1:11434";
+pub use windagent_gateway_api::OLLAMA_DEFAULT_BASE_URL;
+/// Built-in provider id for local Ollama.
+pub use windagent_gateway_api::OLLAMA_PROVIDER_ID;
 /// Keep-alive duration for local chat and decision models (NFR-M2-005).
 pub const OLLAMA_KEEP_ALIVE: &str = "10m";
 /// Default cap on `options.num_ctx` for discovered Ollama models unless the
@@ -101,13 +101,19 @@ impl OllamaDiscoveryCache {
 
     #[must_use]
     pub fn is_fresh(&self, now: Instant) -> bool {
+        self.fresh_for(now)
+            .is_some_and(|remaining| !remaining.is_zero())
+    }
+
+    pub(crate) fn fresh_for(&self, now: Instant) -> Option<Duration> {
         let state = self
             .state
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state
-            .fetched_at
-            .is_some_and(|fetched| now.saturating_duration_since(fetched) < self.ttl)
+        state.fetched_at.map(|fetched| {
+            self.ttl
+                .saturating_sub(now.saturating_duration_since(fetched))
+        })
     }
 
     pub fn update(&self, models: Vec<OllamaModelInfo>, now: Instant) {

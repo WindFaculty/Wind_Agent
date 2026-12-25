@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use windagent_agent_api::vm_exec::{OutputPreview, VmExec, VmExecOutcome, VmExecRequest};
-use windagent_gateway::{LoopbackLease, LoopbackRun};
+use windagent_host_base::models::gateway::{LoopbackLease, LoopbackRun};
 use windagent_host_sessions::sessions::{SessionActor, Sessions};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TurnId, VersionToken};
 use windagent_vm_api::{

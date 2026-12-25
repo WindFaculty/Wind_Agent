@@ -149,6 +149,17 @@ pub struct DecisionBackendRef {
     pub model: String,
 }
 
+impl DecisionBackendRef {
+    pub fn spec(&self) -> String {
+        let backend = match self.backend {
+            DecisionBackend::Ollama => "ollama",
+            DecisionBackend::Openrouter => "openrouter",
+            DecisionBackend::Gemini => "gemini",
+        };
+        format!("{backend}:{}", self.model)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ModelTiers {

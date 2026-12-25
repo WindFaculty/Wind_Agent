@@ -1,6 +1,7 @@
 //! Puts the host together: opens every service, wires them and starts the
 //! background loops. The only place that knows all of them.
 
+mod gateway;
 mod loops;
 mod services;
 mod usage;
@@ -16,20 +17,19 @@ use tokio::sync::mpsc;
 use windagent_assistant::Assistant;
 use windagent_desktop_api::BrowserUpdate;
 use windagent_disk::ProfileRoot;
-use windagent_gateway::{
-    MemoryCredentials, PlatformCredentials, credentials::CredentialSource,
-    search::BrowserSearchBackend,
-};
+use windagent_gateway_api::BrowserSearchBackend;
 use windagent_session_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
 
 use crate::state::{HostState, RecoveryView};
 use windagent_extension::{Extension, ExtensionHost, ExtensionParts, SkillManager};
+use windagent_host_base::auto_routing::{auto_routing_path, load_auto_routing};
 use windagent_host_base::base::Base;
 use windagent_host_base::base::index::IndexAccess;
 use windagent_host_base::base::paths::HostPaths;
 use windagent_host_base::base::settings::{load_settings, load_workspace_records};
-use windagent_host_base::models::{Models, test_credentials_enabled};
+use windagent_host_base::models::gateway::Snapshot;
+use windagent_host_base::models::{Models, gateway_settings, test_credentials_enabled};
 use windagent_host_base::settings_check::validate_settings;
 use windagent_host_machines::ports::memory::MemoryPort;
 use windagent_host_machines::vm::Machines;
@@ -65,14 +65,9 @@ impl HostState {
         let audit = Arc::clone(&base.audit);
         let shutdown = base.shutdown.clone();
 
-        let test_credentials =
-            test_credentials_enabled().then(|| Arc::new(MemoryCredentials::new()));
-        let credentials: Arc<dyn CredentialSource> = match &test_credentials {
-            Some(memory) => Arc::clone(memory) as Arc<dyn CredentialSource>,
-            None => Arc::new(PlatformCredentials::new(base.profile)),
-        };
+        let test_credentials = test_credentials_enabled();
         let mcp_credentials: Arc<dyn windagent_extension::mcp::credentials::McpCredentialStore> =
-            if test_credentials.is_some() {
+            if test_credentials {
                 Arc::new(windagent_extension::mcp::credentials::MemoryMcpCredentialStore::new())
             } else {
                 Arc::new(windagent_extension::mcp::credentials::PlatformMcpCredentialStore)
@@ -84,29 +79,35 @@ impl HostState {
                 ),
             )),
         );
-        let (browser_tx, browser_updates) = mpsc::unbounded_channel();
-        let (usage_tx, usage_events) = mpsc::unbounded_channel();
         let mut services = services::Services {
             paths,
             base: &base,
             supervisor: &supervisor,
             processes: Vec::new(),
         };
+        let (browser_tx, browser_updates) = mpsc::unbounded_channel();
         let desktop = services.desktop(Arc::new(BrowserQueue(browser_tx)));
         let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
             windagent_host_sessions::ports::web_search::BrowserSearch::new(Arc::clone(
                 &desktop.browser,
             )),
         );
-        let models = Models::open(
-            Arc::clone(&base),
-            &settings,
-            credentials,
-            test_credentials.clone(),
-            browser_search,
-            Arc::new(usage::UsageQueue { tx: usage_tx }),
+        let (usage_tx, usage_events) = mpsc::unbounded_channel();
+        let port = services.gateway(
+            Arc::new(gateway::GatewayCallbacks::new(
+                Snapshot::default(),
+                browser_search,
+                shutdown.clone(),
+                usage_tx,
+                profile_root.logs_dir().join("gateway-events.jsonl"),
+            )),
+            gateway_settings(
+                &settings,
+                load_auto_routing(&auto_routing_path(&profile_root)),
+            ),
+            test_credentials,
         )?;
-
+        let models = Models::open(Arc::clone(&base), port);
         let registry = Arc::new(WorkspaceRegistry::with_audit(
             profile_root.clone(),
             Arc::clone(&audit),
@@ -293,6 +294,11 @@ impl HostState {
         ));
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
+        for service in &state.services {
+            if service.status().borrow().name == "gateway" {
+                service.keep_running();
+            }
+        }
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&schedules);

@@ -55,7 +55,7 @@ pub struct LiveSocket {
     pub events: mpsc::UnboundedReceiver<LiveEvent>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LiveEvent {
     Message(Value),
     /// The conversation is over; `reason` says why unless Gemini ended it
@@ -67,7 +67,7 @@ pub enum LiveEvent {
 
 /// Why a Gemini Live conversation did not open. Displays as a sentence for
 /// people.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LiveError {
     InsecureUrl,
     /// No key, or one that cannot be used.

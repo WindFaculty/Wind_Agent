@@ -230,7 +230,11 @@ impl Server {
 
     async fn login(
         &mut self,
-        open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+        open: &(
+             dyn Fn(String) -> windagent_gateway_api::BoxFuture<'static, Result<(), String>>
+                 + Send
+                 + Sync
+         ),
     ) -> Result<(), &'static str> {
         let login = self
             .call("account/login/start", json!({"type":"chatgpt"}))
@@ -244,7 +248,7 @@ impl Server {
             .as_str()
             .filter(|s| valid_auth_url(s))
             .ok_or("codex_login")?;
-        open(url).map_err(|_| "codex_browser")?;
+        open(url.to_owned()).await.map_err(|_| "codex_browser")?;
         loop {
             let msg = self.read().await.map_err(|_| "codex_login")?;
             if msg["method"] == "account/login/completed" && msg["params"]["loginId"] == id {
@@ -320,7 +324,11 @@ pub(super) async fn signed_in(home: &Path) -> bool {
 
 pub(super) async fn login(
     home: &Path,
-    open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+    open: &(
+         dyn Fn(String) -> windagent_gateway_api::BoxFuture<'static, Result<(), String>>
+             + Send
+             + Sync
+     ),
 ) -> Result<(), &'static str> {
     timeout(Duration::from_secs(245), async {
         let mut server = Server::start(home).await.map_err(|err| match err {
@@ -442,8 +450,8 @@ mod tests {
             assert!(!server.signed_in().await.unwrap());
             let result = server
                 .login(&|url| {
-                    assert!(valid_auth_url(url));
-                    Err("no GUI".into())
+                    assert!(valid_auth_url(&url));
+                    Box::pin(std::future::ready(Err("no GUI".into())))
                 })
                 .await;
             assert_eq!(result, Err("codex_browser"));

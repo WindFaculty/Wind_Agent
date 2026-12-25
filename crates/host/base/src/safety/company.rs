@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use windagent_agent::session::Session;
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_company_api::AutonomyLevel;
-use windagent_gateway::safety::{JudgeAction, JudgeRequest, SafetyVerdict};
+use windagent_gateway_api::{JudgeAction, JudgeRequest, SafetyVerdict};
 use windagent_policy::company::{autonomy_label, category_label};
 use windagent_policy::{Action, Decision};
 use windagent_policy_api::PermissionCategory;
@@ -58,7 +58,7 @@ pub struct AutoAllowAudit<'a> {
 }
 
 pub fn judge_audit_value(verdict: &SafetyVerdict) -> Value {
-    use windagent_gateway::safety::VerdictKind;
+    use windagent_gateway_api::VerdictKind;
     json!({
         "verdict": match verdict.kind {
             VerdictKind::Allow => "allow",

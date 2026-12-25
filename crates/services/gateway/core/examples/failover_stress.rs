@@ -557,6 +557,7 @@ fn gateway_error_class(error: &GatewayError) -> &'static str {
         GatewayError::Server { .. } => "server",
         GatewayError::Client { .. } => "client",
         GatewayError::Timeout => "timeout",
+        GatewayError::Service(_) => "service",
         GatewayError::Network(_) => "network",
         GatewayError::Cancelled => "cancelled",
         GatewayError::BudgetExhausted { .. } => "budget_exhausted",

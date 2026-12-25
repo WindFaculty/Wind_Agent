@@ -21,7 +21,7 @@ use windagent_agent::session::permission::{BackgroundGuard, BackgroundVerdict};
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_clock::now_ms;
 use windagent_company_api::AutonomyLevel;
-use windagent_gateway::safety::{JudgeRequest, SafetyVerdict, VerdictKind};
+use windagent_gateway_api::{JudgeRequest, SafetyVerdict, VerdictKind};
 use windagent_orchestration_api::{
     OrchApprovalDecision, OrchIsolation, OrchMessage, OrchMessageKind, OrchMessageReplyParams,
     OrchWorker,

@@ -6526,6 +6526,7 @@ dependencies = [
  "tokio-util",
  "windagent-clock",
  "windagent-db",
+ "windagent-disk",
  "windagent-gateway-api",
  "windagent-model-routing",
  "windagent-platform",
@@ -6547,6 +6548,20 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windagent-redaction",
+ "windagent-service",
+ "windagent-types",
+]
+
+[[package]]
+name = "windagent-gateway-service"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windagent-disk",
+ "windagent-gateway",
+ "windagent-gateway-api",
+ "windagent-redaction",
+ "windagent-service-process",
  "windagent-types",
 ]
 
@@ -6636,6 +6651,7 @@ dependencies = [
  "windagent-gateway",
  "windagent-gateway-api",
  "windagent-log",
+ "windagent-model-routing",
  "windagent-orchestration",
  "windagent-platform",
  "windagent-policy",
@@ -6648,6 +6664,7 @@ dependencies = [
  "windagent-session-api",
  "windagent-session-store",
  "windagent-setting-api",
+ "windagent-text",
  "windagent-trigger",
  "windagent-types",
  "windagent-vm",
@@ -6732,7 +6749,6 @@ dependencies = [
  "windagent-clock",
  "windagent-db",
  "windagent-disk",
- "windagent-gateway",
  "windagent-gateway-api",
  "windagent-guest-runtime",
  "windagent-guestd-proto",
@@ -6788,7 +6804,6 @@ dependencies = [
  "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-extension-api",
- "windagent-gateway",
  "windagent-gateway-api",
  "windagent-host-base",
  "windagent-host-machines",
@@ -6841,7 +6856,6 @@ dependencies = [
  "windagent-events",
  "windagent-exec",
  "windagent-extension",
- "windagent-gateway",
  "windagent-gateway-api",
  "windagent-host-base",
  "windagent-host-machines",
@@ -6898,7 +6912,6 @@ dependencies = [
  "windagent-exec",
  "windagent-extension",
  "windagent-extension-api",
- "windagent-gateway",
  "windagent-gateway-api",
  "windagent-host-base",
  "windagent-memory",
@@ -6953,7 +6966,6 @@ dependencies = [
  "windagent-events",
  "windagent-extension",
  "windagent-extension-api",
- "windagent-gateway",
  "windagent-gateway-api",
  "windagent-host-base",
  "windagent-host-core",
@@ -7205,6 +7217,11 @@ dependencies = [
 [[package]]
 name = "windagent-redaction"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
 
 [[package]]
 name = "windagent-rpc"

@@ -43,6 +43,7 @@ pub fn status(error: &GatewayError) -> u16 {
         GatewayError::Server { status: 0 } => 500,
         GatewayError::Server { status } | GatewayError::Client { status, .. } => *status,
         GatewayError::Timeout => 504,
+        GatewayError::Service(_) => 503,
         GatewayError::Network(_) => 502,
         GatewayError::Cancelled => 499,
         GatewayError::BudgetExhausted { .. } => 402,
@@ -95,7 +96,7 @@ fn openai_type(error: &GatewayError) -> &'static str {
         GatewayError::Server { .. } => "server_error",
         GatewayError::Client { .. } => "invalid_request_error",
         GatewayError::Timeout => "timeout_error",
-        GatewayError::Network(_) => "api_error",
+        GatewayError::Service(_) | GatewayError::Network(_) => "api_error",
         GatewayError::Cancelled => "request_cancelled",
         GatewayError::BudgetExhausted { .. } => "insufficient_quota",
     }
@@ -107,7 +108,9 @@ fn anthropic_type(error: &GatewayError) -> &'static str {
         GatewayError::AccountQuota { .. } => "billing_error",
         GatewayError::RateLimited { .. } | GatewayError::QuotaExceeded { .. } => "rate_limit_error",
         GatewayError::Overloaded { .. } => "overloaded_error",
-        GatewayError::Server { .. } | GatewayError::Network(_) => "api_error",
+        GatewayError::Server { .. } | GatewayError::Service(_) | GatewayError::Network(_) => {
+            "api_error"
+        }
         GatewayError::Client { .. } => "invalid_request_error",
         GatewayError::Timeout => "timeout_error",
         GatewayError::Cancelled => "request_cancelled",

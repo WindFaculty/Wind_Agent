@@ -165,6 +165,7 @@ try {
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-code-service.exe')) -and
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-vm-service.exe')) -and
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-desktop-service.exe')) -and
+                -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-gateway-service.exe')) -and
                 -not (Test-Path -LiteralPath $uninstaller) -and -not (Test-Path -LiteralPath $uninstallKey) -and
                 -not (Test-Path -LiteralPath $startMenu)
             } 'installer files and registration to be removed'

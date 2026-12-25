@@ -121,13 +121,17 @@ impl Peer {
         let _ = self.posts.send(Queued::Post(method, params));
     }
 
-    /// Sends a request after the posts made before it.
-    async fn send(&self, method: &str, params: Option<Value>) -> Result<Value, IpcError> {
+    async fn flush_posts(&self) {
         if self.waiting.load(Ordering::SeqCst) > 0 {
             let (waiter, sent) = oneshot::channel();
             let _ = self.posts.send(Queued::Sent(waiter));
             let _ = sent.await;
         }
+    }
+
+    /// Sends a request after the posts made before it.
+    async fn send(&self, method: &str, params: Option<Value>) -> Result<Value, IpcError> {
+        self.flush_posts().await;
         self.connection.request(method, params).await
     }
 
@@ -190,12 +194,14 @@ impl Peer {
                     return;
                 };
                 let cancelled = request.cancelled();
+                let peer = Arc::clone(self);
                 tokio::spawn(async move {
                     let result = tokio::select! {
                         biased;
                         () = cancelled.cancelled() => Err(RpcError::cancelled()),
                         result = answer => result.map_err(to_rpc),
                     };
+                    peer.flush_posts().await;
                     if let Err(error @ IpcError::FrameTooLarge { .. }) = request.respond(result) {
                         let error = CallError::Broken(error.to_string());
                         let _ = request.respond(Err(to_rpc(error.into())));
@@ -227,6 +233,11 @@ impl Peer {
                     () = stop.cancelled() => return,
                     sent = async {
                         let Some(item) = items.next().await else { return false };
+                        // Terminal failures can be observed before END. Send the
+                        // call's final usage first without delaying normal deltas.
+                        if item.is_err() {
+                            peer.flush_posts().await;
+                        }
                         peer.send_item(stream, item).await.is_ok()
                     } => sent,
                 };
@@ -235,6 +246,7 @@ impl Peer {
                 }
             }
             lock(&peer.writing).remove(&stream);
+            peer.flush_posts().await;
             let _ = peer
                 .connection
                 .notify(END, Some(json!({ "stream": stream })))

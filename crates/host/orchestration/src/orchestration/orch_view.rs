@@ -207,7 +207,8 @@ impl SessionFacts {
 
     #[must_use]
     fn visible_cost(&self) -> Option<String> {
-        (self.any_tokens && !self.cost_unknown).then(|| windagent_gateway::format_usd(self.micros))
+        (self.any_tokens && !self.cost_unknown)
+            .then(|| windagent_gateway_api::format_usd(self.micros))
     }
 
     /// Reads the whole session log once (first view after a start).
@@ -226,62 +227,59 @@ impl SessionFacts {
             return Self::default();
         };
         let path = std::path::PathBuf::from(row.log_path);
-        let state = Arc::clone(state);
-        tokio::task::spawn_blocking(move || match read_log(&path) {
-            Ok(read) => {
-                let mut facts = Self::default();
-                for record in &read.events {
-                    facts.last_seq = facts.last_seq.max(record.seq);
-                    match &record.event {
-                        StoredEvent::ModelCallStarted(started) => {
-                            facts.pending_calls.insert(
-                                started.call_id.as_str().to_owned(),
-                                (started.provider_id.clone(), started.model_id.clone()),
-                            );
-                        }
-                        StoredEvent::ModelCallFinished(call) => {
-                            facts.pending_calls.remove(call.call_id.as_str());
-                            facts.calls += 1;
-                            let has_tokens = call.input_tokens.is_some()
-                                || call.output_tokens.is_some()
-                                || call.reasoning_tokens.is_some()
-                                || call.cache_read_tokens.is_some()
-                                || call.cache_write_tokens.is_some();
-                            if !has_tokens {
-                                continue;
-                            }
-                            facts.any_tokens = true;
-                            facts.usage.input_tokens += call.input_tokens.unwrap_or(0);
-                            facts.usage.output_tokens += call.output_tokens.unwrap_or(0);
-                            facts.usage.reasoning_tokens += call.reasoning_tokens.unwrap_or(0);
-                            facts.usage.cached_tokens += call.cache_read_tokens.unwrap_or(0)
-                                + call.cache_write_tokens.unwrap_or(0);
-                            facts.add_cost(
-                                &state,
-                                &call.provider_id,
-                                &call.model_id,
-                                call.input_tokens.unwrap_or(0),
-                                call.output_tokens.unwrap_or(0),
-                            );
-                        }
-                        StoredEvent::TodoUpdated(update) => {
-                            facts.set_todo(&update.items);
-                        }
-                        _ => {}
-                    }
+        let Ok(Ok(read)) = tokio::task::spawn_blocking(move || read_log(&path)).await else {
+            return Self::default();
+        };
+        let mut facts = Self::default();
+        for record in &read.events {
+            facts.last_seq = facts.last_seq.max(record.seq);
+            match &record.event {
+                StoredEvent::ModelCallStarted(started) => {
+                    facts.pending_calls.insert(
+                        started.call_id.as_str().to_owned(),
+                        (started.provider_id.clone(), started.model_id.clone()),
+                    );
                 }
-                facts
+                StoredEvent::ModelCallFinished(call) => {
+                    facts.pending_calls.remove(call.call_id.as_str());
+                    facts.calls += 1;
+                    let has_tokens = call.input_tokens.is_some()
+                        || call.output_tokens.is_some()
+                        || call.reasoning_tokens.is_some()
+                        || call.cache_read_tokens.is_some()
+                        || call.cache_write_tokens.is_some();
+                    if !has_tokens {
+                        continue;
+                    }
+                    facts.any_tokens = true;
+                    facts.usage.input_tokens += call.input_tokens.unwrap_or(0);
+                    facts.usage.output_tokens += call.output_tokens.unwrap_or(0);
+                    facts.usage.reasoning_tokens += call.reasoning_tokens.unwrap_or(0);
+                    facts.usage.cached_tokens +=
+                        call.cache_read_tokens.unwrap_or(0) + call.cache_write_tokens.unwrap_or(0);
+                    facts
+                        .add_cost(
+                            state,
+                            &call.provider_id,
+                            &call.model_id,
+                            call.input_tokens.unwrap_or(0),
+                            call.output_tokens.unwrap_or(0),
+                        )
+                        .await;
+                }
+                StoredEvent::TodoUpdated(update) => {
+                    facts.set_todo(&update.items);
+                }
+                _ => {}
             }
-            Err(_) => Self::default(),
-        })
-        .await
-        .unwrap_or_default()
+        }
+        facts
     }
 
     /// Advances the facts by one session update from the host feed. Returns
     /// whether the worker view (calls, usage, cost or progress) changed;
     /// streaming text updates cost nothing.
-    pub fn apply_update(&mut self, state: &Models, seq: u64, update: &SessionUpdate) -> bool {
+    pub async fn apply_update(&mut self, state: &Models, seq: u64, update: &SessionUpdate) -> bool {
         if seq <= self.last_seq {
             return false;
         }
@@ -310,13 +308,16 @@ impl SessionFacts {
                 self.usage.reasoning_tokens += usage.reasoning_tokens.get();
                 self.usage.cached_tokens += usage.cache_tokens.get();
                 match self.pending_calls.remove(call_id.as_str()) {
-                    Some((provider_id, model_id)) => self.add_cost(
-                        state,
-                        &provider_id,
-                        &model_id,
-                        usage.input_tokens.get(),
-                        usage.output_tokens.get(),
-                    ),
+                    Some((provider_id, model_id)) => {
+                        self.add_cost(
+                            state,
+                            &provider_id,
+                            &model_id,
+                            usage.input_tokens.get(),
+                            usage.output_tokens.get(),
+                        )
+                        .await
+                    }
                     None => self.cost_unknown = true,
                 }
                 true
@@ -337,7 +338,7 @@ impl SessionFacts {
         }
     }
 
-    fn add_cost(
+    async fn add_cost(
         &mut self,
         state: &Models,
         provider_id: &ProviderId,
@@ -351,8 +352,9 @@ impl SessionFacts {
         match state
             .gateway
             .model_cost_usd(provider_id, model_id, input_tokens, output_tokens)
+            .await
         {
-            Some(cost) => match windagent_gateway::parse_usd_micros(&cost) {
+            Some(cost) => match windagent_gateway_api::parse_usd_micros(&cost) {
                 Some(value) => self.micros = self.micros.saturating_add(value),
                 None => self.cost_unknown = true,
             },

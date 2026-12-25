@@ -304,7 +304,13 @@ async fn company_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult 
     let summary = state
         .scheduler
         .company
-        .summary(state.gateway.budget_status())
+        .summary(
+            state
+                .gateway
+                .budget_status()
+                .await
+                .map_err(|error| error.code)?,
+        )
         .map_err(code)?;
     to_value(CompanySummaryResult { summary })
 }

@@ -20,7 +20,7 @@ pub async fn serve(runtime: Arc<HostRuntime>) -> io::Result<()> {
         return Ok(());
     };
     if v4::is_first_frame(&first) {
-        let host = v4::Host::start(runtime.v3_state()?)?;
+        let host = v4::Host::start(runtime.ready_v3_state().await?)?;
         let served = host.serve(Some(first), input, tokio::io::stdout()).await;
         host.shutdown().await;
         return served;
@@ -33,7 +33,7 @@ pub async fn serve(runtime: Arc<HostRuntime>) -> io::Result<()> {
     let input = std::io::Cursor::new(buffered).chain(input);
 
     if is_v3_start(&first) {
-        let state = runtime.v3_state()?;
+        let state = runtime.ready_v3_state().await?;
         rpc::serve(input, tokio::io::stdout(), runtime, state).await
     } else {
         serve_async(input, tokio::io::stdout(), runtime).await

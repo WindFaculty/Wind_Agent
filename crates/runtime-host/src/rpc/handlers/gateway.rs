@@ -28,7 +28,15 @@ async fn diagnostics(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
     let _: DiagnosticsParams = parse(params)?;
     let state = ctx.state();
-    serde_json::to_value(state.gateway.diagnostics()).map_err(|_| ErrorCode::Internal)
+    serde_json::to_value(
+        state
+            .gateway
+            .service
+            .diagnostics()
+            .await
+            .map_err(|error| error.code)?,
+    )
+    .map_err(|_| ErrorCode::Internal)
 }
 
 async fn clear_quarantine(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -40,6 +48,10 @@ async fn clear_quarantine(ctx: Arc<HostContext>, params: Value) -> HandlerResult
 
     let params: ClearQuarantineParams = parse(params)?;
     let state = ctx.state();
-    state.gateway.clear_provider_quarantine(&params.provider_id);
+    state
+        .gateway
+        .clear_provider_quarantine(&params.provider_id)
+        .await
+        .map_err(|error| error.code)?;
     Ok(json!({ "cleared": true }))
 }

@@ -486,6 +486,16 @@ impl Gateway {
             .clone()
     }
 
+    pub(crate) fn disabled_providers(&self) -> Vec<ProviderId> {
+        self.inner
+            .disabled_providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
     /// Sets the providers switched off in settings. Empty means every provider is on.
     pub fn configure_disabled_providers(&self, providers: &[ProviderId]) {
         *self
@@ -703,6 +713,13 @@ impl Gateway {
         !self.inner.ollama_cache.is_fresh(Instant::now())
     }
 
+    pub(crate) fn ollama_fresh_until_ms(&self) -> Option<u64> {
+        self.inner
+            .ollama_cache
+            .fresh_for(Instant::now())
+            .map(|remaining| unix_ms().saturating_add(remaining.as_millis() as u64))
+    }
+
     pub async fn codex_signed_in(&self) -> bool {
         // Multiple panels request credentials/status and models/list together.
         // Share one short-lived UI snapshot. Inference always rechecks the CLI.
@@ -725,6 +742,18 @@ impl Gateway {
     pub async fn codex_login(
         &self,
         open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
+    ) -> Result<(), &'static str> {
+        self.codex_login_with(&|url| Box::pin(std::future::ready(open(&url))))
+            .await
+    }
+
+    pub(crate) async fn codex_login_with(
+        &self,
+        open: &(
+             dyn Fn(String) -> windagent_gateway_api::BoxFuture<'static, Result<(), String>>
+                 + Send
+                 + Sync
+         ),
     ) -> Result<(), &'static str> {
         let _guard = self
             .inner
@@ -912,21 +941,39 @@ impl Gateway {
         if self.inner.decision_disabled(&driver) {
             return Err("Model điều khiển trình duyệt đã tắt.".to_string());
         }
+        if driver.backend == DecisionBackend::Ollama {
+            self.track_decision_model(&driver.model);
+            let (client, base_url) = self.inner.ollama_client().ok_or_else(|| {
+                "Provider Ollama chưa được cấu hình; hãy sử dụng các tool trình duyệt từng bước."
+                    .to_string()
+            })?;
+            let known = self.inner.known_decision_models();
+            let _ = ollama::unload_resident_decision_models(
+                &client,
+                &base_url,
+                Some(&driver.model),
+                &known,
+            )
+            .await;
+        }
+        self.browser_decision_client(&driver)
+    }
+
+    pub(crate) fn browser_decision_client(
+        &self,
+        driver: &DecisionBackendRef,
+    ) -> Result<Arc<dyn DecisionClient>, String> {
+        if let Some(override_backend) = &self.inner.decision_backend_override {
+            return Ok(Arc::clone(override_backend));
+        }
+        if self.inner.decision_disabled(driver) {
+            return Err("Model điều khiển trình duyệt đã tắt.".to_string());
+        }
         match driver.backend {
             DecisionBackend::Ollama => {
-                self.track_decision_model(&driver.model);
-                let (client, base_url) = self.inner.ollama_client().ok_or_else(|| {
-                    "Provider Ollama chưa được cấu hình; hãy sử dụng các tool trình duyệt từng bước."
-                        .to_string()
+                let (_, base_url) = self.inner.ollama_client().ok_or_else(|| {
+                    "Provider Ollama chưa được cấu hình; hãy sử dụng các tool trình duyệt từng bước.".to_string()
                 })?;
-                let known = self.inner.known_decision_models();
-                let _ = ollama::unload_resident_decision_models(
-                    &client,
-                    &base_url,
-                    Some(&driver.model),
-                    &known,
-                )
-                .await;
                 let decision = HttpDecisionClient::ollama(&driver.model, Some(&base_url))
                     .map_err(|error| {
                         format!(

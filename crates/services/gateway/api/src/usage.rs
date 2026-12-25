@@ -130,7 +130,7 @@ pub struct UsageGroup {
 }
 
 /// One finished model call.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UsageRecord {
     pub call_id: CallId,
     pub source: UsageSource,

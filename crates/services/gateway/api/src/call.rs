@@ -34,7 +34,7 @@ impl UsageSource {
 
 /// Optional attribution attached to a gateway call (used by the loopback
 /// gateway to attribute external-agent calls to a child session and turn).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallMeta {
     pub source: UsageSource,
     pub session_id: Option<SessionId>,
@@ -45,7 +45,7 @@ pub struct CallMeta {
 pub const MAX_CONTEXT_SUMMARY_CHARS: usize = 2_000;
 
 /// Turn inputs passed from the agent loop to auto model resolution.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AutoResolveInput {
     /// Who is calling the model, for rule conditions.
     pub caller: CallerKind,
@@ -56,7 +56,7 @@ pub struct AutoResolveInput {
 }
 
 /// Concrete model and decision metadata emitted as `SessionUpdate::RoutingDecided`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AutoResolution {
     pub chosen: ModelRef,
     pub protocol: Protocol,
@@ -78,7 +78,7 @@ pub struct AutoResolution {
 /// Company/department/project/employee/task identity carried by a session's
 /// company context (Phase 6); scoped budgets bind when `scope_id` equals the
 /// matching field.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SpendScope {
     pub department_id: Option<String>,
     pub project_id: Option<String>,
@@ -88,7 +88,7 @@ pub struct SpendScope {
 }
 
 /// One model call requested by the agent loop.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModelRequest {
     pub call_id: CallId,
     pub model: ModelRef,
@@ -113,7 +113,7 @@ pub struct ModelRequest {
     pub budget_exemptions: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolChoice {
     Auto,
     None,
@@ -121,7 +121,7 @@ pub enum ToolChoice {
     Named(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ReasoningEffort {
     Low,
     Medium,
@@ -160,20 +160,20 @@ impl ReasoningEffort {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Message {
     pub role: Role,
     pub parts: Vec<Part>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Role {
     User,
     Assistant,
     Tool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Part {
     Text(String),
     /// Thinking goes back to providers that take it: Anthropic with its
@@ -198,13 +198,13 @@ pub enum Part {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ImageSource {
     Base64(String),
     Url(String),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ToolSpec {
     pub name: String,
     pub description: String,
@@ -213,7 +213,7 @@ pub struct ToolSpec {
     pub kind: ToolKindIr,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ToolKindIr {
     /// A regular JSON-schema function tool.
     #[default]
@@ -223,7 +223,7 @@ pub enum ToolKindIr {
     Custom { format: Option<Value> },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ModelEvent {
     /// The scheduler switched to another candidate model. Usually arrives
     /// before `Started`; a mid-stream switch can follow `Started`, reasoning
@@ -268,7 +268,7 @@ pub enum ModelEvent {
     },
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Usage {
     pub input: u64,
     pub output: u64,
@@ -289,14 +289,14 @@ impl Usage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RerouteCause {
     Failover,
     BudgetDowngrade,
     QualityDowngrade,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FinishReason {
     Stop,
     Length,

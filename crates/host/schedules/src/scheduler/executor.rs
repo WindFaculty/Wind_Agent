@@ -79,11 +79,18 @@ pub enum InternalVerdict {
     NeedsApproval(PendingApproval),
 }
 
-/// Stable action key for a budget-park approval: the SHA-256 of
-/// [`windagent_gateway::budget::budget_identity`] (budget id, scope,
+fn budget_period_key(period: windagent_gateway_api::BudgetPeriod) -> String {
+    windagent_gateway_api::budget_period_key(period, windagent_platform::time::local_today())
+}
+
+fn budget_identity(budget: &windagent_gateway_api::Budget) -> String {
+    windagent_gateway_api::budget_identity_at(budget, &budget_period_key(budget.period))
+}
+
+/// SHA-256 of the budget identity (budget id, scope,
 /// provider, and concrete period bucket).
 pub fn budget_action_key(budget: &Budget) -> String {
-    sha256_hex(windagent_gateway::budget::budget_identity(budget).as_bytes())
+    sha256_hex(budget_identity(budget).as_bytes())
 }
 
 pub fn budget_pending(budget: &Budget, reason: &str) -> PendingApproval {
@@ -689,7 +696,7 @@ impl BackgroundExecutor {
         for budget in &settings.budgets {
             let action_key = budget_action_key(budget);
             if run.preapproved_keys.contains(&action_key) {
-                approved_budget_identities.push(windagent_gateway::budget::budget_identity(budget));
+                approved_budget_identities.push(budget_identity(budget));
                 consumed_budget_keys.push(action_key);
             }
         }
@@ -1948,15 +1955,13 @@ mod tests {
         let pending = budget_pending(&budget, "hết ngân sách");
         assert_eq!(pending.category, PermissionCategory::Budget);
         assert_eq!(pending.action_key, budget_action_key(&budget));
-        let identity = windagent_gateway::budget::budget_identity(&budget);
+        let identity = budget_identity(&budget);
         assert!(
             identity.starts_with("budget:dept:department:eng||day|"),
             "{identity}"
         );
         assert!(
-            identity.contains(&windagent_gateway::budget::period_key(
-                windagent_gateway_api::BudgetPeriod::Day
-            )),
+            identity.contains(&budget_period_key(windagent_gateway_api::BudgetPeriod::Day)),
             "identity must pin the concrete period bucket: {identity}"
         );
         // Same inputs yield the same key regardless of the reason text.

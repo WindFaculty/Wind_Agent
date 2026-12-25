@@ -10,8 +10,10 @@ use crate::{Budget, CallFailure, RateLimitNotice};
 /// A stored error body is cut at this many characters.
 pub const MAX_ERROR_BODY_CHARS: usize = 500;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GatewayError {
+    /// The service connection failed. A partially executed call must not be replayed.
+    Service(windagent_service::CallError),
     /// 401/403. Never retried.
     Auth,
     /// 402/403: the API key is valid but the account is out of quota or balance.
@@ -40,6 +42,12 @@ pub enum GatewayError {
     /// Every applicable budget is exhausted and no free/local model fits.
     /// `budget` is the narrowest binding/denied budget when known.
     BudgetExhausted { budget: Option<Box<Budget>> },
+}
+
+impl From<windagent_service::CallError> for GatewayError {
+    fn from(error: windagent_service::CallError) -> Self {
+        Self::Service(error)
+    }
 }
 
 impl GatewayError {
@@ -163,7 +171,7 @@ impl GatewayError {
                 status: SafeU64::saturating(u64::from(*status)),
             },
             Self::Timeout => CallFailure::Timeout,
-            Self::Network(_) => CallFailure::ProviderError {
+            Self::Service(_) | Self::Network(_) => CallFailure::ProviderError {
                 status: SafeU64::saturating(0),
             },
             Self::Cancelled => CallFailure::Cancelled,
@@ -217,6 +225,7 @@ impl GatewayError {
                     format!("Lỗi kết nối mạng: {trimmed}")
                 }
             }
+            Self::Service(_) => "Dịch vụ gọi model gián đoạn. Hãy thử lại.".to_string(),
             Self::Cancelled => "Lượt gọi API đã bị hủy.".to_string(),
             Self::BudgetExhausted { .. } => {
                 "Đã hết ngân sách và không còn model miễn phí hoặc cục bộ phù hợp.".to_string()
@@ -329,6 +338,7 @@ fn extract_error_snippet(body: &str) -> String {
 impl std::fmt::Debug for GatewayError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let raw = match self {
+            Self::Service(error) => format!("Service({error})"),
             Self::Auth => "Auth".to_string(),
             Self::AccountQuota { status } => format!("AccountQuota {{ status: {status} }}"),
             Self::RateLimited { retry_after } => {
@@ -364,6 +374,7 @@ impl std::fmt::Debug for GatewayError {
 impl std::fmt::Display for GatewayError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let raw = match self {
+            Self::Service(_) => self.detailed_message_vi(),
             Self::Auth => "provider authentication failed".to_string(),
             Self::AccountQuota { status } => {
                 format!("provider account quota or balance exhausted (HTTP {status})")

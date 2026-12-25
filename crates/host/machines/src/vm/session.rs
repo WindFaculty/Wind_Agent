@@ -55,8 +55,8 @@ use windagent_agent_api::guest::{
 };
 use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_audit::{AuditKind, AuditRecord};
-use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
-use windagent_gateway_api::Protocol;
+use windagent_gateway_api::{AutoResolveInput, ModelGateway, Protocol};
+use windagent_host_base::models::gateway::{LoopbackLease, LoopbackRun};
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};

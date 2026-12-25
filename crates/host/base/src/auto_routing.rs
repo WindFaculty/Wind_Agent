@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windagent_disk::ProfileRoot;
-use windagent_gateway::{AutoRoutingConfig, validate_auto_routing};
+use windagent_model_routing::{Config as AutoRoutingConfig, validate as validate_auto_routing};
 
 pub const AUTO_ROUTING_FILE: &str = "auto_routing.json";
 
@@ -99,8 +99,9 @@ pub fn save_auto_routing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windagent_gateway::{
-        AutoRoutingCondition, AutoRoutingMode, AutoRoutingModelRef as ModelRef, AutoRoutingRule,
+    use windagent_model_routing::{
+        Condition as AutoRoutingCondition, Mode as AutoRoutingMode, ModelRef,
+        Rule as AutoRoutingRule,
     };
 
     fn model(provider: &str, id: &str) -> ModelRef {
@@ -111,7 +112,7 @@ mod tests {
         AutoRoutingConfig {
             enabled: true,
             mode: AutoRoutingMode::Tiers,
-            tiers: windagent_gateway::AutoRoutingTiers {
+            tiers: windagent_model_routing::Tiers {
                 standard: vec![model("p", "m")],
                 ..Default::default()
             },

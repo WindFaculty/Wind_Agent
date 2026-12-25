@@ -171,7 +171,13 @@ async fn providers_test(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn ollama_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: OllamaStatusParams = parse(params)?;
-    to_value(ctx.state().gateway.ollama_status().await)
+    to_value(
+        ctx.state()
+            .gateway
+            .ollama_status()
+            .await
+            .map_err(|error| error.code)?,
+    )
 }
 
 async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
@@ -270,7 +276,8 @@ async fn usage_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
                 row.input_tokens,
                 row.output_tokens,
             )
-            .and_then(|value| windagent_gateway::parse_usd_micros(&value));
+            .await
+            .and_then(|value| windagent_gateway_api::parse_usd_micros(&value));
         let group = groups.entry(key).or_default();
         group.input_tokens = group.input_tokens.saturating_add(row.input_tokens);
         group.output_tokens = group.output_tokens.saturating_add(row.output_tokens);
@@ -296,7 +303,7 @@ async fn usage_summary(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             reasoning_tokens: safe(group.reasoning_tokens),
             cache_tokens: safe(group.cache_tokens),
             calls: safe(group.calls),
-            cost_usd: group.cost_micros.map(windagent_gateway::format_usd),
+            cost_usd: group.cost_micros.map(windagent_gateway_api::format_usd),
         })
         .collect();
     to_value(UsageSummaryResult { groups })
@@ -397,12 +404,15 @@ async fn usage_calls(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
             (None, None) => None,
         };
         let cost_usd = if row.input_tokens.is_some() || row.output_tokens.is_some() {
-            state.gateway.model_cost_usd(
-                &provider_id,
-                &model_id,
-                row.input_tokens.unwrap_or(0),
-                row.output_tokens.unwrap_or(0),
-            )
+            state
+                .gateway
+                .model_cost_usd(
+                    &provider_id,
+                    &model_id,
+                    row.input_tokens.unwrap_or(0),
+                    row.output_tokens.unwrap_or(0),
+                )
+                .await
         } else {
             None
         };
@@ -486,7 +496,11 @@ async fn budgets_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: BudgetsStatusParams = parse(params)?;
     let state = ctx.state();
     to_value(BudgetsStatusResult {
-        budgets: state.gateway.budget_status(),
+        budgets: state
+            .gateway
+            .budget_status()
+            .await
+            .map_err(|error| error.code)?,
     })
 }
 

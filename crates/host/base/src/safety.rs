@@ -9,12 +9,10 @@ use sha2::{Digest, Sha256};
 use windagent_agent::session::Session;
 use windagent_agent::session::permission::{SafetyGuard, SafetyOutcome};
 use windagent_audit::{AuditKind, AuditLog, AuditRecord};
-use windagent_gateway::Gateway;
-use windagent_gateway::safety::{
-    JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyJudge, SafetyJudgeConfig, SafetyVerdict,
-    VerdictKind,
-};
 use windagent_gateway_api::SafetyJudgeSettings;
+use windagent_gateway_api::{
+    GatewayService, JudgeAction, JudgeRequest, PROMPT_VERSION, SafetyVerdict, VerdictKind,
+};
 use windagent_policy::{Action, CommandContext, Decision, classify};
 use windagent_redaction::redact_secrets;
 use windagent_session_api::SessionUpdate;
@@ -45,8 +43,8 @@ pub fn install_with_mode(
             ))
         }),
         audit: Arc::clone(&state.audit),
-        gateway: Arc::clone(&state.gateway),
-        base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
+        gateway: Arc::clone(&state.gateway.service),
+        base_url: windagent_gateway_api::OLLAMA_DEFAULT_BASE_URL.into(),
         cache: Mutex::default(),
     }));
 }
@@ -54,7 +52,7 @@ pub fn install_with_mode(
 struct HostSafety {
     settings: Box<dyn Fn() -> Option<(HostPermissionMode, SafetyJudgeSettings)> + Send + Sync>,
     audit: Arc<AuditLog>,
-    gateway: Arc<Gateway>,
+    gateway: Arc<dyn GatewayService>,
     base_url: String,
     cache: Mutex<AllowCache>,
 }
@@ -146,7 +144,7 @@ impl SafetyGuard for HostSafety {
                 reason: reason.into(),
                 backend: windagent_gateway_api::SafetyBackend::Local,
                 model: "policy".into(),
-                prompt_version: "policy-g7",
+                prompt_version: "policy-g7".into(),
                 latency_ms: 0,
                 fail_closed: false,
                 p_block: None,
@@ -228,13 +226,12 @@ impl SafetyGuard for HostSafety {
                 hit.latency_ms = 0;
                 hit
             } else {
-                SafetyJudge::new(SafetyJudgeConfig {
-                    base_url: self.base_url.clone(),
-                    ..SafetyJudgeConfig::from(&settings)
-                })
-                .with_backend(settings.backend)
-                .with_gateway(Arc::clone(&self.gateway))
-                .judge(&request)
+                judge_model(
+                    self.gateway.as_ref(),
+                    settings,
+                    self.base_url.clone(),
+                    request.clone(),
+                )
                 .await
             };
             verdict.reason = redact_secrets(&verdict.reason).0;
@@ -313,7 +310,7 @@ fn test_judge_verdict() -> Option<SafetyVerdict> {
             reason: "test allow".into(),
             backend: SafetyBackend::Local,
             model: "test".into(),
-            prompt_version: PROMPT_VERSION,
+            prompt_version: PROMPT_VERSION.into(),
             latency_ms: 0,
             fail_closed: false,
             p_block: None,
@@ -324,7 +321,7 @@ fn test_judge_verdict() -> Option<SafetyVerdict> {
             reason: "test block".into(),
             backend: SafetyBackend::Local,
             model: "test".into(),
-            prompt_version: PROMPT_VERSION,
+            prompt_version: PROMPT_VERSION.into(),
             latency_ms: 0,
             fail_closed: false,
             p_block: None,
@@ -335,7 +332,7 @@ fn test_judge_verdict() -> Option<SafetyVerdict> {
             reason: "test error".into(),
             backend: SafetyBackend::Local,
             model: "test".into(),
-            prompt_version: PROMPT_VERSION,
+            prompt_version: PROMPT_VERSION.into(),
             latency_ms: 0,
             fail_closed: true,
             p_block: None,
@@ -350,7 +347,7 @@ fn fail_closed_verdict(category: &str, reason: &str) -> SafetyVerdict {
         reason: reason.into(),
         backend: windagent_gateway_api::SafetyBackend::Local,
         model: "policy".into(),
-        prompt_version: PROMPT_VERSION,
+        prompt_version: PROMPT_VERSION.into(),
         latency_ms: 0,
         fail_closed: true,
         p_block: None,
@@ -384,17 +381,28 @@ pub async fn judge_worker_approval(
             "Thiếu yêu cầu phán xét cho hành động đã chờ duyệt",
         );
     };
-    let mut verdict = SafetyJudge::new(SafetyJudgeConfig {
-        base_url: windagent_gateway::ollama::OLLAMA_DEFAULT_BASE_URL.into(),
-        ..SafetyJudgeConfig::from(&settings)
-    })
-    .with_backend(settings.backend)
-    .with_gateway(Arc::clone(&state.gateway))
-    .judge(request)
+    let mut verdict = judge_model(
+        state.gateway.service.as_ref(),
+        settings,
+        windagent_gateway_api::OLLAMA_DEFAULT_BASE_URL.into(),
+        request.clone(),
+    )
     .await;
     verdict.reason = redact_secrets(&verdict.reason).0;
     verdict.category = redact_secrets(&verdict.category).0;
     verdict
+}
+
+async fn judge_model(
+    gateway: &dyn GatewayService,
+    settings: SafetyJudgeSettings,
+    base_url: String,
+    request: JudgeRequest,
+) -> SafetyVerdict {
+    gateway
+        .judge(settings, base_url, request)
+        .await
+        .unwrap_or_else(|error| fail_closed_verdict("fail_closed", &error.message))
 }
 
 /// Chuẩn hóa cùng dữ kiện đầu vào cho phiên host và phép đo TC-G7-003.
@@ -525,6 +533,30 @@ mod tests {
     use super::*;
     use windagent_gateway_api::SafetyBackend;
 
+    struct TestGatewayHost;
+
+    impl windagent_gateway_api::GatewayHost for TestGatewayHost {
+        fn browser_search(
+            &self,
+            _: windagent_gateway_api::SearchRequest,
+            _: usize,
+        ) -> BoxFuture<
+            '_,
+            Result<
+                Vec<windagent_gateway_api::SearchEntry>,
+                windagent_gateway_api::BrowserSearchError,
+            >,
+        > {
+            unreachable!()
+        }
+
+        fn open_codex_login(&self, _: String) -> BoxFuture<'_, Result<(), String>> {
+            unreachable!()
+        }
+
+        fn event(&self, _: windagent_gateway_api::GatewayEvent) {}
+    }
+
     #[tokio::test]
     async fn host_guard_audits_and_replays_cache_hits_and_reloads_settings() {
         use axum::{
@@ -582,37 +614,19 @@ mod tests {
             HostPermissionMode::Auto,
             SafetyJudgeSettings::default(),
         )));
+        let gateway = windagent_gateway::local::GatewayCore::open(
+            &profile,
+            windagent_types::Profile::Dev,
+            &windagent_gateway_api::GatewaySettings::default(),
+            Arc::new(TestGatewayHost),
+            true,
+        )
+        .unwrap();
         let current = settings.clone();
         session.set_safety_guard(Arc::new(HostSafety {
             settings: Box::new(move || Some(current.lock().unwrap().clone())),
             audit: audit.clone(),
-            gateway: Arc::new(windagent_gateway::Gateway::single_provider(
-                windagent_gateway::Provider {
-                    id: windagent_types::ProviderId::from("mock-api"),
-                    name: "Mock API".into(),
-                    protocol: windagent_gateway_api::Protocol::OpenaiChat,
-                    protocols: vec![windagent_gateway_api::Protocol::OpenaiChat],
-                    base_url: "http://127.0.0.1:0".into(),
-                    auth: windagent_gateway_api::AuthKind::None,
-                    include_usage: false,
-                    reasoning_replay: None,
-                },
-                windagent_gateway::CatalogModel {
-                    kind: None,
-                    provider_id: windagent_types::ProviderId::from("mock-api"),
-                    model_id: windagent_types::ModelId::from("test-model"),
-                    display_name: "Test Model".into(),
-                    context_window: Some(8192),
-                    max_output_tokens: None,
-                    supports_tools: false,
-                    supports_reasoning: false,
-                    protocol: Some(windagent_gateway_api::Protocol::OpenaiChat),
-                    price: None,
-                },
-                Arc::new(windagent_gateway::MemoryCredentials::new()),
-                Arc::new(windagent_gateway::NoopUsageSink),
-                false,
-            )),
+            gateway: gateway.clone(),
             base_url,
             cache: Mutex::default(),
         }));
@@ -709,7 +723,7 @@ mod tests {
             latency_ms: 10,
             fail_closed: false,
             p_block: None,
-            prompt_version: windagent_gateway::safety::PROMPT_VERSION,
+            prompt_version: PROMPT_VERSION.into(),
         };
         let key = [1; 32];
         assert!(cache.get(1, &key).is_none());

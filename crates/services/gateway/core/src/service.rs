@@ -87,30 +87,57 @@ impl ModelService for Gateway {
 
     fn open_live(&self, setup: Value) -> BoxFuture<'_, Result<LiveSocket, LiveError>> {
         Box::pin(async move {
-            let provider = self.gemini().ok_or(LiveError::InsecureUrl)?;
-            if !is_secure_base_url(&provider.base_url) {
-                return Err(LiveError::InsecureUrl);
-            }
-            let key = if provider.auth_for(Protocol::GeminiLive) == AuthKind::None {
-                Zeroizing::new(String::new())
-            } else {
-                self.gemini_key().map_err(LiveError::Key)?
-            };
-            live::open(&provider, key, setup).await
+            #[cfg(debug_assertions)]
+            let base = std::env::var("WINDAGENT_TEST_GEMINI_BASE_URL").ok();
+            #[cfg(not(debug_assertions))]
+            let base: Option<String> = None;
+            self.open_live_at(setup, base.as_deref().map(str::trim))
+                .await
         })
     }
 
     fn transcribe(&self, model: String, wav: Vec<u8>) -> BoxFuture<'_, Result<String, String>> {
         Box::pin(async move {
-            let provider = self
-                .gemini()
-                .ok_or_else(|| "không có nhà cung cấp Gemini".to_string())?;
-            transcribe(&provider, &self.gemini_key()?, &model, &wav).await
+            #[cfg(debug_assertions)]
+            let base = std::env::var("WINDAGENT_TEST_GEMINI_BASE_URL").ok();
+            #[cfg(not(debug_assertions))]
+            let base: Option<String> = None;
+            self.transcribe_at(model, wav, base.as_deref().map(str::trim))
+                .await
         })
     }
 }
 
 impl Gateway {
+    pub(crate) async fn open_live_at(
+        &self,
+        setup: Value,
+        base: Option<&str>,
+    ) -> Result<LiveSocket, LiveError> {
+        let provider = self.gemini(base).ok_or(LiveError::InsecureUrl)?;
+        if !is_secure_base_url(&provider.base_url) {
+            return Err(LiveError::InsecureUrl);
+        }
+        let key = if provider.auth_for(Protocol::GeminiLive) == AuthKind::None {
+            Zeroizing::new(String::new())
+        } else {
+            self.gemini_key().map_err(LiveError::Key)?
+        };
+        live::open(&provider, key, setup).await
+    }
+
+    pub(crate) async fn transcribe_at(
+        &self,
+        model: String,
+        wav: Vec<u8>,
+        base: Option<&str>,
+    ) -> Result<String, String> {
+        let provider = self
+            .gemini(base)
+            .ok_or_else(|| "không có nhà cung cấp Gemini".to_string())?;
+        transcribe(&provider, &self.gemini_key()?, &model, &wav).await
+    }
+
     fn provider_or_builtin(&self, id: &str) -> Option<Provider> {
         self.providers()
             .into_iter()
@@ -118,18 +145,14 @@ impl Gateway {
             .find(|provider| provider.id.as_str() == id)
     }
 
-    fn gemini(&self) -> Option<Provider> {
+    fn gemini(&self, base: Option<&str>) -> Option<Provider> {
         let provider = self.provider_or_builtin("gemini")?;
-        #[cfg(debug_assertions)]
-        if let Ok(base) = std::env::var("WINDAGENT_TEST_GEMINI_BASE_URL") {
-            let base = base.trim();
-            if !base.is_empty() && is_secure_base_url(base) {
-                return Some(Provider {
-                    base_url: base.to_owned(),
-                    auth: AuthKind::None,
-                    ..provider
-                });
-            }
+        if let Some(base) = base.filter(|base| is_secure_base_url(base)) {
+            return Some(Provider {
+                base_url: base.to_owned(),
+                auth: AuthKind::None,
+                ..provider
+            });
         }
         Some(provider)
     }

@@ -7,7 +7,7 @@ use crate::orchestration::service::{plan_in_store, start_helper_in_store, start_
 use windagent_agent_api::orchestration::{
     OrchPlanParams, OrchPlanTask, OrchStartParams, OrchestrationWorkerContext,
 };
-use windagent_gateway::ReasoningEffort;
+use windagent_gateway_api::ReasoningEffort;
 use windagent_host_base::work::WorkStore;
 use windagent_orchestration::store::bare;
 use windagent_orchestration::store::{new_orch_run_id, new_orch_task_id};

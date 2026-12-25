@@ -483,7 +483,12 @@ async fn credential_delete(
 }
 
 async fn local_status(bridge: &Bridge) -> Result<LocalModelStatus> {
-    let status = bridge.state.gateway.ollama_status().await;
+    let status = bridge
+        .state
+        .gateway
+        .ollama_status()
+        .await
+        .map_err(error::from_failure)?;
     Ok(LocalModelStatus {
         running: status.running,
         version: status.version,

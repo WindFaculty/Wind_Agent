@@ -11,7 +11,7 @@
     "build": "bun scripts/g0.ts build",
     "smoke": "bun scripts/g0.ts smoke",
     "e2e": "bun run --cwd apps/desktop e2e",
-    "test:contract": "cargo build --locked -p windagent-runtime-host -p windagent-code-service -p windagent-vm-service -p windagent-desktop-service --bins && bun test ./packages/api-client/test/contract/host.test.ts",
+    "test:contract": "cargo build --locked -p windagent-runtime-host -p windagent-code-service -p windagent-vm-service -p windagent-desktop-service -p windagent-gateway-service --bins && bun test ./packages/api-client/test/contract/host.test.ts",
     "arch": "bun scripts/check-arch.ts",
     "arch:sizes": "bun scripts/check-arch.ts --sizes",
     "arch:update": "bun scripts/check-arch.ts --update",

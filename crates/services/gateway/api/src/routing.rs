@@ -20,7 +20,7 @@ pub enum CallerKind {
 }
 
 /// Why the first candidate is first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Cause {
     /// The rule at this index, counted from 0.

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use windagent_gateway::{format_usd, parse_usd_micros};
 use windagent_gateway_api::Protocol;
+use windagent_gateway_api::{format_usd, parse_usd_micros};
 use windagent_session_api::log::{ModelCallCaller, ModelCallRouting};
 use windagent_session_store::index::{ModelCallFilter, ModelCallRow};
 use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId, SessionId, TurnId};
@@ -173,6 +173,7 @@ pub async fn usage_summary(
         let micros = state
             .gateway
             .model_cost_usd(&provider, &model, row.input_tokens, row.output_tokens)
+            .await
             .and_then(|cost| parse_usd_micros(&cost));
         total.add(row, micros);
         days.entry(row.day.clone()).or_default().add(row, micros);
@@ -238,11 +239,10 @@ pub async fn usage_call_list(
         .index
         .reader(move |reader| reader.model_call_page(&filter))
         .await?;
-    let items: Vec<UsageCallRecord> = page
-        .rows
-        .iter()
-        .map(|row| call_from_row(state, row))
-        .collect();
+    let mut items = Vec::with_capacity(page.rows.len());
+    for row in &page.rows {
+        items.push(call_from_row(state, row).await);
+    }
     let next_cursor = if page.has_more {
         page.rows
             .last()
@@ -259,7 +259,7 @@ pub async fn usage_call_list(
 }
 
 /// Converts one ledger row into the core call record.
-pub fn call_from_row(state: &Models, row: &ModelCallRow) -> UsageCallRecord {
+pub async fn call_from_row(state: &Models, row: &ModelCallRow) -> UsageCallRecord {
     let provider_id = ProviderId::from(row.provider_id.as_str());
     let model_id = ModelId::from(row.model_id.as_str());
     let cache_total = match (row.cache_read_tokens, row.cache_write_tokens) {
@@ -274,14 +274,19 @@ pub fn call_from_row(state: &Models, row: &ModelCallRow) -> UsageCallRecord {
         reasoning_tokens: row.reasoning_tokens.unwrap_or(0),
         cached_tokens: cache_total.unwrap_or(0),
     });
-    let cost_usd = tokens.as_ref().and_then(|_| {
-        state.gateway.model_cost_usd(
-            &provider_id,
-            &model_id,
-            row.input_tokens.unwrap_or(0),
-            row.output_tokens.unwrap_or(0),
-        )
-    });
+    let cost_usd = if tokens.is_some() {
+        state
+            .gateway
+            .model_cost_usd(
+                &provider_id,
+                &model_id,
+                row.input_tokens.unwrap_or(0),
+                row.output_tokens.unwrap_or(0),
+            )
+            .await
+    } else {
+        None
+    };
     let started_ms = u64::try_from(row.started).unwrap_or(0);
     let ended_ms = row.ended.and_then(|value| u64::try_from(value).ok());
     let error = row

@@ -82,7 +82,7 @@ pub(super) struct Desktop {
 }
 
 /// Services download through the proxy of the host.
-fn proxies() -> ManagedEnv {
+pub(super) fn proxies() -> ManagedEnv {
     ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
         .into_iter()
         .filter_map(|name| Some((name, std::env::var(name).ok()?)))
@@ -263,7 +263,7 @@ impl Services<'_> {
         }
     }
 
-    fn runs_inside(&self, name: &str) {
+    pub(super) fn runs_inside(&self, name: &str) {
         self.base
             .log
             .log("service_inside_host", json!({ "service": name }));

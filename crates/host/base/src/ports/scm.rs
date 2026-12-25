@@ -7,7 +7,9 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_agent_api::wire::WireCode as _;
-use windagent_gateway::{GatewayError, Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
+use windagent_gateway_api::{
+    GatewayError, Message, ModelEvent, ModelGateway, ModelRequest, Part, Role, ToolChoice,
+};
 use windagent_policy::GitGuard;
 use windagent_scm::ai::git_guard_paths;
 use windagent_scm::{CatalogChoice, ModelCall, ScmConfig, ScmHost};

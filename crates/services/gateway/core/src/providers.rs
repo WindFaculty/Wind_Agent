@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
-use serde::{Deserialize, Serialize};
 use windagent_gateway_api::{AuthKind, Protocol};
 use windagent_types::ProviderId;
 
@@ -14,7 +13,7 @@ pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// User-Agent sent to OpenCode inference endpoints to identify coding-agent traffic.
 pub const OPENCODE_USER_AGENT: &str = concat!("windagent/", env!("CARGO_PKG_VERSION"));
 /// Built-in provider id for ChatGPT Codex app-server calls.
-pub const CODEX_PROVIDER_ID: &str = "openai-codex";
+pub use windagent_gateway_api::CODEX_PROVIDER_ID;
 
 /// Discovered local Ollama model metadata from `/api/tags` + `/api/show`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,15 +28,7 @@ pub struct OllamaModelInfo {
     pub capabilities: Vec<String>,
 }
 
-/// Chat Completions field that carries the model's earlier thinking back to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReasoningReplay {
-    /// Never sent: some upstreams reject the unknown field.
-    Off,
-    Reasoning,
-    ReasoningContent,
-}
+pub use windagent_gateway_api::ReasoningReplay;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
@@ -56,38 +47,8 @@ pub struct Provider {
 }
 
 impl Provider {
-    /// Normalizes a provider's protocol list so `primary` is always first and
-    /// every entry is unique.
-    #[must_use]
     pub fn normalize_protocols(primary: Protocol, extra: &[Protocol]) -> Vec<Protocol> {
-        let mut list = Vec::with_capacity(1 + extra.len());
-        list.push(primary);
-        for &protocol in extra {
-            if !list.contains(&protocol) {
-                list.push(protocol);
-            }
-        }
-        list
-    }
-
-    fn builtin(
-        id: &str,
-        name: &str,
-        protocol: Protocol,
-        extra_protocols: &[Protocol],
-        base_url: &str,
-        auth: AuthKind,
-    ) -> Self {
-        Self {
-            id: ProviderId::from(id),
-            name: name.to_string(),
-            protocol,
-            protocols: Self::normalize_protocols(protocol, extra_protocols),
-            base_url: base_url.to_string(),
-            auth,
-            include_usage: true,
-            reasoning_replay: None,
-        }
+        windagent_gateway_api::Provider::normalize_protocols(primary, extra)
     }
 
     /// The effective replay field. Without it a model with hidden thinking
@@ -117,94 +78,10 @@ impl Provider {
 
     #[must_use]
     pub fn builtins() -> Vec<Self> {
-        vec![
-            Self::builtin(
-                "nvidia",
-                "NVIDIA",
-                Protocol::OpenaiChat,
-                &[],
-                "https://integrate.api.nvidia.com/v1",
-                AuthKind::Bearer,
-            ),
-            Self::builtin(
-                "openrouter",
-                "OpenRouter",
-                Protocol::OpenaiChat,
-                &[Protocol::OpenaiResponses, Protocol::AnthropicMessages],
-                "https://openrouter.ai/api/v1",
-                AuthKind::Bearer,
-            ),
-            Self::builtin(
-                "openai",
-                "OpenAI",
-                Protocol::OpenaiResponses,
-                &[Protocol::OpenaiChat],
-                "https://api.openai.com/v1",
-                AuthKind::Bearer,
-            ),
-            Self::builtin(
-                CODEX_PROVIDER_ID,
-                "OpenAI · Codex",
-                Protocol::OpenaiResponses,
-                &[],
-                // Informational only. Codex owns transport and bearer authentication.
-                "https://chatgpt.com",
-                AuthKind::Bearer,
-            ),
-            Self::builtin(
-                "anthropic",
-                "Anthropic",
-                Protocol::AnthropicMessages,
-                &[],
-                "https://api.anthropic.com",
-                AuthKind::XApiKey,
-            ),
-            Self::builtin(
-                "gemini",
-                "Gemini",
-                Protocol::GeminiGenerateContent,
-                &[
-                    Protocol::OpenaiChat,
-                    Protocol::GeminiLive,
-                    Protocol::GeminiDecisions,
-                ],
-                "https://generativelanguage.googleapis.com",
-                AuthKind::XGoogApiKey,
-            ),
-            Self::builtin(
-                "opencode-go",
-                "OpenCode Go",
-                Protocol::OpenaiChat,
-                &[
-                    Protocol::OpenaiResponses,
-                    Protocol::AnthropicMessages,
-                    Protocol::GeminiGenerateContent,
-                ],
-                "https://opencode.ai/inference/go",
-                AuthKind::Bearer,
-            ),
-            Self::builtin(
-                "opencode-zen",
-                "OpenCode Zen",
-                Protocol::OpenaiChat,
-                &[
-                    Protocol::OpenaiResponses,
-                    Protocol::AnthropicMessages,
-                    Protocol::GeminiGenerateContent,
-                ],
-                "https://opencode.ai/zen/v1",
-                AuthKind::Bearer,
-            ),
-            // Local runtime; models arrive through discovery in a later phase.
-            Self::builtin(
-                "ollama",
-                "Ollama",
-                Protocol::Ollama,
-                &[],
-                "http://127.0.0.1:11434",
-                AuthKind::None,
-            ),
-        ]
+        windagent_gateway_api::Provider::builtins()
+            .into_iter()
+            .map(Self::from)
+            .collect()
     }
 
     /// True for built-in OpenCode providers (`opencode-go`, `opencode-zen`) or
@@ -579,6 +456,42 @@ impl Provider {
     #[must_use]
     pub fn is_local(&self) -> bool {
         self.protocol == Protocol::Ollama
+    }
+}
+
+impl AsRef<Protocol> for Provider {
+    fn as_ref(&self) -> &Protocol {
+        &self.protocol
+    }
+}
+
+impl From<Provider> for windagent_gateway_api::Provider {
+    fn from(provider: Provider) -> Self {
+        Self {
+            id: provider.id,
+            name: provider.name,
+            protocol: provider.protocol,
+            protocols: provider.protocols,
+            base_url: provider.base_url,
+            auth: provider.auth,
+            include_usage: provider.include_usage,
+            reasoning_replay: provider.reasoning_replay,
+        }
+    }
+}
+
+impl From<windagent_gateway_api::Provider> for Provider {
+    fn from(provider: windagent_gateway_api::Provider) -> Self {
+        Self {
+            id: provider.id,
+            name: provider.name,
+            protocol: provider.protocol,
+            protocols: provider.protocols,
+            base_url: provider.base_url,
+            auth: provider.auth,
+            include_usage: provider.include_usage,
+            reasoning_replay: provider.reasoning_replay,
+        }
     }
 }
 
