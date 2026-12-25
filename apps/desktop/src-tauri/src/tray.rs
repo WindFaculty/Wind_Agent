@@ -159,7 +159,7 @@ fn working(overview: &Overview) -> u64 {
 
 fn tooltip(overview: &Overview) -> String {
     format!(
-        "WindAgent · {} đang chạy · {} cần duyệt",
+        "Wind Agent · {} đang chạy · {} cần duyệt",
         working(overview),
         overview.pending_approvals
     )
@@ -266,7 +266,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 pub fn setup(app: &AppHandle) -> Result<UnboundedReceiver<Event>, Box<dyn std::error::Error>> {
-    let open = MenuItem::with_id(app, OPEN, "Mở WindAgent", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, OPEN, "Mở Wind Agent", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, PAUSE, background_label(true), false, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Thoát hẳn", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &toggle, &quit])?;
@@ -279,7 +279,7 @@ pub fn setup(app: &AppHandle) -> Result<UnboundedReceiver<Event>, Box<dyn std::e
         .icon(icon.clone())
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("WindAgent")
+        .tooltip("Wind Agent")
         .on_menu_event(|app, event| {
             let shell = app.state::<Shell>();
             match event.id().as_ref() {
@@ -413,7 +413,7 @@ fn request_quit(app: &AppHandle, running: Option<u64>) {
         handle
             .dialog()
             .message(message)
-            .title("WindAgent")
+            .title("Wind Agent")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
                 "Thoát hẳn".into(),
@@ -681,7 +681,7 @@ mod tests {
             "cost_today_usd": "0"
         }))
         .unwrap();
-        assert_eq!(tooltip(&overview), "WindAgent · 3 đang chạy · 3 cần duyệt");
+        assert_eq!(tooltip(&overview), "Wind Agent · 3 đang chạy · 3 cần duyệt");
     }
 
     fn frame(topic: &str, kind: &str) -> EventFrame {
