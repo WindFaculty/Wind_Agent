@@ -406,3 +406,142 @@ fn failed_notifications_follow_the_notification_setting() {
     wait_idle(&mut client, &session_id);
     client.close();
 }
+
+#[test]
+fn m2_settings_validation_rejects_out_of_range_values() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+    let initial = client.call("setting.get", json!({}));
+    let revision = initial["setting"]["revision"].clone();
+
+    let rejected = client.error(
+        "setting.update",
+        json!({
+            "expected_revision": revision,
+            "budget": {
+                "items": [{
+                    "budget_id": "daily",
+                    "scope": "total",
+                    "period": "day",
+                    "limit_usd": "-1",
+                }]
+            }
+        }),
+    );
+    assert_eq!(rejected["code"], "invalid_params", "{rejected}");
+
+    let rejected = client.error(
+        "setting.update",
+        json!({
+            "expected_revision": revision,
+            "budget": {
+                "items": [{
+                    "budget_id": "eng",
+                    "scope": "department",
+                    "period": "day",
+                    "limit_usd": "5",
+                }]
+            }
+        }),
+    );
+    assert_eq!(rejected["code"], "invalid_params", "{rejected}");
+    assert!(
+        rejected["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("scope_id")),
+        "{rejected}"
+    );
+
+    let rejected = client.error(
+        "setting.update",
+        json!({
+            "expected_revision": revision,
+            "browser": { "enabled": true, "max_steps": 201 },
+        }),
+    );
+    assert_eq!(rejected["code"], "invalid_params", "{rejected}");
+
+    let accepted = client.call(
+        "setting.update",
+        json!({
+            "expected_revision": revision,
+            "budget": {
+                "items": [{
+                    "budget_id": "daily",
+                    "scope": "total",
+                    "period": "day",
+                    "limit_usd": "5.25",
+                }]
+            },
+            "browser": { "enabled": true, "max_steps": 40 },
+        }),
+    );
+    assert_eq!(
+        accepted["budget"]["items"][0]["limit_usd"], "5.25",
+        "{accepted}"
+    );
+    assert_eq!(accepted["browser"]["max_steps"], 40, "{accepted}");
+    client.close();
+}
+
+#[test]
+fn m1_settings_file_on_disk_loads_with_defaults() {
+    let profile = ProfileFixture::new();
+    std::fs::write(
+        profile.root().join("config").join("settings.json"),
+        r#"{
+            "default_model": { "provider_id": "nvidia", "model_id": "minimax" },
+            "summary_model": { "provider_id": "nvidia", "model_id": "minimax" },
+            "max_steps": 120,
+            "command_timeout_s": 90,
+            "external_agents": [{ "agent": "codex", "enabled": true }],
+            "acp_agents": []
+        }"#,
+    )
+    .expect("write M1 settings");
+
+    let (mut client, _) = Client::open(&profile);
+    let response = client.call("setting.get", json!({}));
+    let setting = &response["setting"];
+    assert_eq!(setting["agent"]["max_steps"], 120, "{response}");
+    assert_eq!(setting["agent"]["command_timeout_ms"], 90_000, "{response}");
+    assert_eq!(
+        setting["agent"]["default_model"],
+        json!({ "provider_id": "nvidia", "model_id": "minimax" }),
+        "{response}"
+    );
+    assert_eq!(
+        setting["agent"]["summary_model"],
+        json!({ "provider_id": "nvidia", "model_id": "minimax" }),
+        "{response}"
+    );
+    assert_eq!(setting["budget"]["items"], json!([]), "{response}");
+    assert_eq!(setting["routing"]["free_first"], true, "{response}");
+    assert_eq!(setting["routing"]["breaker"]["failures"], 5, "{response}");
+    assert_eq!(setting["browser"]["enabled"], true, "{response}");
+    assert_eq!(setting["browser"]["max_steps"], 30, "{response}");
+    assert_eq!(setting["sandbox"]["mode"], "restricted", "{response}");
+    assert_eq!(setting["lsp"]["enabled"], true, "{response}");
+    assert_eq!(setting["checkpoint"]["keep_turns"], 50, "{response}");
+    assert_eq!(setting["background"]["max_parallel_runs"], 6, "{response}");
+    assert_eq!(
+        setting["background"]["per_run_max_tokens"], 2_000_000,
+        "{response}"
+    );
+    assert_eq!(setting["acp_agents"]["items"], json!([]), "{response}");
+    assert_eq!(
+        setting["external_agents"]["items"][0]["agent"], "codex",
+        "{response}"
+    );
+    assert_eq!(
+        setting["external_agents"]["items"][0]["enabled"], true,
+        "{response}"
+    );
+    assert!(
+        setting["external_agents"]["items"][0]
+            .get("model_ref")
+            .is_none_or(Value::is_null),
+        "{response}"
+    );
+    client.close();
+}

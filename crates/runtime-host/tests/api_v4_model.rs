@@ -732,3 +732,66 @@ fn refresh_turns_nothing_on_and_keeps_manual_choices() {
     assert_eq!(enabled_after("whisper-1:free"), Some(false), "{after}");
     client.close();
 }
+
+#[test]
+fn credentials_status_includes_search_keys_and_needs_no_ollama_lookup() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+    let response = client.call("credential.status", json!({}));
+    let statuses = response["items"].as_array().expect("statuses array");
+    for id in ["gemini", "exa"] {
+        assert!(
+            statuses.iter().any(|status| status["provider_id"] == id),
+            "missing {id}: {response}"
+        );
+    }
+    let ollama = statuses
+        .iter()
+        .find(|status| status["provider_id"] == "ollama")
+        .expect("ollama status");
+    assert_eq!(ollama["has_key"], true, "{response}");
+    client.close();
+}
+
+#[test]
+fn local_model_defaults_builtin_ollama_and_unreachable_pull_job() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+
+    let ollama = client.call("model.local.status", json!({}));
+    assert_eq!(ollama["running"], false, "{ollama}");
+    assert_eq!(ollama["loaded"], json!([]), "{ollama}");
+
+    let listed = client.call("provider.list", json!({}));
+    let providers = listed["items"].as_array().expect("providers array");
+    let ollama = providers
+        .iter()
+        .find(|provider| provider["provider_id"] == "ollama")
+        .expect("built-in ollama provider");
+    assert_eq!(ollama["protocol"], "ollama");
+    assert_eq!(ollama["base_url"], "http://127.0.0.1:11434");
+    assert_eq!(ollama["auth"], "none");
+    assert_eq!(ollama["builtin"], true);
+
+    // The test host points Ollama at an unreachable port, so the pull job fails
+    // with `provider_error`.
+    let accepted = client.call("model.local.pull", json!({ "model": "qwen3:4b" }));
+    let job_id = accepted["job_id"].clone();
+    assert!(job_id.is_string(), "{accepted}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let job = loop {
+        let job = client.call("job.get", json!({ "job_id": job_id }));
+        let state = job["state"].as_str().unwrap_or_default();
+        if state != "running" && state != "queued" {
+            break job;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "pull job still running: {job}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(job["error"]["code"], "provider_error", "{job}");
+    client.close();
+}

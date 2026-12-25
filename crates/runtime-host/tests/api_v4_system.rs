@@ -3,6 +3,7 @@
 mod common;
 
 use std::fs;
+use std::time::{Duration, Instant};
 
 use common::ProfileFixture;
 use common::v4::Client;
@@ -94,4 +95,27 @@ fn a_failed_index_rebuild_publishes_a_user_notice() {
     });
     assert!(notice["message"].as_str().is_some(), "{notice}");
     client.close();
+}
+
+#[test]
+fn shutdown_completes_within_deadline_and_exits_zero() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+
+    assert_eq!(client.call("system.health", json!({})), json!({}));
+
+    let started = Instant::now();
+    let response = client.call("system.shutdown", json!({}));
+    assert_eq!(response, json!({}));
+    let status = client
+        .host
+        .wait_for_exit(Duration::from_millis(2500))
+        .expect("host exits after system.shutdown");
+    let elapsed = started.elapsed();
+
+    assert_eq!(status.code(), Some(0));
+    assert!(
+        elapsed < Duration::from_millis(2500),
+        "shutdown took {elapsed:?}"
+    );
 }

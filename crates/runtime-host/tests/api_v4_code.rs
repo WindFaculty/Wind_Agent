@@ -306,3 +306,42 @@ fn code_graph_queries_traces_and_jobs() {
     );
     client.close();
 }
+
+#[test]
+fn code_lsp_install_rust_discovers_or_reports_not_found_and_rejects_unknown_fields() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+
+    // Rust discovery works on machines both with and without the component.
+    // Unlike the npm entries, this request can never download a server.
+    let accepted = client.call("code.lsp.install", json!({ "language": "rust" }));
+    let job_id = accepted["job_id"].as_str().expect("job id");
+    let job = wait_job(&mut client, job_id);
+    if job["state"] == "failed" {
+        assert_eq!(job["error"]["code"], "not_found", "{job}");
+        assert!(
+            job["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("rust-analyzer")),
+            "{job}"
+        );
+    } else {
+        assert_eq!(job["state"], "succeeded", "{job}");
+        let result = &job["result"];
+        assert_eq!(result["language"], "rust", "{job}");
+        assert_eq!(result["downloaded"], false, "{job}");
+        assert_eq!(result["artifacts"], json!([]), "{job}");
+        let settings = client.call("setting.get", json!({}));
+        let entry = &settings["setting"]["lsp"]["installed"][0];
+        for field in ["language", "path", "version", "artifacts"] {
+            assert_eq!(entry[field], result[field], "{settings}");
+        }
+    }
+
+    let invalid = client.error(
+        "code.lsp.install",
+        json!({ "language": "rust", "url": "ignored" }),
+    );
+    assert_eq!(invalid["code"], "invalid_params", "{invalid}");
+    client.close();
+}
