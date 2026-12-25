@@ -11,10 +11,12 @@ import { Composer } from "./Composer";
 import { SessionPicker } from "./SessionPicker";
 import { EntryView, QueuedView } from "./Timeline";
 import { timeline } from "./entries";
-import { newSession, PLACES } from "./new-session";
+import { newSession, openingNote, PLACES } from "./new-session";
 import { unread, type Queued } from "./queue";
 
 const explain = (error: unknown): string => (error instanceof ApiError ? error.message : String(error));
+
+const WAKE_AFTER_MS = 700;
 
 /** How the last turn ended, when it did not simply finish. */
 const ENDINGS: Partial<Record<TurnState, string>> = {
@@ -23,8 +25,10 @@ const ENDINGS: Partial<Record<TurnState, string>> = {
   interrupted: "Lượt này bị ngắt giữa chừng. Nhắn tiếp để agent làm nốt.",
 };
 
-function Log({ view, queue, onResend }: {
+function Log({ view, waking, queue, onResend }: {
   view: SessionView;
+  /** A message waits for the virtual machine to come up. */
+  waking: boolean;
   queue: readonly Queued[];
   onResend(content: ContentBlock[]): void;
 }) {
@@ -80,6 +84,11 @@ function Log({ view, queue, onResend }: {
               : "Agent chính đang làm…"}
         </p>
       )}
+      {!turn && waking && (
+        <p className={css.working} role="status">
+          Đang chờ máy ảo sẵn sàng…
+        </p>
+      )}
       {waiting.map(({ id, turnId, content }) => (
         <QueuedView
           key={id}
@@ -106,6 +115,9 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const [problem, setProblem] = useState<string>();
   /** Why a conversation made here runs on the user's computer after all. */
   const [moved, setMoved] = useState<{ sessionId: string; reason: string }>();
+  /** What to say while the host makes the conversation. */
+  const [opening, setOpening] = useState<string>();
+  const [waking, setWaking] = useState(false);
   const [queue, setQueue] = useState<Queued[]>([]);
   const view = state.status === "ready" ? state.data : undefined;
   const gone = state.status === "error" && state.error.code === "not_found";
@@ -114,6 +126,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     setProblem(undefined);
+    setWaking(false);
     setQueue([]);
   }, [sessionId]);
 
@@ -121,12 +134,17 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   async function ensureSession(): Promise<string> {
     if (sessionId !== undefined) return sessionId;
     const { setting } = await client.setting.get();
-    const { session, fallback_reason: reason } = await client.session.create(
-      newSession(workspaceId, setting.orchestration.enabled),
-    );
-    if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
-    openSession(session.session_id);
-    return session.session_id;
+    setOpening(openingNote(setting));
+    try {
+      const { session, fallback_reason: reason } = await client.session.create(
+        newSession(workspaceId, setting.orchestration.enabled),
+      );
+      if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
+      openSession(session.session_id);
+      return session.session_id;
+    } finally {
+      setOpening(undefined);
+    }
   }
 
   async function talk() {
@@ -154,9 +172,12 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
 
   async function send(content: ContentBlock[]): Promise<boolean> {
     setProblem(undefined);
+    let slow: ReturnType<typeof setTimeout> | undefined;
     try {
       const target = await ensureSession();
       if (view && turn && (await steer(target, view, turn.turn_id, content))) return true;
+      // The host answers at once unless the machine was off.
+      if (view?.session.execution === "vm") slow = setTimeout(() => setWaking(true), WAKE_AFTER_MS);
       await client.turn.start({ session_id: target, content });
       // A new turn leaves behind what the last one never read.
       setQueue([]);
@@ -164,6 +185,9 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
     } catch (error) {
       setProblem(explain(error));
       return false;
+    } finally {
+      clearTimeout(slow);
+      setWaking(false);
     }
   }
 
@@ -185,7 +209,17 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         </p>
       )}
       {view ? (
-        <Log key={view.session.session_id} view={view} queue={queue} onResend={(content) => void send(content)} />
+        <Log
+          key={view.session.session_id}
+          view={view}
+          waking={waking}
+          queue={queue}
+          onResend={(content) => void send(content)}
+        />
+      ) : sessionId === undefined && opening !== undefined ? (
+        <Empty>
+          <span role="status">{opening}</span>
+        </Empty>
       ) : sessionId === undefined ? (
         <Empty>Nói điều bạn muốn làm. Agent chính lập kế hoạch rồi chia việc cho worker.</Empty>
       ) : state.status === "error" ? (
@@ -209,7 +243,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <Composer
           running={turn !== undefined}
           call={voice.call && <CallBox voice={voice} call={voice.call} />}
-          onTalk={voice.available && !voice.call && !voice.busy ? () => void talk() : undefined}
+          onTalk={voice.available && !voice.call && !voice.busy && opening === undefined ? () => void talk() : undefined}
           onSend={send}
           onStop={stop}
           onError={setProblem}
