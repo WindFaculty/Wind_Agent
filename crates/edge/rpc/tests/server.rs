@@ -394,10 +394,7 @@ async fn a_frame_over_the_limit_ends_only_its_own_connection() {
     let (input, output) = tokio::io::split(host);
     let length = u32::try_from(windagent_rpc::MAX_FRAME_BYTES).unwrap() + 1;
     stream.write_all(&length.to_le_bytes()).await.unwrap();
-    let served = timeout(
-        Duration::from_secs(5),
-        fixture.server.serve(None, input, output),
-    );
+    let served = timeout(Duration::from_secs(5), fixture.server.serve(input, output));
     let error = served.await.expect("the connection ends").unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     let answer = other.call("system.health", json!({})).await;
