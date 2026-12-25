@@ -65,7 +65,7 @@ pub struct BrowserStatusResult {
 impl Event for BrowserUpdate {}
 
 /// What the page says about the control an action aims at.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BrowserTargetFacts {
     pub origin: String,
     pub tag: String,

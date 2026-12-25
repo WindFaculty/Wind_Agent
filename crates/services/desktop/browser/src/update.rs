@@ -1,11 +1,7 @@
 //! Sink for ephemeral `browser/update` notifications.
 
 use windagent_desktop_api::BrowserUpdate;
-
-/// Sink for ephemeral `browser/update` notifications (not persisted to event log).
-pub trait BrowserUpdateSink: Send + Sync {
-    fn send(&self, update: BrowserUpdate);
-}
+pub use windagent_desktop_api::BrowserUpdateSink;
 
 #[derive(Default)]
 pub struct NoopBrowserUpdateSink;

@@ -88,8 +88,12 @@ pub trait DesktopService: Send + Sync {
         approved: Option<&'a Action>,
     ) -> BoxFuture<'a, Result<String, String>>;
 
-    /// Cancelled by the emergency stop (Esc twice).
+    /// Cancelled when control is revoked.
     fn stopped(&self, session: &SessionId) -> CancellationToken;
+
+    fn stop_reason(&self, _session: &SessionId) -> &'static str {
+        "Người dùng đã dừng khẩn cấp (Esc hai lần)."
+    }
 }
 
 pub struct DesktopObserve(pub Arc<dyn DesktopService>);
@@ -213,10 +217,11 @@ async fn run(
         }
     };
     tokio::select! {
-        outcome = work => outcome,
-        () = ctx.cancel.cancelled() => ToolOutcome::cancelled(),
+        biased;
         () = stopped.cancelled() => {
-            ToolOutcome::error("Người dùng đã dừng khẩn cấp (Esc hai lần).")
+            ToolOutcome::error(service.stop_reason(session))
         }
+        () = ctx.cancel.cancelled() => ToolOutcome::cancelled(),
+        outcome = work => outcome,
     }
 }

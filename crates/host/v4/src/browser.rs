@@ -84,7 +84,7 @@ fn run(bridge: &Bridge, info: windagent_desktop_api::BrowserRunInfo) -> BrowserR
 
 async fn status(bridge: &Bridge) -> Result<BrowserStatusResult> {
     let watermark = bridge.hub.watermark::<BrowserTopic>(None);
-    let result = bridge.state.browser.status().await;
+    let result = bridge.state.browser.status().await.map_err(status_error)?;
     Ok(BrowserStatusResult {
         installed: result.installed,
         edge_path: result.edge_path,
@@ -97,6 +97,10 @@ async fn status(bridge: &Bridge) -> Result<BrowserStatusResult> {
             .collect(),
         watermark,
     })
+}
+
+fn status_error(error: windagent_desktop_api::BrowserError) -> windagent_api_v4::error::ApiError {
+    error::service_unavailable("desktop", &error.to_string())
 }
 
 async fn open_profile(bridge: &Bridge) -> Result<BrowserStatusResult> {
@@ -119,7 +123,7 @@ async fn control(bridge: &Bridge, params: BrowserRunParams, method: &str) -> Res
     };
     outcome.map_err(error::from_code)?;
     bridge.settled().await;
-    let result = bridge.state.browser.status().await;
+    let result = bridge.state.browser.status().await.map_err(status_error)?;
     result
         .runs
         .into_iter()

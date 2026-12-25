@@ -172,7 +172,7 @@ try {
     if (-not $Exe) { $Exe = Join-Path $root 'target\x86_64-pc-windows-msvc\release\windagent-desktop.exe' }
     $resolvedExe = (Resolve-Path -LiteralPath $Exe).ProviderPath
     1..$Cycles | ForEach-Object { Invoke-AppCycle $resolvedExe "$_" ($_ -eq 1) }
-    $null = Wait-Until { -not (Get-Process windagent-desktop, windagent-runtime-host, windagent-code-service, windagent-vm-service -ErrorAction SilentlyContinue) } 'a cold process state'
+    $null = Wait-Until { -not (Get-Process windagent-desktop, windagent-runtime-host, windagent-code-service, windagent-vm-service, windagent-desktop-service -ErrorAction SilentlyContinue) } 'a cold process state'
     Start-Sleep -Seconds 3
     Invoke-AppCycle $resolvedExe 'cold'
 } finally {
@@ -188,6 +188,7 @@ try {
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-runtime-host.exe')) -and
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-code-service.exe')) -and
                 -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-vm-service.exe')) -and
+                -not (Test-Path -LiteralPath (Join-Path $installDir 'windagent-desktop-service.exe')) -and
                 -not (Test-Path -LiteralPath $uninstaller) -and -not (Test-Path -LiteralPath $uninstallKey) -and
                 -not (Test-Path -LiteralPath $startMenu)
             } 'installer files and registration to be removed'

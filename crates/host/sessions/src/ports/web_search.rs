@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio_util::sync::CancellationToken;
-use windagent_browser::{BrowserError, BrowserManager};
+use windagent_desktop_api::{Browser, BrowserError};
 use windagent_gateway_api::{
     BoxFuture, BrowserSearchBackend, BrowserSearchError, SearchBackend, SearchEntry, SearchRequest,
 };
@@ -12,19 +12,19 @@ use windagent_types::SessionId;
 
 const DEFAULT_BROWSER_SEARCH_BASE: &str = "https://html.duckduckgo.com/html/";
 
-/// [`BrowserSearchBackend`] backed by the host [`BrowserManager`]
+/// [`BrowserSearchBackend`] backed by the [`Browser`] of the host
 /// (DES-G5-213, ADR-G5-009). It navigates an ephemeral browser session to a
 /// search results page, extracts links and snippets from the DOM, and stops
 /// the ephemeral session on completion or cancellation.
 pub struct BrowserSearch {
-    manager: Arc<BrowserManager>,
+    manager: Arc<dyn Browser>,
     search_base_url: String,
     next_id: AtomicU64,
 }
 
 impl BrowserSearch {
     #[must_use]
-    pub fn new(manager: Arc<BrowserManager>) -> Self {
+    pub fn new(manager: Arc<dyn Browser>) -> Self {
         Self {
             manager,
             search_base_url: DEFAULT_BROWSER_SEARCH_BASE.to_string(),
@@ -125,7 +125,7 @@ fn encode_query_component(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use axum::{Router, response::Html, routing::get};
-    use windagent_browser::LaunchOptions;
+    use windagent_browser::{BrowserManager, LaunchOptions};
 
     use super::*;
 
@@ -169,7 +169,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let manager =
             BrowserManager::new(LaunchOptions::headless(temp.path().join("edge-profile")));
-        let mut backend = BrowserSearch::new(Arc::clone(&manager));
+        let mut backend = BrowserSearch::new(manager.shared());
         backend.search_base_url = format!("http://127.0.0.1:{port}/search");
 
         let request = SearchRequest {

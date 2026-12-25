@@ -6,28 +6,43 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use windagent_types::SessionId;
 
 use crate::{BrowserError, BrowserRunInfo, BrowserStatusResult, BrowserTargetFacts};
 
-#[derive(Debug, Clone)]
+/// `quiet` or `cap`. Behind a name, so that serde does not take it for text
+/// borrowed from the message.
+pub type SettleReason = &'static str;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettleReport {
-    pub why: &'static str,
+    #[serde(deserialize_with = "settle_reason")]
+    pub why: SettleReason,
     pub elapsed: Duration,
     pub pending: usize,
     pub net_events: u64,
     pub dom_events: u64,
 }
 
-#[derive(Debug, Clone)]
+/// The reasons are a fixed set, kept as constants.
+fn settle_reason<'de, D: Deserializer<'de>>(from: D) -> Result<SettleReason, D::Error> {
+    Ok(match String::deserialize(from)?.as_str() {
+        "quiet" => "quiet",
+        "cap" => "cap",
+        _ => "other",
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScrollInfo {
     pub scroll_x: f64,
     pub scroll_y: f64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadRecord {
     pub seq: u64,
     pub guid: String,
@@ -39,13 +54,13 @@ pub struct DownloadRecord {
 }
 
 /// Outcome of checking whether a run was paused by `browser/takeover`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RunWaitOutcome {
     Active,
     ResumedAfterPause,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapEntry {
     pub label: String,
     pub role: String,
@@ -53,7 +68,7 @@ pub struct SnapEntry {
     pub backend: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
     pub text: String,
     pub refs: HashMap<String, i64>,
@@ -86,7 +101,7 @@ impl Snapshot {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ActionPageResult {
     pub run_id: String,
     pub url: String,
@@ -97,7 +112,7 @@ pub struct ActionPageResult {
     pub selected: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotResult {
     pub run_id: String,
     pub url: String,
@@ -105,15 +120,16 @@ pub struct SnapshotResult {
     pub snapshot: Snapshot,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScreenshotResult {
     pub run_id: String,
     pub url: String,
     pub title: String,
+    #[serde(with = "crate::bytes")]
     pub png_bytes: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TabCommand {
     List,
     New,
@@ -121,14 +137,14 @@ pub enum TabCommand {
     Switch(usize),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserSearchItem {
     pub title: String,
     pub url: String,
     pub snippet: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabSummary {
     pub index: usize,
     pub active: bool,
@@ -136,20 +152,20 @@ pub struct TabSummary {
     pub title: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabsResult {
     pub run_id: String,
     pub message: String,
     pub tabs: Vec<TabSummary>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum DownloadRetrigger {
     Click { element_ref: String },
     OpenUrl { url: String },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletedDownload {
     pub run_id: String,
     pub guid: String,
@@ -178,7 +194,7 @@ pub trait ResearchTab: Send + Sync {
 
 /// One browser for the whole program; each session has a run of its own in it.
 pub trait Browser: Send + Sync {
-    fn status<'a>(&'a self) -> BoxFuture<'a, BrowserStatusResult>;
+    fn status(&self) -> BoxFuture<'_, Result<BrowserStatusResult, BrowserError>>;
 
     fn open_profile<'a>(&'a self) -> BoxFuture<'a, Result<(), BrowserError>>;
 
@@ -323,6 +339,9 @@ pub trait Browser: Send + Sync {
         retrigger: DownloadRetrigger,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<CompletedDownload, BrowserError>>;
+
+    /// Closes the browser for good.
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, ()>;
 
     /// Opens a tab without taking the focus. `guard` decides on every document
     /// it asks for, redirects included.

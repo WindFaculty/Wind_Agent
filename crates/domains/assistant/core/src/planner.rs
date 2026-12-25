@@ -1,8 +1,8 @@
 //! Planner loop: perceive (capture + accessibility) → plan (planner model) →
 //! gate → act (background UIA / drive SendInput / dry-run / guide) → feedback.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
@@ -14,7 +14,8 @@ use windagent_assistant_api::{
     AssistantUpdate,
 };
 use windagent_desktop_api::{
-    ActivityKind, AxSnapshot, CaptureTarget, CapturedFrame, DesktopControl, InputEvent, WindowInfo,
+    ActivityKind, AxSnapshot, CaptureTarget, CapturedFrame, DesktopControl, DesktopFault,
+    InputEvent, WindowInfo,
 };
 use windagent_gateway_api::{
     AutoResolveInput, CallerKind, ImageSource, Message, ModelEvent, ModelRequest, Part, Role,
@@ -62,6 +63,7 @@ struct PlannerRun {
     recent_target: Option<WindowInfo>,
     snapshot: Option<AxSnapshot>,
     frame: Option<CapturedFrame>,
+    active_command: Option<(String, String)>,
 }
 
 impl PlannerRun {
@@ -84,6 +86,7 @@ impl PlannerRun {
             recent_target: None,
             snapshot: None,
             frame: None,
+            active_command: None,
         }
     }
 }
@@ -139,10 +142,7 @@ fn is_browser(target: Option<&WindowInfo>) -> bool {
     .any(|browser| name == *browser)
 }
 
-fn stop_message(shared: &Shared, watcher_reason: &Arc<Mutex<Option<String>>>) -> String {
-    if let Some(reason) = watcher_reason.lock().ok().and_then(|slot| slot.clone()) {
-        return reason;
-    }
+fn stop_message(shared: &Shared) -> String {
     if let Some(reason) = shared.take_stop_reason() {
         return reason;
     }
@@ -204,13 +204,10 @@ fn capture_target(capture: &CaptureConfig) -> CaptureTarget {
 }
 
 async fn capture_now(shared: &Shared, target: CaptureTarget) -> Result<CapturedFrame, String> {
-    let desktop = Arc::clone(&shared.deps.desktop);
-    tokio::task::spawn_blocking(move || desktop.capture(&target, MAX_FRAME_WIDTH))
-        .await
-        .map_err(|error| format!("tác vụ chụp màn hình lỗi: {error}"))?
+    shared.deps.desktop.capture(&target, MAX_FRAME_WIDTH).await
 }
 
-fn resolve_target(
+async fn resolve_target(
     desktop: &dyn DesktopControl,
     recent: Option<&WindowInfo>,
     capture_mode: AssistantCaptureMode,
@@ -218,23 +215,24 @@ fn resolve_target(
 ) -> Option<WindowInfo> {
     if capture_mode == AssistantCaptureMode::Window
         && let Some(id) = capture_target_id
-        && let Ok(info) = desktop.window(id)
+        && let Ok(info) = desktop.window(id).await
     {
         return Some(info);
     }
-    if let Some(foreground) = desktop.foreground_window()
+    if let Some(foreground) = desktop.foreground_window().await
         && !is_own_app(&foreground)
         && !foreground.title.trim().is_empty()
     {
         return Some(foreground);
     }
     if let Some(previous) = recent
-        && let Ok(info) = desktop.window(&previous.id)
+        && let Ok(info) = desktop.window(&previous.id).await
     {
         return Some(info);
     }
     desktop
         .windows()
+        .await
         .into_iter()
         .find(|window| !is_own_app(window) && !window.title.trim().is_empty())
 }
@@ -409,7 +407,6 @@ async fn process_batch(
     commands: &[(String, Command)],
     frame: &CapturedFrame,
     held: &mut HeldState,
-    watcher_reason: &Arc<Mutex<Option<String>>>,
     turn: u32,
 ) -> BatchOutcome {
     let mut outcome = BatchOutcome::empty();
@@ -420,7 +417,7 @@ async fn process_batch(
     };
     for (index, (raw, command)) in commands.iter().enumerate() {
         if cancel.is_cancelled() {
-            outcome.stopped = Some(stop_message(shared, watcher_reason));
+            outcome.stopped = Some(stop_message(shared));
             return outcome;
         }
         let call_id = format!("cmd-{turn}-{index}");
@@ -526,12 +523,18 @@ async fn process_batch(
             format!("Đang thực thi: {raw}"),
         )
         .await;
+        run.active_command = Some((call_id.clone(), raw.to_string()));
         if run.mode == AssistantMode::Drive
             && command.is_acting()
             && let Some(target) = run.recent_target.as_ref()
         {
             // A confirmation card / chat click may have moved focus to WindAgent.
-            let _ = shared.deps.desktop.focus_window(&target.id);
+            if let Err(error) = shared.deps.desktop.focus_window(&target.id).await
+                && error == DesktopFault::LOST
+            {
+                outcome.stopped = Some(error);
+                return outcome;
+            }
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
         let exec_ctx = ExecContext {
@@ -540,6 +543,7 @@ async fn process_batch(
             snapshot: run.snapshot.as_ref(),
         };
         let result = executor::execute_command(shared, &exec_ctx, command, held).await;
+        run.active_command = None;
         if result.ok {
             emit_command_activity(
                 shared,
@@ -602,6 +606,10 @@ async fn process_batch(
                 result.feedback.clone(),
             )
             .await;
+            if result.feedback == DesktopFault::LOST {
+                outcome.stopped = Some(result.feedback);
+                return outcome;
+            }
             run.feedback
                 .push(format!("Lỗi khi chạy '{raw}': {}", result.feedback));
             break;
@@ -623,12 +631,11 @@ async fn run_inner(
     cancel: &CancellationToken,
     run: &mut PlannerRun,
     held: &mut HeldState,
-    watcher_reason: &Arc<Mutex<Option<String>>>,
 ) -> PlannerOutcome {
     let mut instant_checked = false;
     for turn in 1..=MAX_TURNS {
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared));
         }
         // 1. Capture screen/window.
         let capture = shared.capture_config();
@@ -651,29 +658,29 @@ async fn run_inner(
             run.recent_target.as_ref(),
             capture.mode,
             capture.target_id.as_deref(),
-        );
+        )
+        .await;
         run.recent_target = target.clone();
         let ax_window_id = target.as_ref().map(|window| window.id.clone());
         let snapshot = match ax_window_id {
             Some(window_id) => {
-                let desktop = Arc::clone(&shared.deps.desktop);
-                let result = tokio::task::spawn_blocking(move || {
-                    desktop.read_ax(&window_id, MAX_AX_ELEMENTS)
-                })
-                .await;
-                match result {
-                    Ok(Ok(snapshot)) => Some(snapshot),
-                    Ok(Err(error)) => {
+                match shared
+                    .deps
+                    .desktop
+                    .read_ax(&window_id, MAX_AX_ELEMENTS)
+                    .await
+                {
+                    Ok(snapshot) => Some(snapshot),
+                    Err(error) => {
                         shared.log("assistant_ax_unavailable", json!({ "error": error }));
                         None
                     }
-                    Err(_) => None,
                 }
             }
             None => None,
         };
         run.snapshot = snapshot;
-        let cursor_screen = shared.deps.desktop.cursor();
+        let cursor_screen = shared.deps.desktop.cursor().await;
         let cursor_frame = cursor_screen.and_then(|(x, y)| {
             frame
                 .contains_screen(x, y)
@@ -697,17 +704,7 @@ async fn run_inner(
                     "assistant_instant_match",
                     json!({ "commands": pairs.iter().map(|(line, _)| line.clone()).collect::<Vec<_>>() }),
                 );
-                let outcome = process_batch(
-                    shared,
-                    run,
-                    cancel,
-                    &pairs,
-                    &frame,
-                    held,
-                    watcher_reason,
-                    turn,
-                )
-                .await;
+                let outcome = process_batch(shared, run, cancel, &pairs, &frame, held, turn).await;
                 if let Some(finished) = outcome.finished {
                     return PlannerOutcome::Done(finished);
                 }
@@ -727,7 +724,7 @@ async fn run_inner(
         }
 
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared));
         }
         shared
             .set_planner_status(
@@ -783,7 +780,7 @@ async fn run_inner(
             Ok(reply) => reply,
             Err(error) => {
                 if cancel.is_cancelled() {
-                    return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
+                    return PlannerOutcome::Stopped(stop_message(shared));
                 }
                 return PlannerOutcome::Error(format!("Planner model lỗi: {error}"));
             }
@@ -835,17 +832,7 @@ async fn run_inner(
                 Some(format!("Đang thực thi {} lệnh (lượt {turn}).", valid.len())),
             )
             .await;
-        let outcome = process_batch(
-            shared,
-            run,
-            cancel,
-            &valid,
-            &frame,
-            held,
-            watcher_reason,
-            turn,
-        )
-        .await;
+        let outcome = process_batch(shared, run, cancel, &valid, &frame, held, turn).await;
         if let Some(finished) = outcome.finished {
             return PlannerOutcome::Done(finished);
         }
@@ -853,7 +840,7 @@ async fn run_inner(
             return PlannerOutcome::Stopped(stopped);
         }
         if cancel.is_cancelled() {
-            return PlannerOutcome::Stopped(stop_message(shared, watcher_reason));
+            return PlannerOutcome::Stopped(stop_message(shared));
         }
 
         // 7. Optional remote decision-model completion check on a fresh frame.
@@ -892,47 +879,35 @@ async fn run_inner(
     ))
 }
 
+fn input_stop_message(event: Option<InputEvent>) -> String {
+    match event {
+        Some(InputEvent::EmergencyStop) => "Đã dừng khẩn cấp (Esc 2 lần).".to_string(),
+        Some(InputEvent::MonitorLost) | None => {
+            "Đã dừng: dịch vụ điều khiển máy tính đã dừng.".to_string()
+        }
+        Some(InputEvent::UserActivity { kind }) => {
+            let what = match kind {
+                ActivityKind::Keyboard => "bàn phím",
+                ActivityKind::Mouse => "chuột",
+            };
+            format!("Tạm dừng: người dùng vừa dùng {what}.")
+        }
+    }
+}
+
 pub(crate) async fn run_planner(
     shared: Arc<Shared>,
     task_id: u64,
     task_text: String,
     cancel: CancellationToken,
 ) {
-    let watcher_reason: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let mut monitor = None;
-    let mut watcher = None;
     let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<InputEvent>();
-    match shared.deps.desktop.watch_input(event_tx) {
-        Ok(handle) => {
-            monitor = Some(handle);
-            let reason = Arc::clone(&watcher_reason);
-            let cancel_clone = cancel.clone();
-            watcher = Some(tokio::spawn(async move {
-                if let Some(event) = event_rx.recv().await {
-                    match event {
-                        InputEvent::EmergencyStop => {
-                            if let Ok(mut slot) = reason.lock() {
-                                *slot = Some("Đã dừng khẩn cấp (Esc 2 lần).".to_string());
-                            }
-                        }
-                        InputEvent::UserActivity { kind } => {
-                            let what = match kind {
-                                ActivityKind::Keyboard => "bàn phím",
-                                ActivityKind::Mouse => "chuột",
-                            };
-                            if let Ok(mut slot) = reason.lock() {
-                                *slot = Some(format!("Tạm dừng: người dùng vừa dùng {what}."));
-                            }
-                        }
-                    }
-                    cancel_clone.cancel();
-                }
-            }));
-        }
-        Err(error) => {
-            shared.log("assistant_input_monitor_failed", json!({ "error": error }));
-        }
-    }
+    let monitor = tokio::select! {
+        biased;
+        () = cancel.cancelled() => None,
+        () = shared.deps.shutdown.cancelled() => None,
+        result = shared.deps.desktop.watch_input(event_tx) => Some(result),
+    };
 
     let mut run = PlannerRun::new(&shared, &task_text);
     let mut held = HeldState::default();
@@ -944,20 +919,36 @@ pub(crate) async fn run_planner(
             "decision_model": run.engine.label(),
         }),
     );
-    let outcome = run_inner(
-        &shared,
-        &task_text,
-        &cancel,
-        &mut run,
-        &mut held,
-        &watcher_reason,
-    )
-    .await;
-    held.release_all(&*shared.deps.desktop);
-    if let Some(handle) = watcher {
-        handle.abort();
+    let outcome = match monitor {
+        Some(Ok(_monitor)) => tokio::select! {
+            biased;
+            event = event_rx.recv() => {
+                cancel.cancel();
+                PlannerOutcome::Stopped(input_stop_message(event))
+            }
+            () = cancel.cancelled() => PlannerOutcome::Stopped(stop_message(&shared)),
+            () = shared.deps.shutdown.cancelled() => PlannerOutcome::Stopped(stop_message(&shared)),
+            result = run_inner(&shared, &task_text, &cancel, &mut run, &mut held) => result,
+        },
+        Some(Err(error)) => {
+            shared.log("assistant_input_monitor_failed", json!({ "error": error }));
+            PlannerOutcome::Error(format!("Không theo dõi được nút dừng: {error}"))
+        }
+        None => PlannerOutcome::Stopped(stop_message(&shared)),
+    };
+    held.release_all(&*shared.deps.desktop).await;
+    if let Some((call_id, raw)) = run.active_command.take()
+        && let PlannerOutcome::Stopped(message) = &outcome
+    {
+        emit_command_activity(
+            &shared,
+            &call_id,
+            &raw,
+            windagent_assistant_api::AssistantToolStatus::Failed,
+            message.clone(),
+        )
+        .await;
     }
-    drop(monitor);
 
     let (final_state, task_status, detail) = match outcome {
         PlannerOutcome::Done(summary) => (

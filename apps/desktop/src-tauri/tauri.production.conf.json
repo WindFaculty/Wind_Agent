@@ -3,7 +3,8 @@
     "externalBin": [
       "binaries/windagent-runtime-host",
       "binaries/windagent-code-service",
-      "binaries/windagent-vm-service"
+      "binaries/windagent-vm-service",
+      "binaries/windagent-desktop-service"
     ]
   }
 }

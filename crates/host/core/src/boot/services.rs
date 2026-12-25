@@ -8,6 +8,11 @@ use serde_json::json;
 use windagent_code::remote::HostSide;
 use windagent_code::service::CodeCore;
 use windagent_code_api::{CodeClient, CodeService, HostFilesHandler, LspSettings};
+use windagent_desktop_api::{
+    Browser, BrowserClient, BrowserHost, BrowserUpdateSink, ControlClient, DesktopControl,
+    DesktopHostHandler, RemoteBrowser, RemoteDesktop,
+};
+use windagent_desktop_control::LocalDesktop;
 use windagent_host_base::base::Base;
 use windagent_host_base::base::paths::HostPaths;
 use windagent_host_machines::vm::Vm;
@@ -43,6 +48,38 @@ const VM_VARIABLES: &[&str] = &[
     "WINDAGENT_VM_SYNC_FULL_EVERY",
     "WINDAGENT_VM_SYNC_FULL_SECS",
 ];
+
+/// A browser left unused is closed by its service; then the service rests.
+const DESKTOP_IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// What Edge needs from the environment besides what every child gets.
+fn system_folders() -> ManagedEnv {
+    [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "ALLUSERSPROFILE",
+        "PUBLIC",
+        "SystemDrive",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "USERNAME",
+        "USERDOMAIN",
+        "COMPUTERNAME",
+        "PROCESSOR_ARCHITECTURE",
+        "NUMBER_OF_PROCESSORS",
+    ]
+    .into_iter()
+    .filter_map(|name| Some((name, std::env::var(name).ok()?)))
+    .fold(proxies(), |env, (name, value)| env.plain(name, value))
+}
+
+/// The browser and the desktop, wherever they run.
+pub(super) struct Desktop {
+    pub browser: Arc<dyn Browser>,
+    pub control: Arc<dyn DesktopControl>,
+}
 
 /// Services download through the proxy of the host.
 fn proxies() -> ManagedEnv {
@@ -169,6 +206,61 @@ impl Services<'_> {
             service.keep_running();
         }
         (vm, None)
+    }
+
+    pub(super) fn desktop(&mut self, updates: Arc<dyn BrowserUpdateSink>) -> Desktop {
+        let profile =
+            windagent_platform::fs::strip_verbatim(&self.base.profile_root.browser_profile_dir());
+        let frames = windagent_browser::StoreFrameStore::new(self.base.objects.clone());
+        let local: Arc<dyn DesktopControl> = Arc::new(LocalDesktop);
+        let Some(program) = self.paths.service_program("desktop") else {
+            self.runs_inside("desktop");
+            let manager = windagent_browser::BrowserManager::new(
+                windagent_browser::LaunchOptions::persistent(profile),
+            );
+            manager.set_sink(updates);
+            manager.set_frame_store(frames);
+            return Desktop {
+                browser: manager.shared(),
+                control: local,
+            };
+        };
+        let host = BrowserHost::new(frames, updates);
+        let started = Arc::clone(&host);
+        let service = Service::new(
+            ServiceConfig {
+                name: "desktop",
+                program,
+                args: vec![
+                    "--browser-profile".into(),
+                    profile.to_string_lossy().into_owned(),
+                ],
+                env: system_folders(),
+                start: Start::OnDemand { idle: DESKTOP_IDLE },
+            },
+            Arc::clone(self.supervisor),
+            Arc::new(DesktopHostHandler(Arc::clone(&host) as _)),
+            move |peer| {
+                let host = Arc::clone(&started);
+                Box::pin(async move {
+                    host.watch_connection(async move { peer.drained().await })
+                        .await;
+                    Ok(())
+                })
+            },
+        );
+        let up = Arc::downgrade(&service);
+        let browser = RemoteBrowser::new(
+            BrowserClient(Arc::clone(&service) as _),
+            move || up.upgrade().is_some_and(|service| service.is_running()),
+            &host,
+        );
+        let control = RemoteDesktop::new(ControlClient(Arc::clone(&service) as _), local);
+        self.processes.push(service);
+        Desktop {
+            browser,
+            control: Arc::new(control),
+        }
     }
 
     fn runs_inside(&self, name: &str) {

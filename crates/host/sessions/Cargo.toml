@@ -11,7 +11,7 @@ windagent-agent-api.workspace = true
 windagent-agent-context.workspace = true
 windagent-agent-external.workspace = true
 windagent-audit.workspace = true
-windagent-browser.workspace = true
+windagent-desktop-api = { path = "../../services/desktop/api" }
 windagent-checkpoint.workspace = true
 windagent-clock.workspace = true
 windagent-code.workspace = true
@@ -49,5 +49,6 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+windagent-browser.workspace = true
 axum = { workspace = true, features = ["ws"] }
 tempfile.workspace = true

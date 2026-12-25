@@ -1,9 +1,11 @@
 //! Seeing and driving the desktop of the person at the machine.
 
+use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Screen-space rectangle (physical pixels unless noted otherwise).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -37,7 +39,7 @@ impl Rect {
 }
 
 /// A capturable display.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisplayInfo {
     pub id: String,
     pub title: String,
@@ -49,7 +51,7 @@ pub struct DisplayInfo {
 }
 
 /// A top-level desktop window plus its owning process identity.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowInfo {
     /// `window:<hwnd>` identifier used by the assistant protocol.
     pub id: String,
@@ -74,7 +76,7 @@ impl WindowInfo {
 }
 
 /// One accessibility element in a snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementInfo {
     /// 1-based index referenced as `#N`.
     pub index: u32,
@@ -93,7 +95,7 @@ pub struct ElementInfo {
 }
 
 /// Snapshot of the accessibility tree of one window.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AxSnapshot {
     pub snapshot_id: String,
     pub window_id: String,
@@ -103,7 +105,7 @@ pub struct AxSnapshot {
 }
 
 /// Where to capture from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CaptureTarget {
     /// Full screen (or `monitor:<id>` / `all`), defaulting to the primary display.
     Screen(Option<String>),
@@ -112,7 +114,7 @@ pub enum CaptureTarget {
 }
 
 /// Captured RGB24 frame plus the coordinate mapping back to screen pixels.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CapturedFrame {
     /// Encoded/frame image width in pixels.
     pub width: u32,
@@ -123,6 +125,7 @@ pub struct CapturedFrame {
     /// Unscaled capture width/height in physical screen pixels.
     pub source_width: u32,
     pub source_height: u32,
+    #[serde(with = "crate::bytes")]
     pub rgb: Vec<u8>,
     pub source_title: String,
     pub captured_ms: i64,
@@ -166,7 +169,7 @@ impl CapturedFrame {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MouseButton {
     Left,
     Right,
@@ -185,58 +188,112 @@ impl MouseButton {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActivityKind {
     Keyboard,
     Mouse,
 }
 
 /// Event produced by the low-level input monitor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputEvent {
     /// A real user key press or mouse action (debounced).
     UserActivity { kind: ActivityKind },
     /// Esc pressed twice within the kill-switch window.
     EmergencyStop,
+    /// Nothing watches the keyboard and the mouse any more, so the person
+    /// could not stop what runs: everything must stop.
+    MonitorLost,
 }
 
-/// The desktop of the machine. Every call blocks and may take a while, so async
-/// code that can wait makes it on a blocking thread. Errors are sentences for
-/// people.
+/// The desktop of the machine. A call may take a while and does not block the
+/// thread that waits for it. Errors are sentences for people.
 pub trait DesktopControl: Send + Sync {
+    /// Best-effort release of inputs held by the assistant at task end.
+    fn release_inputs(&self, keys: Vec<String>, buttons: Vec<MouseButton>) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            for key in keys {
+                let _ = self.key_up(&key).await;
+            }
+            for button in buttons {
+                let _ = self.mouse_up(button).await;
+            }
+        })
+    }
+
     /// Makes this process measure the screen in physical pixels.
     fn prepare(&self);
 
-    fn capture(&self, target: &CaptureTarget, max_width: u32) -> Result<CapturedFrame, String>;
-    fn cursor(&self) -> Option<(i32, i32)>;
-    fn foreground_window(&self) -> Option<WindowInfo>;
-    fn windows(&self) -> Vec<WindowInfo>;
-    fn window(&self, window_id: &str) -> Result<WindowInfo, String>;
-    fn focus_window(&self, window_id: &str) -> Result<(), String>;
+    fn capture<'a>(
+        &'a self,
+        target: &'a CaptureTarget,
+        max_width: u32,
+    ) -> BoxFuture<'a, Result<CapturedFrame, String>>;
+    fn cursor<'a>(&'a self) -> BoxFuture<'a, Option<(i32, i32)>>;
+    fn foreground_window<'a>(&'a self) -> BoxFuture<'a, Option<WindowInfo>>;
+    fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>>;
+    fn window<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>>;
+    fn focus_window<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<(), String>>;
+
+    /// The executable of a process, when it can be told.
+    fn process_path<'a>(&'a self, pid: u32) -> BoxFuture<'a, Option<String>>;
+    /// Process of the app shown inside a frame window (Store apps).
+    fn hosted_pid<'a>(&'a self, hwnd: usize) -> BoxFuture<'a, Option<u32>>;
 
     /// The accessibility tree of a window. The next three calls act on an
     /// element of a tree read before.
-    fn read_ax(&self, window_id: &str, max_elements: usize) -> Result<AxSnapshot, String>;
-    fn invoke(&self, snapshot_id: &str, index: u32) -> Result<String, String>;
-    fn set_value(&self, snapshot_id: &str, index: u32, text: &str) -> Result<String, String>;
-    fn focus_element(&self, snapshot_id: &str, index: u32) -> Result<String, String>;
+    fn read_ax<'a>(
+        &'a self,
+        window_id: &'a str,
+        max_elements: usize,
+    ) -> BoxFuture<'a, Result<AxSnapshot, String>>;
+    fn invoke<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+    ) -> BoxFuture<'a, Result<String, String>>;
+    fn set_value<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<String, String>>;
+    fn focus_element<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+    ) -> BoxFuture<'a, Result<String, String>>;
 
-    fn move_to(&self, x: i32, y: i32) -> Result<(), String>;
-    fn click(&self, x: i32, y: i32, button: MouseButton, count: u32) -> Result<(), String>;
-    fn drag(&self, from: (i32, i32), to: (i32, i32), button: MouseButton) -> Result<(), String>;
-    fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String>;
-    fn type_text(&self, text: &str) -> Result<(), String>;
+    fn move_to<'a>(&'a self, x: i32, y: i32) -> BoxFuture<'a, Result<(), String>>;
+    fn click<'a>(
+        &'a self,
+        x: i32,
+        y: i32,
+        button: MouseButton,
+        count: u32,
+    ) -> BoxFuture<'a, Result<(), String>>;
+    fn drag<'a>(
+        &'a self,
+        from: (i32, i32),
+        to: (i32, i32),
+        button: MouseButton,
+    ) -> BoxFuture<'a, Result<(), String>>;
+    fn scroll<'a>(&'a self, x: i32, y: i32, dx: i32, dy: i32) -> BoxFuture<'a, Result<(), String>>;
+    fn type_text<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), String>>;
     /// Presses keys together, such as `ctrl+s`.
-    fn press(&self, chord: &str) -> Result<(), String>;
-    fn key_down(&self, key: &str) -> Result<(), String>;
-    fn key_up(&self, key: &str) -> Result<(), String>;
-    fn mouse_down(&self, button: MouseButton) -> Result<(), String>;
-    fn mouse_up(&self, button: MouseButton) -> Result<(), String>;
+    fn press<'a>(&'a self, chord: &'a str) -> BoxFuture<'a, Result<(), String>>;
+    fn key_down<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>>;
+    fn key_up<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>>;
+    fn mouse_down<'a>(&'a self, button: MouseButton) -> BoxFuture<'a, Result<(), String>>;
+    fn mouse_up<'a>(&'a self, button: MouseButton) -> BoxFuture<'a, Result<(), String>>;
 
     /// Opens an app, a file or an address.
-    fn open(&self, target: &str) -> Result<String, String>;
+    fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>>;
 
     /// Reports what the person does with the keyboard and the mouse until the
     /// answer is dropped.
-    fn watch_input(&self, events: UnboundedSender<InputEvent>) -> Result<Box<dyn Send>, String>;
+    fn watch_input<'a>(
+        &'a self,
+        events: UnboundedSender<InputEvent>,
+    ) -> BoxFuture<'a, Result<Box<dyn Send>, String>>;
 }

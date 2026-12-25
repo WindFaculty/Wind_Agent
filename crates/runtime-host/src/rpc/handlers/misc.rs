@@ -182,7 +182,10 @@ async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn browser_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let _: BrowserStatusParams = parse(params)?;
-    let status = ctx.state().browser.status().await;
+    let status = ctx.state().browser.status().await.map_err(|error| {
+        eprintln!("windagent-runtime-host: {error}");
+        ErrorCode::ServiceUnavailable
+    })?;
     to_value(status)
 }
 

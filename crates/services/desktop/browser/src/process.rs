@@ -245,7 +245,7 @@ pub async fn spawn_edge_cdp(options: &LaunchOptions) -> Result<SpawnedBrowser, B
 pub fn spawn_open_profile(
     profile_dir: &Path,
     edge_path: Option<&Path>,
-) -> Result<(), BrowserError> {
+) -> Result<std::process::Child, BrowserError> {
     let edge_path = match edge_path {
         Some(path) if path.is_file() => strip_verbatim(path),
         Some(path) => {
@@ -267,8 +267,7 @@ pub fn spawn_open_profile(
     }
 
     let args = build_open_profile_args(&profile_dir);
-    std::process::Command::new(&edge_path).args(&args).spawn()?;
-    Ok(())
+    Ok(std::process::Command::new(&edge_path).args(&args).spawn()?)
 }
 
 #[cfg(test)]
