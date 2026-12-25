@@ -11,7 +11,7 @@ use windagent_policy_api::PermissionDecision;
 use windagent_session_api::{ModeSource, SessionMode};
 use windagent_types::{ErrorCode, Failure, ModelRef, RequestId, SessionId};
 
-pub use create::{NewSession, create};
+pub use create::{NewSession, create, planned_execution};
 
 use crate::state::HostState;
 use windagent_host_base::models::{context_window_of, protocol_of, validate_model};

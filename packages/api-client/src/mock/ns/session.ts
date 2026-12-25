@@ -32,7 +32,7 @@ export const sessionHandlers = {
     });
     return {
       session,
-      ...(vmDown && { fallback_reason: "Máy ảo chưa sẵn sàng nên phiên chạy trên máy thật." }),
+      ...(vmDown && { fallback_reason: "Máy ảo không khởi động được nên hội thoại chạy trên máy của bạn." }),
     };
   },
   "session.list": (params, { host }) => {

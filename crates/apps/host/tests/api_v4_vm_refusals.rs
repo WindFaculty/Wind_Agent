@@ -27,6 +27,10 @@ struct IsolatedHost {
 
 impl IsolatedHost {
     fn open() -> Self {
+        Self::open_with("host")
+    }
+
+    fn open_with(default_execution: &str) -> Self {
         let profile = ProfileFixture::new();
         profile.write_catalog_no_auth(&[("mock".to_owned(), 1)]);
         let data_root = profile.root().join("vm-data");
@@ -36,7 +40,7 @@ impl IsolatedHost {
         fs::create_dir_all(&temp_dir).expect("temp dir");
 
         let mut settings = serde_json::to_value(default_settings()).expect("default settings json");
-        settings["default_execution"] = json!("host");
+        settings["default_execution"] = json!(default_execution);
         settings["host_permission_mode"] = json!("ask");
         settings["vm"] = json!({
             "processors": 2,
@@ -236,6 +240,41 @@ fn display_ticket_and_lease_refuse_missing_host_and_unattached_sessions() {
     host.close();
 }
 
+/// What a new profile meets: machines are the default, but this computer has
+/// none.
+#[test]
+fn first_session_of_a_new_profile_starts_without_a_machine() {
+    let mut host = IsolatedHost::open_with("vm");
+    let mut create = |more: serde_json::Value| {
+        let mut params = json!({
+            "workspace_id": host.workspace_id,
+            "model_ref": { "provider_id": "mock", "model_id": "mock" },
+        });
+        for (key, value) in more.as_object().expect("params") {
+            params[key] = value.clone();
+        }
+        host.client.reply("session.create", params)
+    };
+
+    let conducting = create(json!({ "mode": "orchestrate" }));
+    let result = &conducting["result"];
+    assert_eq!(result["session"]["execution"], "host", "{conducting}");
+    assert!(result.get("fallback_reason").is_none(), "{conducting}");
+
+    let refused = create(json!({ "mode": "orchestrate", "execution": "vm" }));
+    assert!(refused.get("error").is_some(), "{refused}");
+
+    let normal = create(json!({}));
+    let result = &normal["result"];
+    assert_eq!(result["session"]["execution"], "host", "{normal}");
+    assert_eq!(
+        result["fallback_reason"],
+        "Máy này chưa cài gói máy ảo nên hội thoại chạy trên máy của bạn.",
+        "{normal}"
+    );
+    host.close();
+}
+
 #[test]
 fn exec_output_forget_and_process_list_refuse_invalid_targets_and_host_sessions() {
     let mut host = IsolatedHost::open();
@@ -262,10 +301,7 @@ fn exec_output_forget_and_process_list_refuse_invalid_targets_and_host_sessions(
         json!({ "vm_id": sid, "exec_id": "exec-1" }),
     );
     assert_ne!(on_host_session["code"], "internal", "{on_host_session}");
-    assert_eq!(
-        on_host_session["code"], "invalid_params",
-        "{on_host_session}"
-    );
+    assert_eq!(on_host_session["code"], "not_found", "{on_host_session}");
 
     for bad in [
         json!({}),
@@ -296,10 +332,7 @@ fn exec_output_forget_and_process_list_refuse_invalid_targets_and_host_sessions(
         json!({ "vm_id": sid, "exec_id": "exec-1" }),
     );
     assert_ne!(on_host_session["code"], "internal", "{on_host_session}");
-    assert_eq!(
-        on_host_session["code"], "invalid_params",
-        "{on_host_session}"
-    );
+    assert_eq!(on_host_session["code"], "not_found", "{on_host_session}");
 
     for bad in [json!({}), json!({ "vm_id": sid })] {
         let err = host.client.error("vm.exec.forget", bad);

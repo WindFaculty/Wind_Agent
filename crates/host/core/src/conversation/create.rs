@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use windagent_session_api::SessionMode;
-use windagent_setting_api::HostPermissionMode;
+use windagent_setting_api::{HostPermissionMode, HostSettings};
 use windagent_types::{Failure, ModelRef, SessionId, WorkspaceId};
 use windagent_vm::runtime::ProbeResult;
 use windagent_vm_api::{SessionExecution, VmSettings};
@@ -44,13 +44,29 @@ fn permission_only(mode: HostPermissionMode) -> SessionConfig {
     }
 }
 
+/// Where a session runs: what the caller asked for, else the setting. A
+/// session that conducts others runs on the host only, so there the setting
+/// does not count.
+#[must_use]
+pub fn planned_execution(
+    settings: &HostSettings,
+    mode: Option<SessionMode>,
+    asked: Option<SessionExecution>,
+) -> SessionExecution {
+    asked.unwrap_or_else(|| {
+        if mode == Some(SessionMode::Orchestrate) {
+            SessionExecution::Host
+        } else {
+            settings.effective_default_execution()
+        }
+    })
+}
+
 /// When no machine can be had, the session runs on the host in auto mode and
 /// `fallback_reason` tells the user why (REQ-G7-012).
 pub async fn create(state: &Arc<HostState>, params: NewSession) -> Result<Created, Failure> {
     let settings = state.settings_snapshot();
-    let requested_execution = params
-        .execution
-        .unwrap_or_else(|| settings.effective_default_execution());
+    let requested_execution = planned_execution(&settings, params.mode, params.execution);
     if params.mode == Some(SessionMode::Orchestrate) {
         if !settings.effective_orchestration_enabled() {
             return Err(refused(super::ORCHESTRATION_OFF));
@@ -86,8 +102,9 @@ pub async fn create(state: &Arc<HostState>, params: NewSession) -> Result<Create
         // G7 P7a (REQ-G7-012): kiểm tra WHP + gói nvx trước khi khởi tạo phiên máy ảo.
         // Nếu máy không có WHP hoặc AgentVm không khởi động được thì rơi về phiên host auto
         // và trả thông báo tiếng Việt rõ ràng qua `Created::fallback_reason`.
-        let vm_error = match state.vm.probe() {
-            ProbeResult::Unavailable(reason) => Some(reason),
+        let probe = state.vm.probe();
+        let vm_error = match &probe {
+            ProbeResult::Unavailable(reason) => Some(reason.clone()),
             ProbeResult::Available => {
                 let use_shared = VmSessionManager::shared_sessions_enabled(&settings);
                 if use_shared {
@@ -111,9 +128,13 @@ pub async fn create(state: &Arc<HostState>, params: NewSession) -> Result<Create
         if let Some(reason) = vm_error {
             effective_execution = SessionExecution::Host;
             actor.configure(permission_only(HostPermissionMode::Auto))?;
-            let message = format!(
-                "Không thể tạo phiên trong máy ảo ({reason}). Phiên đã chuyển sang chế độ Host tự động."
-            );
+            let cause = if !state.vm.root().package_present() {
+                "Máy này chưa cài gói máy ảo"
+            } else if !probe.is_available() {
+                "Windows trên máy này chưa bật tính năng chạy máy ảo"
+            } else {
+                "Máy ảo không khởi động được"
+            };
             state.log.log(
                 "session_vm_fallback",
                 json!({
@@ -121,7 +142,7 @@ pub async fn create(state: &Arc<HostState>, params: NewSession) -> Result<Create
                     "reason": reason,
                 }),
             );
-            fallback_reason = Some(message);
+            fallback_reason = Some(format!("{cause} nên hội thoại chạy trên máy của bạn."));
         }
     }
 
@@ -304,8 +325,10 @@ mod tests {
             .fallback_reason
             .as_deref()
             .expect("must return Vietnamese fallback_reason");
-        assert!(reason.contains("Host tự động"), "reason: {reason}");
-        assert!(reason.contains("WHP"), "reason: {reason}");
+        assert_eq!(
+            reason,
+            "Máy này chưa cài gói máy ảo nên hội thoại chạy trên máy của bạn."
+        );
         assert!(
             !state.vm_sessions.is_loaded(&result.session_id).await,
             "fallback session must not be registered in vm_sessions"
@@ -402,7 +425,11 @@ mod tests {
 
         assert_eq!(result.execution, SessionExecution::Host);
         let reason = result.fallback_reason.expect("fallback_reason");
-        assert!(reason.contains("AgentVm"), "reason: {reason}");
+        assert!(
+            reason.ends_with(" nên hội thoại chạy trên máy của bạn."),
+            "reason: {reason}"
+        );
+        assert!(!reason.contains("AgentVm"), "reason: {reason}");
         assert!(!state.vm_sessions.is_loaded(&result.session_id).await);
 
         state.shutdown.cancel();

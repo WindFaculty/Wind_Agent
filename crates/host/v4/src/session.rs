@@ -433,10 +433,11 @@ pub fn bad_cursor() -> windagent_api_v4::error::ApiError {
 
 async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionCreateResult> {
     let execution = params.execution.map(convert::domain_execution);
+    let mode = params.mode.map(convert::domain_mode);
     let config = config(params.permission, params.max_workers, || {
         let settings = bridge.state.settings_snapshot();
-        let execution = execution.unwrap_or_else(|| settings.effective_default_execution());
-        execution == windagent_vm_api::SessionExecution::Vm
+        conversation::planned_execution(&settings, mode, execution)
+            == windagent_vm_api::SessionExecution::Vm
             && windagent_host_machines::vm::session::VmSessionManager::shared_sessions_enabled(
                 &settings,
             )
@@ -445,7 +446,7 @@ async fn create(bridge: &Bridge, params: SessionCreateParams) -> Result<SessionC
         workspace_id: params.workspace_id.0.into(),
         model_ref: convert::domain_model_ref(params.model_ref),
         title: params.title,
-        mode: params.mode.map(convert::domain_mode),
+        mode,
         execution,
         host_permission_mode: None,
         vm: None,
