@@ -1,0 +1,22 @@
+.narrow {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  justify-items: center;
+  height: 100%;
+}
+
+.narrow > section {
+  width: 100%;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.scroll h3 {
+  font-size: 1.02em;
+  font-weight: 600;
+}

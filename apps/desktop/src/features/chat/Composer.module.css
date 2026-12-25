@@ -1,0 +1,105 @@
+.box {
+  flex: none;
+  margin: 0 var(--pad) var(--pad);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.box:focus-within {
+  border-color: var(--accent);
+}
+
+.box textarea {
+  display: block;
+  width: 100%;
+  min-height: 66px;
+  max-height: 220px;
+  padding: 13px 15px 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 15px;
+  resize: none;
+  field-sizing: content;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+
+.gap {
+  flex: 1;
+}
+
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.images li {
+  position: relative;
+}
+
+.images img {
+  display: block;
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.images button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--solid);
+}
+
+.excerpts {
+  display: grid;
+  gap: 6px;
+  max-height: 190px;
+  padding: 10px 10px 0;
+  overflow: auto;
+}
+
+.excerpts li {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+}
+
+.excerpts span {
+  display: grid;
+  flex: 1;
+}
+
+.excerpts b {
+  font-weight: 500;
+}
+
+.excerpts q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.excerpts small {
+  color: var(--muted);
+}

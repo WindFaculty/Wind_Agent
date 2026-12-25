@@ -1,0 +1,20 @@
+.group {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+}
+
+.group button {
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  white-space: nowrap;
+}
+
+.group button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}

@@ -1,0 +1,16 @@
+.half {
+  height: 100%;
+  min-height: 0;
+}
+
+.narrow {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  justify-items: center;
+  height: 100%;
+}
+
+.narrow > :is(section, .half) {
+  width: 100%;
+}

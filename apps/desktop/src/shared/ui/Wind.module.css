@@ -1,0 +1,24 @@
+.wind path {
+  fill: none;
+  opacity: 0.45;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+
+.live path {
+  animation: blow 1.5s linear infinite;
+  opacity: 1;
+  stroke-dasharray: 46 16;
+}
+
+.live path:nth-child(2n) {
+  animation-duration: 2.3s;
+  opacity: 0.65;
+}
+
+@keyframes blow {
+  to {
+    stroke-dashoffset: -124;
+  }
+}

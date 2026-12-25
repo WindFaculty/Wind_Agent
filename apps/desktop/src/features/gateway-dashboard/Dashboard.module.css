@@ -1,0 +1,109 @@
+.muted {
+  color: var(--muted);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 36px;
+}
+
+.columns > div {
+  display: grid;
+  gap: 32px;
+  align-content: start;
+}
+
+.columns h2 {
+  margin-bottom: 14px;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.chart {
+  display: flex;
+  gap: 5px;
+  height: 172px;
+}
+
+.chart li {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: end;
+  text-align: center;
+}
+
+.chart i {
+  min-height: 2px;
+  margin-bottom: 6px;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--accent) 45%, var(--pane));
+}
+
+.chart li:hover i,
+.chart i[data-today] {
+  background: var(--accent);
+}
+
+.chart span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.chart i[data-today] + span {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.chart .hidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.models {
+  display: grid;
+  gap: 9px;
+}
+
+.models li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 158px;
+  gap: 13px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.notices li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.notices div {
+  flex: 1;
+}
+
+.notices b {
+  font-weight: 600;
+}
+
+.quotas {
+  display: grid;
+  gap: 13px;
+}
+
+.quotas li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 13px;
+  align-items: center;
+}
+
+@container (max-width: 860px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,40 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.body h3 {
+  font-size: 1.02em;
+  font-weight: 600;
+}
+
+.body p {
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.controls:empty {
+  display: none;
+}
+
+.log {
+  display: grid;
+  gap: 10px;
+}
+
+.log time {
+  display: inline-block;
+  min-width: 56px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

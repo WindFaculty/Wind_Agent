@@ -1,0 +1,55 @@
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.state::before {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  content: "";
+}
+
+.state:is(.run, .done, .need) {
+  color: var(--tone);
+}
+
+.state:is(.run, .done, .need)::before {
+  background: currentColor;
+}
+
+.run {
+  --tone: var(--accent);
+}
+
+.done {
+  --tone: var(--ok);
+}
+
+.need {
+  --tone: var(--need);
+}
+
+.stop {
+  color: var(--bad);
+}
+
+.meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--tone);
+  transition: width 0.4s;
+}

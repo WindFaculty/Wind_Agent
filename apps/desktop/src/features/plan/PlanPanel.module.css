@@ -1,0 +1,78 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.body h3 {
+  font-size: 1.02em;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.ask {
+  background: var(--need-soft);
+}
+
+.ask h3 {
+  color: var(--need);
+}
+
+.ask code {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--code);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pair {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 10px;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 9px;
+  padding: 5px 0;
+}
+
+.dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+
+.done .dot {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--on-ok);
+}
+
+.now .dot {
+  border-color: var(--accent);
+  border-right-color: transparent;
+}
+
+.failed .dot {
+  border-color: var(--bad);
+}
+
+.later {
+  color: var(--muted);
+}

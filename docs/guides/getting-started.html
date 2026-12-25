@@ -306,7 +306,7 @@
               <pre><code>bun run dev</code></pre>
             </figure>
             <ol class="steps">
-              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime probe.</li>
+              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime host.</li>
               <li><strong>Cửa sổ WindAgent mở với profile Dev.</strong> Giữ PowerShell mở trong khi làm việc.</li>
               <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Khi nội dung hoặc danh sách tệp nguồn Rust, manifest hay cấu hình được theo dõi thay đổi, terminal ghi <code>[dev] Rebuilding after change to</code> kèm đường dẫn rồi công cụ build lại và mở lại cửa sổ. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
               <li><strong>Chat trong chính repo WindAgent.</strong> Khi lập bản đồ mã nguồn hoặc tạo checkpoint, Windows có thể cập nhật thời điểm truy cập tệp. Launcher bỏ qua các thông báo này và cả lần lưu có nội dung giống hệt. Sau khi sửa script launcher hay <code>tauri.dev.conf.json</code>, dừng <code>bun run dev</code> bằng <kbd>Ctrl</kbd> + <kbd>C</kbd> rồi chạy lại để nạp thay đổi.</li>
@@ -318,10 +318,10 @@
             <h2>Dùng hạn mức Codex bằng tài khoản ChatGPT</h2>
             <p>WindAgent Desktop cần Codex CLI có App Server. Trên Windows, kiểm tra bằng <code>codex --version</code> và <code>codex app-server --help</code>. Nếu ứng dụng báo thiếu CLI, thêm thư mục chứa <code>codex.exe</code> vào <code>PATH</code> rồi mở lại WindAgent.</p>
             <ol class="steps">
-              <li>Mở <strong>Provider → OpenAI · Codex → Đăng nhập ChatGPT</strong>. Đăng nhập trong trình duyệt mặc định và quay lại WindAgent. Mỗi profile Dev và Production có phiên riêng.</li>
-              <li>Khi thấy <strong>Đã đăng nhập</strong>, mở danh sách model trong phiên chat và chọn model có nhãn <strong>Codex</strong>. Nếu danh sách trống, mở menu <strong>…</strong> của Codex để làm mới danh mục. Các model đã tắt có thể bật lại trên trang <strong>Model</strong>.</li>
-              <li>Chọn <strong>… → Xem hạn mức</strong> hoặc chọn thẻ Codex trong dashboard. Mỗi lần bấm sẽ đọc lại phần trăm còn lại và thời điểm đặt lại theo giờ máy nếu tài khoản có dữ liệu. Các giới hạn có thể thay đổi theo model và gói.</li>
-              <li>Để đổi tài khoản, chọn <strong>… → Đăng xuất Codex</strong>, xác nhận rồi đăng nhập lại. Thao tác này gỡ danh mục Codex của profile hiện tại và giữ nguyên khóa API OpenAI.</li>
+              <li>Mở <strong>Gateway → Provider</strong>, bấm <strong>Đăng nhập</strong> ở dòng OpenAI · Codex. Đăng nhập trong trình duyệt mặc định và quay lại WindAgent. Mỗi profile Dev và Production có phiên riêng.</li>
+              <li>Khi thấy <strong>Đã đăng nhập</strong>, mở danh sách model trong phiên chat và chọn model của Codex. Nếu danh sách trống, bấm <strong>Cập nhật danh sách</strong> ở tab <strong>Model</strong>. Các model đã tắt cũng bật lại ở tab này.</li>
+              <li>Bấm <strong>Kiểm tra</strong> ở dòng OpenAI · Codex để xem hạn mức. Mỗi lần bấm sẽ đọc lại phần trăm đã dùng và thời điểm đặt lại theo giờ máy nếu tài khoản có dữ liệu. Các giới hạn có thể thay đổi theo model và gói.</li>
+              <li>Để đổi tài khoản, bấm tên OpenAI · Codex, chọn <strong>Đăng xuất</strong> rồi đăng nhập lại. Thao tác này gỡ danh mục Codex của profile hiện tại và giữ nguyên khóa API OpenAI.</li>
             </ol>
             <p>Chọn trực tiếp model Codex để dùng hạn mức ChatGPT. Khi hết hạn mức, WindAgent báo lỗi và dừng. Dòng <strong>OpenAI · API key</strong> dùng cơ chế tính phí API riêng. Chế độ Tự động và danh sách model dự phòng không tự chọn Codex.</p>
             <p>Đối chiếu <a href="https://developers.openai.com/codex/auth/">cách OpenAI xác thực tài khoản</a> và <a href="https://developers.openai.com/codex/app-server/">giao thức Codex App Server</a>.</p>

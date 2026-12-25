@@ -1,0 +1,245 @@
+.stage {
+  display: grid;
+  flex: 1 1 55%;
+  place-items: center;
+  min-height: 160px;
+  padding: 14px;
+  overflow: hidden;
+  container-type: size;
+}
+
+.stage > p {
+  max-width: 40ch;
+  color: var(--muted);
+  text-align: center;
+}
+
+.stage figure {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  max-width: 100%;
+  margin: 0;
+}
+
+.stage figcaption {
+  overflow: hidden;
+  max-width: 100cqw;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.owner {
+  padding: 10px 14px 0;
+}
+
+/* On one line, to leave the height to the picture. */
+.owner label {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+.picture {
+  position: relative;
+  max-width: 100cqw;
+  height: calc(100cqh - 30px);
+  border-radius: 8px;
+  background: var(--code);
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
+.live {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--code);
+}
+
+.viewport {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 10px;
+  place-content: center;
+  justify-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--code) 88%, transparent);
+  color: var(--muted);
+  text-align: center;
+}
+
+.overlay p {
+  max-width: 42ch;
+}
+
+.error {
+  color: var(--bad);
+}
+
+.caption {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.pointer {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: #fff;
+}
+
+.pointer svg {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  fill: #000;
+}
+
+.pointer b {
+  position: absolute;
+  top: 20px;
+  left: 14px;
+  padding: 3px 11px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pointer b[data-left] {
+  right: 8px;
+  left: auto;
+}
+
+.pointer b[data-up] {
+  top: auto;
+  bottom: 8px;
+}
+
+.player {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.player input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.player button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.log {
+  flex: 1 1 45%;
+  min-height: 0;
+  padding: 6px 8px;
+  overflow: auto;
+}
+
+.none {
+  padding: 8px;
+  color: var(--muted);
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 70px 18px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.entry:hover {
+  background: var(--hover);
+}
+
+.entry[aria-current] {
+  background: var(--soft);
+}
+
+.entry time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry > svg {
+  align-self: center;
+  color: var(--accent);
+}
+
+.entry > span {
+  overflow-wrap: anywhere;
+}
+
+.entry small {
+  display: block;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+}
+
+.command {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.under {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 6px 10px 10px 118px;
+}
+
+.output {
+  width: 100%;
+  max-height: 260px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--code);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -1,0 +1,67 @@
+.notes {
+  display: flex;
+  flex: 0 0 236px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+}
+
+.notes > p {
+  color: var(--muted);
+}
+
+.note {
+  display: grid;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--need-soft);
+}
+
+.note[aria-current] {
+  border-color: var(--need);
+}
+
+.note b {
+  display: block;
+  font-weight: 600;
+}
+
+.note :is(blockquote, button > span) {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.note textarea {
+  min-height: 84px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  resize: vertical;
+}
+
+.note > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.note > div > button:not([class]) {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+@container (max-width: 560px) {
+  .notes {
+    flex-basis: 190px;
+  }
+}

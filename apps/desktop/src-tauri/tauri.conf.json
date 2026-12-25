@@ -13,8 +13,8 @@
         "visible": false,
         "title": "Wind Agent",
         "dragDropEnabled": false,
-        "width": 920,
-        "height": 680,
+        "width": 1280,
+        "height": 800,
         "minWidth": 640,
         "minHeight": 520,
         "devtools": false

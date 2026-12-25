@@ -1,0 +1,20 @@
+.wide {
+  display: flex;
+  height: 100%;
+}
+
+.reopen {
+  margin: 6px 0 0 6px;
+}
+
+.narrow {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  justify-items: center;
+  height: 100%;
+}
+
+.narrow > section {
+  width: 100%;
+}

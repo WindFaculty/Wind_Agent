@@ -1,0 +1,70 @@
+.compare {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.compare header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: end;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.compare header p {
+  padding-bottom: 8px;
+  color: var(--muted);
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.code {
+  width: max-content;
+  min-width: 100%;
+  padding: 8px 0 30px;
+  font: 13.3px/1.65 var(--mono);
+  tab-size: 2;
+  white-space: pre;
+}
+
+.code > div {
+  padding-right: 24px;
+}
+
+.code span {
+  display: inline-block;
+  color: var(--muted);
+  user-select: none;
+}
+
+.code span:first-child {
+  width: 5ch;
+  text-align: right;
+}
+
+.code span:nth-child(2) {
+  width: 4ch;
+  text-align: center;
+}
+
+.added {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+}
+
+.removed {
+  background: color-mix(in srgb, var(--bad) 15%, transparent);
+}
+
+.gap {
+  height: 12px;
+  margin-block: 5px;
+  border-block: 1px dashed var(--line);
+}

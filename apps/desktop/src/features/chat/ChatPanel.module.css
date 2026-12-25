@@ -1,0 +1,40 @@
+.log {
+  display: grid;
+  flex: 1;
+  gap: 20px;
+  align-content: start;
+  min-height: 0;
+  padding: 20px var(--pad) 14px;
+  overflow: auto;
+}
+
+.older {
+  justify-self: center;
+  /* Older entries go below the button: hold on to the text, not to the button. */
+  overflow-anchor: none;
+}
+
+.working {
+  color: var(--accent);
+}
+
+.resend {
+  justify-self: end;
+}
+
+.ended {
+  color: var(--muted);
+}
+
+.failed,
+.problem {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--need-soft);
+  color: var(--need);
+}
+
+.problem {
+  flex: none;
+  margin: 0 var(--pad) 10px;
+}

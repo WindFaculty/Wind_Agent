@@ -1,0 +1,112 @@
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.body section {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.body section + section {
+  border-top: 1px solid var(--line);
+}
+
+.body > p {
+  padding: 18px 20px;
+}
+
+.body h3 {
+  font-weight: 600;
+}
+
+.body p:not([role]),
+.body small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.body form {
+  display: grid;
+  gap: 12px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.body .inline {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.list li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.list li > div {
+  flex: 1;
+}
+
+.list b {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.list p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+
+.list li > form {
+  flex: 1;
+}
+
+.body .list .note:not([role]) {
+  display: block;
+  color: inherit;
+  font-size: inherit;
+  white-space: pre-wrap;
+}
+
+.code {
+  max-height: 220px;
+  margin: 6px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  font-size: var(--text-sm);
+}
