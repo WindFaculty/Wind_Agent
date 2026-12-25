@@ -52,6 +52,7 @@ describe("Trang Agent", () => {
           await page.waitGone({ role: "status", within: CHAT }, 15_000);
           await page.waitText("12 test", CHAT);
           await page.waitText("refresh()", CHAT);
+          await page.waitText("Trên máy của bạn", CHAT);
           const lens = await page.eval<number[]>(
             `(() => { window.__e2eStreamObs?.disconnect(); return window.__e2eStreamLens ?? []; })()`,
           );

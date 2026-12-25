@@ -26,12 +26,23 @@
   color: var(--muted);
 }
 
+.place {
+  flex: none;
+  color: var(--muted);
+}
+
 .failed,
+.moved,
 .problem {
   padding: 10px 14px;
   border-radius: var(--radius-sm);
   background: var(--need-soft);
   color: var(--need);
+}
+
+.moved {
+  flex: none;
+  margin: 12px var(--pad) 0;
 }
 
 .problem {

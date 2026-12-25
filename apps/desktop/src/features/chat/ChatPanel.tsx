@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCall } from "@/entities/call";
 import { activeTurn, useLoadOlder, useSession } from "@/entities/session";
 import { ApiError, useClient, type ContentBlock, type SessionView, type TurnState } from "@/shared/api";
-import { AUTO } from "@/shared/lib/model";
 import { useNavigation } from "@/shared/navigation";
 import { Button } from "@/shared/ui/Button";
 import { Empty, Pane, PaneHead } from "@/shared/ui/Pane";
@@ -12,6 +11,7 @@ import { Composer } from "./Composer";
 import { SessionPicker } from "./SessionPicker";
 import { EntryView, QueuedView } from "./Timeline";
 import { timeline } from "./entries";
+import { newSession, PLACES } from "./new-session";
 import { unread, type Queued } from "./queue";
 
 const explain = (error: unknown): string => (error instanceof ApiError ? error.message : String(error));
@@ -104,6 +104,8 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const { sessionId, openSession } = useNavigation();
   const state = useSession(sessionId);
   const [problem, setProblem] = useState<string>();
+  /** Why a conversation made here runs on the user's computer after all. */
+  const [moved, setMoved] = useState<{ sessionId: string; reason: string }>();
   const [queue, setQueue] = useState<Queued[]>([]);
   const view = state.status === "ready" ? state.data : undefined;
   const gone = state.status === "error" && state.error.code === "not_found";
@@ -119,12 +121,10 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   async function ensureSession(): Promise<string> {
     if (sessionId !== undefined) return sessionId;
     const { setting } = await client.setting.get();
-    const { session } = await client.session.create({
-      workspace_id: workspaceId,
-      model_ref: AUTO,
-      // Only this mode has the tools to plan and to hand work to workers.
-      mode: setting.orchestration.enabled ? "orchestrate" : "normal",
-    });
+    const { session, fallback_reason: reason } = await client.session.create(
+      newSession(workspaceId, setting.orchestration.enabled),
+    );
+    if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
     openSession(session.session_id);
     return session.session_id;
   }
@@ -176,7 +176,14 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
 
   return (
     <Pane aria-label="Trò chuyện với agent chính">
-      <PaneHead title={<SessionPicker workspaceId={workspaceId} current={view?.session} />} />
+      <PaneHead title={<SessionPicker workspaceId={workspaceId} current={view?.session} />}>
+        {view && <small className={css.place}>{PLACES[view.session.execution]}</small>}
+      </PaneHead>
+      {moved !== undefined && moved.sessionId === sessionId && (
+        <p className={css.moved} role="status">
+          {moved.reason}
+        </p>
+      )}
       {view ? (
         <Log key={view.session.session_id} view={view} queue={queue} onResend={(content) => void send(content)} />
       ) : sessionId === undefined ? (
