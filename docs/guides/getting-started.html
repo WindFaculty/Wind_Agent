@@ -273,7 +273,7 @@
               <figcaption>PowerShell · thư mục gốc repo</figcaption>
               <pre><code>.\run.ps1</code></pre>
             </figure>
-            <p>Script ưu tiên Bun trong <code>.tools</code>, tự chạy <code>bun run bootstrap</code> nếu thiếu Vite rồi mở Desktop bằng <code>bun run dev</code>. Để đồng bộ lại dependency trước khi chạy, dùng <code>.\run.ps1 -Bootstrap</code>.</p>
+            <p>Script ưu tiên Bun trong <code>.tools</code>, tự chạy <code>bun run bootstrap</code> nếu thiếu Vite, còn không thì đồng bộ gói JavaScript theo <code>bun.lock</code>, rồi mở Desktop bằng <code>bun run dev</code>. Để kiểm lại cả prerequisite và dependency Rust trước khi chạy, dùng <code>.\run.ps1 -Bootstrap</code>.</p>
             <p>Nếu Windows PowerShell chặn script với chính sách <code>Restricted</code>, có thể dùng lệnh sau cho riêng lần chạy này.</p>
             <figure class="code">
               <figcaption>Windows PowerShell · chỉ áp dụng cho tiến trình mới</figcaption>
