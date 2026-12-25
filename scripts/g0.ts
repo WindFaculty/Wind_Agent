@@ -61,6 +61,8 @@ async function main() {
     case "test":
       await run([bun, "test", "apps/desktop/src", "apps/desktop/scripts", "./tests", "./packages", "./crates/edge/preview/tests"]);
       await frontend();
+      // The host starts its services from the programs beside it; cargo test does not build them.
+      await run(["cargo", "build", "--locked", ...packageArgs(PROGRAMS)]);
       await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
       break;
     case "build": {

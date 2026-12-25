@@ -128,10 +128,14 @@ async function afterEdit(edit: ReturnType<typeof mutation>, args: string[]): Pro
     const saved = performance.now();
     return await build(args, saved);
   } finally {
-    writeFileSync(edit.path, edit.original);
-    if (!readFileSync(edit.path).equals(edit.original)) {
-      throw new Error(`Restore verification failed: ${edit.path}`);
-    }
+    restore(edit);
+  }
+}
+
+function restore(edit: ReturnType<typeof mutation>) {
+  writeFileSync(edit.path, edit.original);
+  if (!readFileSync(edit.path).equals(edit.original)) {
+    throw new Error(`Restore verification failed: ${edit.path}`);
   }
 }
 

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { dependents } from "./arch/graph";
 import type { Crate } from "./arch/rules";
 import { loadCrates, output, root } from "./arch/workspace";
+import { packageArgs, PROGRAMS } from "./programs";
 
 /** Đổi các tệp này có thể ảnh hưởng mọi crate. */
 const GLOBAL = /^(Cargo\.(toml|lock)|rust-toolchain\.toml|clippy\.toml|rustfmt\.toml|\.cargo\/.*|\.config\/nextest\.toml)$/;
@@ -82,6 +83,8 @@ const apiClient = join(root, "packages", "api-client");
       if (frontend) await run([bun, "test", "apps/desktop/src", "apps/desktop/scripts"]);
       if (client) await run([bun, "test", "./packages/api-client"]);
       if (needsDist) await run([bun, "run", "build"], desktop);
+      // The host starts its services from the programs beside it; cargo test does not build them.
+      if (names.includes("windagent-runtime-host")) await run(["cargo", "build", "--locked", ...packageArgs(PROGRAMS)]);
       if (names.length > 0) await run(["cargo", "test", "--locked", ...packages]);
       return;
     default:

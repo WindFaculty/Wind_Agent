@@ -265,7 +265,7 @@
             </figure>
             <dl class="kv">
               <dt><code>check</code></dt><dd>Lockfile, <a href="#kien-truc">luật kiến trúc</a>, TypeScript, oxlint, <code>cargo fmt --check</code>, Clippy với <code>-D warnings</code>.</dd>
-              <dt><code>test</code></dt><dd>Contract frontend, chính sách Tauri trong <code>tests/security.test.ts</code>, probe thật và các ca lỗi giao tiếp (<code>cargo test --workspace</code>).</dd>
+              <dt><code>test</code></dt><dd>Contract frontend, chính sách Tauri trong <code>tests/security.test.ts</code>, probe thật và các ca lỗi giao tiếp (<code>cargo test --workspace</code>). Test của host gọi các dịch vụ bằng tệp chạy nằm cạnh nó: <code>bun run test</code>, <code>test:affected</code> và <code>cargo nextest</code> tự build các tệp này trước; <code>cargo test</code> gọi thẳng thì không, nên có thể chạy với dịch vụ của lần build trước.</dd>
             </dl>
           </section>
 
