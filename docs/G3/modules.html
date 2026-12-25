@@ -259,100 +259,107 @@
 
           <section id="DES-G3-010" data-type="design" data-status="in-review">
             <h2>DES-G3-010 · Bố cục crate Rust và gói frontend</h2>
-            <p>Các thành viên của Rust workspace sau M1 dùng edition 2024, rust 1.97, <code>windows-sys</code> 0.61; mọi dependency được ghim trong <code>Cargo.lock</code>:</p>
+            <p>Thiết kế M1 ban đầu gồm chín crate phẳng ở gốc <code>crates/</code>. Sau đợt tổ chức lại backend (<a href="../roadmap/backend-restructure.html">kế hoạch tổ chức lại backend</a>), các thành viên của Rust workspace (edition 2024, rust 1.97, <code>windows-sys</code> 0.61, ghim trong <code>Cargo.lock</code>) được sắp theo tầng trong <code>crates/</code> như bảng dưới đây.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-thanh-vien-rust">
               <table>
-                <caption id="bang-thanh-vien-rust">Chín thành viên Rust workspace sau M1</caption>
+                <caption id="bang-thanh-vien-rust">Ánh xạ các thành phần M1 sang cấu trúc crate Rust hiện tại</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Crate (đường dẫn)</th>
-                    <th scope="col">Package</th>
+                    <th scope="col">Crate hiện tại (đường dẫn)</th>
+                    <th scope="col">Package chính</th>
                     <th scope="col">Module</th>
                     <th scope="col">Trách nhiệm</th>
-                    <th scope="col">Phụ thuộc</th>
+                    <th scope="col">Tầng phụ thuộc (theo <code>arch.toml</code>)</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row"><code>crates/protocol</code></th>
-                    <td><code>windagent-protocol</code></td>
+                    <th scope="row"><code>crates/edge/{api-v4,rpc}</code> và <code>crates/protocol</code> (cũ)</th>
+                    <td><code>windagent-api-v4</code>, <code>windagent-rpc</code>, <code>windagent-protocol</code></td>
                     <td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td>
-                    <td>DTO v3 (<code>serde</code> + <code>schemars</code>), codec khung <code>FrameTransport</code>, mã lỗi, bộ capability, binary <code>gen-schema</code></td>
-                    <td>—</td>
+                    <td>Hợp đồng API v4 và bộ định tuyến RPC; <code>crates/protocol</code> giữ DTO v3, codec khung, bộ capability và binary <code>gen-schema</code> cho tới BE8</td>
+                    <td><code>edge/*</code> chỉ dùng <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code>; <code>protocol</code> là crate cũ (<code>[legacy]</code>)</td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/platform</code></th>
-                    <td><code>windagent-platform</code></td>
+                    <th scope="row"><code>crates/foundation/platform</code> (cùng các crate <code>crates/foundation/*</code>)</th>
+                    <td><code>windagent-platform</code> (và <code>types</code>, <code>disk</code>, <code>db</code>, <code>audit</code>, <code>redaction</code>, <code>events</code>, <code>ipc</code>, <code>service</code>, <code>service-process</code>…)</td>
                     <td><a href="#MOD-PLAT-001">MOD-PLAT-001</a></td>
-                    <td>Crate duy nhất chứa <code>unsafe</code>: Credential Manager (đọc/ghi/xóa), hộp thoại CredUI, Job Object, <code>ReplaceFileW</code>/<code>MoveFileExW</code>, chuẩn hóa final path, known folders</td>
-                    <td>protocol (kiểu <code>Profile</code> cho namespace credential)</td>
+                    <td><code>platform</code> là crate duy nhất chứa <code>unsafe</code> cho Win32 (Credential Manager, CredUI, Job Object, sandbox, file ops, supervisor). Các thư viện nền khác giữ kiểu chung, đĩa, SQLite, audit, redaction, sự kiện, IPC và khung service</td>
+                    <td><code>foundation/*</code> chỉ phụ thuộc nội bộ <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/store</code></th>
-                    <td><code>windagent-store</code></td>
+                    <th scope="row"><code>crates/domains/session/{api,store}</code> và <code>crates/foundation/{disk,audit,db}</code></th>
+                    <td><code>windagent-session-store</code>, <code>windagent-disk</code>, <code>windagent-audit</code>, <code>windagent-db</code></td>
                     <td><a href="../G1/module-charters.html#MOD-MEM-001">MOD-MEM-001</a></td>
-                    <td>Nhật ký sự kiện JSONL, chỉ mục SQLite (<code>rusqlite 0.43</code> bundled), nhật ký audit, kho CAS, retention/GC, dựng lại chỉ mục</td>
-                    <td>protocol</td>
+                    <td>Nhật ký sự kiện JSONL và chỉ mục SQLite phiên (<code>session.db</code>), nhật ký audit, kho đối tượng theo hash, thư mục dữ liệu <code>data-v4/</code></td>
+                    <td><code>domains/session/*</code> dùng <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/workspace</code></th>
-                    <td><code>windagent-workspace</code></td>
+                    <th scope="row"><code>crates/domains/workspace/{api,core,checkpoint}</code> và <code>crates/domains/scm/{api,core}</code></th>
+                    <td><code>windagent-workspace</code>, <code>windagent-checkpoint</code>, <code>windagent-scm</code></td>
                     <td><a href="#MOD-WS-001">MOD-WS-001</a></td>
-                    <td>Workspace Engine: registry, giải đường dẫn, API đọc, tìm kiếm, biên dịch/commit/phục hồi ChangeSet, duyệt/hoàn tác, snapshot, watcher</td>
-                    <td>protocol, platform, store</td>
+                    <td>Workspace Engine: registry, giải đường dẫn, đọc, tìm kiếm, ChangeSet, watcher, checkpoint và thao tác Git/worktree</td>
+                    <td><code>domains/*</code> dùng <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/policy</code></th>
-                    <td><code>windagent-policy</code></td>
+                    <th scope="row"><code>crates/domains/policy/{api,core}</code></th>
+                    <td><code>windagent-policy-api</code>, <code>windagent-policy</code></td>
                     <td><a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> (phần policy)</td>
-                    <td>Logic thuần: các lớp luật, bộ phân loại ask-list (đường dẫn, lệnh, tệp bí mật, URL), tạo và kiểm tra token duyệt</td>
-                    <td>protocol</td>
+                    <td>Logic thuần: các lớp luật, bộ phân loại lệnh/đường dẫn/tệp bí mật/URL, kiểm tra quyền tự động</td>
+                    <td><code>policy/api</code> chỉ dùng <code>foundation</code> cơ bản; <code>policy/core</code> dùng <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/gateway</code></th>
-                    <td><code>windagent-gateway</code></td>
+                    <th scope="row"><code>crates/services/gateway/{api,core,routing}</code></th>
+                    <td><code>windagent-gateway-api</code>, <code>windagent-gateway</code>, <code>windagent-model-routing</code></td>
                     <td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td>
-                    <td>Kiểu model chuẩn, adapter (Chat Completions, Responses, Messages), bộ phân tích SSE, bộ lập lịch, danh mục model, bản ghi mức dùng</td>
-                    <td>protocol, platform</td>
+                    <td>Kiểu model chuẩn, adapter các giao thức, bộ dịch 3×3, cổng loopback, bộ lập lịch/failover, danh mục model, ngân sách và định tuyến tự động</td>
+                    <td><code>services/gateway/*</code> chỉ dùng nội bộ dịch vụ và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/agent</code></th>
-                    <td><code>windagent-agent</code></td>
+                    <th scope="row"><code>crates/domains/agent/{api,core,context,exec,external,toolset,tools-*}</code></th>
+                    <td><code>windagent-agent</code>, <code>windagent-agent-context</code>, <code>windagent-exec</code>, <code>windagent-agent-external</code>, <code>windagent-toolset</code>, <code>windagent-tools-*</code></td>
                     <td><a href="../G1/module-charters.html#MOD-EXEC-001">MOD-EXEC-001</a> + <a href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001</a> (tools) + <a href="#MOD-XAGT-001">MOD-XAGT-001</a></td>
-                    <td>Session/Turn/Item, vòng lặp agent, ngữ cảnh + compaction, tool registry và các tool, sub-agent nội bộ, adapter agent ngoài</td>
-                    <td>protocol, platform, store, workspace, policy, gateway</td>
+                    <td>Session/Turn/Item, vòng lặp agent, ngữ cảnh và nén, nhóm công cụ chia theo chức năng (fs, exec, web, code, gui, verify, work, orch), adapter agent ngoài (Codex, Claude Code, ACP)</td>
+                    <td>Mỗi crate chỉ dùng <code>domains/agent/*</code>, <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/runtime-host</code></th>
-                    <td><code>windagent-runtime-host</code></td>
+                    <th scope="row"><code>crates/domains/{memory,extension,run,schedule,orchestration,company,assistant,note,notification,setting}/*</code> và <code>crates/services/{code,vm,desktop}/*</code></th>
+                    <td>Các cặp <code>api</code> + <code>core</code> theo miền và <code>api</code> + <code>core</code> (+ <code>server</code>) theo service</td>
+                    <td>Mở rộng sau M1</td>
+                    <td>Các miền nghiệp vụ mở rộng (memory, skill/MCP/hook, lịch chạy, orchestration, company, trợ lý) và dịch vụ tách lớp (code graph + LSP, VM, browser + desktop control)</td>
+                    <td>Theo luật tầng trong <code>arch.toml</code></td>
+                  </tr>
+                  <tr>
+                    <th scope="row"><code>crates/host/{base,sessions,machines,orchestration,schedules,core,v4}</code> và <code>crates/runtime-host</code></th>
+                    <td><code>windagent-host-*</code>, <code>windagent-runtime-host</code></td>
                     <td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a></td>
-                    <td>Binary: máy chủ JSON-RPC, router, actor, recovery, shutdown</td>
-                    <td>protocol, platform, store, workspace, gateway, agent (dùng policy gián tiếp qua agent)</td>
+                    <td>Bảy lớp host xếp một chiều từ <code>base</code> tới <code>v4</code>, nối miền và dịch vụ; <code>crates/runtime-host</code> là binary chạy host và giữ lớp tương thích v3 tới BE8</td>
+                    <td><code>host/*</code> dùng <code>domains/*</code>, <code>services/*</code>, <code>edge/*</code>, <code>foundation/*</code> theo thứ tự lớp</td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>apps/desktop/src-tauri</code></th>
-                    <td><code>windagent-desktop</code></td>
-                    <td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a></td>
-                    <td>Shell + bridge: vòng đời host, allowlist lệnh có kiểu, Channel fan-out, hộp thoại chọn thư mục</td>
-                    <td>protocol, platform</td>
+                    <th scope="row"><code>crates/apps/{guestd,guest-runtime,context-lab}</code> và <code>apps/desktop/src-tauri</code></th>
+                    <td><code>windagent-guestd</code>, <code>windagent-guest-runtime</code>, <code>windagent-context-lab</code>, <code>windagent-desktop</code></td>
+                    <td><a href="../G1/module-charters.html#MOD-SHELL-001">MOD-SHELL-001</a> và tiến trình phụ</td>
+                    <td>Vỏ Desktop Tauri + bridge (<code>windagent-desktop</code>), tiến trình chạy trong guest VM và công cụ thử ngữ cảnh</td>
+                    <td>Tầng <code>apps</code> lắp ráp các crate dưới, không chứa logic nghiệp vụ</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, Monaco 0.58.0 ESM, zustand 5 cho trạng thái) gồm <code>src/generated/protocol.ts</code> (sinh ra, được commit), <code>src/ipc/</code> (client có kiểu), <code>src/state/</code> (các store), <code>src/features/{workspace,editor,chat,review,models,settings}/</code> và <code>src/i18n/vi.ts</code>.</p>
-            <p>Artefact sinh tự động gồm <code>crates/protocol/schema/protocol.v3.schema.json</code> và <code>apps/desktop/src/generated/protocol.ts</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>).</p>
-            <p>Đồ thị phụ thuộc là DAG: <code>agent</code> không bao giờ phụ thuộc <code>runtime-host</code>; <code>protocol</code> là lá duy nhất.</p>
+            <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, Monaco 0.58.0 ESM, zustand 5 cho trạng thái) gồm <code>src/generated/protocol.ts</code> (sinh ra, được commit), <code>src/ipc/</code> (client có kiểu), <code>src/state/</code> (các store), <code>src/features/{workspace,editor,chat,review,models,settings}/</code> và <code>src/i18n/vi.ts</code>. Giao diện mới phát triển riêng ở <code>apps/desktop-next</code> dùng SDK <code>packages/api-client</code> sinh từ <code>crates/edge/api-v4</code>.</p>
+            <p>Artefact sinh tự động gồm <code>crates/protocol/schema/protocol.v3.schema.json</code> và <code>apps/desktop/src/generated/protocol.ts</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>) và kiểm luật phụ thuộc qua <code>scripts/check-arch.ts</code>.</p>
+            <p>Đồ thị phụ thuộc là DAG một chiều theo tầng trong <code>arch.toml</code>: <code>foundation</code> ở đáy, các miền chỉ nhìn thấy <code>api</code> của nhau, và bảy lớp <code>crates/host/*</code> xếp từ <code>base</code> tới <code>v4</code>.</p>
             <figure class="code">
-              <figcaption>Danh sách phụ thuộc giữa các crate M1</figcaption>
-              <pre><code>protocol     (lá)
-platform     ← protocol
-store        ← protocol
-policy       ← protocol
-workspace    ← protocol, platform, store
-gateway      ← protocol, platform
-agent        ← protocol, platform, store, workspace, policy, gateway
-runtime-host ← protocol, platform, store, workspace, gateway, agent
-desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
+              <figcaption>Tầng phụ thuộc hiện tại của workspace Rust (xem chi tiết ở <code>arch.toml</code>)</figcaption>
+              <pre><code>foundation/*              (tầng đáy)
+domains/X/api             ← domains/*/api, services/*/api, foundation/{audit,clock,disk,text,types}
+services/X/api            ← services/*/api, foundation/{types,redaction,service}
+domains/X/core            ← domains/X/*, domains/*/api, services/*/api, foundation/*
+services/X/*              ← services/X/*, foundation/*
+edge/*                    ← edge/*, domains/*/api, services/*/api, foundation/*
+host/*                    ← host/* (7 lớp: base→sessions→machines→orchestration→schedules→core→v4),
+                            domains/*/*, services/*/*, edge/*, foundation/*
+apps/*, src-tauri         ← lắp ráp từ các tầng dưới</code></pre>
             </figure>
             <p>Mã PoC trong <code>spikes/g3/</code> chỉ là mã tham chiếu, không phải thành viên của workspace; trong lúc triển khai, mã được chuyển vào các crate kể trên.</p>
             <ul class="relations">
@@ -413,7 +420,7 @@ desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
                   </tr>
                   <tr>
                     <th scope="row"><a data-ref="MOD-TOOL-001" data-relation="references" href="../G1/module-charters.html#MOD-TOOL-001">MOD-TOOL-001 · Tools, Policy, Sandbox &amp; Integrations</a></th>
-                    <td>Default-deny thay bằng auto + ask-list (<a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>); tool registry với manifest JSON Schema (<a href="oss-research.html#khoang-trong">GAP-13</a>); policy tách thành crate <code>crates/policy</code>.</td>
+                    <td>Default-deny thay bằng auto + ask-list (<a data-ref="ADR-G3-005" data-relation="references" href="../adr/ADR-G3-005-auto-permission-policy.html#ADR-G3-005">ADR-G3-005 · Quyền tự động mặc định, phê duyệt có chọn lọc và cô lập credential</a>); tool registry với manifest JSON Schema (<a href="oss-research.html#khoang-trong">GAP-13</a>); policy tách thành <code>crates/domains/policy/{api,core}</code>.</td>
                   </tr>
                 </tbody>
               </table>
@@ -422,7 +429,7 @@ desktop      ← protocol, platform  (apps/desktop/src-tauri)</code></pre>
 
           <section id="charter-module-moi">
             <h2>Charter ba module mới</h2>
-            <p>M1 thêm ba module không có ở charter G1: <a href="#MOD-PLAT-001">MOD-PLAT-001</a> (crate <code>platform</code>), <a href="#MOD-WS-001">MOD-WS-001</a> (crate <code>workspace</code>) và <a href="#MOD-XAGT-001">MOD-XAGT-001</a> (trong crate <code>agent</code>).</p>
+            <p>M1 thêm ba module không có ở charter G1: <a href="#MOD-PLAT-001">MOD-PLAT-001</a> (<code>crates/foundation/platform</code>), <a href="#MOD-WS-001">MOD-WS-001</a> (<code>crates/domains/workspace/*</code>) và <a href="#MOD-XAGT-001">MOD-XAGT-001</a> (<code>crates/domains/agent/external</code>).</p>
 
             <section id="MOD-PLAT-001" data-type="module" data-status="in-review">
               <h3>MOD-PLAT-001 · Platform Windows</h3>

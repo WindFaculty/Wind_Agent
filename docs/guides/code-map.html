@@ -314,6 +314,17 @@
 
           <section id="bao-tri">
             <h2>Dành cho người bảo trì</h2>
+            <h3 id="vi-tri-ma">Vị trí mã nguồn</h3>
+            <ul>
+              <li><code>crates/services/code/codegraph</code> (gói <code>windagent-codegraph</code>): trích cú pháp tree-sitter, đọc manifest, resolver, đồ thị bất biến trong RAM và sáu hàm truy vấn (<code>map</code>, <code>search</code>, <code>inspect</code>, <code>neighbors</code>, <code>flow</code>, <code>impact</code>).</li>
+              <li><code>crates/services/code/api</code> (gói <code>windagent-code-api</code>): kiểu dữ liệu, lỗi và trait của service <code>code</code>.</li>
+              <li><code>crates/services/code/core</code> (gói <code>windagent-code</code>): lõi <code>CodeCore</code> (<code>service.rs</code>), giữ chỉ mục sống (<code>codegraph/</code>), LSP (<code>lsp/</code>), dịch vụ theo phiên (<code>session_graph.rs</code>) và cầu nối host (<code>host.rs</code>, <code>remote.rs</code>).</li>
+              <li><code>crates/services/code/server</code> (gói <code>windagent-code-service</code>): tiến trình riêng cho service <code>code</code>. Service khởi động theo nhu cầu và tự nghỉ sau 30 phút không dùng; khi không có tệp chạy cạnh host thì host chạy <code>CodeCore</code> ngay trong host.</li>
+              <li><code>crates/domains/agent/tools-code/src/code_graph.rs</code>: tool <code>code_graph</code> cho agent, lọc tệp bí mật và giới hạn đầu ra.</li>
+              <li><code>crates/host/v4/src/code.rs</code>: handler API v4 (<code>code.graph.*</code>, <code>code.trace.*</code>, <code>code.lsp.install</code>).</li>
+              <li><code>crates/runtime-host/src/rpc/handlers/codegraph.rs</code> và <code>crates/runtime-host/src/rpc/handlers/codegraph_trace.rs</code>: handler JSON-RPC v3 cũ (<code>codegraph/*</code>).</li>
+            </ul>
+
             <h3 id="luong-du-lieu">Luồng dữ liệu 6 bước</h3>
             <ol>
               <li><strong>Quét:</strong> host liệt kê tệp theo luật bỏ qua (<code>node_modules</code>, <code>target</code>, <code>dist</code>), ưu tiên manifest rồi tệp nông và áp <code>Limits</code>; watcher gộp 200 ms, index gộp thêm 50 ms; tệp vượt giới hạn được báo trong <code>skipped</code>/<code>skipped_total</code>.</li>
@@ -321,7 +332,7 @@
               <li><strong>Resolver:</strong> <code>resolve::build_project</code> dựng <code>ProjectIndex</code> từ manifest (workspace/rename/bin/lib, <code>paths</code>/<code>baseUrl</code>/<code>extends</code>, package monorepo, Python src-layout), suy boundary từ đặc điểm ngôn ngữ/channel/package; giải lời gọi theo thứ tự SCIP → cùng tệp → import/module → đường dẫn → <code>SelfType</code> → <code>TypeHint</code>; còn lại tối đa 5 ứng viên thành <code>ambiguous</code>, ngoài workspace là <code>external</code>.</li>
               <li><strong>Graph:</strong> <code>Graph</code> bất biến trong RAM: tệp theo đường dẫn, boundary, cạnh (trạng thái, cơ sở, loại), <code>incoming</code>/<code>outgoing</code>, bảng trait <code>implementations</code>/<code>trait_method</code>, <code>stats</code>; mỗi thay đổi tạo snapshot mới, không lưu cơ sở dữ liệu.</li>
               <li><strong>Query:</strong> sáu hàm thuần trong <code>query.rs</code>: <code>map</code> (cắt theo <code>fit_map</code>, giữ đại diện thư mục, trả <code>files_total</code>), <code>search</code>, <code>inspect</code> (200 cạnh/chiều), <code>neighbors</code> phân trang, <code>flow</code> chọn bước theo chiều rộng khi có giới hạn, trả theo thứ tự gọi, <code>impact</code> BFS ngược hai lượt, chia chỗ 1/5 cho test/gián tiếp khi cắt.</li>
-              <li><strong>RPC/UI/tool:</strong> mười một method <code>codegraph/*</code> chạy trên index sống mỗi workspace; build nền giãn theo chi phí, &gt; 2 s báo <code>indexing</code>, lỗi giữ <code>failed</code>. Desktop gọi qua <code>codegraphStore.ts</code>; tool <code>code_graph</code> (bật mặc định) dùng chung service; <code>semantic_refresh</code> chạy rust-analyzer theo yêu cầu.</li>
+              <li><strong>RPC/UI/tool:</strong> chỉ mục sống chạy trong service <code>code</code> (tiến trình riêng theo nhu cầu hoặc chạy trong host khi vắng binary cạnh host); build nền giãn theo chi phí, &gt; 2 s báo <code>indexing</code>, lỗi giữ <code>failed</code>. Giao diện gọi qua API v4 (<code>code.graph.*</code>, <code>code.trace.*</code>) hoặc 11 method v3 cũ (<code>codegraph/*</code>, phía desktop ở <code>codegraphStore.ts</code>); tool <code>code_graph</code> (bật mặc định) dùng chung service; <code>semantic_refresh</code> chạy rust-analyzer theo yêu cầu.</li>
             </ol>
 
             <h3 id="bang-rpc">Bảng RPC <code>codegraph/*</code></h3>
@@ -348,7 +359,7 @@
 
             <h3 id="kiem-thu">Lệnh kiểm thử</h3>
             <ul>
-              <li><code>cargo test -p windagent-codegraph</code>; kèm <code>cargo clippy -p windagent-codegraph --all-targets -- -D warnings</code> và <code>cargo fmt --check</code>.</li>
+              <li><code>cargo test -p windagent-codegraph</code> và <code>cargo test -p windagent-code</code>; kèm <code>cargo clippy -p windagent-codegraph -p windagent-code --all-targets -- -D warnings</code> và <code>cargo fmt --check</code>.</li>
               <li><code>cargo test -p windagent-runtime-host --test codegraph_index --test codegraph_rpc --test code_graph_tool_e2e</code> và <code>cargo test -p windagent-codegraph --test query_map_scale</code>.</li>
               <li>Đo trên repo thật (release, <code>--ignored</code>): <code>CODEGRAPH_REPO=&lt;repo&gt; CODEGRAPH_SCIP=&lt;index.scip&gt; CODEGRAPH_TS_TRUTH=&lt;out.tsv&gt; cargo test --release -p windagent-codegraph --test &lt;extract_scan|repo_truth|project_truth|query_real&gt; -- --ignored --nocapture</code>.</li>
               <li>Giao diện thật (Chrome headless): <code>bun tools/bench/codegraph/ui_real/scenario.ts --host-bin &lt;exe&gt; --workspace &lt;repo&gt; --label run-1</code>; ảnh: <code>shots.ts</code> cùng thư mục với <code>--workspace</code>, <code>--size</code>, <code>--theme</code>, <code>--out</code>.</li>
@@ -393,6 +404,7 @@
         <li><a href="#gioi-han">Giới hạn và cách xử lý</a></li>
         <li><a href="#bao-tri">Dành cho người bảo trì</a>
           <ul>
+            <li><a href="#vi-tri-ma">Vị trí mã nguồn</a></li>
             <li><a href="#luong-du-lieu">Luồng dữ liệu 6 bước</a></li>
             <li><a href="#bang-rpc">Bảng RPC codegraph/*</a></li>
             <li><a href="#kiem-thu">Lệnh kiểm thử</a></li>

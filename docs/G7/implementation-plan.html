@@ -265,7 +265,7 @@
             <h2>Hiện trạng đã kiểm tra (20/12/2026)</h2>
             <ul>
               <li><code>cargo check -p windagent-agent --target x86_64-unknown-linux-musl</code> <strong>không qua</strong>: build script của <code>ring</code> và <code>libsqlite3-sys</code> cần <code>x86_64-linux-musl-gcc</code>, máy chưa có. Crate <code>windagent-platform</code> đã có nhánh <code>cfg(not(windows))</code> cho <code>fs</code>, <code>job</code> và <code>sandbox</code>, nên phần Rust có khả năng biên dịch được; điều này chưa được chứng minh.</li>
-              <li>Bộ phân loại lệnh hiện tại (<code>crates/policy/src/command.rs</code>) chỉ phân tích văn bản. Decision client có sẵn ba backend (<code>crates/gateway/src/decision.rs</code>) nhưng chưa dùng cho an toàn; PoC G4 mới đo 12 câu nguy hiểm (C5).</li>
+              <li>Bộ phân loại lệnh hiện tại (<code>crates/domains/policy/core/src/command.rs</code>) chỉ phân tích văn bản. Decision client có sẵn ba backend (<code>crates/services/gateway/core/src/decision.rs</code>) nhưng chưa dùng cho an toàn; PoC G4 mới đo 12 câu nguy hiểm (C5).</li>
               <li>G6 đã có máy ảo sống lâu theo phiên, guestd (exec, PTY, gắn lại, tunnel có token), lease gateway, cắm nóng RAM và vCPU, GUI template. Những phần này được dùng lại.</li>
               <li>Đã biết từ trước: <code>runtime-host --test e2e</code> có 10/16 ca lỗi với mock provider (“Model đã tắt”). G7 không sửa lỗi này nhưng cần ghi nhận khi báo kết quả kiểm thử.</li>
             </ul>
@@ -317,7 +317,7 @@
 
             <h3 id="P4">P4 · Runtime agent trong guest</h3>
             <ul>
-              <li>Crate mới <code>crates/guest-runtime</code>: binary Linux không giao diện, dùng <code>windagent-agent</code> cho vòng lặp; công cụ tệp làm trực tiếp trên đĩa guest; lệnh chạy bằng bash với quyền root, không sandbox; store SQLite cục bộ làm journal.</li>
+              <li>Crate mới <code>crates/apps/guest-runtime</code>: binary Linux không giao diện, dùng <code>windagent-agent</code> cho vòng lặp; công cụ tệp làm trực tiếp trên đĩa guest; lệnh chạy bằng bash với quyền root, không sandbox; store SQLite cục bộ làm journal.</li>
               <li>Phần quản lý phiên và lượt hiện nằm trong <code>runtime-host</code> được tách thành thư viện dùng chung cho host và guest, để hai bên không có hai bản logic lượt.</li>
               <li>guestd làm supervisor: nạp, khởi động lại khi crash, nâng cấp binary theo phiên bản, gỡ.</li>
               <li>Kênh host ↔ guest: tập con protocol v3 qua tunnel guestd, gồm <code>session/start</code>, <code>turn/start</code>, <code>turn/cancel</code>, <code>turn/steer</code>, luồng sự kiện có <code>seq</code> và ack, và <code>changes/export</code>.</li>

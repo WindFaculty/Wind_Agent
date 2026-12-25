@@ -256,23 +256,24 @@
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <p>Mẫu để đối chiếu là miền <code>memory</code>: <code>crates/domains/memory/core</code> và <code>crates/runtime-host/src/ports/memory.rs</code>. Lý do của cách chia này nằm ở <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>.</p>
+          <p>Mẫu để đối chiếu là miền <code>memory</code>: <code>crates/domains/memory/core</code> và <code>crates/host/machines/src/ports/memory.rs</code>. Lý do của cách chia này nằm ở <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>.</p>
 
           <section id="cau-truc">
             <h2>Một miền gồm những gì</h2>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="cau-truc-caption">
               <table>
                 <caption id="cau-truc-caption">Các phần của một miền</caption>
-                <thead><tr><th scope="col">Phần</th><th scope="col">Chứa gì</th><th scope="col">Được phụ thuộc</th></tr></thead>
+                <thead><tr><th scope="col">Phần</th><th scope="col">Chứa gì</th><th scope="col">Được phụ thuộc (theo <code>arch.toml</code>)</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>domains/x/api</code></th><td>Kiểu dữ liệu mà crate khác cần. Không có logic hay thư viện nặng.</td><td><code>api</code> khác, <code>foundation/types</code></td></tr>
-                  <tr><th scope="row"><code>domains/x/core</code></th><td>Toàn bộ nghiệp vụ, dữ liệu và test của miền. Một kiểu chính, ví dụ <code>Memory</code>, là lối vào duy nhất cho host.</td><td><code>api</code> bất kỳ, <code>foundation/*</code></td></tr>
-                  <tr><th scope="row"><code>core/src/host.rs</code></th><td>Trait <code>XHost</code>: những gì miền cần từ bên ngoài, viết bằng ngôn ngữ của miền.</td><td>Như trên</td></tr>
-                  <tr><th scope="row"><code>runtime-host/src/ports/x.rs</code></th><td>Nơi duy nhất cài <code>XHost</code> bằng các lớp của host.</td><td>Host và <code>core</code></td></tr>
+                  <tr><th scope="row"><code>crates/domains/x/api</code></th><td>Kiểu dữ liệu và sự kiện mà crate khác cần. Không có logic hay thư viện nặng.</td><td><code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/{audit,clock,disk,text,types}</code></td></tr>
+                  <tr><th scope="row"><code>crates/domains/x/core</code></th><td>Toàn bộ nghiệp vụ, dữ liệu và test của miền. Một kiểu chính, ví dụ <code>Memory</code>, là lối vào duy nhất cho host.</td><td><code>domains/x/*</code>, <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code> (<code>allow_dev</code>: <code>domains/*/*</code>, <code>services/*/*</code>)</td></tr>
+                  <tr><th scope="row"><code>crates/domains/x/testkit</code></th><td>Tùy chọn. Bản giả lập dùng chung cho test của miền khác.</td><td><code>domains/*/*</code>, <code>services/*/*</code>, <code>foundation/*</code></td></tr>
+                  <tr><th scope="row"><code>core/src/host.rs</code></th><td>Trait <code>XHost</code>: những gì miền cần từ bên ngoài, viết bằng ngôn ngữ của miền.</td><td>Như <code>core</code></td></tr>
+                  <tr><th scope="row"><code>crates/host/&lt;lớp&gt;/src/ports/x.rs</code></th><td>Nơi duy nhất cài <code>XHost</code> bằng các lớp thích hợp trong <code>crates/host/*</code>.</td><td>Lớp host đó cùng các lớp dưới và <code>core</code></td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Miền không gọi <code>core</code> của miền khác. Cần dữ liệu hay việc của miền khác thì thêm một hàm vào <code>XHost</code>; phần cài trong <code>ports/x.rs</code> sẽ gọi miền kia.</p>
+            <p>Miền không gọi <code>core</code> của miền khác. Cần dữ liệu hay việc của miền khác thì thêm một hàm vào <code>XHost</code>; phần cài trong <code>crates/host/&lt;lớp&gt;/src/ports/x.rs</code> sẽ gọi miền kia.</p>
           </section>
 
           <section id="tao-khung">
@@ -288,20 +289,20 @@ cargo test -p windagent-goal</code></pre>
           <section id="doi-ma">
             <h2>Dời mã</h2>
             <ol class="steps">
-              <li><strong>Liệt kê lời gọi ra ngoài.</strong> Tìm mọi chỗ mã của miền dùng <code>crate::</code>, <code>windagent_agent</code>, <code>windagent_gateway</code>, <code>windagent_store</code> hoặc <code>windagent_workspace</code>. Danh sách này quyết định trait <code>XHost</code>.</li>
+              <li><strong>Liệt kê lời gọi ra ngoài.</strong> Tìm mọi chỗ mã của miền dùng crate khác như <code>windagent_agent</code>, <code>windagent_gateway</code>, <code>windagent_session_store</code> hoặc <code>windagent_workspace</code>. Danh sách này quyết định trait <code>XHost</code>.</li>
               <li><strong>Viết <code>XHost</code> theo nhu cầu.</strong> Một hàm cho một câu hỏi, ví dụ “thư mục gốc của workspace này”. Không đưa kiểu của host hay của crate cũ vào chữ ký. Trên khoảng 15 hàm thì chia trait theo nhóm việc.</li>
               <li><strong>Chuyển tệp bằng <code>git mv</code>, rồi sửa lời gọi.</strong> Giữ nguyên hành vi, câu chữ, thứ tự khóa và sự kiện. Chia tệp lớn theo trách nhiệm.</li>
-              <li><strong>Gom trạng thái vào kiểu chính.</strong> Khóa, hàng đợi và bộ đếm của miền rời <code>HostState</code> vào <code>X</code>. Host chỉ giữ <code>Arc&lt;X&gt;</code>.</li>
-              <li><strong>Cài <code>XHost</code> trong <code>ports/x.rs</code>.</strong> Nhận lớp thấp nhất đủ dùng, ví dụ <code>Arc&lt;Sessions&gt;</code>. Nếu lớp đó cũng giữ miền này, trực tiếp hay gián tiếp, thì giữ <code>Weak</code> để không tạo vòng sở hữu.</li>
-              <li><strong>Đổi handler.</strong> Handler v3 và v4 đổi kiểu dữ liệu rồi gọi thẳng <code>X</code>. Không để logic trong handler.</li>
-              <li><strong>Khai phụ thuộc.</strong> Thêm <code>windagent-x</code> vào <code>Cargo.toml</code> của <code>runtime-host</code> và vào danh sách của crate đó trong mục <code>[legacy]</code> của <code>arch.toml</code>.</li>
-              <li><strong>Chuyển test.</strong> Test chỉ kiểm nghiệp vụ của miền thì về <code>core/tests</code> với một host giả. Test đi qua RPC ở lại <code>runtime-host/tests</code>.</li>
+              <li><strong>Gom trạng thái vào kiểu chính.</strong> Khóa, hàng đợi và bộ đếm của miền nằm trong <code>X</code>. Lớp host tương ứng chỉ giữ <code>Arc&lt;X&gt;</code>.</li>
+              <li><strong>Cài <code>XHost</code> trong <code>crates/host/&lt;lớp&gt;/src/ports/x.rs</code>.</strong> Chọn lớp thấp nhất đủ dùng trong bảy lớp host (<code>base</code> → <code>sessions</code> → <code>machines</code> → <code>orchestration</code> → <code>schedules</code> → <code>core</code> → <code>v4</code>). Nếu lớp đó cũng giữ miền này, trực tiếp hay gián tiếp, thì giữ <code>Weak</code> để không tạo vòng sở hữu. Mở và nối miền trong <code>crates/host/core/src/boot/mod.rs</code>.</li>
+              <li><strong>Đổi handler.</strong> Handler v4 trong <code>crates/host/v4/src/</code> đổi kiểu dữ liệu rồi gọi thẳng <code>X</code>, không đi qua v3. Nếu còn cần handler v3 cũ tới BE8 thì nối ở <code>crates/runtime-host/src/rpc/handlers/</code>. Không để logic trong handler.</li>
+              <li><strong>Khai phụ thuộc.</strong> Thêm <code>windagent-x</code> vào <code>Cargo.toml</code> của lớp host tương ứng trong <code>crates/host/*</code> (tầng <code>host</code> đã được <code>arch.toml</code> cho phép dùng <code>crates/domains/*/*</code>). Chỉ sửa mục <code>[legacy]</code> của <code>windagent-runtime-host</code> trong <code>arch.toml</code> nếu cầu v3 cũ phải gọi thẳng crate mới.</li>
+              <li><strong>Chuyển test.</strong> Test chỉ kiểm nghiệp vụ của miền về <code>crates/domains/x/core/tests</code> với một host giả. Test đi qua RPC đặt ở <code>crates/host/v4/tests</code> hoặc <code>crates/runtime-host/tests</code>.</li>
             </ol>
           </section>
 
           <section id="du-lieu">
             <h2>Dữ liệu của miền</h2>
-            <p>Mỗi bảng có đúng một miền ghi. Miền mở tệp SQLite riêng trong thư mục profile bằng <code>windagent-db</code>; xem <code>memory/core/src/reports.rs</code>. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở tệp đó.</p>
+            <p>Dữ liệu nằm trong thư mục <code>data-v4/</code> của hồ sơ. Mỗi miền có tệp SQLite riêng hoặc tiền tố bảng riêng trong tệp dùng chung, mở bằng <code>windagent-db</code> (xem <code>crates/domains/memory/core/src/reports.rs</code>). Một bảng chỉ có đúng một miền được ghi; quy tắc này được <code>scripts/check-arch.ts</code> kiểm tự động. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở trực tiếp bảng đó.</p>
           </section>
 
           <section id="su-kien">
@@ -336,8 +337,8 @@ bun run test:affected</code></pre>
             <p>Miền được coi là tách xong khi:</p>
             <ul>
               <li>test của <code>core</code> chạy mà không dựng host;</li>
-              <li><code>runtime-host</code> không còn mã nghiệp vụ của miền, chỉ còn <code>ports/x.rs</code> và handler;</li>
-              <li><code>bun run arch</code> đạt, không thêm vòng hay ngoại lệ;</li>
+              <li>các lớp <code>crates/host/*</code> chỉ còn phần port (<code>ports/x.rs</code>), nối boot và handler gọi thẳng miền;</li>
+              <li><code>bun run arch</code> đạt, không thêm vòng, ngoại lệ hay bảng có hai miền cùng ghi;</li>
               <li>các test tích hợp cũ của miền vẫn đạt và không bị sửa kỳ vọng.</li>
             </ul>
           </section>
