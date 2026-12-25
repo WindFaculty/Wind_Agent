@@ -80,7 +80,7 @@ impl Client {
         let server = Arc::clone(server);
         tokio::spawn(async move {
             let (input, output) = tokio::io::split(host);
-            let _ = server.serve(None, input, output).await;
+            let _ = server.serve(input, output).await;
         });
         Self { stream, next: 0 }
     }

@@ -86,21 +86,13 @@ impl<C: Send + Sync + 'static> Server<C> {
 
     /// Serves a stream of length-prefixed frames until it ends. `first` is a
     /// frame that the caller already read to find out which version is spoken.
-    pub async fn serve<R, W>(
-        self: &Arc<Self>,
-        first: Option<Vec<u8>>,
-        mut input: R,
-        mut output: W,
-    ) -> io::Result<()>
+    pub async fn serve<R, W>(self: &Arc<Self>, mut input: R, mut output: W) -> io::Result<()>
     where
         R: AsyncRead + Unpin + Send,
         W: AsyncWrite + Unpin + Send,
     {
         let (incoming, received) = mpsc::channel(OUTBOX);
         let (outgoing, mut replies) = mpsc::channel::<Arc<Vec<u8>>>(OUTBOX);
-        if let Some(first) = first {
-            let _ = incoming.send(first).await;
-        }
         let read = async move {
             while let Some(body) = frame::read(&mut input, MAX_FRAME_BYTES).await? {
                 if incoming.send(body).await.is_err() {

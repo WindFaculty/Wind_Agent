@@ -1,18 +1,8 @@
-//! The process of the host: reads the command line, picks the protocol of the
-//! client and serves it.
-//!
-//! Protocols v2 and v3 live here until they are removed; API v4 and everything
-//! the host does live in `crates/host`.
+//! The process of the host: reads the command line, takes the profile and
+//! serves API v4. Everything the host does lives in `crates/host`.
 
-pub mod exec;
-pub mod host;
-pub mod memory;
-pub mod model;
 pub mod profile_lock;
-pub mod rpc;
 pub mod stdio;
-pub mod tool;
-pub mod win32;
 
 pub use windagent_clock::cron;
 pub use windagent_code::codegraph;
