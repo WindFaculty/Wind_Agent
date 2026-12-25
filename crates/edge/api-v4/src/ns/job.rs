@@ -9,11 +9,11 @@ use crate::value::{Cursor, Empty, JobId, SafeU64};
 crate::methods! {
     group A;
     /// Reads one job.
-    query "job.get" JobGet(JobGetParams) -> Job, v3 [];
+    query "job.get" JobGet(JobGetParams) -> Job;
     /// Lists jobs, newest first.
-    query "job.list" JobList(JobListParams) -> JobListResult, v3 [];
+    query "job.list" JobList(JobListParams) -> JobListResult;
     /// Asks a job to stop. Fails with `job_not_cancellable` when it can no longer stop.
-    command "job.cancel" JobCancel(JobGetParams) -> Empty, v3 [];
+    command "job.cancel" JobCancel(JobGetParams) -> Empty;
 }
 
 crate::topics! {

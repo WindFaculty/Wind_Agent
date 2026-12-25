@@ -1,4 +1,4 @@
-//! Chuyển kiểu giữa giao thức v3 (host đang chạy) và hợp đồng v4 của máy ảo.
+//! Chuyển kiểu giữa kiểu nội bộ của máy ảo và hợp đồng API v4.
 
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
@@ -258,7 +258,7 @@ pub fn orphan(value: windagent_vm_api::VmOrphan) -> q::VmOrphan {
     }
 }
 
-/// Vé WebSocket v3 chỉ có URL; v3 giữ vé 30 giây.
+/// Vé WebSocket nội bộ chỉ chứa URL và có hiệu lực 30 giây.
 pub fn ticket(url: String) -> q::StreamTicket {
     let now = u64::try_from(super::super::convert::now_ms()).unwrap_or(0);
     q::StreamTicket {
@@ -267,7 +267,7 @@ pub fn ticket(url: String) -> q::StreamTicket {
     }
 }
 
-/// Chuyển lỗi v3 của thao tác máy ảo, giữ mã `unsupported` cho trường hợp chưa làm được.
+/// Chuyển lỗi nội bộ của thao tác máy ảo, giữ mã `unsupported` cho trường hợp chưa làm được.
 pub fn not_session() -> windagent_api_v4::error::ApiError {
     error::unsupported(
         "vm_id",

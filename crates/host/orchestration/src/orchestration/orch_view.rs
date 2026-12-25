@@ -29,7 +29,7 @@ use windagent_host_base::models::Models;
 use windagent_host_base::work::WorkStore;
 use windagent_orchestration::store::{fetch_orch_tasks, fetch_orch_worker_meta};
 
-/// State of a worker as the v4 screen shows it. Unlike the v3 enum this one
+/// State of a worker as the v4 screen shows it. Unlike the persisted state, this view
 /// has `Pausing` and `Paused` and folds `start_unknown`/`stop_unknown` into `Uncertain`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrchWorkerViewState {
@@ -748,17 +748,6 @@ pub async fn read_task_with_facts(
     };
     let views = build_tasks(state, &task.run_id, facts).await?;
     Ok(views.into_iter().find(|view| &view.task_id == task_id))
-}
-
-/// Reads one run with its state, clocks and progress derived from its tasks
-/// and workers.
-pub async fn read_run(
-    state: &Arc<Orchestrator>,
-    run_id: &OrchRunId,
-) -> Result<Option<OrchRunView>, LifecycleError> {
-    Ok(read_run_and_tasks(state, run_id, &HashMap::new())
-        .await?
-        .map(|(run, _)| run))
 }
 
 /// One run together with the tasks its state and progress were taken from.

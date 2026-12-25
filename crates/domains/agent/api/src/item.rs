@@ -178,16 +178,6 @@ impl Item {
     pub fn from_value(value: &serde_json::Value) -> Option<Self> {
         serde_json::from_value(value.clone()).ok()
     }
-
-    /// Text sent to the user for a model error item.
-    #[must_use]
-    pub fn error_item(item_id: ItemId, turn_id: TurnId, message: impl Into<String>) -> Self {
-        Self::Error {
-            item_id,
-            turn_id,
-            message: message.into(),
-        }
-    }
 }
 
 fn user_preview(content: &[ContentBlock]) -> String {

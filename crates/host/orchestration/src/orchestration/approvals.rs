@@ -2,12 +2,12 @@
 //! (DOC-AUTO-005 · DES-ORCH-015, TASK-ORCH-011).
 //!
 //! A worker `Ask` becomes an `orch_approvals` row and an `approval` mail in
-//! the Run mailbox; the same request is visible in the human `approvals/list`
+//! the Run mailbox; the same request is visible in the human `approval.list`
 //! inbox. The first answer wins (atomic `pending -> deciding` claim), is
 //! audited once (`AuditKind::Permission`) and returns to the worker as an
 //! `answer` mail. Coordinator allows (`orch_reply` only) pass the toggle and
-//! the approval scope, then run the G7 safety judge fail-closed; humans
-//! (`approvals/decide`, `orch/message.reply`) decide directly. Hard policy
+//! the approval scope, then run the G7 safety judge fail-closed. Humans
+//! decide directly from the approval inbox or orchestration mailbox. Hard policy
 //! denials never produce an approval row.
 
 use std::path::Path;
@@ -1256,11 +1256,11 @@ pub async fn coordinator_reply(
 }
 
 // ---------------------------------------------------------------------------
-// Human paths (approvals/decide and orch/message.reply RPC)
+// Human answers from the approval inbox and orchestration mailbox
 // ---------------------------------------------------------------------------
 
 /// Resolves an orchestration approval through the human inbox
-/// (`approvals/decide`): no toggle, no scope, no judge. Returns `Ok(None)`
+/// (`approval.decide`): no toggle, no scope, no judge. Returns `Ok(None)`
 /// when no orchestration approval matches, so the caller can fall through to
 /// the background-run/company path.
 pub async fn human_decide(

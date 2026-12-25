@@ -21,8 +21,14 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture};
+use common::v4::{Client, session_records, turn_is_terminal};
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
+use windagent_orchestration::store::list_pending_orch_approvals;
+use windagent_runtime_host::orchestration::approvals::background_approval_id;
+use windagent_runtime_host::work::WorkStore;
+use windagent_types::OrchRunId;
 
 const PROVIDER: &str = "fwbench";
 const MODEL: &str = "recursive/flint-v1.1:free";
@@ -77,7 +83,13 @@ struct WorkerRun {
 }
 
 /// Answers the worker's approvals with the allow list until its dispatch settles.
-fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) -> WorkerRun {
+fn drive_worker(
+    host: &mut Client,
+    store: &WorkStore,
+    coordinator: &str,
+    turn_id: &str,
+    deadline: Instant,
+) -> WorkerRun {
     let mut run = WorkerRun {
         state: "timeout".to_string(),
         ..WorkerRun::default()
@@ -86,28 +98,35 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
     let mut answered = std::collections::HashSet::new();
     let reply = std::env::var("FWB_ORCH_ANSWER").ok();
     let left = deadline.saturating_duration_since(Instant::now());
-    host.wait_for_session_update(coordinator, left, |update| {
-        update["type"] == "turn_completed"
-    });
-    let runs = host.request("orch/run.list", json!({}));
-    let Some(run_id) = runs["result"]["runs"][0]["id"].as_str().map(str::to_string) else {
+    host.try_wait_for_turn_end(coordinator, turn_id, left);
+    let runs = host.call("orchestration.run.list", json!({}));
+    let Some(run_id) = runs["items"][0]["run_id"].as_str().map(str::to_string) else {
         run.state = "not_started".to_string();
         return run;
     };
+    let stored_run_id = OrchRunId::from(run_id.as_str());
     while Instant::now() < deadline {
-        let listed = host.request("approvals/list", json!({}));
-        for entry in listed["result"]["approvals"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            let allow = allowed(entry);
-            let decided = host.request(
-                "approvals/decide",
+        let listed = host.call("approval.list", json!({ "state": "pending" }));
+        let pending = store
+            .with_conn(|conn| list_pending_orch_approvals(conn, None))
+            .expect("pending worker approvals");
+        for entry in listed["items"].as_array().into_iter().flatten() {
+            let Some(original) = pending.iter().find(|row| {
+                row.run_id == run_id
+                    && entry["approval_id"]
+                        == background_approval_id(
+                            &row.run_id,
+                            row.dispatch_id.as_deref(),
+                            &row.action_key,
+                        )
+            }) else {
+                continue;
+            };
+            let allow = allowed(&json!({ "category": original.category }));
+            let decided = host.reply(
+                "approval.decide",
                 json!({
-                    "run_id": entry["run_id"],
-                    "action_key": entry["action_key"],
-                    "dispatch_id": entry["dispatch_id"],
+                    "approval_id": entry["approval_id"],
                     "decision": if allow { "allow" } else { "deny" },
                 }),
             );
@@ -117,22 +136,22 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
             if allow {
                 run.allowed += 1;
             } else {
-                run.denied.push(entry["details"].clone());
+                run.denied.push(json!(original.details));
             }
         }
         // A real coordinator answers questions; the scripted one only says "ok".
         if let Some(reply) = &reply {
-            let mail = host.request("orch/message.list", json!({ "run_id": run_id }));
-            for message in mail["result"]["messages"].as_array().into_iter().flatten() {
-                let Some(id) = message["id"].as_str() else {
+            let mail = host.call("orchestration.message.list", json!({ "run_id": run_id }));
+            for message in mail["items"].as_array().into_iter().flatten() {
+                let Some(id) = message["message_id"].as_str() else {
                     continue;
                 };
                 if message["kind"] != "question" || answered.contains(id) {
                     continue;
                 }
-                let sent = host.request(
-                    "orch/message.reply",
-                    json!({ "message_id": id, "body": reply, "request_id": format!("bench-{id}") }),
+                let sent = host.reply(
+                    "orchestration.message.reply",
+                    json!({ "message_id": id, "body": reply }),
                 );
                 if sent.get("error").is_none() {
                     answered.insert(id.to_string());
@@ -140,21 +159,23 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
                 }
             }
         }
-        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let dispatch = &detail["result"]["dispatches"][0];
-        if let Some(session) = dispatch["worker"]["session_id"].as_str() {
+        let dispatches = store
+            .list_orch_dispatches(&stored_run_id)
+            .expect("worker dispatches");
+        let Some(dispatch) = dispatches.first() else {
+            run.state = "not_started".to_string();
+            break;
+        };
+        if let Some(session) = dispatch.worker.session_id.as_ref() {
             run.session_id = session.to_string();
         }
-        dispatch_id = dispatch["id"].as_str().map(str::to_string);
-        match dispatch["state"].as_str() {
-            None => {
-                run.state = "not_started".to_string();
-                break;
-            }
-            Some("pending" | "dispatched") => std::thread::sleep(Duration::from_millis(100)),
-            Some(settled) => {
+        dispatch_id = Some(dispatch.id.clone());
+        let state = serde_json::to_value(dispatch.state).expect("dispatch state");
+        match state.as_str().expect("dispatch state name") {
+            "pending" | "dispatched" => std::thread::sleep(Duration::from_millis(100)),
+            settled => {
                 run.state = settled.to_string();
-                run.error = dispatch["worker"]["last_error"].clone();
+                run.error = json!(dispatch.worker.last_error);
                 break;
             }
         }
@@ -163,15 +184,17 @@ fn drive_worker(host: &mut HostProcess, coordinator: &str, deadline: Instant) ->
         && let Some(dispatch_id) = dispatch_id
     {
         // Stopping the worker is what merges its worktree.
-        host.request(
-            "orch/worker.stop",
-            json!({ "dispatch_id": dispatch_id, "request_id": "bench-timeout" }),
+        host.reply(
+            "orchestration.worker.stop",
+            json!({ "worker_id": dispatch_id }),
         );
         let settle = Instant::now() + Duration::from_secs(60);
         while Instant::now() < settle {
-            let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-            let state = detail["result"]["dispatches"][0]["state"].as_str();
-            if !matches!(state, Some("pending" | "dispatched")) {
+            use windagent_orchestration_api::OrchDispatchState::{Dispatched, Pending};
+            let dispatch = store
+                .get_orch_dispatch(&dispatch_id)
+                .expect("worker dispatch");
+            if !dispatch.is_some_and(|row| matches!(row.state, Pending | Dispatched)) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -208,8 +231,8 @@ fn final_answer(updates: &[Value]) -> String {
     let mut item = None;
     let mut text = String::new();
     for params in updates {
-        let update = &params["update"];
-        if update["type"] != "agent_message_chunk" {
+        let update = &params["payload"];
+        if params["type"] != "item_delta" || update["kind"] != "agent_message" {
             continue;
         }
         if item.as_ref() != Some(&update["item_id"]) {
@@ -233,12 +256,10 @@ fn run_task(
     write_catalog(&profile, base_url);
     // In-memory credentials: the host cannot reach any paid or unrelated provider. The test
     // settings run tools on the host in `ask` mode, so every risky call comes through here.
-    let mut host = HostProcess::spawn_with_env(
+    let (mut host, _) = Client::open_with_env(
         &profile,
-        true,
         &[("WINDAGENT_DISABLE_WEB_TOOLS", "1".to_string())],
     );
-    host.initialize();
     let workspace_id = host.open_workspace(workspace);
     // A profile is new for every task; type checking the repository again each time takes minutes.
     if let Some(cache) = std::env::var_os("FWB_SEMANTIC_CACHE") {
@@ -248,16 +269,14 @@ fn run_task(
     }
     let model = json!({ "provider_id": PROVIDER, "model_id": MODEL });
     let session_id = if worker {
-        let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-        settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-        // Background model calls of the host would spend quota and time that are not the worker's.
-        settings["look_around"] = json!({ "enabled": false });
-        // The product default is 1800 s; the benchmark gives each task its own --timeout.
-        settings["background"]["per_run_timeout_secs"] = json!(timeout);
-        let saved = host.request("settings/update", json!({ "settings": settings }));
-        assert!(saved.get("error").is_none(), "{saved}");
-        let created = host.request(
-            "session/new",
+        host.set_orchestration(true);
+        // Background model calls would spend quota and time outside the worker.
+        host.update_setting("insight", |insight| insight["enabled"] = json!(false));
+        host.update_setting("background", |background| {
+            background["per_run_timeout_ms"] = json!(timeout.saturating_mul(1000));
+        });
+        let created = host.call(
+            "session.create",
             json!({
                 "workspace_id": workspace_id,
                 "model_ref": model,
@@ -265,13 +284,15 @@ fn run_task(
                 "execution": "host"
             }),
         );
-        created["result"]["session_id"]
+        created["session"]["session_id"]
             .as_str()
             .unwrap_or_else(|| panic!("coordinator: {created}"))
             .to_string()
     } else {
         host.new_session_with(&workspace_id, model)
     };
+    let topic = format!("session:{session_id}");
+    host.subscribe(&[&topic, "approval"]);
     let started = Instant::now();
     let turn_id = host.prompt(&session_id, prompt);
     let deadline = started + Duration::from_secs(timeout);
@@ -283,7 +304,15 @@ fn run_task(
     let mut dispatch_error = Value::Null;
     let mut questions = 0u32;
     if worker {
-        let run = drive_worker(&mut host, &session_id, deadline + HARNESS_MARGIN);
+        let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+            .expect("worker store");
+        let run = drive_worker(
+            &mut host,
+            &store,
+            &session_id,
+            &turn_id,
+            deadline + HARNESS_MARGIN,
+        );
         dispatch_state = json!(run.state);
         dispatch_error = run.error;
         questions = run.questions;
@@ -303,25 +332,37 @@ fn run_task(
     }
     while !worker && Instant::now() < deadline {
         let left = deadline.saturating_duration_since(Instant::now());
-        let Some(message) = host.wait_for_session_update(&session_id, left, |update| {
-            update["type"] == "permission_requested" || update["type"] == "turn_completed"
+        let Some(message) = host.next_event(&[&topic, "approval"], left, |event| {
+            let data = &event["data"];
+            (event["type"] == "approval.requested" && data["source"]["session_id"] == session_id)
+                || (event["type"] == "turn.updated"
+                    && data["turn_id"] == turn_id
+                    && turn_is_terminal(data))
         }) else {
             break;
         };
-        let update = &message["params"]["update"];
-        if update["type"] == "permission_requested" {
-            let allow = allowed(update);
+        let update = &message["data"];
+        if message["type"] == "approval.requested" {
+            // v4 coalesces the Bash notice with other command approvals.
+            let allow = if update["category"] == "command" {
+                session_records(&profile, &session_id).iter().any(|record| {
+                    record["type"] == "permission_requested"
+                        && record["payload"]["request_id"] == update["approval_id"]
+                        && allowed(&record["payload"])
+                })
+            } else {
+                allowed(update)
+            };
             if allow {
                 permissions += 1;
             } else {
                 denied.push(update["summary"].clone());
             }
-            host.request(
-                "permission/respond",
+            host.reply(
+                "approval.decide",
                 json!({
-                    "request_id": update["request_id"],
-                    "approval_token": update["approval_token"],
-                    "decision": if allow { "allow_once" } else { "deny" },
+                    "approval_id": update["approval_id"],
+                    "decision": if allow { "allow" } else { "deny" },
                 }),
             );
             continue;
@@ -333,15 +374,22 @@ fn run_task(
     }
     let elapsed = started.elapsed().as_secs_f64();
     if turn["state"] == "timeout" {
-        let _ = host.request("session/cancel", json!({ "session_id": session_id }));
+        let _ = host.reply(
+            "turn.cancel",
+            json!({ "session_id": session_id, "turn_id": turn_id }),
+        );
     }
-    let updates = host.session_updates(&answer_session);
+    let _ = host.close_within(Duration::from_secs(20));
+    let updates = if answer_session.is_empty() {
+        Vec::new()
+    } else {
+        session_records(&profile, &answer_session)
+    };
     let answer = final_answer(&updates);
     let turns = updates
         .iter()
-        .filter(|params| params["update"]["type"] == "turn_completed")
+        .filter(|params| params["type"] == "turn_completed")
         .count();
-    let _ = host.shutdown_with_timeout(Duration::from_secs(20));
 
     std::fs::create_dir_all(out.join("sessions")).expect("out dir");
     for (index, entry) in walk(&profile.root().join("data-v4").join("sessions"))

@@ -10,18 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use windagent_types::{SafeU64, WorkspaceId, optional};
 
-pub const CODEGRAPH_STATUS: &str = "codegraph/status";
-pub const CODEGRAPH_MAP: &str = "codegraph/map";
-pub const CODEGRAPH_SEARCH: &str = "codegraph/search";
-pub const CODEGRAPH_INSPECT: &str = "codegraph/inspect";
-pub const CODEGRAPH_NEIGHBORS: &str = "codegraph/neighbors";
-pub const CODEGRAPH_FLOW: &str = "codegraph/flow";
-pub const CODEGRAPH_IMPACT: &str = "codegraph/impact";
-pub const CODEGRAPH_SEMANTIC_REFRESH: &str = "codegraph/semantic_refresh";
-pub const CODEGRAPH_TRACE_CONTROL: &str = "codegraph/trace_control";
-pub const CODEGRAPH_TRACE_LIST: &str = "codegraph/trace_list";
-pub const CODEGRAPH_TRACE_GET: &str = "codegraph/trace_get";
-
 macro_rules! dto {
     ($(#[$m:meta])* $name:ident { $($body:tt)* }) => {
         $(#[$m])*

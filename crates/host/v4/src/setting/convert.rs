@@ -1,4 +1,4 @@
-//! Maps settings between v3 `HostSettings` and the v4 sections.
+//! Maps settings between persisted `HostSettings` and the v4 sections.
 
 use windagent_api_v4::error::ApiError;
 use windagent_api_v4::ns::code::LspLanguage;

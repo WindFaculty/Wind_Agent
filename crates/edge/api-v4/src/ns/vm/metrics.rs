@@ -7,7 +7,7 @@ use crate::value::{SafeU64, VmId, Watermark};
 crate::methods! {
     group D;
     /// Recent samples, oldest first. New ones arrive as `vm.measured`.
-    query "vm.metrics.get" VmMetricsGet(VmMetricsGetParams) -> VmMetricsGetResult, v3 [];
+    query "vm.metrics.get" VmMetricsGet(VmMetricsGetParams) -> VmMetricsGetResult;
 }
 
 #[dto]

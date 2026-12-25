@@ -6,7 +6,8 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HostProcess, ProfileFixture, WorkspaceFixture};
+use common::v4::{Client, session_records};
+use common::{ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 
 const NVIDIA: (&str, &str) = ("nvidia", "minimaxai/minimax-m3.1-flash");
@@ -28,13 +29,11 @@ fn live_models_stream_tool_calls_and_switch_model() {
         ),
         ("AGENTS.md", "Trả lời bằng tiếng Việt.\n"),
     ]);
-    let mut host = HostProcess::spawn_live(&profile);
-    host.initialize();
+    let (mut host, _) = Client::open_live(&profile);
 
-    let status = host.request("credentials/status", json!({}));
-    assert!(status.get("error").is_none(), "{status}");
+    let status = host.call("credential.status", json!({}));
     let mut keys = std::collections::HashMap::new();
-    for entry in status["result"].as_array().into_iter().flatten() {
+    for entry in status["items"].as_array().into_iter().flatten() {
         keys.insert(
             entry["provider_id"]
                 .as_str()
@@ -52,65 +51,72 @@ fn live_models_stream_tool_calls_and_switch_model() {
 
     let workspace_id = host.open_workspace(workspace.path());
     let session_id = host.new_session_with(&workspace_id, model_ref(NVIDIA));
-    host.request(
-        "session/set_model",
+    host.call(
+        "session.config.set",
         json!({ "session_id": session_id, "model_ref": model_ref(NVIDIA) }),
     );
 
+    let topic = format!("session:{session_id}");
+    host.subscribe(&[&topic]);
     let first_turn = host.prompt(&session_id, PROMPT);
-    let completed = host
-        .wait_for_session_update(&session_id, Duration::from_secs(180), |update| {
-            update["type"] == "turn_completed"
-                && update["turn_id"].as_str() == Some(first_turn.as_str())
-        })
-        .expect("first turn completed");
-    let first_updates = host.session_updates(&session_id);
+    let completed = host.wait_for_turn_end(&session_id, &first_turn, Duration::from_secs(180));
+    let first_updates = host.topic_events(&topic);
     assert!(
         first_updates.iter().any(|params| {
-            params["update"]["type"] == "tool_call" && params["update"]["tool"] == "read_file"
+            params["type"] == "item.added"
+                && params["data"]["body"]["type"] == "tool_call"
+                && params["data"]["body"]["tool"] == "read_file"
         }),
         "the model must call read_file"
     );
     assert!(
         first_updates.iter().any(|params| {
-            params["update"]["type"] == "agent_message_chunk"
-                && params["update"]["text"]
+            params["type"] == "item.text"
+                && first_updates.iter().any(|event| {
+                    event["type"] == "item.added"
+                        && event["data"]["body"]["type"] == "assistant_message"
+                        && event["data"]["item_id"] == params["data"]["item_id"]
+                })
+                && params["data"]["text"]
                     .as_str()
                     .is_some_and(|text| !text.trim().is_empty())
         }),
         "the model must stream text"
     );
-    let state = completed["params"]["update"]["state"]
-        .as_str()
-        .unwrap_or_default();
-    let error = completed["params"]["update"]["error"].as_str();
+    let state = completed["state"].as_str().unwrap_or_default();
+    let error = &completed["error"];
     assert_eq!(state, "completed", "first turn failed: {error:?}");
-    assert_eq!(completed["params"]["update"]["stop_reason"], "end_turn");
 
-    host.request(
-        "session/set_model",
+    host.call(
+        "session.config.set",
         json!({ "session_id": session_id, "model_ref": model_ref(OPENROUTER) }),
     );
     let second_turn = host.prompt(&session_id, PROMPT);
-    let completed = host
-        .wait_for_session_update(&session_id, Duration::from_secs(180), |update| {
-            update["type"] == "turn_completed"
-                && update["turn_id"].as_str() == Some(second_turn.as_str())
-        })
-        .expect("second turn completed");
-    let started = host
-        .wait_for_session_update(&session_id, Duration::from_secs(10), |update| {
-            update["type"] == "model_call_started"
-                && update["provider_id"] == OPENROUTER.0
-                && update["model_id"] == OPENROUTER.1
-        })
-        .expect("the next model call must use the new model (TC-M1-002)");
-    assert_eq!(started["params"]["update"]["model_id"], OPENROUTER.1);
+    let completed = host.wait_for_turn_end(&session_id, &second_turn, Duration::from_secs(180));
+    let started = host.event_where_within(
+        &topic,
+        "model_call.updated",
+        Duration::from_secs(10),
+        |call| {
+            call["state"] == "running"
+                && call["provider_id"] == OPENROUTER.0
+                && call["model_id"] == OPENROUTER.1
+        },
+    );
+    assert_eq!(started["model_id"], OPENROUTER.1);
     assert_eq!(
-        completed["params"]["update"]["state"], "completed",
+        completed["state"], "completed",
         "second turn failed: {:?}",
-        completed["params"]["update"]["error"]
+        completed["error"]
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.close();
+    let records = session_records(&profile, &session_id);
+    let first_completed = records
+        .iter()
+        .find(|record| {
+            record["type"] == "turn_completed" && record["payload"]["turn_id"] == first_turn
+        })
+        .expect("first turn completion in session log");
+    assert_eq!(first_completed["payload"]["stop_reason"], "end_turn");
 }

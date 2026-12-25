@@ -8,24 +8,19 @@ use crate::value::{Empty, JobAccepted, SafeU64, SessionId, Watermark};
 crate::methods! {
     group D;
     /// State, size and sessions of the shared machine.
-    query "vm.shared.status" VmSharedStatus(VmSharedParams) -> SharedVmStatusResult,
-        v3 ["agent_vm/status"];
+    query "vm.shared.status" VmSharedStatus(VmSharedParams) -> SharedVmStatusResult;
     /// Boots the shared machine. `Job.result` is `{ "name" }`.
-    job "vm.shared.start" VmSharedStart(VmSharedStartParams) -> JobAccepted => VmSharedStartResult, v3 ["agent_vm/start"];
+    job "vm.shared.start" VmSharedStart(VmSharedStartParams) -> JobAccepted => VmSharedStartResult;
     /// Stops the shared machine.
-    command "vm.shared.stop" VmSharedStop(VmSharedStopParams) -> SharedVmStatus, v3 ["agent_vm/stop"];
+    command "vm.shared.stop" VmSharedStop(VmSharedStopParams) -> SharedVmStatus;
     /// Changes processors or memory of the shared machine while it runs.
-    command "vm.shared.resource.set" VmSharedResourceSet(VmSharedResourceSetParams) -> SharedVmStatus,
-        v3 ["agent_vm/set_resources"];
+    command "vm.shared.resource.set" VmSharedResourceSet(VmSharedResourceSetParams) -> SharedVmStatus;
     /// Grows the disk; it cannot shrink. `Job.result` is `{ "disk_gib" }`.
-    job "vm.shared.disk.resize" VmSharedDiskResize(VmSharedDiskResizeParams) -> JobAccepted => VmSharedDiskResizeResult,
-        v3 ["agent_vm/resize_disk"];
+    job "vm.shared.disk.resize" VmSharedDiskResize(VmSharedDiskResizeParams) -> JobAccepted => VmSharedDiskResizeResult;
     /// Builds the base template. `Job.result` is `{ "version", "path", "size_bytes" }`.
-    job "vm.shared.template.build" VmSharedTemplateBuild(Empty) -> JobAccepted => VmSharedTemplateBuildResult,
-        v3 ["agent_vm/build_template"];
+    job "vm.shared.template.build" VmSharedTemplateBuild(Empty) -> JobAccepted => VmSharedTemplateBuildResult;
     /// Removes folders of idle sessions. `Job.result` is `{ "removed" }`.
-    job "vm.shared.cleanup" VmSharedCleanup(VmSharedCleanupParams) -> JobAccepted => VmSharedCleanupResult,
-        v3 ["agent_vm/cleanup"];
+    job "vm.shared.cleanup" VmSharedCleanup(VmSharedCleanupParams) -> JobAccepted => VmSharedCleanupResult;
 }
 
 #[dto]

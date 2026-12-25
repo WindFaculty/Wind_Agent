@@ -13,7 +13,7 @@ use windagent_extension_api::{
 use windagent_gateway_api::SafetyJudgeSettings;
 use windagent_gateway_api::WebSearchSettings;
 use windagent_gateway_api::{AutoModelSettings, Budget, ModelRateLimitConfig, RoutingSettings};
-use windagent_memory_api::{LookAroundSettings, MemorySettings, MemoryUpkeepSettings};
+use windagent_memory_api::{LookAroundSettings, MemorySettings};
 use windagent_policy_api::SandboxSettings;
 use windagent_schedule_api::TriggerSettings;
 use windagent_scm_api::GitAiSettings;
@@ -443,15 +443,6 @@ impl HostSettings {
     #[must_use]
     pub fn effective_look_around(&self) -> LookAroundSettings {
         self.look_around.clone().unwrap_or_default()
-    }
-
-    /// PH21 memory upkeep settings hiệu lực.
-    #[must_use]
-    pub fn effective_memory_upkeep(&self) -> MemoryUpkeepSettings {
-        self.memory
-            .as_ref()
-            .map(|memory| memory.upkeep.clone())
-            .unwrap_or_default()
     }
 
     /// Ngưỡng circuit breaker hiệu lực (mặc định 3, DES-ORCH-004).

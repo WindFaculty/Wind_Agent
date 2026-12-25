@@ -17,7 +17,6 @@ windagent-audit.workspace = true
 windagent-clock.workspace = true
 windagent-disk.workspace = true
 windagent-gateway-api = { path = "../../services/gateway/api" }
-windagent-guestd-proto = { path = "../../services/vm/guestd-proto" }
 windagent-host-base.workspace = true
 windagent-host-sessions.workspace = true
 windagent-log.workspace = true

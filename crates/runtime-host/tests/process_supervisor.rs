@@ -765,7 +765,7 @@ async fn workspace_close_rpc_kills_workspace_owned_supervised_processes() {
     let (server_rx, server_tx) = tokio::io::split(server_io);
     let host_for_serve = Arc::clone(&host);
     let serve_task = tokio::spawn(async move {
-        let _ = host_for_serve.serve(None, server_rx, server_tx).await;
+        let _ = host_for_serve.serve(server_rx, server_tx).await;
     });
 
     // 1) Handshake API v4 connection.

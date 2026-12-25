@@ -12,19 +12,15 @@ crate::methods! {
     group D;
     /// Starts showing the screen and returns where to connect the viewer. Fails at
     /// once with `invalid_state` while the shared machine still installs a desktop.
-    command "vm.display.open" VmDisplayOpen(VmDisplayOpenParams) -> VmDisplayOpenResult,
-        v3 ["vm/display_open"];
+    command "vm.display.open" VmDisplayOpen(VmDisplayOpenParams) -> VmDisplayOpenResult;
     /// Stops showing the screen.
-    command "vm.display.close" VmDisplayClose(VmDisplayParams) -> Empty, v3 ["vm/display_close"];
+    command "vm.display.close" VmDisplayClose(VmDisplayParams) -> Empty;
     /// Who is connected and who holds control.
-    query "vm.display.status" VmDisplayStatusGet(VmDisplayParams) -> VmDisplayStatus,
-        v3 ["vm/display_status"];
+    query "vm.display.status" VmDisplayStatusGet(VmDisplayParams) -> VmDisplayStatus;
     /// A new ticket to connect the viewer again.
-    command "vm.display.ticket" VmDisplayTicket(VmDisplayParams) -> StreamTicket,
-        v3 ["vm/display_ticket"];
+    command "vm.display.ticket" VmDisplayTicket(VmDisplayParams) -> StreamTicket;
     /// Hands keyboard and mouse to the user or back to the agent.
-    command "vm.display.lease" VmDisplayLeaseSet(VmDisplayLeaseParams) -> VmDisplayStatus,
-        v3 ["vm/display_lease"];
+    command "vm.display.lease" VmDisplayLeaseSet(VmDisplayLeaseParams) -> VmDisplayStatus;
 }
 
 /// Whose keyboard and mouse reach the guest. The other side is refused.

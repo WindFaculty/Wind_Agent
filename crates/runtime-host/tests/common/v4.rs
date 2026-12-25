@@ -36,6 +36,30 @@ impl Client {
         Self::with_link(HostProcess::spawn(profile))
     }
 
+    pub fn open_live(profile: &ProfileFixture) -> (Self, Value) {
+        Self::with_link(HostProcess::spawn_live(profile))
+    }
+
+    pub fn open_live_logged(
+        profile: &ProfileFixture,
+        extra: &[(&str, String)],
+        log: &std::path::Path,
+    ) -> (Self, Value) {
+        Self::with_link(HostProcess::spawn_with_env_and_stderr(
+            profile,
+            false,
+            extra,
+            Some(log),
+        ))
+    }
+
+    pub fn close_within(mut self, limit: Duration) -> Option<std::process::ExitStatus> {
+        let deadline = std::time::Instant::now() + limit;
+        self.try_reply_within("system.shutdown", json!({}), limit)?;
+        self.host
+            .wait_for_exit(deadline.saturating_duration_since(std::time::Instant::now()))
+    }
+
     pub fn open_with_env(profile: &ProfileFixture, extra: &[(&str, String)]) -> (Self, Value) {
         Self::with_link(HostProcess::spawn_with_env(profile, true, extra))
     }
@@ -90,6 +114,110 @@ impl Client {
 }
 
 impl<L: Link> Client<L> {
+    pub fn try_wait_for_job(&mut self, started: &Value, limit: Duration) -> Option<Value> {
+        let job_id = started["job_id"].as_str().expect("job id");
+        let deadline = std::time::Instant::now() + limit;
+        loop {
+            let left = deadline.checked_duration_since(std::time::Instant::now())?;
+            let mut reply = self.try_reply_within("job.get", json!({ "job_id": job_id }), left)?;
+            assert!(reply.get("error").is_none(), "job.get: {reply}");
+            let job = reply["result"].take();
+            if !matches!(job["state"].as_str(), Some("queued" | "running")) {
+                return Some(job);
+            }
+            std::thread::sleep(Duration::from_millis(50).min(left));
+        }
+    }
+
+    pub fn new_session_with(&mut self, workspace_id: &str, model_ref: Value) -> String {
+        let created = self.call(
+            "session.create",
+            json!({
+                "workspace_id": workspace_id, "model_ref": model_ref,
+            }),
+        );
+        created["session"]["session_id"]
+            .as_str()
+            .expect("session id")
+            .to_string()
+    }
+
+    pub fn try_wait_for_turn_end(
+        &mut self,
+        session_id: &str,
+        turn_id: &str,
+        timeout: Duration,
+    ) -> Option<Value> {
+        self.next_event(&[&format!("session:{session_id}")], timeout, |event| {
+            event["type"] == "turn.updated"
+                && event["data"]["turn_id"] == turn_id
+                && turn_is_terminal(&event["data"])
+        })
+        .map(|mut event| event["data"].take())
+    }
+
+    /// Replays a topic whose id only became known after its first events.
+    pub fn subscribe_from_start(&mut self, topic: &str) {
+        let subscribed = self.subscribe(&[topic]);
+        let mut since = subscribed["topics"][0]["watermark"].clone();
+        since["seq"] = json!(0);
+        let replay = self.call(
+            "event.subscribe",
+            json!({ "topics": [{ "topic": topic, "since": since }] }),
+        );
+        assert_eq!(replay["topics"][0]["resync_required"], false, "{replay}");
+    }
+
+    pub fn try_reply_within(
+        &mut self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> Option<Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.host.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": method, "params": params,
+            "request_id": format!("r{id}"),
+        }));
+        self.host.wait_for(limit, |message| message["id"] == id)
+    }
+
+    pub fn update_setting(&mut self, section: &str, update: impl FnOnce(&mut Value)) {
+        let current = self.call("setting.get", json!({}));
+        let mut value = current["setting"][section].clone();
+        update(&mut value);
+        self.call(
+            "setting.update",
+            json!({ "expected_revision": current["setting"]["revision"], section: value }),
+        );
+    }
+
+    pub fn set_orchestration(&mut self, enabled: bool) {
+        self.update_setting("orchestration", |setting| {
+            setting["enabled"] = json!(enabled);
+            setting["min_free_disk_gb"] = json!(0);
+        });
+    }
+
+    /// Waits for any of the selected events, in arrival order.
+    pub fn next_event(
+        &mut self,
+        topics: &[&str],
+        limit: Duration,
+        wanted: impl Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.host
+            .wait_for(limit, |message| {
+                let event = &message["params"];
+                message["method"] == "event"
+                    && event["topic"]
+                        .as_str()
+                        .is_some_and(|topic| topics.contains(&topic))
+                    && wanted(event)
+            })
+            .map(|mut message| message["params"].take())
+    }
     pub(super) fn with_link(host: L) -> (Self, Value) {
         let mut client = Self { host, next_id: 1 };
         let hello = client.call(
@@ -282,6 +410,29 @@ impl<L: Link> Client<L> {
             )
         })
     }
+}
+
+pub fn turn_is_terminal(turn: &Value) -> bool {
+    matches!(
+        turn["state"].as_str(),
+        Some("completed" | "cancelled" | "failed" | "interrupted")
+    )
+}
+
+/// Reads persisted fields that the session projection omits.
+pub fn session_records(profile: &ProfileFixture, session_id: &str) -> Vec<Value> {
+    let root = windagent_disk::ProfileRoot::new(profile.root().to_path_buf());
+    let filename = format!("{session_id}.jsonl");
+    let path = std::fs::read_dir(root.sessions_dir())
+        .expect("sessions directory")
+        .map(|entry| entry.expect("session year").path().join(&filename))
+        .find(|path| path.is_file())
+        .expect("session log");
+    std::fs::read_to_string(path)
+        .expect("read session log")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("session log record"))
+        .collect()
 }
 
 /// Runs one turn in a host of its own and returns the workspace and the session.

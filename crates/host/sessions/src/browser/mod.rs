@@ -1,3 +1,3 @@
-//! Nghiệp vụ trình duyệt dùng chung cho handler v3 `browser/*` và v4 `browser.*`.
+//! Nghiệp vụ trình duyệt của host.
 
 pub mod ops;

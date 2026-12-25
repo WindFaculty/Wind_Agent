@@ -913,7 +913,7 @@ mod tests {
         });
         let mut events = Vec::new();
         for (at, update) in updates.iter().enumerate() {
-            let update = serde_json::from_value(update.clone()).expect("a v3 update");
+            let update = serde_json::from_value(update.clone()).expect("a session update");
             history.apply(at as u64 + 1, at as i64 + 10, update, &mut events);
         }
         (history, events)

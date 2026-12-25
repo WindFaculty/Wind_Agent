@@ -1923,9 +1923,8 @@ pub(super) async fn close_paused_session(state: &Orchestrator, dispatch: &OrchDi
     }
 }
 
-/// RPC `orch/worker.stop`: same stop as `orch_stop` but without a coordinator
-/// session ownership check, wrapped in an `orch/worker.stop` receipt keyed by
-/// `request_id`.
+/// Stops a worker from the host API without a coordinator ownership check.
+/// The stored `orch/worker.stop` receipt is keyed by `request_id`.
 pub async fn stop_dispatch_rpc(
     state: &Arc<Orchestrator>,
     dispatch_id: &OrchDispatchId,

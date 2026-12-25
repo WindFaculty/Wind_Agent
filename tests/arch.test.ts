@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { affectedCrates, changedFiles } from "../scripts/affected";
 import { type Config, type Crate, checkCycles, checkDependencies, matchPath, type ModuleGraph, shrinkBaseline } from "../scripts/arch/rules";
-import { functionSizes, modulePath, rootReexports, rootReferences, stripRust, stripTests } from "../scripts/arch/rust-source";
+import { functionSizes, modulePath, productSources, rootReexports, rootReferences, stripRust, stripTests } from "../scripts/arch/rust-source";
 import { checkTables } from "../scripts/arch/tables";
 import { output, root } from "../scripts/arch/workspace";
 
@@ -124,6 +124,31 @@ test("super paths count only when they reach the crate root", () => {
 test("root re-exports resolve to the module that owns the item", () => {
   const owners = rootReexports("pub use session::{Session, inner::Item as Entry}; pub use tools::Tool; pub use serde::Value;", new Set(["session", "tools"]));
   expect(Object.fromEntries(owners)).toEqual({ Session: "session", Entry: "session", Tool: "tools" });
+});
+
+test("architecture reads only reachable production modules", async () => {
+  const files = new Map([
+    ["lib.rs", 'mod outer; #[cfg(test)] mod tests; const DECOY: &str = "mod orphan;";'],
+    ["main.rs", "mod app;"],
+    ["app.rs", "namespaces! {\n  health: register_methods;\n}"],
+    ["app/health.rs", "fn check() {}"],
+    ["outer/mod.rs", "mod inline { mod leaf; } mod sibling;"],
+    ["outer/inline/leaf.rs", "fn leaf() {}"],
+    ["outer/sibling.rs", "fn sibling() {}"],
+    ["orphan.rs", "mod another;"],
+    ["tests.rs", "mod fixture;"],
+    ["tests/fixture.rs", "fn fixture() {}"],
+  ]);
+  const read: string[] = [];
+  const sources = await productSources(async (path) => {
+    read.push(path);
+    return files.get(path);
+  });
+  expect([...sources.keys()].sort()).toEqual([
+    "app.rs", "app/health.rs", "lib.rs", "main.rs", "outer/inline/leaf.rs", "outer/mod.rs", "outer/sibling.rs",
+  ]);
+  expect(read).not.toContain("orphan.rs");
+  expect(read).not.toContain("tests.rs");
 });
 
 test("function length covers the body and skips trait declarations", () => {

@@ -138,8 +138,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Takes over the events of the host, so a process speaks either v3
-    /// or v4.
+    /// Takes over the events of the host, so a process starts it once.
     pub fn start(state: Arc<HostState>) -> io::Result<Self> {
         let notifications = notification::Notifications::open(Arc::clone(&state.library))?;
         let vm = vm::Vm::open(&state)?;
@@ -221,13 +220,13 @@ impl Host {
 
     /// Serves length-prefixed frames until the client leaves or asks the host
     /// to stop.
-    pub async fn serve<R, W>(&self, first: Option<Vec<u8>>, input: R, output: W) -> io::Result<()>
+    pub async fn serve<R, W>(&self, input: R, output: W) -> io::Result<()>
     where
         R: AsyncRead + Unpin + Send,
         W: AsyncWrite + Unpin + Send,
     {
         tokio::select! {
-            served = self.server.serve(first, input, output) => served,
+            served = self.server.serve(input, output) => served,
             () = self.bridge.stop.cancelled() => Ok(()),
         }
     }
@@ -246,14 +245,6 @@ pub fn profile_in_use() -> ApiError {
         ErrorCode::InvalidState,
         "WindAgent đang chạy ở một nơi khác với cùng dữ liệu. Hãy đóng nơi đó rồi mở lại.",
     )
-}
-
-/// Whether the first frame of a connection comes from a v4 client.
-#[must_use]
-pub fn is_first_frame(body: &[u8]) -> bool {
-    use windagent_api_v4::{method::Method, ns::system::SystemHandshake};
-    serde_json::from_slice::<windagent_api_v4::frame::Request>(body)
-        .is_ok_and(|request| request.method == SystemHandshake::SPEC.name)
 }
 
 /// One event at a time and in the order of the host, which is what makes

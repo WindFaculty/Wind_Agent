@@ -1,3 +1,5 @@
+#![cfg(any())]
+
 use std::{
     collections::HashMap,
     fs,

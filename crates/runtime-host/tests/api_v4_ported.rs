@@ -1,5 +1,4 @@
-//! Hành vi chuyển từ `v3_rpc.rs` sang API v4 cho các nhóm chưa có tệp
-//! `api_v4_*.rs` riêng: kiểm tra mặc định/`not_found`/trường lạ M3a, vòng đời
+//! Kiểm tra giá trị mặc định, `not_found`, trường lạ và vòng đời
 //! `workspace.write.{grant,revoke}`, dựng chỉ mục chậm, watcher sửa tệp ngoài
 //! và phép đo tốc độ `workspace.open` + `file.list`.
 

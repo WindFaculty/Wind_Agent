@@ -10,9 +10,9 @@ use crate::value::{
 crate::methods! {
     group A;
     /// Lists notifications, newest first.
-    query "notification.list" NotificationList(NotificationListParams) -> NotificationListResult, v3 [];
+    query "notification.list" NotificationList(NotificationListParams) -> NotificationListResult;
     /// Marks notifications as read.
-    command "notification.read" NotificationRead(NotificationReadParams) -> NotificationReadResult, v3 [];
+    command "notification.read" NotificationRead(NotificationReadParams) -> NotificationReadResult;
 }
 
 crate::topics! {

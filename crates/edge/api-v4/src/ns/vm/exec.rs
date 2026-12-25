@@ -9,30 +9,27 @@ use crate::value::{
 crate::methods! {
     group D;
     /// Commands of the machine of a session, oldest first.
-    query "vm.exec.list" VmExecList(VmIdParams) -> VmExecListResult, v3 ["vm/exec_list"];
+    query "vm.exec.list" VmExecList(VmIdParams) -> VmExecListResult;
     /// End of the output of a command.
-    query "vm.exec.output" VmExecOutput(VmExecOutputParams) -> VmExecOutputResult, v3 ["vm/exec_output"];
+    query "vm.exec.output" VmExecOutput(VmExecOutputParams) -> VmExecOutputResult;
     /// Writes to the input of a running command.
-    command "vm.exec.stdin" VmExecStdin(VmExecStdinParams) -> VmExecStdinResult, v3 ["vm/exec_stdin"];
+    command "vm.exec.stdin" VmExecStdin(VmExecStdinParams) -> VmExecStdinResult;
     /// Stops one command; the turn goes on. `cancelled` is false when it had ended.
-    command "vm.exec.cancel" VmExecCancel(VmExecParams) -> VmExecCancelResult, v3 ["vm/exec_cancel"];
+    command "vm.exec.cancel" VmExecCancel(VmExecParams) -> VmExecCancelResult;
     /// Removes an ended command from the list.
-    command "vm.exec.forget" VmExecForget(VmExecParams) -> Empty, v3 ["vm/exec_forget"];
+    command "vm.exec.forget" VmExecForget(VmExecParams) -> Empty;
     /// Processes of the guest, sampled once.
-    query "vm.process.list" VmProcessList(VmIdParams) -> VmProcessListResult, v3 ["vm/processes"];
+    query "vm.process.list" VmProcessList(VmIdParams) -> VmProcessListResult;
     /// Opens a terminal in the guest, at most 4 per session.
-    command "vm.terminal.open" VmTerminalOpen(VmTerminalOpenParams) -> VmTerminal, v3 ["vm/terminal_open"];
+    command "vm.terminal.open" VmTerminalOpen(VmTerminalOpenParams) -> VmTerminal;
     /// Reads terminal output from an offset, when there is no terminal stream.
-    query "vm.terminal.read" VmTerminalRead(VmTerminalReadParams) -> VmTerminalReadResult,
-        v3 ["vm/terminal_read"];
+    query "vm.terminal.read" VmTerminalRead(VmTerminalReadParams) -> VmTerminalReadResult;
     /// Types into a terminal, when there is no terminal stream.
-    command "vm.terminal.write" VmTerminalWrite(VmTerminalWriteParams) -> VmInputResult,
-        v3 ["vm/terminal_write"];
+    command "vm.terminal.write" VmTerminalWrite(VmTerminalWriteParams) -> VmInputResult;
     /// Changes the size of a terminal.
-    command "vm.terminal.resize" VmTerminalResize(VmTerminalResizeParams) -> Empty,
-        v3 ["vm/terminal_resize"];
+    command "vm.terminal.resize" VmTerminalResize(VmTerminalResizeParams) -> Empty;
     /// Closes a terminal and what runs in it.
-    command "vm.terminal.close" VmTerminalClose(VmTerminalParams) -> Empty, v3 ["vm/terminal_close"];
+    command "vm.terminal.close" VmTerminalClose(VmTerminalParams) -> Empty;
 }
 
 #[dto]

@@ -1,4 +1,4 @@
-//! Workspace operations shared by protocol v3 handlers and API v4.
+//! Workspace operations.
 
 use std::sync::Arc;
 

@@ -10,7 +10,7 @@ use crate::value::{
 crate::methods! {
     group D;
     /// Desktop actions and commands of a machine, newest first.
-    query "vm.activity.list" VmActivityList(VmActivityListParams) -> VmActivityListResult, v3 [];
+    query "vm.activity.list" VmActivityList(VmActivityListParams) -> VmActivityListResult;
 }
 
 #[dto]

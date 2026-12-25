@@ -10,10 +10,9 @@ use crate::value::{
 crate::methods! {
     group A;
     /// Lists approvals, newest first.
-    query "approval.list" ApprovalList(ApprovalListParams) -> ApprovalListResult, v3 ["approvals/list"];
+    query "approval.list" ApprovalList(ApprovalListParams) -> ApprovalListResult;
     /// Answers one approval. Fails with `approval_expired` when it no longer waits.
-    command "approval.decide" ApprovalDecide(ApprovalDecideParams) -> Empty,
-        v3 ["permission/respond", "approvals/decide"];
+    command "approval.decide" ApprovalDecide(ApprovalDecideParams) -> Empty;
 }
 
 crate::topics! {

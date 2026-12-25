@@ -73,7 +73,7 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
 }
 
 /// What the user wants to be told, from the `notification` settings section
-/// (stored in v3 `tray.notify_*`).
+/// (stored in `tray.notify_*`).
 fn notification_settings(bridge: &Bridge) -> Settings {
     let tray = bridge.state.settings_snapshot().tray.unwrap_or_default();
     Settings {

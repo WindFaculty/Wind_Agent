@@ -453,7 +453,7 @@ fn publish_status(bridge: &Bridge, clear_pending: bool) {
         .publish::<q::AssistantTopic>(None, &q::AssistantEvent::StatusChanged(Box::new(status)));
 }
 
-/// Dịch thông báo v3 của trợ lý thành sự kiện v4.
+/// Dịch thông báo nội bộ của trợ lý thành sự kiện v4.
 pub async fn project(bridge: &Bridge, event: &AnyEvent) {
     let Some(update) = event.get::<windagent_assistant_api::AssistantUpdate>() else {
         return;

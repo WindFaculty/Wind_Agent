@@ -320,7 +320,7 @@ fn the_saved_auto_model_survives_a_restart() {
 fn a_model_turn_is_recorded_as_a_usage_event() {
     let mock = MockProvider::start(vec![MockStep::Text("Chào bạn.".to_owned())]);
     // A provider that needs no key, so the v4-only run can call it without the
-    // in-memory test credential of the v3 process.
+    // host's in-memory test credential.
     let profile = ProfileFixture::new();
     std::fs::write(
         profile.root().join("catalog").join("models.user.json"),

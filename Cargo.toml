@@ -74,7 +74,6 @@ members = [
     "crates/host/schedules",
     "crates/host/sessions",
     "crates/host/v4",
-    "crates/protocol",
     "crates/runtime-host",
     "crates/services/code/api",
     "crates/services/code/codegraph",
@@ -196,7 +195,6 @@ windagent-gateway = { path = "crates/services/gateway/core" }
 windagent-net = { path = "crates/foundation/net" }
 windagent-policy = { path = "crates/domains/policy/core" }
 windagent-preview = { path = "crates/edge/preview" }
-windagent-protocol = { path = "crates/protocol" }
 windagent-assistant = { path = "crates/domains/assistant/core" }
 windagent-company = { path = "crates/domains/company/core" }
 windagent-trigger = { path = "crates/domains/schedule/trigger" }

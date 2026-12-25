@@ -11,43 +11,43 @@ use crate::value::{
 crate::methods! {
     group C;
     /// Lists schedules, optionally of one workspace, newest first.
-    query "schedule.list" ScheduleList(ScheduleListParams) -> ScheduleListResult, v3 ["schedule/list"];
+    query "schedule.list" ScheduleList(ScheduleListParams) -> ScheduleListResult;
     /// Creates a schedule, or replaces the one with the same id; `expected_revision` must match.
-    command "schedule.upsert" ScheduleUpsert(ScheduleUpsertParams) -> Schedule, v3 ["schedule/upsert"];
+    command "schedule.upsert" ScheduleUpsert(ScheduleUpsertParams) -> Schedule;
     /// Deletes a schedule and its upcoming runs.
-    command "schedule.remove" ScheduleRemove(ScheduleIdParams) -> Empty, v3 ["schedule/remove"];
+    command "schedule.remove" ScheduleRemove(ScheduleIdParams) -> Empty;
     /// Starts a background run of the schedule now; the result is the new run.
-    command "schedule.run_now" ScheduleRunNow(ScheduleIdParams) -> Run, v3 ["schedule/run_now"];
+    command "schedule.run_now" ScheduleRunNow(ScheduleIdParams) -> Run;
     /// Pauses or unpauses the schedule without changing its settings.
-    command "schedule.pause" SchedulePause(SchedulePauseParams) -> Schedule, v3 ["schedule/pause"];
+    command "schedule.pause" SchedulePause(SchedulePauseParams) -> Schedule;
     /// Switches background runs on or off for the host.
-    command "schedule.background.set" ScheduleBackgroundSet(ScheduleBackgroundSetParams) -> Empty, v3 ["background/set_enabled"];
+    command "schedule.background.set" ScheduleBackgroundSet(ScheduleBackgroundSetParams) -> Empty;
     /// Lists background runs, newest first, optionally filtered.
-    query "run.list" RunList(RunListParams) -> RunListResult, v3 ["run/list"];
+    query "run.list" RunList(RunListParams) -> RunListResult;
     /// Reads one background run with its settings and live activity.
-    query "run.get" RunGet(RunGetParams) -> RunGetResult, v3 ["run/get"];
+    query "run.get" RunGet(RunGetParams) -> RunGetResult;
     /// Cancels a background run that has not finished.
-    command "run.cancel" RunCancel(RunGetParams) -> Run, v3 ["run/cancel"];
+    command "run.cancel" RunCancel(RunGetParams) -> Run;
     /// Starts a fresh attempt of a failed or interrupted run.
-    command "run.retry" RunRetry(RunGetParams) -> Run, v3 ["run/retry"];
+    command "run.retry" RunRetry(RunGetParams) -> Run;
     /// Lists triggers, optionally of one workspace.
-    query "trigger.list" TriggerList(TriggerListParams) -> TriggerListResult, v3 ["orch/trigger.list"];
+    query "trigger.list" TriggerList(TriggerListParams) -> TriggerListResult;
     /// Creates or replaces a trigger; `expected_revision` must match when `trigger_id` is set.
-    command "trigger.upsert" TriggerUpsert(TriggerUpsertParams) -> Trigger, v3 ["orch/trigger.upsert"];
+    command "trigger.upsert" TriggerUpsert(TriggerUpsertParams) -> Trigger;
     /// Deletes a trigger.
-    command "trigger.remove" TriggerRemove(TriggerRemoveParams) -> Empty, v3 ["orch/trigger.remove"];
+    command "trigger.remove" TriggerRemove(TriggerRemoveParams) -> Empty;
     /// Polls the trigger once for new events.
-    command "trigger.poll" TriggerPoll(TriggerPollParams) -> TriggerPollResult, v3 ["orch/trigger.poll"];
+    command "trigger.poll" TriggerPoll(TriggerPollParams) -> TriggerPollResult;
     /// Lists the attention inbox, newest first.
-    query "attention.list" AttentionList(Empty) -> AttentionListResult, v3 ["orch/attention.list"];
+    query "attention.list" AttentionList(Empty) -> AttentionListResult;
     /// Marks an attention item as seen; dismissing twice keeps the first time.
-    command "attention.dismiss" AttentionDismiss(AttentionDismissParams) -> AttentionItem, v3 ["orch/attention.dismiss"];
+    command "attention.dismiss" AttentionDismiss(AttentionDismissParams) -> AttentionItem;
     /// Lists the latest insight reports, newest first, optionally of one workspace.
-    query "insight.list" InsightList(InsightListParams) -> InsightListResult, v3 ["look_around/list"];
+    query "insight.list" InsightList(InsightListParams) -> InsightListResult;
     /// Starts an insight report now; `Job.result` is the new `InsightReport`.
-    job "insight.run_now" InsightRunNow(Empty) -> JobAccepted => InsightReport, v3 ["look_around/run_now"];
+    job "insight.run_now" InsightRunNow(Empty) -> JobAccepted => InsightReport;
     /// Dismisses one insight report.
-    command "insight.dismiss" InsightDismiss(InsightDismissParams) -> InsightReport, v3 ["look_around/dismiss"];
+    command "insight.dismiss" InsightDismiss(InsightDismissParams) -> InsightReport;
 }
 
 crate::topics! {

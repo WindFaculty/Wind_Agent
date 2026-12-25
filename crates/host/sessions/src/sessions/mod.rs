@@ -202,16 +202,6 @@ impl Sessions {
         Ok(())
     }
 
-    pub fn open_workspace_from_registry(
-        &self,
-        id: &WorkspaceId,
-    ) -> Result<Arc<Workspace>, windagent_workspace::WorkspaceError> {
-        let record = self
-            .record(id)
-            .ok_or_else(|| windagent_workspace::WorkspaceError::NotFound(id.to_string()))?;
-        self.registry.open(record.root)
-    }
-
     pub async fn ensure_workspace(
         self: &Arc<Self>,
         id: &WorkspaceId,

@@ -274,11 +274,6 @@ impl WorkerDesktop {
         Ok(AssistantDesktopGuard(Arc::clone(self)))
     }
 
-    /// Esc twice: the holding worker loses the desktop and its turn ends.
-    pub fn emergency_stop(&self) {
-        self.stop_holder(STOPPED_BY_PERSON, None);
-    }
-
     fn stop_holder(&self, why: &'static str, source: Option<&Arc<Mutex<Option<&'static str>>>>) {
         let monitor = {
             let mut inner = self.lock();

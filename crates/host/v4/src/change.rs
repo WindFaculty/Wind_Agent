@@ -139,7 +139,7 @@ async fn list(bridge: &Bridge, params: ChangeListParams) -> Result<ChangeListRes
     let listed = windagent_host_sessions::changeset::ops::list(&bridge.state, &query)
         .await
         .map_err(error::from_code)?;
-    // v3 lists newest first, ties broken by id ascending; the cursor is the
+    // The store lists newest first, with ties broken by ascending ID; the cursor is the
     // position after that order.
     let rest: Vec<_> = listed
         .into_iter()

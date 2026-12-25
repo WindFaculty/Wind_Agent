@@ -1,7 +1,6 @@
-use std::{io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf};
 use windagent_runtime_host::{
-    base::paths::HostPaths, host::HostRuntime, profile_lock, profile_lock::ProfileLock, stdio,
-    win32::WindowsCredentialManagerStore,
+    base::paths::HostPaths, profile_lock, profile_lock::ProfileLock, state::HostState, stdio,
 };
 use windagent_types::Profile;
 
@@ -194,13 +193,18 @@ async fn run() -> io::Result<()> {
             return Err(error);
         }
     };
-    let runtime = Arc::new(HostRuntime::with_defaults(
-        paths,
-        Arc::new(WindowsCredentialManagerStore),
-    )?);
+    let state = HostState::new(paths)?;
+    // Synchronous readers of the catalogue need the first snapshot before a
+    // client asks.
+    if let Err(error) = state.gateway.ready().await {
+        state.log.log(
+            "gateway_initial_snapshot_failed",
+            serde_json::json!({ "error": error.message }),
+        );
+    }
     #[cfg(debug_assertions)]
     if let Some(port) = cli.dev_api {
-        return windagent_runtime_host::v4::dev::serve(runtime.ready_v3_state().await?, port).await;
+        return windagent_runtime_host::v4::dev::serve(state, port).await;
     }
-    stdio::serve(runtime).await
+    stdio::serve(state).await
 }

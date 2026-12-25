@@ -721,9 +721,3 @@ fn parse_suggestions(
     }
     out
 }
-
-/// Last completion time recorded for the schedule (diagnostics/tests).
-#[must_use]
-pub fn last_run(state: &windagent_host_sessions::sessions::Sessions) -> Option<i64> {
-    state.work.look_around().last_run_ms().ok().flatten()
-}

@@ -51,7 +51,7 @@ pub struct Graph {
     /// Edge indexes by source / target, in call order.
     pub outgoing: HashMap<Node, Vec<u32>>,
     pub incoming: HashMap<Node, Vec<u32>>,
-    /// Symbol id to node, see `windagent_protocol::v3::codegraph`.
+    /// Index from each graph symbol ID to its node.
     pub ids: HashMap<String, Node>,
     /// Node to readable id: file path for file nodes, symbol id otherwise.
     pub node_ids: HashMap<Node, String>,

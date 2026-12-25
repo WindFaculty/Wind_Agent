@@ -11,7 +11,7 @@ use windagent_policy_api::PermissionCategory;
 use windagent_run::{ClaimedRun, RunExecutor, RunRow, SettleFields};
 use windagent_run_api::{PendingApproval, RunIsolation};
 use windagent_schedule_api::{Schedule, ScheduleTrigger};
-use windagent_types::{SafeU64 as V3SafeU64, ScheduleId, SessionId, WorkspaceId};
+use windagent_types::{SafeU64, ScheduleId, SessionId, WorkspaceId};
 
 use super::*;
 
@@ -132,7 +132,7 @@ fn schedule_input(name: &str, workspace: &str, every_seconds: u64) -> Schedule {
         enabled: true,
         paused: false,
         trigger: ScheduleTrigger::Every {
-            every_seconds: V3SafeU64::saturating(every_seconds),
+            every_seconds: SafeU64::saturating(every_seconds),
         },
         workspace_id: workspace.into(),
         prompt: "do the work".to_string(),
@@ -147,10 +147,10 @@ fn schedule_input(name: &str, workspace: &str, every_seconds: u64) -> Schedule {
         next_run_at_ms: None,
         last_run_at_ms: None,
         last_outcome: None,
-        run_count: V3SafeU64::saturating(0),
-        skipped_count: V3SafeU64::saturating(0),
-        created_at_ms: V3SafeU64::saturating(0),
-        updated_at_ms: V3SafeU64::saturating(0),
+        run_count: SafeU64::saturating(0),
+        skipped_count: SafeU64::saturating(0),
+        created_at_ms: SafeU64::saturating(0),
+        updated_at_ms: SafeU64::saturating(0),
         warnings: Vec::new(),
         employee_id: None,
         task_kinds: vec![windagent_company_api::TaskKind::Work],
@@ -215,7 +215,7 @@ async fn tick_materializes_due_run_within_sixty_seconds() {
     let due = T0 + 60_000;
     assert_eq!(
         created.next_run_at_ms,
-        Some(V3SafeU64::saturating(due as u64))
+        Some(SafeU64::saturating(due as u64))
     );
     // A tick 30s after the due slot (tick period <= 30s) creates the run.
     clock.advance_wall(90_000);
@@ -227,10 +227,10 @@ async fn tick_materializes_due_run_within_sixty_seconds() {
     assert!(runs[0].due_at_ms + 60_000 >= clock.wall_ms());
     assert_eq!(runs[0].state, RunState::Running); // claimed same tick
     let schedule = scheduler.schedules.list(None).unwrap();
-    assert_eq!(schedule[0].run_count, V3SafeU64::saturating(1));
+    assert_eq!(schedule[0].run_count, SafeU64::saturating(1));
     assert_eq!(
         schedule[0].next_run_at_ms,
-        Some(V3SafeU64::saturating((due + 60_000) as u64))
+        Some(SafeU64::saturating((due + 60_000) as u64))
     );
 }
 
@@ -475,7 +475,7 @@ fn due_while_queued_counts_skipped_without_second_run() {
     assert_eq!(runs_of(&scheduler).len(), 1);
     assert_eq!(
         scheduler.schedules.list(None).unwrap()[0].skipped_count,
-        V3SafeU64::saturating(1)
+        SafeU64::saturating(1)
     );
     // After cancelling run 1, the following slot materializes again.
     let run_id = runs_of(&scheduler)[0].id.clone();
@@ -517,7 +517,7 @@ async fn due_while_needs_approval_counts_skipped() {
     assert_eq!(runs_of(&scheduler).len(), 1);
     assert_eq!(
         scheduler.schedules.list(None).unwrap()[0].skipped_count,
-        V3SafeU64::saturating(1)
+        SafeU64::saturating(1)
     );
 }
 
@@ -688,7 +688,7 @@ async fn wall_clock_jump_does_not_expire_monotonic_lease() {
     assert!(
         schedules
             .iter()
-            .all(|s| s.skipped_count >= V3SafeU64::saturating(1))
+            .all(|s| s.skipped_count >= SafeU64::saturating(1))
     );
 }
 
@@ -719,7 +719,7 @@ fn upsert_rejects_sub_minute_every_and_invalid_cron() {
         Err(ScheduleError::InvalidParams(_))
     ));
     let mut zero_ceiling = schedule_input("zero", "ws-1", 60);
-    zero_ceiling.per_run_max_turns = Some(V3SafeU64::saturating(0));
+    zero_ceiling.per_run_max_turns = Some(SafeU64::saturating(0));
     assert!(matches!(
         scheduler.schedules.upsert(zero_ceiling),
         Err(ScheduleError::InvalidParams(_))
@@ -815,14 +815,14 @@ fn edit_with_unchanged_every_trigger_preserves_next_run() {
         &created,
         "phase",
         ScheduleTrigger::Every {
-            every_seconds: V3SafeU64::saturating(60),
+            every_seconds: SafeU64::saturating(60),
         },
     );
     edit.prompt = "renamed only".to_string();
     let edited = scheduler.schedules.upsert(edit).unwrap();
     assert_eq!(
         edited.next_run_at_ms,
-        Some(V3SafeU64::saturating((T0 + 60_000) as u64)),
+        Some(SafeU64::saturating((T0 + 60_000) as u64)),
         "prompt-only edit must not shift the every phase"
     );
 }
@@ -833,7 +833,7 @@ fn edit_with_unchanged_at_trigger_does_not_resurrect_fired_schedule() {
     let at_ms = (T0 + 60_000) as u64;
     let mut input = schedule_input("once", "ws-1", 60);
     input.trigger = ScheduleTrigger::At {
-        at_ms: V3SafeU64::saturating(at_ms),
+        at_ms: SafeU64::saturating(at_ms),
     };
     let created = scheduler.schedules.upsert(input).unwrap();
     clock.advance_wall(60_000);
@@ -843,7 +843,7 @@ fn edit_with_unchanged_at_trigger_does_not_resurrect_fired_schedule() {
         &created,
         "once",
         ScheduleTrigger::At {
-            at_ms: V3SafeU64::saturating(at_ms),
+            at_ms: SafeU64::saturating(at_ms),
         },
     );
     edit.prompt = "edited after firing".to_string();
@@ -860,7 +860,7 @@ fn edit_with_unchanged_at_trigger_keeps_overdue_slot_pending() {
     let at_ms = (T0 + 60_000) as u64;
     let mut input = schedule_input("overdue", "ws-1", 60);
     input.trigger = ScheduleTrigger::At {
-        at_ms: V3SafeU64::saturating(at_ms),
+        at_ms: SafeU64::saturating(at_ms),
     };
     let created = scheduler.schedules.upsert(input).unwrap();
     clock.advance_wall(90_000); // overdue, but no tick yet
@@ -868,14 +868,14 @@ fn edit_with_unchanged_at_trigger_keeps_overdue_slot_pending() {
         &created,
         "overdue",
         ScheduleTrigger::At {
-            at_ms: V3SafeU64::saturating(at_ms),
+            at_ms: SafeU64::saturating(at_ms),
         },
     );
     edit.prompt = "edited while overdue".to_string();
     let edited = scheduler.schedules.upsert(edit).unwrap();
     assert_eq!(
         edited.next_run_at_ms,
-        Some(V3SafeU64::saturating(at_ms)),
+        Some(SafeU64::saturating(at_ms)),
         "overdue slot stays pending instead of being dropped"
     );
     let report = scheduler.tick(6, &|_| false).unwrap();
@@ -895,13 +895,13 @@ fn edit_changing_trigger_recomputes_next_run() {
         &created,
         "retrigger",
         ScheduleTrigger::Every {
-            every_seconds: V3SafeU64::saturating(120),
+            every_seconds: SafeU64::saturating(120),
         },
     );
     let edited = scheduler.schedules.upsert(edit).unwrap();
     assert_eq!(
         edited.next_run_at_ms,
-        Some(V3SafeU64::saturating((T0 + 30_000 + 120_000) as u64))
+        Some(SafeU64::saturating((T0 + 30_000 + 120_000) as u64))
     );
 }
 
@@ -918,7 +918,7 @@ fn cron_schedule_materializes_at_iana_slot() {
     let slot = T0 + 2 * 3_600_000;
     assert_eq!(
         created.next_run_at_ms,
-        Some(V3SafeU64::saturating(slot as u64))
+        Some(SafeU64::saturating(slot as u64))
     );
     clock.advance_wall(2 * 3_600_000);
     let report = scheduler.tick(6, &|_| false).unwrap();
@@ -930,7 +930,7 @@ fn cron_schedule_materializes_at_iana_slot() {
     let schedule = scheduler.schedules.list(None).unwrap();
     assert_eq!(
         schedule[0].next_run_at_ms,
-        Some(V3SafeU64::saturating((slot + 86_400_000) as u64))
+        Some(SafeU64::saturating((slot + 86_400_000) as u64))
     );
 }
 
@@ -966,7 +966,7 @@ fn at_schedule_fires_once_and_next_becomes_null() {
     let (scheduler, clock, _dir, _path) = harness(T0);
     let mut input = schedule_input("at-once", "ws-1", 60);
     input.trigger = ScheduleTrigger::At {
-        at_ms: V3SafeU64::saturating((T0 + 60_000) as u64),
+        at_ms: SafeU64::saturating((T0 + 60_000) as u64),
     };
     scheduler.schedules.upsert(input).unwrap();
     clock.advance_wall(60_000);

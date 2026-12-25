@@ -347,15 +347,6 @@ pub struct ChangeSetFileRow {
     pub review_state: String,
 }
 
-/// One stored idempotency receipt for a review-note action RPC.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewNoteReceiptRow {
-    pub method: String,
-    pub request_id: String,
-    pub payload_hash: String,
-    pub result_json: String,
-}
-
 fn review_note_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewNote> {
     let side: String = row.get(5)?;
     let anchor_json: String = row.get(10)?;
@@ -1403,29 +1394,6 @@ impl IndexReader {
             .optional()?)
     }
 
-    pub fn review_note_receipt(
-        &self,
-        method: &str,
-        request_id: &str,
-    ) -> Result<Option<ReviewNoteReceiptRow>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT method, request_id, payload_hash, result_json \
-                 FROM review_note_receipts WHERE method = ?1 AND request_id = ?2",
-                params![method, request_id],
-                |row| {
-                    Ok(ReviewNoteReceiptRow {
-                        method: row.get(0)?,
-                        request_id: row.get(1)?,
-                        payload_hash: row.get(2)?,
-                        result_json: row.get(3)?,
-                    })
-                },
-            )
-            .optional()?)
-    }
-
     pub fn usage_summary(
         &self,
         from: i64,
@@ -1652,26 +1620,6 @@ impl IndexReader {
             })
         })?;
         collect(rows)
-    }
-
-    /// Returns the subset of `call_ids` that are already present in `model_calls`.
-    pub fn existing_model_call_ids(
-        &self,
-        call_ids: &[String],
-    ) -> Result<std::collections::HashSet<String>> {
-        let mut found = std::collections::HashSet::new();
-        if call_ids.is_empty() {
-            return Ok(found);
-        }
-        let mut statement = self
-            .conn
-            .prepare("SELECT 1 FROM model_calls WHERE call_id = ?1 LIMIT 1")?;
-        for id in call_ids {
-            if statement.exists([id.as_str()])? {
-                found.insert(id.clone());
-            }
-        }
-        Ok(found)
     }
 
     pub fn workspaces(&self) -> Result<Vec<WorkspaceInfo>> {

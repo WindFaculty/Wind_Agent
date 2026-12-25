@@ -10,11 +10,11 @@ use crate::value::{
 crate::methods! {
     group A;
     /// Sends a message. The answer arrives on topic `session:<id>`.
-    command "turn.start" TurnStart(TurnStartParams) -> TurnStartResult, v3 ["session/prompt"];
+    command "turn.start" TurnStart(TurnStartParams) -> TurnStartResult;
     /// Stops a turn. The turn ends with state `cancelled`.
-    command "turn.cancel" TurnCancel(TurnCancelParams) -> Empty, v3 ["session/cancel"];
+    command "turn.cancel" TurnCancel(TurnCancelParams) -> Empty;
     /// Adds a message to a running turn without stopping it.
-    command "turn.steer" TurnSteer(TurnSteerParams) -> TurnSteerResult, v3 ["session/steer"];
+    command "turn.steer" TurnSteer(TurnSteerParams) -> TurnSteerResult;
 }
 
 #[dto]

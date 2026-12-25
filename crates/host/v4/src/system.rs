@@ -351,6 +351,25 @@ mod tests {
     }
 
     #[test]
+    fn binary_content_read_in_parts_comes_back_byte_for_byte() {
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x80, 0x9A,
+            0xFE, 0xFF, 0xD9,
+        ];
+        let (mut offset, mut whole) = (0, Vec::new());
+        loop {
+            let part = part(&jpeg, offset, 6);
+            assert_eq!(part.encoding, BlobEncoding::Base64);
+            whole.extend(windagent_text::decode_base64(&part.data).expect("base64"));
+            match part.next_offset {
+                Some(next) => offset = next.get(),
+                None => break,
+            }
+        }
+        assert_eq!(whole, jpeg);
+    }
+
+    #[test]
     fn reading_past_the_end_is_empty() {
         let part = part(b"abc", 10, 5);
         assert_eq!((part.data.as_str(), part.next_offset), ("", None));

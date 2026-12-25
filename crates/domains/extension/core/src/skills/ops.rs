@@ -1,4 +1,4 @@
-//! Skill operations behind `skills/*` (v3) and `skill.*` (v4): discovery,
+//! Skill operations behind `skill.*`: discovery,
 //! staged install, authored skills, versions, restore and employee bindings.
 
 use std::path::Path;

@@ -1,3 +1,5 @@
+#![cfg(any())]
+
 use std::{
     fs,
     io::{Read, Write},

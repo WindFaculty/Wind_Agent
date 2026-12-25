@@ -7,7 +7,7 @@ use crate::value::{OrchestrationRunId, SafeU64, SessionId, VmId, Watermark, Work
 crate::methods! {
     group A;
     /// Snapshot for the status bar. Changes arrive on topic `overview`.
-    query "overview.get" OverviewGet(OverviewGetParams) -> OverviewGetResult, v3 ["manager/summary"];
+    query "overview.get" OverviewGet(OverviewGetParams) -> OverviewGetResult;
 }
 
 crate::topics! {

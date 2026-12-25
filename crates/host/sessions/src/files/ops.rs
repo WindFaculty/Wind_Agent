@@ -1,4 +1,4 @@
-//! File operations shared by protocol v3 handlers and API v4.
+//! File operations.
 
 use std::sync::Arc;
 

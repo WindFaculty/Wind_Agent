@@ -15,59 +15,45 @@ use crate::ns::session::Execution;
 crate::methods! {
     group D;
     /// Creates a goal and lets the company start working on it.
-    command "company.start" CompanyStart(CompanyStartParams) -> Goal, v3 ["company/start"];
+    command "company.start" CompanyStart(CompanyStartParams) -> Goal;
     /// Stops all company work and cancels its runs.
-    command "company.pause" CompanyPause(Empty) -> CompanyPauseResult, v3 ["company/pause"];
+    command "company.pause" CompanyPause(Empty) -> CompanyPauseResult;
     /// Counts of tasks, runs and employees, and the company budgets.
-    query "company.summary" CompanySummaryGet(Empty) -> CompanySummary, v3 ["company/summary"];
+    query "company.summary" CompanySummaryGet(Empty) -> CompanySummary;
     /// Departments, employees, goals and projects in one call.
-    query "company.org.get" CompanyOrgGet(Empty) -> CompanyOrg, v3 ["company/org/get"];
+    query "company.org.get" CompanyOrgGet(Empty) -> CompanyOrg;
     /// Creates or changes a department.
-    command "company.org.upsert" CompanyOrgUpsert(CompanyOrgUpsertParams) -> Department,
-        v3 ["company/org/upsert"];
+    command "company.org.upsert" CompanyOrgUpsert(CompanyOrgUpsertParams) -> Department;
     /// Lists company tasks, newest first.
-    query "company.task.list" CompanyTaskList(CompanyTaskListParams) -> CompanyTaskListResult,
-        v3 ["company/task/list"];
+    query "company.task.list" CompanyTaskList(CompanyTaskListParams) -> CompanyTaskListResult;
     /// Creates or changes an employee.
-    command "company.employee.upsert" CompanyEmployeeUpsert(EmployeeUpsertParams) -> Employee,
-        v3 ["company/employee/upsert"];
+    command "company.employee.upsert" CompanyEmployeeUpsert(EmployeeUpsertParams) -> Employee;
     /// Turns an employee on or off.
-    command "company.employee.enabled.set" CompanyEmployeeEnabledSet(EmployeeEnabledSetParams) -> Employee,
-        v3 ["company/employee/set_enabled"];
+    command "company.employee.enabled.set" CompanyEmployeeEnabledSet(EmployeeEnabledSetParams) -> Employee;
     /// Reads the soul or memory document of an employee.
-    query "company.employee.doc.get" CompanyEmployeeDocGet(EmployeeDocGetParams) -> EmployeeDoc,
-        v3 ["company/employee/doc/get"];
+    query "company.employee.doc.get" CompanyEmployeeDocGet(EmployeeDocGetParams) -> EmployeeDoc;
     /// Replaces the soul or memory document of an employee.
-    command "company.employee.doc.update" CompanyEmployeeDocUpdate(EmployeeDocUpdateParams) -> EmployeeDoc,
-        v3 ["company/employee/doc/update"];
+    command "company.employee.doc.update" CompanyEmployeeDocUpdate(EmployeeDocUpdateParams) -> EmployeeDoc;
     /// Creates or changes a project.
-    command "company.project.upsert" CompanyProjectUpsert(ProjectUpsertParams) -> Project,
-        v3 ["company/project/upsert"];
+    command "company.project.upsert" CompanyProjectUpsert(ProjectUpsertParams) -> Project;
     /// Lists projects, all of them at once.
-    query "company.project.list" CompanyProjectList(ProjectListParams) -> ProjectListResult,
-        v3 ["company/project/list"];
+    query "company.project.list" CompanyProjectList(ProjectListParams) -> ProjectListResult;
     /// Creates or changes an evaluation suite.
-    command "company.eval.suite.upsert" CompanyEvalSuiteUpsert(EvalSuiteUpsertParams) -> EvalSuite,
-        v3 ["company/eval/suite/upsert"];
+    command "company.eval.suite.upsert" CompanyEvalSuiteUpsert(EvalSuiteUpsertParams) -> EvalSuite;
     /// Runs a suite with one employee. `Job.result` is `{ "eval_run_id" }`.
-    job "company.eval.run" CompanyEvalRun(EvalRunParams) -> JobAccepted => CompanyEvalRunResult, v3 ["company/eval/run"];
+    job "company.eval.run" CompanyEvalRun(EvalRunParams) -> JobAccepted => CompanyEvalRunResult;
     /// Reads an evaluation run and its results.
-    query "company.eval.get" CompanyEvalGet(EvalGetParams) -> EvalRun, v3 ["company/eval/get"];
+    query "company.eval.get" CompanyEvalGet(EvalGetParams) -> EvalRun;
     /// Lists the team packages of the local catalog.
-    query "company.team.list" CompanyTeamList(TeamListParams) -> TeamListResult,
-        v3 ["company/team/list"];
+    query "company.team.list" CompanyTeamList(TeamListParams) -> TeamListResult;
     /// Installs a team package and what it includes.
-    command "company.team.install" CompanyTeamInstall(TeamInstallParams) -> TeamInstallResult,
-        v3 ["company/team/install"];
+    command "company.team.install" CompanyTeamInstall(TeamInstallParams) -> TeamInstallResult;
     /// Removes an installed team.
-    command "company.team.uninstall" CompanyTeamUninstall(TeamUninstallParams) -> Empty,
-        v3 ["company/team/uninstall"];
+    command "company.team.uninstall" CompanyTeamUninstall(TeamUninstallParams) -> Empty;
     /// Creates or changes a connector account. The secret is stored elsewhere.
-    command "company.connector.upsert" CompanyConnectorUpsert(ConnectorUpsertParams) -> ConnectorAccount,
-        v3 ["company/connector/upsert"];
+    command "company.connector.upsert" CompanyConnectorUpsert(ConnectorUpsertParams) -> ConnectorAccount;
     /// Lists connector accounts, all of them at once.
-    query "company.connector.list" CompanyConnectorList(Empty) -> ConnectorListResult,
-        v3 ["company/connector/list"];
+    query "company.connector.list" CompanyConnectorList(Empty) -> ConnectorListResult;
 }
 
 #[dto]

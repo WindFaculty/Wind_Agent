@@ -671,7 +671,7 @@ fn worker_stop() {}
 fn setup(router: &mut Router) {
     router.register_detailed(ORCH_WORKER_STOP, "orch", worker_stop);
     router.register(RPC_OPEN, "cap", open);
-    router.register(windagent_protocol::v3::SESSION_STEER, "session", steer);
+    router.register(example_contract::methods::SESSION_STEER, "session", steer);
 }
 "#);
     let got: Vec<(ChannelRole, &str, Option<&str>)> = facts

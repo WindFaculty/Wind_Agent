@@ -17,17 +17,17 @@
 //!   DEEP_WALL_CAP_SECS       turn wall-clock cap (default 2 x DEEP_TIMEOUT_SECS)
 //!   DEEP_PAUSE_ON_PROVIDER_WAIT  set 0 to disable the active-time clock (default on)
 //!   DEEP_TURN_RETRIES        provider-error turn retries (default 6)
-//!   DEEP_IMPORT_TIMEOUT_SECS vm/import timeout (default 900)
+//!   DEEP_IMPORT_TIMEOUT_SECS vm.import timeout (default 900)
 //!   DEEP_HOST_ENV            extra host process env, format K=V;K=V
 //!                            (P5.4 passes WINDAGENT_TEMPERATURE=<t> and the
 //!                            per-candidate WINDAGENT_TURN_DEADLINE_SECS here;
-//!                            the host reads the temperature at session/new)
+//!                            the host reads the temperature at session.create)
 //!   DEEP_SETUP_FILE          guest setup shell script (run in /tmp/work before prompt)
 //!   DEEP_SETUP_TIMEOUT_SECS  setup exec timeout (default 1800)
 //!   DEEP_EVAL_FILE           guest eval shell script (run after prompt/setup)
 //!   DEEP_EVAL_TIMEOUT_SECS   eval exec timeout (default 1800)
-//!   DEEP_OFFLINE_AFTER_SETUP present = vm/set_network offline after setup
-//!   DEEP_IMPORT              present = vm/import into workspace at the end
+//!   DEEP_OFFLINE_AFTER_SETUP present = vm.network.set offline after setup
+//!   DEEP_IMPORT              present = vm.import into workspace at the end
 //!   DEEP_SETUP_SNAPSHOT_DIR  reuse a post-setup snapshot dir instead of
 //!                            running setup (hash-verified; falls back to
 //!                            setup on any mismatch)
@@ -58,7 +58,8 @@ use windagent_tools_verify::selection::{
     rank_candidates,
 };
 
-use common::{HostProcess, ProfileFixture};
+use common::ProfileFixture;
+use common::v4::{Client, turn_is_terminal};
 use serde_json::{Value, json};
 use windagent_vm::{
     ShareSpec, VmManager, VmNetworkPreset, VmRoot, VmSpec, saved::GUEST_WORK_TARGET,
@@ -210,15 +211,17 @@ fn session_log_len(profile_root: &Path, session_id: &str) -> u64 {
         .map_or(0, |meta| meta.len())
 }
 
-/// Params của `session/new` cho bench (P4.5): phiên bench luôn là
-/// autonomous (`SessionMode::Autonomous`, serialized `autonomous`) để
-/// workflow gate chạy; mọi field còn lại giữ nguyên như cũ. Thuần theo
-/// giá trị để test không cần network/VM.
-#[allow(clippy::too_many_arguments)]
-fn session_new_params(
-    workspace_id: &str,
-    provider: &str,
-    model_id: &str,
+/// DeepSWE dùng chế độ autonomous để chạy workflow gate trong VM.
+fn session_new_params(workspace_id: &str, provider: &str, model_id: &str) -> Value {
+    json!({
+        "workspace_id": workspace_id,
+        "model_ref": { "provider_id": provider, "model_id": model_id },
+        "mode": "autonomous",
+        "execution": "vm",
+    })
+}
+
+fn vm_settings(
     cpus: u64,
     ram_mib: u64,
     scratch_gib: u64,
@@ -227,19 +230,14 @@ fn session_new_params(
     data_root: &Path,
 ) -> Value {
     json!({
-        "workspace_id": workspace_id,
-        "model_ref": { "provider_id": provider, "model_id": model_id },
-        "mode": "autonomous",
-        "execution": "vm",
-        "vm": {
-            "processors": cpus,
-            "ram_mib": ram_mib,
-            "scratch_gib": scratch_gib,
-            "root_workload": true,
-            "network": network,
-            "runtime_root": runtime_root.to_string_lossy(),
-            "data_root": data_root.to_string_lossy(),
-        },
+        "processors": cpus,
+        "ram_mib": ram_mib,
+        "scratch_gib": scratch_gib,
+        "root_workload": true,
+        "network": network,
+        "runtime_root": runtime_root.to_string_lossy(),
+        "data_root": data_root.to_string_lossy(),
+        "gui": false,
     })
 }
 
@@ -1488,77 +1486,57 @@ fn deepswe_bench_one() {
         for (key, value) in &host_env {
             host_extra.push((key.as_str(), value.clone()));
         }
-        let mut host = HostProcess::spawn_with_env_and_stderr(
-            &profile,
-            false,
-            &host_extra,
-            Some(&out.join("host.stderr.log")),
+        let (mut host, _) =
+            Client::open_live_logged(&profile, &host_extra, &out.join("host.stderr.log"));
+        host.call(
+            "model.enabled.set",
+            json!({
+                "provider_id": provider,
+                "models": [{ "model_id": model_id, "enabled": true }],
+            }),
         );
-        host.initialize();
-        {
-            // Paid models are off until listed in `enabled_paid_models`; the
-            // benchmark model is opted in explicitly (the `:free` fallback
-            // needs no opt-in).
-            let current = host.request("settings/get", json!({}));
-            let mut settings = current["result"]["settings"].clone();
-            let preferred = json!({ "provider_id": provider, "model_id": model_id });
-            let mut paid = settings["enabled_paid_models"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            if !paid.contains(&preferred) {
-                paid.push(preferred);
-            }
-            settings["enabled_paid_models"] = Value::Array(paid);
-            let updated = host.request("settings/update", json!({ "settings": settings }));
-            assert!(
-                updated.get("error").is_none(),
-                "settings/update enabled_paid_models failed: {updated}"
-            );
-        }
         if let Some(reference) = &fallback_ref {
             // Preferred model first; the fallback takes calls while the
             // preferred one is rate-limited/overloaded or its breaker is open.
-            let current = host.request("settings/get", json!({}));
-            let mut settings = current["result"]["settings"].clone();
-            settings["routing"] = json!({
-                "free_first": false,
-                "fallback_chain": [
+            host.update_setting("routing", |routing| {
+                routing["free_first"] = json!(false);
+                routing["fallback_chain"] = json!([
                     { "provider_id": provider, "model_id": model_id },
                     reference,
-                ],
-                "breaker": { "failures": 3, "window_s": 60, "cooldown_s": 90 },
+                ]);
+                routing["breaker"] =
+                    json!({ "failures": 3, "window_ms": 60_000, "cooldown_ms": 90_000 });
             });
-            let updated = host.request("settings/update", json!({ "settings": settings }));
-            assert!(
-                updated.get("error").is_none(),
-                "settings/update routing failed: {updated}"
-            );
             result["fallback_model"] = json!(fallback);
         }
         let workspace_id = host.open_workspace(Path::new(&workspace));
-        let created = host.request(
-            "session/new",
-            session_new_params(
-                &workspace_id,
-                provider,
-                model_id,
+        // The profile belongs to one benchmark instance, so its VM defaults
+        // supply the settings for the dedicated machine of this session.
+        host.update_setting("shared_vm", |vm| vm["shared_sessions"] = json!(false));
+        host.update_setting("vm", |vm| {
+            *vm = vm_settings(
                 cpus,
                 ram_mib,
                 scratch_gib,
                 &network,
                 &runtime_root,
                 &data_root,
-            ),
+            );
+        });
+        let created = host.call(
+            "session.create",
+            session_new_params(&workspace_id, provider, model_id),
         );
-        assert!(
-            created.get("error").is_none(),
-            "session/new (execution=vm) failed: {created}"
+        assert_eq!(
+            created["session"]["execution"], "vm",
+            "session fell back to host: {created}"
         );
-        let session_id = created["result"]["session_id"]
+        let session_id = created["session"]["session_id"]
             .as_str()
             .expect("session id")
             .to_string();
+        let topic = format!("session:{session_id}");
+        host.subscribe(&[&topic, "approval"]);
         result["session_id"] = json!(session_id);
         write_windagent(&out, &result);
         eprintln!("deepswe: session {session_id} created, waiting for VM running");
@@ -1690,18 +1668,18 @@ fn deepswe_bench_one() {
             );
         }
 
-        // Poll vm/status until running (bounded).
+        // Poll vm.status until running (bounded).
         let poll_deadline = Instant::now() + Duration::from_secs(240);
         while Instant::now() < poll_deadline {
             let st = host
-                .request_with_timeout(
-                    "vm/status",
-                    json!({ "session_id": session_id }),
+                .try_reply_within(
+                    "vm.status",
+                    json!({ "vm_id": session_id }),
                     Duration::from_secs(60),
                 )
                 .unwrap_or(Value::Null);
             vm_status = st.clone();
-            if st["result"]["state"].as_str() == Some("running") {
+            if st["result"]["vm"]["state"].as_str() == Some("running") {
                 break;
             }
             std::thread::sleep(Duration::from_secs(2));
@@ -1799,7 +1777,7 @@ fn deepswe_bench_one() {
 
         if !aborted && offline_after_setup {
             // Reboot into the offline preset via the manager (same scratch and
-            // work share; overlay-upper contents persist). The vm/set_network
+            // work share; overlay-upper contents persist). The vm.network.set
             // RPC proved unreliable here (internal error, VM left stopped).
             let stopped = manager.stop(&session_id, Duration::from_secs(120));
             result["phases"]["offline_stop"] = json!({
@@ -2052,6 +2030,7 @@ fn deepswe_bench_one() {
             let mut turn_failures: Vec<String> = Vec::new();
             let mut retry_backoff_secs = 0.0f64;
             let mut timeout_reason: Option<&'static str> = None;
+            let mut turn_id;
             'attempts: loop {
                 attempt += 1;
                 let text = if attempt == 1 {
@@ -2065,7 +2044,7 @@ fn deepswe_bench_one() {
                      When you are done, reply with a one-paragraph summary of the change."
                         .to_string()
                 };
-                let turn_id = host.prompt(&session_id, &text);
+                turn_id = host.prompt(&session_id, &text);
                 let mut last_copy = Instant::now();
                 let mut last_log_len = session_log_len(profile.root(), &session_id);
                 let mut last_activity = Instant::now();
@@ -2107,12 +2086,14 @@ fn deepswe_bench_one() {
                     }
                     let slice = Duration::from_secs(15).min(deadline - now);
                     let wait_t0 = Instant::now();
-                    let Some(message) =
-                        host.wait_for_session_update(&session_id, slice, |update| {
-                            update["type"] == "permission_requested"
-                                || update["type"] == "turn_completed"
-                        })
-                    else {
+                    let Some(message) = host.next_event(&[&topic, "approval"], slice, |event| {
+                        let data = &event["data"];
+                        (event["type"] == "approval.requested"
+                            && data["source"]["session_id"] == session_id)
+                            || (event["type"] == "turn.updated"
+                                && data["turn_id"] == turn_id
+                                && turn_is_terminal(data))
+                    }) else {
                         if wait_t0.elapsed() < Duration::from_secs(1) {
                             // Host stdout closed early; do not spin to the deadline.
                             timeout_reason = Some("active_limit");
@@ -2135,16 +2116,15 @@ fn deepswe_bench_one() {
                         }
                         continue 'wait;
                     };
-                    let update = &message["params"]["update"];
-                    if update["type"] == "permission_requested" {
+                    let update = &message["data"];
+                    if message["type"] == "approval.requested" {
                         permissions += 1;
                         last_activity = Instant::now();
-                        let _ = host.request_with_timeout(
-                            "permission/respond",
+                        let _ = host.try_reply_within(
+                            "approval.decide",
                             json!({
-                                "request_id": update["request_id"],
-                                "approval_token": update["approval_token"],
-                                "decision": "allow_once",
+                                "approval_id": update["approval_id"],
+                                "decision": "allow",
                             }),
                             Duration::from_secs(60),
                         );
@@ -2205,9 +2185,9 @@ fn deepswe_bench_one() {
             }
             agent_elapsed = started.elapsed().as_secs_f64();
             if state == Value::String("timeout".into()) {
-                let _ = host.request_with_timeout(
-                    "session/cancel",
-                    json!({ "session_id": session_id }),
+                let _ = host.try_reply_within(
+                    "turn.cancel",
+                    json!({ "session_id": session_id, "turn_id": turn_id }),
                     Duration::from_secs(30),
                 );
             }
@@ -2233,7 +2213,7 @@ fn deepswe_bench_one() {
 
         // Guest patch: sync host-side edits into the guest, then diff the index
         // against the post-setup tree so committed agent changes are kept even
-        // when the later vm/import fails.
+        // when the later vm.import fails.
         if !aborted && prompt_present && !snapshot_cfg.only {
             match manager.sync_work_to_guest(&session_id) {
                 Ok(o) => {
@@ -2365,20 +2345,25 @@ fn deepswe_bench_one() {
         if do_import {
             let _ = manager.sync_guest_to_work(&session_id);
             let import_timeout = parse_secs("DEEP_IMPORT_TIMEOUT_SECS", 900);
-            result["phases"]["vm_import"] = match host.request_with_timeout(
-                "vm/import",
-                json!({ "session_id": session_id }),
-                Duration::from_secs(import_timeout),
-            ) {
-                Some(imported) => imported,
-                None => json!({ "error": "timeout", "secs": import_timeout }),
-            };
+            let limit = Duration::from_secs(import_timeout);
+            let deadline = Instant::now() + limit;
+            result["phases"]["vm_import"] =
+                match host.try_reply_within("vm.import", json!({ "vm_id": session_id }), limit) {
+                    Some(reply) if reply.get("error").is_some() => reply,
+                    Some(reply) => host
+                        .try_wait_for_job(
+                            &reply["result"],
+                            deadline.saturating_duration_since(Instant::now()),
+                        )
+                        .unwrap_or_else(|| json!({ "error": "timeout", "secs": import_timeout })),
+                    None => json!({ "error": "timeout", "secs": import_timeout }),
+                };
             write_windagent(&out, &result);
         }
 
-        result["phases"]["vm_delete_keep_data"] = match host.request_with_timeout(
-            "vm/delete",
-            json!({ "session_id": session_id, "delete_data": false }),
+        result["phases"]["vm_delete_keep_data"] = match host.try_reply_within(
+            "vm.delete",
+            json!({ "vm_id": session_id, "delete_data": false }),
             Duration::from_secs(120),
         ) {
             Some(deleted) => deleted,
@@ -2387,7 +2372,7 @@ fn deepswe_bench_one() {
         write_windagent(&out, &result);
         eprintln!("deepswe: deleting VM (keep data) before host shutdown");
         std::thread::sleep(Duration::from_secs(2));
-        result["phases"]["shutdown"] = match host.shutdown_with_timeout(Duration::from_secs(120)) {
+        result["phases"]["shutdown"] = match host.close_within(Duration::from_secs(120)) {
             Some(status) => json!({ "exit": status.code() }),
             None => json!({ "error": "timeout", "secs": 120u64 }),
         };
@@ -2782,34 +2767,30 @@ fn snapshot_config_and_hash_helpers() {
 
 #[test]
 fn session_new_params_request_autonomous_mode() {
-    use windagent_protocol::v3::SessionNewParams;
-    use windagent_session_api::SessionMode;
-    use windagent_vm_api::SessionExecution;
+    use windagent_api_v4::ns::session::{Execution, SessionCreateParams, SessionMode};
+    use windagent_api_v4::ns::vm::VmSettings;
 
-    let payload = session_new_params(
-        "ws-1",
-        "meta",
-        "muse-ember-1.1",
+    let payload = session_new_params("ws-1", "meta", "muse-ember-1.1");
+    assert_eq!(payload["mode"], "autonomous");
+    let parsed: SessionCreateParams =
+        serde_json::from_value(payload).expect("session.create params as API v4");
+    assert!(matches!(parsed.mode, Some(SessionMode::Autonomous)));
+    assert!(matches!(parsed.execution, Some(Execution::Vm)));
+    assert_eq!(parsed.model_ref.provider_id.as_str(), "meta");
+    assert_eq!(parsed.model_ref.model_id.as_str(), "muse-ember-1.1");
+
+    let vm: VmSettings = serde_json::from_value(vm_settings(
         2,
         4096,
         6,
         "default",
         Path::new("D:/nvx"),
         Path::new("D:/vm-data"),
-    );
-    assert_eq!(payload["mode"], "autonomous");
-    // Params parse được thành đúng kiểu protocol v3 và các field còn lại
-    // giữ nguyên (execution vm, model, vm settings).
-    let parsed: SessionNewParams =
-        serde_json::from_value(payload).expect("session/new params as protocol v3");
-    assert_eq!(parsed.mode, Some(SessionMode::Autonomous));
-    assert_eq!(parsed.execution, Some(SessionExecution::Vm));
-    assert_eq!(parsed.model_ref.provider_id.as_str(), "meta");
-    assert_eq!(parsed.model_ref.model_id.as_str(), "muse-ember-1.1");
-    let vm = parsed.vm.expect("vm settings");
-    assert_eq!(vm.processors.get(), 2);
+    ))
+    .expect("VM defaults as API v4");
+    assert_eq!(vm.processors, 2);
     assert_eq!(vm.ram_mib.get(), 4096);
-    assert_eq!(vm.scratch_gib.get(), 6);
+    assert_eq!(vm.scratch_gib, 6);
     assert!(vm.root_workload);
 }
 

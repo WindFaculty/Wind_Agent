@@ -18,7 +18,6 @@
     "new:domain": "bun scripts/new-domain.ts",
     "check:affected": "bun scripts/affected.ts check",
     "test:affected": "bun scripts/affected.ts test",
-    "gen:protocol": "cargo run --quiet --locked --bin gen-schema -p windagent-protocol",
     "gen:api": "cargo run --quiet --locked --bin gen-api-v4 -p windagent-api-v4 && bun scripts/gen-api-v4.ts"
   },
   "devDependencies": {

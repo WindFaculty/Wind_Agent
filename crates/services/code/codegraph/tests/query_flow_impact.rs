@@ -248,7 +248,7 @@ fn flow_follows_rpc_edges_into_the_handler() {
     let mut ui = file("apps/desktop/src/ipc/client.ts", TS);
     ui.symbols = vec![func("callHost")];
     ui.channels = vec![channel(ChannelRole::Request, "a/b", None, Some(0), 5)];
-    let mut proto = file("crates/protocol/src/v3/vm.rs", RUST);
+    let mut proto = file("crates/example-contract/src/methods/vm.rs", RUST);
     proto.symbols = vec![symbol("CH", None, GraphSymbolKind::Constant)];
     proto.channels = vec![channel(ChannelRole::Name, "a/b", Some("CH"), Some(0), 1)];
     let mut backend = file("crates/runtime-host/src/rpc/vm.rs", RUST);

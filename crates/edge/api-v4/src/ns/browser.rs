@@ -7,15 +7,15 @@ use crate::value::{BrowserRunId, Empty, SessionId, Watermark};
 crate::methods! {
     group C;
     /// Reads whether Edge and its profile exist, and the runs in progress.
-    query "browser.status" BrowserStatus(Empty) -> BrowserStatusResult, v3 ["browser/status"];
+    query "browser.status" BrowserStatus(Empty) -> BrowserStatusResult;
     /// Opens the browser profile with its own window.
-    command "browser.profile.open" BrowserProfileOpen(Empty) -> BrowserStatusResult, v3 ["browser/open_profile"];
+    command "browser.profile.open" BrowserProfileOpen(Empty) -> BrowserStatusResult;
     /// Lets the owner take over a running browser run.
-    command "browser.takeover" BrowserTakeover(BrowserRunParams) -> BrowserRun, v3 ["browser/takeover"];
+    command "browser.takeover" BrowserTakeover(BrowserRunParams) -> BrowserRun;
     /// Gives a taken-over browser run back to the agent.
-    command "browser.resume" BrowserResume(BrowserRunParams) -> BrowserRun, v3 ["browser/resume"];
+    command "browser.resume" BrowserResume(BrowserRunParams) -> BrowserRun;
     /// Stops a browser run and closes its tab.
-    command "browser.stop" BrowserStop(BrowserRunParams) -> BrowserRun, v3 ["browser/stop"];
+    command "browser.stop" BrowserStop(BrowserRunParams) -> BrowserRun;
 }
 
 crate::topics! {

@@ -15,29 +15,29 @@ use crate::value::{
 crate::methods! {
     group A;
     /// Creates a session. No turn runs until `turn.start`.
-    command "session.create" SessionCreate(SessionCreateParams) -> SessionCreateResult, v3 ["session/new"];
+    command "session.create" SessionCreate(SessionCreateParams) -> SessionCreateResult;
     /// Lists the sessions of a workspace, last used first.
-    query "session.list" SessionList(SessionListParams) -> SessionListResult, v3 ["session/list"];
+    query "session.list" SessionList(SessionListParams) -> SessionListResult;
     /// Snapshot of one session with its newest items. Older items follow `next_cursor`.
-    query "session.get" SessionGet(SessionGetParams) -> SessionGetResult, v3 ["session/load"];
+    query "session.get" SessionGet(SessionGetParams) -> SessionGetResult;
     /// Continues a turn that a restart interrupted.
-    command "session.resume" SessionResume(SessionResumeParams) -> SessionResumeResult, v3 ["session/resume"];
+    command "session.resume" SessionResume(SessionResumeParams) -> SessionResumeResult;
     /// Summarises old history to free context.
-    job "session.compact" SessionCompact(SessionIdParams) -> JobAccepted => Empty, v3 ["session/compact"];
+    job "session.compact" SessionCompact(SessionIdParams) -> JobAccepted => Empty;
     /// Deletes a session and its history.
-    command "session.delete" SessionDelete(SessionIdParams) -> Empty, v3 ["session/delete"];
+    command "session.delete" SessionDelete(SessionIdParams) -> Empty;
     /// Changes the title.
-    command "session.rename" SessionRename(SessionRenameParams) -> Session, v3 ["session/rename"];
+    command "session.rename" SessionRename(SessionRenameParams) -> Session;
     /// Switches between chat, plan, spec and the other modes.
-    command "session.mode.set" SessionModeSet(SessionModeSetParams) -> Session, v3 ["session/set_mode"];
+    command "session.mode.set" SessionModeSet(SessionModeSetParams) -> Session;
     /// Changes the model, the permission or the number of workers. Takes effect on the next step.
-    command "session.config.set" SessionConfigSet(SessionConfigSetParams) -> Session, v3 ["session/set_model"];
+    command "session.config.set" SessionConfigSet(SessionConfigSetParams) -> Session;
     /// Carries out a proposed plan or one task of a spec.
-    command "plan.execute" PlanExecute(PlanExecuteParams) -> PlanExecuteResult, v3 ["plan/execute"];
+    command "plan.execute" PlanExecute(PlanExecuteParams) -> PlanExecuteResult;
     /// Reads a spec and its tasks.
-    query "spec.get" SpecGet(SpecGetParams) -> Spec, v3 ["spec/get"];
+    query "spec.get" SpecGet(SpecGetParams) -> Spec;
     /// Changes the status of one task.
-    command "spec.task.update" SpecTaskUpdate(SpecTaskUpdateParams) -> Spec, v3 ["spec/update_task"];
+    command "spec.task.update" SpecTaskUpdate(SpecTaskUpdateParams) -> Spec;
 }
 
 crate::topics! {

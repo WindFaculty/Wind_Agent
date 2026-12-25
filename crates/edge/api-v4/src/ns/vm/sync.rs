@@ -8,13 +8,13 @@ use crate::value::{BlobId, Cursor, SafeU64, Watermark, VmId};
 crate::methods! {
     group D;
     /// Files changed in the guest that the workspace does not have, by path.
-    query "vm.sync.changes" VmSyncChanges(VmIdParams) -> VmSyncChangesResult, v3 ["vm/changes"];
+    query "vm.sync.changes" VmSyncChanges(VmIdParams) -> VmSyncChangesResult;
     /// Both sides of one changed file.
-    query "vm.sync.diff" VmSyncDiff(VmSyncDiffParams) -> VmSyncDiffResult, v3 ["vm/diff"];
+    query "vm.sync.diff" VmSyncDiff(VmSyncDiffParams) -> VmSyncDiffResult;
     /// What was synchronised, newest first.
-    query "vm.sync.log" VmSyncLog(VmSyncLogParams) -> VmSyncLogResult, v3 ["vm/sync_log"];
+    query "vm.sync.log" VmSyncLog(VmSyncLogParams) -> VmSyncLogResult;
     /// Keeps one side of a conflicting file.
-    command "vm.sync.resolve" VmSyncResolve(VmSyncResolveParams) -> VmStatus, v3 ["vm/resolve_conflict"];
+    command "vm.sync.resolve" VmSyncResolve(VmSyncResolveParams) -> VmStatus;
 }
 
 #[dto]

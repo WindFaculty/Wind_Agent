@@ -1,4 +1,4 @@
-//! Change-set listing, lookup and review, shared by protocol v3 and API v4.
+//! Change-set listing, lookup and review.
 
 use std::{collections::BTreeMap, sync::Arc};
 

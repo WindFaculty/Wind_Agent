@@ -1,5 +1,5 @@
 //! `setting.get`, `setting.update` and topic `setting`: host settings split
-//! into named sections, patched per section on top of the v3 settings file.
+//! into named sections, patched per section on top of the host settings file.
 
 mod convert;
 mod view;

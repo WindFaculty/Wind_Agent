@@ -10,17 +10,17 @@ use crate::value::{
 crate::methods! {
     group C;
     /// Lists the memory entries of the profile and one workspace.
-    query "memory.list" MemoryList(MemoryListParams) -> MemoryListResult, v3 ["memory/list"];
+    query "memory.list" MemoryList(MemoryListParams) -> MemoryListResult;
     /// Adds an entry, or changes the text of one; `memory_id` absent adds.
-    command "memory.update" MemoryUpdate(MemoryUpdateParams) -> MemoryEntry, v3 ["memory/update"];
+    command "memory.update" MemoryUpdate(MemoryUpdateParams) -> MemoryEntry;
     /// Deletes one entry.
-    command "memory.delete" MemoryDelete(MemoryDeleteParams) -> Empty, v3 ["memory/delete"];
+    command "memory.delete" MemoryDelete(MemoryDeleteParams) -> Empty;
     /// Reverts the entries one upkeep batch changed; entries edited since are reported as conflicts.
-    command "memory.undo" MemoryUndo(MemoryUndoParams) -> MemoryUndoResult, v3 ["memory/undo"];
+    command "memory.undo" MemoryUndo(MemoryUndoParams) -> MemoryUndoResult;
     /// Runs memory upkeep now; `Job.result` is the new `MemoryUpkeepReport`.
-    job "memory.upkeep.run" MemoryUpkeepRun(MemoryUpkeepRunParams) -> JobAccepted => MemoryUpkeepReport, v3 ["memory/upkeep/run"];
+    job "memory.upkeep.run" MemoryUpkeepRun(MemoryUpkeepRunParams) -> JobAccepted => MemoryUpkeepReport;
     /// Lists upkeep reports, newest first, optionally of one scope or workspace.
-    query "memory.upkeep.list" MemoryUpkeepList(MemoryUpkeepListParams) -> MemoryUpkeepListResult, v3 ["memory/upkeep/list"];
+    query "memory.upkeep.list" MemoryUpkeepList(MemoryUpkeepListParams) -> MemoryUpkeepListResult;
 }
 
 #[dto]

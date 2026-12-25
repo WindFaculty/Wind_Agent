@@ -1,4 +1,4 @@
-use crate::{AuthKind, Protocol};
+use crate::Protocol;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use windagent_types::{ModelId, ProviderId, SafeU64, optional};
@@ -177,20 +177,6 @@ pub struct ModelCatalogEntry {
         deserialize_with = "optional::deserialize"
     )]
     pub rate_limit: Option<ModelRateLimit>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderInfo {
-    pub id: ProviderId,
-    pub name: String,
-    pub protocol: Protocol,
-    /// Ordered list of all protocols supported by this provider (primary first).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub protocols: Vec<Protocol>,
-    pub base_url: String,
-    pub auth: AuthKind,
-    pub builtin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

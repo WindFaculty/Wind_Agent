@@ -1,3 +1,3 @@
-//! Nghiệp vụ cài đặt dùng chung cho `settings/update` (v3) và `setting.update` (v4).
+//! Nghiệp vụ cài đặt của host.
 
 pub mod ops;

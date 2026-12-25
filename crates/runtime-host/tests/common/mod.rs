@@ -80,7 +80,7 @@ impl ProfileFixture {
     }
 
     /// Writes `catalog/models.user.json` with `"auth": "none"` so v4 stdio
-    /// tests can talk to loopback mocks without v3's `debug/set_test_credential`.
+    /// tests can talk to loopback mocks without credentials.
     pub fn write_catalog_no_auth(&self, providers: &[(String, u16)]) {
         let mut provider_entries = Vec::new();
         let mut model_entries = Vec::new();
@@ -156,7 +156,6 @@ pub struct HostProcess {
     reader: Option<JoinHandle<()>>,
     received: Arc<Mutex<Vec<Value>>>,
     pending: VecDeque<Value>,
-    next_id: u64,
     typed_key: PathBuf,
 }
 
@@ -164,12 +163,12 @@ pub struct HostProcess {
 /// trước khi spawn host:
 ///
 /// 1. G7 đổi mặc định phiên sang VM + Host auto (bộ phán xét an toàn): máy
-///    test không có WHP/gói nvx nên `session/new` fallback sang Host và ép
+///    test không có WHP/gói nvx nên `session.create` fallback sang Host và ép
 ///    `host_permission_mode = auto`, rồi bộ phán xét Ollama cục bộ không có
 ///    (`WINDAGENT_TEST_OLLAMA_BASE` trỏ cổng chết) nên mọi `Ask` bị chặn
 ///    fail-closed thay vì hỏi người duyệt hay park `needs_approval`. Các test
 ///    tích hợp runtime-host kiểm đúng luồng duyệt Ask (`permission_requested`,
-///    `approvals/decide`, `needs_approval`) — một chế độ hợp lệ của sản phẩm —
+///    `approval.decide`, `needs_approval`) — một chế độ hợp lệ của sản phẩm —
 ///    nên profile test mặc định dùng Host + Ask. Chỉ đặt khi `settings.json`
 ///    của test chưa có khóa tương ứng để test tự đặt Auto hay VM giữ nguyên.
 /// 2. Model trong catalog test là mock loopback không có price metadata nên
@@ -375,7 +374,6 @@ impl HostProcess {
             reader: Some(reader),
             received,
             pending: VecDeque::new(),
-            next_id: 1,
             typed_key,
         }
     }
@@ -394,65 +392,7 @@ impl HostProcess {
         self.input.flush().expect("flush frame");
     }
 
-    pub fn request(&mut self, method: &str, params: Value) -> Value {
-        self.request_with_timeout(method, params, Duration::from_secs(60))
-            .unwrap_or_else(|| panic!("no response for {method}"))
-    }
-
-    /// Like [`Self::request`] but returns `None` on timeout instead of
-    /// panicking (for slow calls such as `vm/import` on large workspaces).
-    pub fn request_with_timeout(
-        &mut self,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-    ) -> Option<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        // Unlike send(), a dead host (broken stdin) yields None, not a panic.
-        let body = serde_json::to_vec(
-            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
-        )
-        .ok()?;
-        let length = u32::try_from(body.len()).ok()?.to_le_bytes();
-        self.input.write_all(&length).ok()?;
-        self.input.write_all(&body).ok()?;
-        self.input.flush().ok()?;
-        self.receive_matching(id, timeout)
-    }
-
-    pub fn try_request(&mut self, method: &str, params: Value) -> Result<Value, Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        let response = self
-            .receive_matching(id, Duration::from_secs(60))
-            .unwrap_or_else(|| panic!("no response for {method}"));
-        match response.get("error") {
-            Some(error) => Err(error.clone()),
-            None => Ok(response.get("result").cloned().unwrap_or(Value::Null)),
-        }
-    }
-
-    fn receive_matching(&mut self, id: u64, timeout: Duration) -> Option<Value> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(position) = self
-                .pending
-                .iter()
-                .position(|message| message.get("id").and_then(Value::as_u64) == Some(id))
-            {
-                return self.pending.remove(position);
-            }
-            let message = self.next_frame(deadline)?;
-            if message.get("id").and_then(Value::as_u64) == Some(id) {
-                return Some(message);
-            }
-            self.pending.push_back(message);
-        }
-    }
-
-    pub fn next_frame(&mut self, deadline: Instant) -> Option<Value> {
+    fn next_frame(&mut self, deadline: Instant) -> Option<Value> {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return None;
@@ -460,92 +400,6 @@ impl HostProcess {
         self.frames.recv_timeout(remaining).ok()
     }
 
-    pub fn initialize(&mut self) -> Value {
-        let response = self.request(
-            "initialize",
-            json!({
-                "protocol_versions": [3],
-                "client_info": { "name": "e2e", "version": "0.1.0" },
-                "requested_capabilities": [
-                    "workspace", "fs", "session", "permission", "changeset",
-                    "models", "credentials", "usage", "settings", "agents", "blob", "hooks",
-                    "schedules", "runs", "orch", "vm", "acp"
-                ],
-            }),
-        );
-        assert!(
-            response.get("error").is_none(),
-            "initialize failed: {response}"
-        );
-        response["result"].clone()
-    }
-
-    /// Switches orchestration, without the check for free disk space.
-    pub fn set_orchestration(&mut self, enabled: bool) {
-        let mut settings = self.request("settings/get", json!({}))["result"]["settings"].clone();
-        settings["orchestration"] = json!({ "enabled": enabled, "min_free_disk_gb": 0 });
-        let saved = self.request("settings/update", json!({ "settings": settings }));
-        assert!(saved.get("error").is_none(), "{saved}");
-    }
-
-    pub fn open_workspace(&mut self, path: &Path) -> String {
-        let result = self.request("workspace/open", json!({ "path": path.to_string_lossy() }));
-        assert!(
-            result.get("error").is_none(),
-            "workspace/open failed: {result}"
-        );
-        result["result"]["workspace_id"]
-            .as_str()
-            .expect("workspace id")
-            .to_string()
-    }
-
-    pub fn new_session(&mut self, workspace_id: &str, model: &str) -> String {
-        self.new_session_with(
-            workspace_id,
-            json!({ "provider_id": model, "model_id": model }),
-        )
-    }
-
-    #[allow(dead_code)]
-    pub fn new_session_with(&mut self, workspace_id: &str, model_ref: Value) -> String {
-        let result = self.request(
-            "session/new",
-            json!({
-                "workspace_id": workspace_id,
-                "model_ref": model_ref,
-            }),
-        );
-        assert!(
-            result.get("error").is_none(),
-            "session/new failed: {result}"
-        );
-        result["result"]["session_id"]
-            .as_str()
-            .expect("session id")
-            .to_string()
-    }
-
-    pub fn prompt(&mut self, session_id: &str, text: &str) -> String {
-        let result = self.request(
-            "session/prompt",
-            json!({
-                "session_id": session_id,
-                "client_request_id": uuid::Uuid::new_v4().to_string(),
-                "content": [{ "type": "text", "text": text }],
-            }),
-        );
-        assert!(
-            result.get("error").is_none(),
-            "session/prompt failed: {result}"
-        );
-        result["result"]["turn_id"]
-            .as_str()
-            .expect("turn id")
-            .to_string()
-    }
-
-    /// Waits for a notification matching `predicate`, in arrival order.
     pub fn wait_for(
         &mut self,
         timeout: Duration,
@@ -562,69 +416,6 @@ impl HostProcess {
             }
             self.pending.push_back(message);
         }
-    }
-
-    pub fn wait_for_session_update(
-        &mut self,
-        session_id: &str,
-        timeout: Duration,
-        predicate: impl Fn(&Value) -> bool,
-    ) -> Option<Value> {
-        self.wait_for(timeout, |message| {
-            message.get("method").and_then(Value::as_str) == Some("session/update")
-                && message["params"]["session_id"].as_str() == Some(session_id)
-                && predicate(&message["params"]["update"])
-        })
-    }
-
-    pub fn wait_for_turn_completed(&mut self, session_id: &str, timeout: Duration) -> Value {
-        self.wait_for_session_update(session_id, timeout, |update| {
-            update["type"] == "turn_completed"
-        })
-        .unwrap_or_else(|| panic!("no turn_completed for {session_id}"))
-    }
-
-    pub fn shutdown(&mut self) -> std::process::ExitStatus {
-        let response = self.request("shutdown", json!({}));
-        assert!(
-            response.get("error").is_none(),
-            "shutdown failed: {response}"
-        );
-        self.wait_for_exit(Duration::from_secs(5))
-            .expect("host exits after shutdown")
-    }
-
-    /// Sends `shutdown` (best effort, never panics) and waits up to `timeout`
-    /// for the host to exit. Returns `Some(status)` on a clean exit; when the
-    /// host does not exit in time the child is killed, waited for, and `None`
-    /// is returned so callers can record a timeout and keep going.
-    pub fn shutdown_with_timeout(&mut self, timeout: Duration) -> Option<std::process::ExitStatus> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let body = serde_json::to_vec(
-            &json!({ "jsonrpc": "2.0", "id": id, "method": "shutdown", "params": {} }),
-        )
-        .ok();
-        if let Some(body) = body {
-            let _ = self.input.write_all(&(body.len() as u32).to_le_bytes());
-            let _ = self.input.write_all(&body);
-            let _ = self.input.flush();
-        }
-        let deadline = Instant::now() + timeout;
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => return Some(status),
-                Ok(None) => {}
-                Err(_) => break,
-            }
-            if Instant::now() >= deadline {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        None
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> Option<std::process::ExitStatus> {
@@ -650,29 +441,6 @@ impl HostProcess {
             .lock()
             .map(|frames| frames.clone())
             .unwrap_or_default()
-    }
-
-    /// Session updates of one session, in arrival order.
-    pub fn session_updates(&self, session_id: &str) -> Vec<Value> {
-        self.received_frames()
-            .into_iter()
-            .filter(|message| {
-                message.get("method").and_then(Value::as_str) == Some("session/update")
-                    && message["params"]["session_id"].as_str() == Some(session_id)
-            })
-            .map(|message| message["params"].clone())
-            .collect()
-    }
-
-    pub fn workspace_updates(&self, workspace_id: &str) -> Vec<Value> {
-        self.received_frames()
-            .into_iter()
-            .filter(|message| {
-                message.get("method").and_then(Value::as_str) == Some("workspace/update")
-                    && message["params"]["workspace_id"].as_str() == Some(workspace_id)
-            })
-            .map(|message| message["params"].clone())
-            .collect()
     }
 }
 

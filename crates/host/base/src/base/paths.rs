@@ -11,8 +11,6 @@ pub struct HostPaths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub log_dir: PathBuf,
-    pub sessions_dir: PathBuf,
-    pub default_workspace_dir: PathBuf,
     /// Where the service programs are. Without it, or without a program, the
     /// service runs inside the host.
     pub programs_dir: Option<PathBuf>,
@@ -62,15 +60,7 @@ impl HostPaths {
         data_dir: PathBuf,
         log_dir: PathBuf,
     ) -> io::Result<Self> {
-        let sessions_dir = data_dir.join("sessions");
-        let default_workspace_dir = data_dir.join("workspaces").join("default");
-        for dir in [
-            &config_dir,
-            &data_dir,
-            &log_dir,
-            &sessions_dir,
-            &default_workspace_dir,
-        ] {
+        for dir in [&config_dir, &data_dir, &log_dir] {
             fs::create_dir_all(dir)?;
         }
         Ok(Self {
@@ -78,28 +68,8 @@ impl HostPaths {
             config_dir,
             data_dir,
             log_dir,
-            sessions_dir,
-            default_workspace_dir,
             programs_dir: None,
         })
-    }
-
-    pub fn state_file(&self) -> PathBuf {
-        self.sessions_dir.join("state.json")
-    }
-
-    pub fn events_file(&self) -> PathBuf {
-        self.sessions_dir.join("events.jsonl")
-    }
-
-    pub fn audit_file(&self) -> PathBuf {
-        self.sessions_dir.join("audit.jsonl")
-    }
-
-    pub fn workspaces_file(&self) -> PathBuf {
-        // G2 keeps its own registry file so the v3 `config/workspaces.json`
-        // (protocol v3 workspace records) is never read or overwritten here.
-        self.config_dir.join("workspaces.g2.json")
     }
 }
 

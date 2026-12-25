@@ -113,11 +113,11 @@ pub fn fetch_worker_stop_cause(
     Ok(raw.as_deref().map(StopCause::parse).unwrap_or_default())
 }
 
-/// Durable facts of a worker row that the v3 `OrchWorker` DTO does not carry.
+/// Additional state persisted alongside an `OrchWorker` row.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrchWorkerMeta {
-    /// Set while the worker is paused or a pause is being finished; the v3
-    /// worker state stays `ready` because the v3 enum has no paused value.
+    /// Set while the worker is paused or a pause is being finished; the
+    /// worker state stays `ready`.
     pub paused_ms: Option<SafeU64>,
     pub started_ms: Option<SafeU64>,
     pub finished_ms: Option<SafeU64>,

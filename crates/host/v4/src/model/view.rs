@@ -22,7 +22,7 @@ pub(super) struct Snapshot {
     pub credentials: Vec<CredentialStatus>,
 }
 
-/// One catalogue entry, from the gateway's own list or from v3 `models/list`.
+/// One catalogue entry, mapped from the gateway's model list.
 pub(super) struct Entry {
     provider_id: windagent_types::ProviderId,
     model_id: windagent_types::ModelId,

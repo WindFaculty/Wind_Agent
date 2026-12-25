@@ -5,25 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-# GAP-05: G2 test prompt directives, never enabled in release/production builds.
-g2-test-directives = []
-
 [dependencies]
-windagent-agent.workspace = true
 windagent-api-v4.workspace = true
-windagent-assistant.workspace = true
-windagent-assistant-api = { path = "../domains/assistant/api" }
 windagent-clock.workspace = true
 windagent-code.workspace = true
-windagent-code-api.workspace = true
-windagent-company.workspace = true
-windagent-desktop-api = { path = "../services/desktop/api" }
-windagent-disk.workspace = true
-windagent-events.workspace = true
-windagent-extension-api = { path = "../domains/extension/api" }
 windagent-gateway.workspace = true
-windagent-gateway-api = { path = "../services/gateway/api" }
 windagent-host-base.workspace = true
 windagent-host-core.workspace = true
 windagent-host-machines.workspace = true
@@ -31,65 +17,63 @@ windagent-host-orchestration.workspace = true
 windagent-host-schedules.workspace = true
 windagent-host-sessions.workspace = true
 windagent-host-v4.workspace = true
-windagent-memory-api = { path = "../domains/memory/api" }
-windagent-orchestration.workspace = true
-windagent-orchestration-api = { path = "../domains/orchestration/api" }
 windagent-platform.workspace = true
-windagent-policy.workspace = true
-windagent-protocol.workspace = true
-windagent-redaction.workspace = true
 windagent-rpc.workspace = true
-windagent-run.workspace = true
-windagent-run-api = { path = "../domains/run/api" }
-windagent-schedule-api = { path = "../domains/schedule/api" }
-windagent-scm.workspace = true
-windagent-session-api = { path = "../domains/session/api" }
-windagent-session-store.workspace = true
-windagent-text.workspace = true
 windagent-types.workspace = true
-windagent-workspace.workspace = true
-windagent-workspace-api = { path = "../domains/workspace/api" }
 rustls.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio = { workspace = true, features = ["net"] }
-url.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 windagent-agent-api.workspace = true
 windagent-agent-context.workspace = true
 windagent-agent-external.workspace = true
+windagent-agent.workspace = true
 windagent-audit.workspace = true
+windagent-code-api.workspace = true
 windagent-codegraph.workspace = true
 windagent-company-api = { path = "../domains/company/api" }
+windagent-company.workspace = true
+windagent-desktop-api = { path = "../services/desktop/api" }
+windagent-disk.workspace = true
+windagent-events.workspace = true
+windagent-extension-api = { path = "../domains/extension/api" }
 windagent-extension.workspace = true
+windagent-gateway-api = { path = "../services/gateway/api" }
 windagent-guestd-proto = { path = "../services/vm/guestd-proto" }
+windagent-memory-api = { path = "../domains/memory/api" }
 windagent-memory.workspace = true
+windagent-orchestration-api = { path = "../domains/orchestration/api" }
+windagent-orchestration.workspace = true
 windagent-policy-api = { path = "../domains/policy/api" }
+windagent-policy.workspace = true
+windagent-run-api = { path = "../domains/run/api" }
+windagent-run.workspace = true
+windagent-schedule-api = { path = "../domains/schedule/api" }
 windagent-schedule.workspace = true
 windagent-scm-api = { path = "../domains/scm/api" }
+windagent-session-api = { path = "../domains/session/api" }
+windagent-session-store.workspace = true
 windagent-setting-api = { path = "../domains/setting/api" }
 windagent-skill.workspace = true
 windagent-testkit.workspace = true
+windagent-text.workspace = true
 windagent-tools-gui.workspace = true
 windagent-tools-verify.workspace = true
 windagent-toolset.workspace = true
-windagent-vm.workspace = true
 windagent-vm-api = { path = "../services/vm/api" }
 windagent-vm-core.workspace = true
+windagent-vm.workspace = true
+windagent-workspace-api = { path = "../domains/workspace/api" }
+windagent-workspace.workspace = true
 axum = { workspace = true, features = ["ws"] }
 futures-util.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
+serde.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
 tokio-util.workspace = true
-windagent-guest-runtime = { path = "../apps/guest-runtime" }
-# Enables the test-only directives (and the debug notification producer) for
-# this crate's own tests only; `cargo build`/release never activates it.
-windagent-runtime-host = { path = ".", features = ["g2-test-directives"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+url.workspace = true
+uuid.workspace = true

@@ -240,7 +240,10 @@ fn search_finds_rpc_handler_and_callers_by_channel_name() {
         channel(ChannelRole::Request, "settings/get", None, Some(0), 8),
         channel(ChannelRole::Request, "settings/get", None, Some(1), 12),
     ];
-    let mut proto = file("crates/protocol/src/v3/settings.rs", GraphLanguage::Rust);
+    let mut proto = file(
+        "crates/example-contract/src/methods/settings.rs",
+        GraphLanguage::Rust,
+    );
     proto.symbols = vec![symbol("SETTINGS_GET", None, GraphSymbolKind::Constant)];
     proto.channels = vec![channel(
         ChannelRole::Name,

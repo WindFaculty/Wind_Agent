@@ -3,6 +3,7 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
+use common::v4::{Client, session_records};
 use common::*;
 use serde_json::{Value, json};
 
@@ -17,10 +18,6 @@ fn spawn_call(agent: &str, task: &str, model: &str, isolation: Value) -> Value {
         "model_ref": format!("{model}/{model}"),
         "isolation": isolation,
     })
-}
-
-fn update_of(frame: &Value) -> &Value {
-    &frame["params"]["update"]
 }
 
 /// `(tool name, result text)` pairs from the tool messages of one provider
@@ -64,39 +61,38 @@ fn result_for<'a>(results: &'a [(String, String)], tool: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no tool result for {tool}: {results:?}"))
 }
 
-fn subagent_finished(host: &mut HostProcess, parent: &str, timeout: Duration) -> Value {
-    let frame = host
-        .wait_for_session_update(parent, timeout, |update| {
-            update["type"] == "subagent_finished"
-        })
-        .expect("subagent_finished");
-    update_of(&frame).clone()
+fn subagent_started(host: &mut Client, parent: &str, timeout: Duration) -> Value {
+    host.event_where_within(
+        &format!("session:{parent}"),
+        "item.added",
+        timeout,
+        |item| item["body"]["type"] == "subagent" && item["body"]["state"] == "running",
+    )["body"]
+        .clone()
 }
 
-fn allow_permission(host: &mut HostProcess, frame: &Value) {
-    let request = update_of(frame);
-    let response = host.request(
-        "permission/respond",
+fn subagent_finished(host: &mut Client, parent: &str, timeout: Duration) -> Value {
+    host.event_where_within(
+        &format!("session:{parent}"),
+        "item.updated",
+        timeout,
+        |item| item["body"]["type"] == "subagent" && item["complete"] == true,
+    )["body"]
+        .clone()
+}
+
+fn permission_requested(host: &mut Client, session: &str, timeout: Duration) -> Value {
+    host.event_where_within("approval", "approval.requested", timeout, |approval| {
+        approval["source"]["session_id"] == session
+    })
+}
+
+fn allow_permission(host: &mut Client, approval: &Value) {
+    host.call(
+        "approval.decide",
         json!({
-            "request_id": request["request_id"],
-            "approval_token": request["approval_token"],
-            "decision": "allow_once",
+            "approval_id": approval["approval_id"], "decision": "allow", "remember": false,
         }),
-    );
-    assert!(
-        response.get("error").is_none(),
-        "permission/respond failed: {response}"
-    );
-}
-
-fn set_credential(host: &mut HostProcess, provider: &str) {
-    let response = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": provider, "value": "mock-key" }),
-    );
-    assert!(
-        response.get("error").is_none(),
-        "set_test_credential failed: {response}"
     );
 }
 
@@ -130,15 +126,19 @@ exit /b 0
     write_script(directory, "codex.cmd", &body);
 }
 
-fn set_check_command(host: &mut HostProcess, command: Option<&str>) {
-    let current = host.request("settings/get", json!({}));
-    let mut settings = current["result"]["settings"].clone();
-    settings["worktree_check_command"] = json!(command);
-    let response = host.request("settings/update", json!({ "settings": settings }));
-    assert!(
-        response.get("error").is_none(),
-        "settings/update: {response}"
-    );
+fn worktree_repo() -> tempfile::TempDir {
+    // Keep Git's excludes local to the fixture even when the user's global
+    // ignore file is inaccessible to the runtime process.
+    windagent_testkit::git_repo_with_config(
+        &[("README.md", "hello\n")],
+        &[("core.excludesFile", ".git/info/exclude")],
+    )
+}
+
+fn set_check_command(host: &mut Client, command: &str) {
+    host.update_setting("agent", |agent| {
+        agent["worktree_check_command"] = json!(command);
+    });
 }
 
 #[test]
@@ -158,41 +158,37 @@ fn internal_child_edits_become_a_subagent_changeset() {
         MockStep::Text("đã ghi".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
     let turn = host.prompt(&session, "nhờ agent con sửa");
-    let started = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "subagent_started"
-        })
-        .expect("subagent_started");
-    let child_id = update_of(&started)["child_session_id"]
+    let started = subagent_started(&mut host, &session, Duration::from_secs(20));
+    let child_id = started["session_id"]
         .as_str()
         .expect("child id")
         .to_string();
     let finish = subagent_finished(&mut host, &session, Duration::from_secs(20));
-    assert_eq!(finish["child_session_id"].as_str(), Some(child_id.as_str()));
-    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+    assert_eq!(finish["session_id"].as_str(), Some(child_id.as_str()));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(20));
     assert_eq!(
         std::fs::read_to_string(workspace.path().join("child.txt")).expect("child file"),
         "từ agent con\n"
     );
-    let child_updates = host.session_updates(&child_id);
-    assert!(child_updates.iter().any(|params| {
-        params["update"]["type"] == "changeset_applied" && params["update"]["source"] == "subagent"
-    }));
-    assert!(child_updates.iter().any(|params| {
-        params["update"]["type"] == "agent_message_chunk"
-            && params["update"]["text"].as_str() == Some("đã ghi")
+    let child_topic = format!("session:{child_id}");
+    host.subscribe_from_start(&child_topic);
+    host.event_where(&child_topic, "item.added", |item| {
+        item["body"]["type"] == "change"
+    });
+    host.event_where(&child_topic, "item.text", |delta| delta["text"] == "đã ghi");
+    assert!(session_records(&profile, &child_id).iter().any(|record| {
+        record["type"] == "changeset_recorded" && record["payload"]["source"] == "subagent"
     }));
     let parent_requests = parent_provider.requests();
     assert!(
@@ -201,7 +197,6 @@ fn internal_child_edits_become_a_subagent_changeset() {
     );
     let last = request_text(parent_requests.last().expect("request"));
     assert!(last.contains("đã ghi"), "{last}");
-    let _ = turn;
 }
 
 #[test]
@@ -215,38 +210,33 @@ fn cancelling_the_parent_cancels_the_child_turn() {
     ]);
     let child_provider = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
     let turn = host.prompt(&session, "chạy agent con");
-    let started = host
-        .wait_for_session_update(&session, Duration::from_secs(10), |update| {
-            update["type"] == "subagent_started"
-        })
-        .expect("subagent_started");
-    let child_id = update_of(&started)["child_session_id"]
+    let started = subagent_started(&mut host, &session, Duration::from_secs(10));
+    let child_id = started["session_id"]
         .as_str()
         .expect("child id")
         .to_string();
-    let response = host.request(
-        "session/cancel",
+    host.call(
+        "turn.cancel",
         json!({ "session_id": session, "turn_id": turn }),
     );
-    assert!(response.get("error").is_none(), "{response}");
-    let child_completed = host.wait_for_turn_completed(&child_id, Duration::from_secs(10));
-    assert_eq!(child_completed["params"]["update"]["state"], "cancelled");
-    let parent_completed = host.wait_for_turn_completed(&session, Duration::from_secs(10));
-    assert_eq!(parent_completed["params"]["update"]["state"], "cancelled");
+    host.subscribe_from_start(&format!("session:{child_id}"));
+    let child_completed = host.wait_next_turn_end(&child_id, Duration::from_secs(10));
+    assert_eq!(child_completed["state"], "cancelled");
+    let parent_completed = host.wait_for_turn_end(&session, &turn, Duration::from_secs(10));
+    assert_eq!(parent_completed["state"], "cancelled");
     let finished = subagent_finished(&mut host, &session, Duration::from_secs(10));
-    assert_eq!(finished["status"], "cancelled");
+    assert_eq!(finished["state"], "cancelled");
 }
 
 #[test]
@@ -270,42 +260,36 @@ fn three_subagents_of_one_step_start_in_parallel() {
     ]);
     let child_provider = MockProvider::start(vec![MockStep::Text("ok".to_string())]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "chạy ba agent con");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "chạy ba agent con");
     let mut children = Vec::new();
     for _ in 0..3 {
-        let started = host
-            .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-                update["type"] == "subagent_started"
-            })
-            .expect("subagent_started");
-        children.push(
-            update_of(&started)["child_session_id"]
-                .as_str()
-                .expect("child")
-                .to_string(),
-        );
+        let started = subagent_started(&mut host, &session, Duration::from_secs(20));
+        children.push(started["session_id"].as_str().expect("child").to_string());
     }
-    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(20));
     let finished: Vec<Value> = host
-        .session_updates(&session)
+        .topic_events(&topic)
         .into_iter()
-        .filter(|params| params["update"]["type"] == "subagent_finished")
+        .filter(|params| {
+            params["type"] == "item.updated"
+                && params["data"]["body"]["type"] == "subagent"
+                && params["data"]["complete"] == true
+        })
         .collect();
     assert_eq!(finished.len(), 3);
     for child in children {
         assert!(finished.iter().any(|params| {
-            params["update"]["child_session_id"].as_str() == Some(child.as_str())
+            params["data"]["body"]["session_id"].as_str() == Some(child.as_str())
         }));
     }
 }
@@ -327,57 +311,61 @@ fn external_agent_asks_once_per_session_and_captures_changes() {
         MockStep::Text("xong 2".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    profile.write_catalog_no_auth(&[("mock-1".to_string(), parent_provider.port)]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
     let path = scripts.path().to_string_lossy().into_owned();
-    let mut host = HostProcess::spawn_with_env(
+    let (mut host, _) = Client::open_with_env(
         &profile,
-        true,
         &[
             ("PATH", path),
             ("OPENAI_API_KEY", "canary-openai".to_string()),
             ("WINDAGENT_TEST_SECRET", "canary-windagent".to_string()),
         ],
     );
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
 
-    host.prompt(&session, "chạy codex");
-    let permission = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("first-use permission");
-    assert_eq!(update_of(&permission)["category"], "external_agent");
+    let turn = host.prompt(&session, "chạy codex");
+    let permission = permission_requested(&mut host, &session, Duration::from_secs(20));
+    assert_eq!(permission["category"], "external_agent");
     allow_permission(&mut host, &permission);
-    host.wait_for_turn_completed(&session, Duration::from_secs(30));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(30));
     assert!(
         workspace.path().join("codex.txt").is_file(),
         "external agent edit missing"
     );
     let child = host
-        .session_updates(&session)
+        .topic_events(&topic)
         .into_iter()
-        .find(|params| params["update"]["type"] == "subagent_finished")
+        .find(|params| {
+            params["type"] == "item.updated"
+                && params["data"]["body"]["type"] == "subagent"
+                && params["data"]["complete"] == true
+        })
         .and_then(|params| {
-            params["update"]["child_session_id"]
+            params["data"]["body"]["session_id"]
                 .as_str()
                 .map(str::to_string)
         })
         .expect("child id");
-    let child_updates = host.session_updates(&child);
+    let child_topic = format!("session:{child}");
+    host.subscribe_from_start(&child_topic);
+    let change = host.event_where(&child_topic, "item.added", |item| {
+        item["body"]["type"] == "change"
+    });
+    let child_updates = session_records(&profile, &child);
     let applied = child_updates
         .iter()
         .find(|params| {
-            params["update"]["type"] == "changeset_applied"
-                && params["update"]["source"] == "external_agent"
+            params["type"] == "changeset_recorded"
+                && params["payload"]["source"] == "external_agent"
+                && params["payload"]["changeset_id"] == change["body"]["change_id"]
         })
         .expect("external changeset_applied");
     assert!(
-        applied["update"]["files"]
+        applied["payload"]["files"]
             .as_array()
             .is_some_and(|files| { files.iter().any(|file| file["path"] == "a.txt") })
     );
@@ -391,14 +379,15 @@ fn external_agent_asks_once_per_session_and_captures_changes() {
         "{env_dump}"
     );
 
-    host.prompt(&session, "chạy codex lần hai");
-    host.wait_for_turn_completed(&session, Duration::from_secs(30));
+    let turn = host.prompt(&session, "chạy codex lần hai");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(30));
     let asks = host
-        .session_updates(&session)
+        .topic_events("approval")
         .into_iter()
         .filter(|params| {
-            params["update"]["type"] == "permission_requested"
-                && params["update"]["category"] == "external_agent"
+            params["type"] == "approval.requested"
+                && params["data"]["source"]["session_id"] == session
+                && params["data"]["category"] == "external_agent"
         })
         .count();
     assert_eq!(asks, 1, "first use must ask exactly once per session");
@@ -416,23 +405,18 @@ fn unknown_external_agent_major_is_refused_without_running() {
         MockStep::Text("xong".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    profile.write_catalog_no_auth(&[("mock-1".to_string(), parent_provider.port)]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
     let path = scripts.path().to_string_lossy().into_owned();
-    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open_with_env(&profile, &[("PATH", path)]);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "chạy codex");
-    let permission = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("permission");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "chạy codex");
+    let permission = permission_requested(&mut host, &session, Duration::from_secs(20));
     allow_permission(&mut host, &permission);
-    host.wait_for_turn_completed(&session, Duration::from_secs(30));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(30));
     assert!(!workspace.path().join("refused.txt").exists());
     let last = request_text(parent_provider.requests().last().expect("request"));
     assert!(last.contains("chưa được hỗ trợ"), "{last}");
@@ -440,7 +424,7 @@ fn unknown_external_agent_major_is_refused_without_running() {
 
 #[test]
 fn worktree_child_merges_and_cleans_up() {
-    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
+    let repo = worktree_repo();
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -461,26 +445,35 @@ fn worktree_child_merges_and_cleans_up() {
         MockStep::Text("đã ghi".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(repo.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    set_check_command(&mut host, Some("exit 0"));
-    host.prompt(&session, "dùng worktree");
-    host.wait_for_turn_completed(&session, Duration::from_secs(60));
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    set_check_command(&mut host, "exit 0");
+    let turn = host.prompt(&session, "dùng worktree");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(60));
+    let merged = std::fs::read_to_string(repo.path().join("wt.txt"));
     assert_eq!(
-        std::fs::read_to_string(repo.path().join("wt.txt")).expect("merged file"),
-        "merged\n"
+        merged.as_deref().ok(),
+        Some("merged\n"),
+        "{merged:?}; git status: {}; tool results: {:?}",
+        windagent_testkit::git::stdout(
+            repo.path(),
+            &["status", "--porcelain", "--untracked-files=all"]
+        ),
+        tool_results_by_name(parent_provider.requests().last().expect("request"))
     );
-    let updates = host.session_updates(&session);
+    let updates = host.topic_events(&topic);
     assert!(updates.iter().any(|params| {
-        params["update"]["type"] == "changeset_applied" && params["update"]["source"] == "subagent"
+        params["type"] == "item.added" && params["data"]["body"]["type"] == "change"
+    }));
+    assert!(session_records(&profile, &session).iter().any(|record| {
+        record["type"] == "changeset_recorded" && record["payload"]["source"] == "subagent"
     }));
     let worktrees = profile.root().join("worktrees");
     let left = std::fs::read_dir(&worktrees)
@@ -493,7 +486,7 @@ fn worktree_child_merges_and_cleans_up() {
 
 #[test]
 fn worktree_child_session_reloads_after_a_host_restart() {
-    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
+    let repo = worktree_repo();
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -514,69 +507,59 @@ fn worktree_child_session_reloads_after_a_host_restart() {
         MockStep::Text("đã ghi".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(repo.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    set_check_command(&mut host, Some("exit 0"));
-    host.prompt(&session, "dùng worktree");
-    let started = host
-        .wait_for_session_update(&session, Duration::from_secs(60), |update| {
-            update["type"] == "subagent_started"
-        })
-        .expect("subagent_started");
-    let child_id = update_of(&started)["child_session_id"]
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    set_check_command(&mut host, "exit 0");
+    let turn = host.prompt(&session, "dùng worktree");
+    let started = subagent_started(&mut host, &session, Duration::from_secs(60));
+    let child_id = started["session_id"]
         .as_str()
         .expect("child id")
         .to_string();
-    host.wait_for_turn_completed(&session, Duration::from_secs(60));
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(60));
+    host.close();
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
-    let loaded = restarted.request(
-        "session/load",
+    let (mut restarted, _) = Client::open(&profile);
+    let loaded = restarted.call(
+        "session.get",
         json!({ "session_id": child_id, "limit": 500 }),
     );
-    assert!(
-        loaded.get("error").is_none(),
-        "session/load failed: {loaded}"
-    );
-    let items = loaded["result"]["items"].as_array().expect("items");
+    let items = loaded["items"].as_array().expect("items");
     assert!(
         items
             .iter()
-            .any(|item| item["update"]["type"] == "user_message"),
+            .any(|item| item["body"]["type"] == "user_message"),
         "child history is empty: {loaded}"
     );
-    let parent = restarted.request(
-        "session/load",
+    let parent = restarted.call(
+        "session.get",
         json!({ "session_id": session, "limit": 500 }),
     );
-    let started = parent["result"]["items"]
+    let started = parent["items"]
         .as_array()
         .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item["update"]["type"] == "subagent_started")
+            items.iter().find(|item| {
+                item["body"]["type"] == "subagent" && item["body"]["session_id"] == child_id
+            })
         })
         .expect("replayed subagent_started");
     assert!(
-        started["update"]["started_ms"].is_number(),
+        started["body"]["started_ms"].is_number(),
         "replayed events carry the start timestamp: {parent}"
     );
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
 }
 
 #[test]
 fn failing_worktree_check_rolls_the_merge_back() {
-    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
+    let repo = worktree_repo();
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -597,30 +580,34 @@ fn failing_worktree_check_rolls_the_merge_back() {
         MockStep::Text("đã ghi".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(repo.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    set_check_command(&mut host, Some("exit 1"));
-    host.prompt(&session, "dùng worktree");
-    host.wait_for_turn_completed(&session, Duration::from_secs(60));
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    set_check_command(&mut host, "exit 1");
+    let turn = host.prompt(&session, "dùng worktree");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(60));
     assert!(
         !repo.path().join("bad.txt").exists(),
         "failing check must revert the merged ChangeSet"
     );
-    let last = request_text(parent_provider.requests().last().expect("request"));
-    assert!(last.contains("hoàn tác"), "{last}");
+    let requests = parent_provider.requests();
+    let last = requests.last().expect("request");
+    assert!(
+        request_text(last).contains("hoàn tác"),
+        "tool results: {:?}",
+        tool_results_by_name(last)
+    );
 }
 
 #[test]
 fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
-    let repo = windagent_testkit::git_repo(&[("README.md", "hello\n")]);
+    let repo = worktree_repo();
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![
             tool(
@@ -642,21 +629,25 @@ fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
         MockStep::Text("đã ghi".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(repo.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    set_check_command(&mut host, Some("exit 0"));
-    host.prompt(&session, "hai worktree");
-    host.wait_for_turn_completed(&session, Duration::from_secs(90));
-    let content = std::fs::read_to_string(repo.path().join("same.txt")).expect("one merge");
-    assert_eq!(content, "same\n");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    set_check_command(&mut host, "exit 0");
+    let turn = host.prompt(&session, "hai worktree");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(90));
+    let content = std::fs::read_to_string(repo.path().join("same.txt"));
+    assert_eq!(
+        content.as_deref().ok(),
+        Some("same\n"),
+        "{content:?}; tool results: {:?}",
+        tool_results_by_name(parent_provider.requests().last().expect("request"))
+    );
     let last = request_text(parent_provider.requests().last().expect("request"));
     assert!(last.contains("Xung đột"), "{last}");
     // Only the unmerged worktree stays: it holds the child's only copy.
@@ -672,8 +663,8 @@ fn two_worktrees_writing_the_same_file_conflict_without_partial_apply() {
         last.contains("còn nguyên tại") && last.contains(&*id),
         "{last}"
     );
-    let listed = host.request("worktree/list", json!({}));
-    let rows = listed["result"]["worktrees"].to_string();
+    let listed = host.call("worktree.list", json!({}));
+    let rows = listed["items"].to_string();
     assert!(rows.contains(&*id) && rows.contains("leftover"), "{listed}");
 }
 
@@ -718,30 +709,25 @@ fn plan_mode_child_is_a_read_only_reviewer() {
         MockStep::Text("reviewer xong".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), child_provider.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "reviewer-canary gốc\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "nhờ reviewer đọc-only");
-    let started = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "subagent_started"
-        })
-        .expect("subagent_started");
-    let child_id = update_of(&started)["child_session_id"]
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "nhờ reviewer đọc-only");
+    let started = subagent_started(&mut host, &session, Duration::from_secs(20));
+    let child_id = started["session_id"]
         .as_str()
         .expect("child id")
         .to_string();
     let finish = subagent_finished(&mut host, &session, Duration::from_secs(20));
-    assert_eq!(finish["status"], "completed");
-    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+    assert_eq!(finish["state"], "completed");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(20));
 
     // Nothing was written, anywhere.
     assert_eq!(
@@ -777,10 +763,14 @@ fn plan_mode_child_is_a_read_only_reviewer() {
     }
 
     // No permission prompt, no changeset; the verdict reached the parent.
-    let child_updates = host.session_updates(&child_id);
-    assert!(!child_updates.iter().any(|params| {
-        params["update"]["type"] == "permission_requested"
-            || params["update"]["type"] == "changeset_applied"
+    let child_topic = format!("session:{child_id}");
+    host.subscribe_from_start(&child_topic);
+    host.wait_next_turn_end(&child_id, Duration::from_secs(20));
+    assert!(!host.topic_events(&child_topic).iter().any(|event| {
+        event["type"] == "item.added" && event["data"]["body"]["type"] == "change"
+    }));
+    assert!(!host.topic_events("approval").iter().any(|event| {
+        event["type"] == "approval.requested" && event["data"]["source"]["session_id"] == child_id
     }));
     let last = request_text(parent_provider.requests().last().expect("request"));
     assert!(last.contains("reviewer xong"), "{last}");
@@ -804,26 +794,28 @@ fn external_agent_with_plan_mode_is_refused_before_any_prompt() {
         MockStep::Text("xong".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    profile.write_catalog_no_auth(&[("mock-1".to_string(), parent_provider.port)]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
     let path = scripts.path().to_string_lossy().into_owned();
-    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
+    let (mut host, _) = Client::open_with_env(&profile, &[("PATH", path)]);
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "chạy codex plan");
-    host.wait_for_turn_completed(&session, Duration::from_secs(20));
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "chạy codex plan");
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(20));
 
     // Refused as invalid params: no first-use prompt, no child, no run.
-    let updates = host.session_updates(&session);
+    let updates = host.topic_events(&topic);
     assert!(
         !updates.iter().any(|params| {
-            params["update"]["type"] == "permission_requested"
-                || params["update"]["type"] == "subagent_started"
+            params["type"] == "item.added" && params["data"]["body"]["type"] == "subagent"
         }),
         "{updates:?}"
     );
+    assert!(!host.topic_events("approval").iter().any(|event| {
+        event["type"] == "approval.requested" && event["data"]["source"]["session_id"] == session
+    }));
     assert!(!workspace.path().join("codex.txt").exists());
     let requests = parent_provider.requests();
     assert!(requests.len() >= 2, "{requests:?}");
@@ -857,37 +849,43 @@ fn tc_m1_009_real_codex_creates_a_reviewable_changeset() {
         MockStep::Text("xong".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
+    profile.write_catalog_no_auth(&[("mock-1".to_string(), parent_provider.port)]);
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(repo.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "chạy Codex thật");
-    let permission = host
-        .wait_for_session_update(&session, Duration::from_secs(60), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("first-use permission");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "chạy Codex thật");
+    let permission = permission_requested(&mut host, &session, Duration::from_secs(60));
     allow_permission(&mut host, &permission);
-    host.wait_for_turn_completed(&session, Duration::from_secs(600));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(600));
     assert!(
         repo.path().join("tc009.txt").is_file(),
         "real Codex must create tc009.txt"
     );
-    let updates = host.session_updates(&session);
+    let updates = host.topic_events(&topic);
     let child = updates
         .iter()
-        .find(|params| params["update"]["type"] == "subagent_finished")
+        .find(|params| {
+            params["type"] == "item.updated"
+                && params["data"]["body"]["type"] == "subagent"
+                && params["data"]["complete"] == true
+        })
         .and_then(|params| {
-            params["update"]["child_session_id"]
+            params["data"]["body"]["session_id"]
                 .as_str()
                 .map(str::to_string)
         })
         .expect("child session");
-    assert!(host.session_updates(&child).iter().any(|params| {
-        params["update"]["type"] == "changeset_applied"
-            && params["update"]["source"] == "external_agent"
+    let topic = format!("session:{child}");
+    host.subscribe_from_start(&topic);
+    let change = host.event_where(&topic, "item.added", |item| {
+        item["body"]["type"] == "change"
+    });
+    assert!(session_records(&profile, &child).iter().any(|record| {
+        record["type"] == "changeset_recorded"
+            && record["payload"]["source"] == "external_agent"
+            && record["payload"]["changeset_id"] == change["body"]["change_id"]
     }));
 }
 
@@ -941,42 +939,32 @@ Write-Output '{"type":"result","subtype":"success","result":"loopback e2e done",
     let external_upstream =
         MockProvider::start(vec![MockStep::Text("reply-through-loopback".to_string())]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-1".to_string(), parent_provider.port),
         ("mock-2".to_string(), external_upstream.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
     let system_path = std::env::var("PATH").unwrap_or_default();
     let path = format!("{};{system_path}", scripts.path().to_string_lossy());
-    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    set_credential(&mut host, "mock-2");
+    let (mut host, _) = Client::open_with_env(&profile, &[("PATH", path)]);
 
     // Configure claude_code to route through the loopback gateway to mock-2.
-    let current = host.request("settings/get", json!({}));
-    let mut settings = current["result"]["settings"].clone();
-    settings["external_agents"] = json!([{
-        "agent": "claude_code",
-        "enabled": true,
-        "model": { "provider_id": "mock-2", "model_id": "mock-2" }
-    }]);
-    let updated = host.request("settings/update", json!({ "settings": settings }));
-    assert!(
-        updated.get("error").is_none(),
-        "settings/update failed: {updated}"
-    );
+    host.update_setting("external_agents", |settings| {
+        settings["items"] = json!([{
+            "agent": "claude_code",
+            "enabled": true,
+            "model_ref": { "provider_id": "mock-2", "model_id": "mock-2" }
+        }]);
+    });
 
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
-    host.prompt(&session, "chạy claude qua loopback");
-    let permission = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("permission");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
+    let turn = host.prompt(&session, "chạy claude qua loopback");
+    let permission = permission_requested(&mut host, &session, Duration::from_secs(20));
     allow_permission(&mut host, &permission);
-    host.wait_for_turn_completed(&session, Duration::from_secs(45));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(45));
 
     // Verify the external agent actually called the loopback gateway and
     // received the translated reply from mock-2.
@@ -1002,18 +990,17 @@ Write-Output '{"type":"result","subtype":"success","result":"loopback e2e done",
     // Verify usage/summary recorded the external_agent call against mock-2.
     let mut found_external_usage = false;
     for _ in 0..20 {
-        let summary = host.request(
-            "usage/summary",
+        let summary = host.call(
+            "usage.summary",
             json!({
-                "from": 0,
-                "to": 4_102_444_800_000u64,
-                "group_by": "provider"
+                "from_ms": 0,
+                "to_ms": 4_102_444_800_000u64
             }),
         );
-        if let Some(groups) = summary["result"]["groups"].as_array()
-            && groups
-                .iter()
-                .any(|g| g["key"] == "mock-2" && g["calls"].as_u64().unwrap_or(0) >= 1)
+        if let Some(groups) = summary["providers"].as_array()
+            && groups.iter().any(|g| {
+                g["provider_id"] == "mock-2" && g["totals"]["calls"].as_u64().unwrap_or(0) >= 1
+            })
         {
             found_external_usage = true;
             break;
@@ -1029,14 +1016,9 @@ Write-Output '{"type":"result","subtype":"success","result":"loopback e2e done",
 /// Live end-to-end check of REQ-M2-001 (run by hand, needs the owner's machine):
 /// the real `claude` / `codex` CLI is launched by WindAgent with `model` set, talks to the
 /// loopback gateway, and the gateway forwards to the real NVIDIA provider using
-/// the dev key from Credential Manager (`WindAgentV2.Dev/nvidia`). The key goes
-/// to the test host over its stdio pipe only and is never printed.
+/// the Dev credential from Credential Manager (`WindAgentV2.Dev/nvidia`).
 /// Run: `cargo test -p windagent-runtime-host --test agents_e2e live_ -- --ignored --nocapture --test-threads=1`
 fn live_external_agent_through_loopback_to_nvidia(agent: &str) {
-    let key = windagent_platform::cred::read("WindAgentV2.Dev/nvidia")
-        .expect("read credential")
-        .expect("WindAgentV2.Dev/nvidia is set");
-
     let parent_provider = MockProvider::start(vec![
         MockStep::ToolCalls(vec![tool(
             "spawn_agent",
@@ -1050,84 +1032,59 @@ fn live_external_agent_through_loopback_to_nvidia(agent: &str) {
         MockStep::Text("xong".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-1".to_string(), parent_provider.port)]);
+    profile.write_catalog_no_auth(&[("mock-1".to_string(), parent_provider.port)]);
     let workspace = WorkspaceFixture::new(&[("a.txt", "a\n")]);
-    let mut host = HostProcess::spawn_with_env(&profile, true, &[]);
-    host.initialize();
-    set_credential(&mut host, "mock-1");
-    let stored = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "nvidia", "value": key.as_str() }),
-    );
-    assert!(
-        stored.get("error").is_none(),
-        "set nvidia credential failed"
-    );
-
-    let current = host.request("settings/get", json!({}));
-    let mut settings = current["result"]["settings"].clone();
-    settings["external_agents"] = json!([{
-        "agent": agent,
-        "enabled": true,
-        "model": { "provider_id": "nvidia", "model_id": "minimaxai/minimax-m3.1-flash" }
-    }]);
-    let updated = host.request("settings/update", json!({ "settings": settings }));
-    assert!(
-        updated.get("error").is_none(),
-        "settings/update failed: {updated}"
-    );
+    let (mut host, _) = Client::open_live(&profile);
+    host.update_setting("external_agents", |settings| {
+        settings["items"] = json!([{
+            "agent": agent,
+            "enabled": true,
+            "model_ref": { "provider_id": "nvidia", "model_id": "minimaxai/minimax-m3.1-flash" }
+        }]);
+    });
 
     let workspace_id = host.open_workspace(workspace.path());
     let session = host.new_session(&workspace_id, "mock-1");
+    let topic = format!("session:{session}");
+    host.subscribe(&[&topic, "approval"]);
     let started = std::time::Instant::now();
-    host.prompt(&session, "chạy CLI thật qua loopback");
-    let permission = host
-        .wait_for_session_update(&session, Duration::from_secs(20), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("permission");
+    let turn = host.prompt(&session, "chạy CLI thật qua loopback");
+    let permission = permission_requested(&mut host, &session, Duration::from_secs(20));
     allow_permission(&mut host, &permission);
-    let finished = host
-        .wait_for_session_update(&session, Duration::from_secs(300), |update| {
-            update["type"] == "subagent_finished"
-        })
-        .expect("subagent_finished");
+    let finished = subagent_finished(&mut host, &session, Duration::from_secs(300));
     println!(
         "LIVE {agent} subagent_finished after {} ms: {}",
         started.elapsed().as_millis(),
         finished
     );
-    let child = finished["params"]["update"]["child_session_id"]
+    let child = finished["session_id"]
         .as_str()
         .unwrap_or_default()
         .to_string();
-    for update in host.session_updates(&child) {
-        let kind = update["update"]["type"].as_str().unwrap_or_default();
-        if kind != "agent_message_chunk" && kind != "turn_completed" {
+    for update in session_records(&profile, &child) {
+        let kind = update["type"].as_str().unwrap_or_default();
+        if kind != "item_delta" && kind != "turn_completed" {
             continue;
         }
-        println!("LIVE {agent} child {kind}: {}", update["update"]);
+        println!("LIVE {agent} child {kind}: {}", update["payload"]);
     }
     assert_eq!(
-        finished["params"]["update"]["status"], "completed",
+        finished["state"], "completed",
         "the {agent} child run must complete"
     );
-    host.wait_for_turn_completed(&session, Duration::from_secs(60));
+    host.wait_for_turn_end(&session, &turn, Duration::from_secs(60));
 
-    let summary = host.request(
-        "usage/summary",
-        json!({ "from": 0, "to": 4_102_444_800_000u64, "group_by": "provider" }),
+    let summary = host.call(
+        "usage.summary",
+        json!({ "from_ms": 0, "to_ms": 4_102_444_800_000u64 }),
     );
-    println!(
-        "LIVE {agent} usage by provider: {}",
-        summary["result"]["groups"]
-    );
-    let nvidia_calls = summary["result"]["groups"]
+    println!("LIVE {agent} usage by provider: {}", summary["providers"]);
+    let nvidia_calls = summary["providers"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|group| group["key"] == "nvidia")
-        .map(|group| group["calls"].as_u64().unwrap_or(0))
+        .filter(|group| group["provider_id"] == "nvidia")
+        .map(|group| group["totals"]["calls"].as_u64().unwrap_or(0))
         .sum::<u64>();
     assert!(nvidia_calls >= 1, "the loopback must have called nvidia");
 }

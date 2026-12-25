@@ -1,13 +1,9 @@
-//! PH14 (TASK-ORCH-014): host-side `orch/update` stream and the
-//! `orch/worker.retry` action RPC, exercised through the real host binary.
+//! PH14 (TASK-ORCH-014): orchestration events and worker retry through API v4.
 
 mod common;
 
-use std::time::Duration;
-
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
-};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
@@ -17,24 +13,8 @@ use windagent_orchestration_api::{
 use windagent_runtime_host::work::WorkStore;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, SafeU64, SessionId};
 
-fn set_mock_credential(host: &mut HostProcess) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-test-key" }),
-    );
-    assert!(res.get("error").is_none(), "{res}");
-}
-
-fn orch_updates(frames: &[Value]) -> Vec<Value> {
-    frames
-        .iter()
-        .filter(|frame| frame["method"] == "orch/update")
-        .map(|frame| frame["params"].clone())
-        .collect()
-}
-
 fn change_type(update: &Value) -> &str {
-    update["change"]["type"].as_str().unwrap_or("")
+    update["type"].as_str().unwrap_or("")
 }
 
 fn change_log_len(profile: &ProfileFixture) -> i64 {
@@ -61,17 +41,15 @@ fn orch_plan_pushes_orch_update_notifications_and_drains_the_change_log() {
         MockStep::Text("Đã lập kế hoạch.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
+    let (mut host, _) = Client::open(&profile);
     let workspace_id = host.open_workspace(workspace.path());
-    set_mock_credential(&mut host);
     host.set_orchestration(true);
 
-    let created = host.request(
-        "session/new",
+    let created = host.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -79,66 +57,54 @@ fn orch_plan_pushes_orch_update_notifications_and_drains_the_change_log() {
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let session_id = created["result"]["session_id"]
+    let session_id = created["session"]["session_id"]
         .as_str()
         .expect("session id")
         .to_string();
-    host.prompt(&session_id, "Chia việc thành ba task.");
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
+    let completed = host.talk(&session_id, "Chia việc thành ba task.");
+    assert_eq!(completed["state"], "completed", "{completed}");
 
-    let updates = orch_updates(&host.received_frames());
+    let runs = host.call("orchestration.run.list", json!({}));
+    let run_id = runs["items"][0]["run_id"].as_str().expect("run id");
+    let topic = format!("orchestration:{run_id}");
+    host.subscribe_from_start(&topic);
+    host.event(&topic, "run.updated");
+    let updates = host.topic_events(&topic);
     assert_eq!(updates.len(), 4, "{updates:?}");
     let runs: Vec<&Value> = updates
         .iter()
-        .filter(|update| change_type(update) == "run_upserted")
+        .filter(|update| change_type(update) == "run.updated")
         .collect();
     assert_eq!(runs.len(), 1, "{updates:?}");
-    let run_id = runs[0]["run_id"].as_str().expect("run id").to_string();
-    assert_eq!(runs[0]["change"]["run"]["objective"], "Xây DAG ba task");
-    assert_eq!(
-        runs[0]["change"]["run"]["coordinator_session_id"],
-        session_id
-    );
+    assert_eq!(runs[0]["data"]["run_id"], run_id);
+    assert_eq!(runs[0]["data"]["objective"], "Xây DAG ba task");
+    assert_eq!(runs[0]["data"]["coordinator_session_id"], session_id);
     let mut titles: Vec<String> = updates
         .iter()
-        .filter(|update| change_type(update) == "task_upserted")
+        .filter(|update| change_type(update) == "task.updated")
         .map(|update| {
-            assert_eq!(update["run_id"], run_id.as_str());
-            update["change"]["task"]["title"]
-                .as_str()
-                .unwrap_or("")
-                .to_string()
+            assert_eq!(update["topic"], topic);
+            update["data"]["title"].as_str().unwrap_or("").to_string()
         })
         .collect();
     titles.sort();
     assert_eq!(titles, vec!["Task A", "Task B", "Task C"]);
     let task_b = updates
         .iter()
-        .find(|update| {
-            change_type(update) == "task_upserted" && update["change"]["task"]["title"] == "Task B"
-        })
+        .find(|update| change_type(update) == "task.updated" && update["data"]["title"] == "Task B")
         .expect("task B update");
-    assert_eq!(task_b["change"]["task"]["state"], "pending");
-    assert_eq!(
-        task_b["change"]["task"]["deps"].as_array().map(Vec::len),
-        Some(1)
-    );
+    assert_eq!(task_b["data"]["state"], "pending");
+    assert_eq!(task_b["data"]["deps"].as_array().map(Vec::len), Some(1));
 
     // The read RPCs still work after the flush and see the same state.
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert!(detail.get("error").is_none(), "{detail}");
+    let detail = host.call("orchestration.run.get", json!({ "run_id": run_id }));
     assert_eq!(
-        detail["result"]["tasks"].as_array().map(Vec::len),
+        detail["tasks"].as_array().map(Vec::len),
         Some(3),
         "{detail}"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.close();
     assert_eq!(
         change_log_len(&profile),
         0,
@@ -205,6 +171,11 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
     let task_two = OrchTaskId::from("task_seed_2");
     let dispatch_one = OrchDispatchId::from("disp_seed_1");
     let dispatch_two = OrchDispatchId::from("disp_seed_2");
+    let (mut setup, _) = Client::open(&profile);
+    let workspace_id = setup.open_workspace(workspace.path());
+    let session = setup.new_session(&workspace_id, "auto");
+    let coordinator = SessionId::from(session.as_str());
+    setup.close();
     {
         let store =
             WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db()).unwrap();
@@ -212,7 +183,7 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
             .insert_orch_run(&OrchRun {
                 id: run_id.clone(),
                 objective: "Seed run".to_string(),
-                coordinator_session_id: SessionId::from("sess_seed"),
+                coordinator_session_id: coordinator,
                 created_ms: SafeU64::new(1_000),
                 updated_ms: SafeU64::new(1_000),
             })
@@ -221,104 +192,146 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
         seed_failed_dispatch(&store, &run_id, &task_two, &dispatch_two);
     }
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
+    let (mut host, _) = Client::open(&profile);
     host.open_workspace(workspace.path());
+
+    let topic = format!("orchestration:{run_id}");
+    let started = host.subscribe(&[&topic]);
+    assert_eq!(
+        started["topics"][0]["watermark"]["seq"], 0,
+        "startup must not publish the old rows"
+    );
+    host.call("event.unsubscribe", json!({ "topics": [topic] }));
+    let snapshot = host.call(
+        "orchestration.run.get",
+        json!({ "run_id": run_id.as_str() }),
+    );
+    host.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": topic, "since": snapshot["watermark"] }] }),
+    );
 
     // Rows logged before host startup are dropped, not replayed.
     assert!(
-        orch_updates(&host.received_frames()).is_empty(),
+        host.topic_events(&topic).is_empty(),
         "startup must clear the change log: {:?}",
-        host.received_frames()
+        host.topic_events(&topic)
+    );
+
+    assert_eq!(
+        change_log_len(&profile),
+        0,
+        "startup must clear the change log"
     );
 
     // Disabled orchestration rejects the action.
     host.set_orchestration(false);
-    let disabled = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": dispatch_one.as_str(), "request_id": "retry-req-1" }),
+    let disabled = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_one.as_str() }),
+        "retry-req-1",
     );
-    assert_eq!(error_code(&disabled), "policy_denied", "{disabled}");
+    assert_eq!(
+        disabled["error"]["data"]["code"], "policy_denied",
+        "{disabled}"
+    );
 
     host.set_orchestration(true);
-    let frames_before = orch_updates(&host.received_frames()).len();
+    // The answer of a request_id never changes, so trying again takes a new one.
+    let repeated = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_one.as_str() }),
+        "retry-req-1",
+    );
+    assert_eq!(repeated["error"], disabled["error"], "{repeated}");
+    let frames_before = host.topic_events(&topic).len();
     assert_eq!(frames_before, 0);
 
-    let retried = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": dispatch_one.as_str(), "request_id": "retry-req-1" }),
+    let retried = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_one.as_str() }),
+        "retry-req-2",
     );
     assert!(retried.get("error").is_none(), "{retried}");
-    let dispatch = retried["result"]["dispatch"].clone();
-    let new_id = dispatch["id"]
+    let dispatch = retried["result"].clone();
+    let new_id = dispatch["worker_id"]
         .as_str()
         .expect("new dispatch id")
         .to_string();
     assert!(new_id.starts_with("disp_"), "{dispatch}");
     assert_ne!(new_id, dispatch_one.as_str());
-    assert_eq!(dispatch["retry_of"], dispatch_one.as_str());
-    assert_eq!(dispatch["state"], "pending");
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db()).unwrap();
+    let stored_dispatch = store
+        .get_orch_dispatch(&OrchDispatchId::from(new_id.as_str()))
+        .unwrap()
+        .expect("retry dispatch");
+    assert_eq!(stored_dispatch.retry_of.as_ref(), Some(&dispatch_one));
+    assert_eq!(
+        stored_dispatch.state,
+        windagent_orchestration_api::OrchDispatchState::Pending
+    );
     assert_eq!(dispatch["task_id"], task_one.as_str());
-    assert_eq!(dispatch["worker"]["state"], "starting");
-    assert_eq!(dispatch["depth"], 1);
+    assert_eq!(dispatch["state"], "queued");
+    assert_eq!(stored_dispatch.depth.get(), 1);
 
-    let updates = orch_updates(&host.received_frames());
+    host.event(&topic, "run.updated");
+    let updates = host.topic_events(&topic);
     assert_eq!(updates.len(), 3, "{updates:?}");
     let types: Vec<&str> = updates.iter().map(change_type).collect();
-    assert_eq!(
-        types,
-        vec!["dispatch_upserted", "task_upserted", "run_upserted"]
-    );
-    assert_eq!(updates[0]["change"]["dispatch"]["id"], new_id.as_str());
-    assert_eq!(
-        updates[0]["change"]["dispatch"]["retry_of"],
-        dispatch_one.as_str()
-    );
-    assert_eq!(updates[1]["change"]["task"]["id"], task_one.as_str());
-    assert_eq!(updates[1]["change"]["task"]["state"], "dispatched");
-    assert_eq!(updates[1]["change"]["task"]["attempt"], 1);
-    assert_eq!(updates[2]["change"]["run"]["id"], run_id.as_str());
-    assert!(
-        updates
-            .iter()
-            .all(|update| update["run_id"] == run_id.as_str())
-    );
+    assert_eq!(types, vec!["worker.updated", "task.updated", "run.updated"]);
+    assert_eq!(updates[0]["data"]["worker_id"], new_id.as_str());
+    assert_eq!(updates[0]["data"], dispatch);
+    assert_eq!(updates[1]["data"]["task_id"], task_one.as_str());
+    assert_eq!(updates[1]["data"]["state"], "running");
+    let task = store
+        .get_orch_task(&task_one)
+        .unwrap()
+        .expect("retried task");
+    assert_eq!(task.attempt.get(), 1);
+    assert_eq!(task.state, OrchTaskState::Dispatched);
+    assert_eq!(updates[2]["data"]["run_id"], run_id.as_str());
+    assert!(updates.iter().all(|update| update["topic"] == topic));
 
     // Replaying the same request_id returns the stored dispatch and emits no
-    // new orch/update frames.
-    let replayed = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": dispatch_one.as_str(), "request_id": "retry-req-1" }),
+    // new orchestration events.
+    let replayed = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_one.as_str() }),
+        "retry-req-2",
     );
     assert!(replayed.get("error").is_none(), "{replayed}");
-    assert_eq!(replayed["result"]["dispatch"]["id"], new_id.as_str());
+    assert_eq!(replayed["result"]["worker_id"], new_id.as_str());
     assert_eq!(
-        orch_updates(&host.received_frames()).len(),
+        host.topic_events(&topic).len(),
         3,
         "a replayed receipt must not emit new updates"
     );
 
     // Same request_id with a different payload conflicts before applying.
-    let conflict = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": dispatch_two.as_str(), "request_id": "retry-req-1" }),
-    );
-    assert_eq!(error_code(&conflict), "request_conflict", "{conflict}");
-    assert_eq!(orch_updates(&host.received_frames()).len(), 3);
-
-    // A fresh request on a dispatch that is not retryable reports the state conflict.
-    let conflict_state = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": dispatch_one.as_str(), "request_id": "retry-req-2" }),
+    let conflict = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_two.as_str() }),
+        "retry-req-2",
     );
     assert_eq!(
-        error_code(&conflict_state),
-        "lifecycle_conflict",
+        conflict["error"]["data"]["code"], "invalid_params",
+        "{conflict}"
+    );
+    assert_eq!(host.topic_events(&topic).len(), 3);
+
+    // A fresh request on a dispatch that is not retryable reports the state conflict.
+    let conflict_state = host.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": dispatch_one.as_str() }),
+        "retry-req-3",
+    );
+    assert_eq!(
+        conflict_state["error"]["data"]["code"], "invalid_state",
         "{conflict_state}"
     );
-    assert_eq!(orch_updates(&host.received_frames()).len(), 3);
+    assert_eq!(host.topic_events(&topic).len(), 3);
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.close();
     assert_eq!(
         change_log_len(&profile),
         0,

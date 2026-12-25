@@ -8,17 +8,17 @@ use crate::value::{ChangeNoteId, Empty, SafeU64, TurnId, Watermark, WorkspaceId}
 crate::methods! {
     group A;
     /// Opens a workspace folder, or returns the open workspace for the same folder.
-    command "workspace.open" WorkspaceOpen(WorkspaceOpenParams) -> Workspace, v3 ["workspace/open"];
+    command "workspace.open" WorkspaceOpen(WorkspaceOpenParams) -> Workspace;
     /// Closes the workspace and stops the sessions, tools and indexers bound to it.
-    command "workspace.close" WorkspaceClose(WorkspaceIdParams) -> Workspace, v3 ["workspace/close"];
+    command "workspace.close" WorkspaceClose(WorkspaceIdParams) -> Workspace;
     /// Lists known workspaces, last opened first, with their activity counts.
-    query "workspace.list" WorkspaceList(Empty) -> WorkspaceListResult, v3 ["workspace/list"];
+    query "workspace.list" WorkspaceList(Empty) -> WorkspaceListResult;
     /// Changes where the workspace keeps its data.
-    command "workspace.storage.set" WorkspaceStorageSet(WorkspaceStorageSetParams) -> Workspace, v3 ["workspace/set_storage"];
+    command "workspace.storage.set" WorkspaceStorageSet(WorkspaceStorageSetParams) -> Workspace;
     /// Lets commands started in the workspace write to its folder.
-    command "workspace.write.grant" WorkspaceWriteGrant(WorkspaceIdParams) -> Workspace, v3 ["workspace/grant_write"];
+    command "workspace.write.grant" WorkspaceWriteGrant(WorkspaceIdParams) -> Workspace;
     /// Stops new commands from writing to the workspace folder.
-    command "workspace.write.revoke" WorkspaceWriteRevoke(WorkspaceIdParams) -> WorkspaceWriteRevokeResult, v3 ["workspace/revoke_write"];
+    command "workspace.write.revoke" WorkspaceWriteRevoke(WorkspaceIdParams) -> WorkspaceWriteRevokeResult;
 }
 
 crate::topics! {

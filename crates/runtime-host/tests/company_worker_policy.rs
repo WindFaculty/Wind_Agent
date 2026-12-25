@@ -137,7 +137,7 @@ impl InProcessV4 {
         let (server_read, server_write) = tokio::io::split(server_io);
         let host_for_serve = Arc::clone(&host);
         let serve_task = tokio::spawn(async move {
-            let _ = host_for_serve.serve(None, server_read, server_write).await;
+            let _ = host_for_serve.serve(server_read, server_write).await;
         });
 
         let mut client = Self {
