@@ -18,6 +18,9 @@
 //! ```powershell
 //! $env:WINDAGENT_TEST_HOST = "$PWD\target\x86_64-pc-windows-msvc\release\windagent-runtime-host.exe"
 //! ```
+//! `WINDAGENT_TEST_HOST` trỏ vào bản đã cài và `WINDAGENT_TEST_INSTALLER` trỏ vào
+//! bộ cài thì `may_ao_song_qua_mot_lan_host_bi_giet` còn cập nhật ứng dụng trong
+//! lúc máy ảo chạy.
 
 mod common;
 
@@ -32,7 +35,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use windagent_testkit::wait_until_or_panic;
-use windagent_text::{decode_base64, encode_base64};
+use windagent_text::{decode_base64, encode_base64, sha256_hex};
 use windagent_vm::shipped::ShippedPackage;
 use windagent_vm::{VmManager, VmRoot};
 
@@ -457,6 +460,35 @@ fn boot_id(client: &mut Client, model: &MockProvider, session_id: &str) -> Strin
     id
 }
 
+/// Cài đè lên bản đã cài, rồi đổi nội dung gói đi kèm như một phiên bản mới có
+/// chương trình trong máy ảo khác. Máy ảo đang chạy từ bản chép cũ.
+fn update_app(installer: &std::ffi::OsStr) {
+    let folder = host_program().parent().expect("thư mục cài").to_owned();
+    // Tùy chọn cuối của NSIS: không có dấu nháy, kể cả khi có khoảng trắng.
+    let mut command = std::process::Command::new(installer);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(
+        &mut command,
+        format!("/S /D={}", folder.display()),
+    );
+    let status = command.status().expect("chạy bộ cài");
+    assert!(status.success(), "bộ cài: {status}");
+
+    let package = folder.join("vm");
+    let program = package.join("guest/windagent-guestd");
+    let mut content = std::fs::read(&program).expect("guestd");
+    let old = sha256_hex(&content);
+    content.push(0);
+    std::fs::write(&program, &content).expect("guestd mới");
+    let list = std::fs::read_to_string(package.join("SHA256SUMS")).expect("danh sách");
+    assert!(list.contains(&old), "{list}");
+    std::fs::write(
+        package.join("SHA256SUMS"),
+        list.replace(&old, &sha256_hex(&content)),
+    )
+    .expect("danh sách mới");
+}
+
 /// Host bị giết giữa chừng: máy ảo vẫn chạy, host sau tìm lại đúng nó.
 #[test]
 #[ignore = "E2E WHP thật: cần Hypervisor Platform, gói pkg-g8, WINDAGENT_GUESTD_BIN và WINDAGENT_GUEST_RUNTIME_BIN"]
@@ -485,6 +517,10 @@ fn may_ao_song_qua_mot_lan_host_bi_giet() {
     drop(client);
     // Đủ lâu để mọi thứ gắn với host cũ kịp tắt theo.
     std::thread::sleep(Duration::from_secs(5));
+    if let Some(installer) = std::env::var_os("WINDAGENT_TEST_INSTALLER") {
+        update_app(&installer);
+        eprintln!("[E2E] đã cập nhật ứng dụng khi máy ảo đang chạy");
+    }
 
     let mut client = shared.open("windagent-vm-survives-2.log");
     let deadline = Instant::now() + Duration::from_secs(60);
