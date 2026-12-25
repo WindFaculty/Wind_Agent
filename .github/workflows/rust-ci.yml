@@ -168,6 +168,21 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: tests
+      # Nhiều test khởi động Windows PowerShell và chờ có hạn. Hook chạy với môi trường rút gọn, nên PowerShell lấy
+      # đường dẫn module của máy và quét hàng trăm module cài sẵn trên máy của GitHub. Chỉ giữ module của Windows.
+      - name: Prepare Windows PowerShell
+        shell: pwsh
+        run: |
+          $start = {
+            $seconds = (Measure-Command {
+              cmd /d /c 'set "PSModulePath=" & powershell.exe -NoProfile -NonInteractive -Command "Set-Content $env:TEMP\warm.txt 1; (Get-Content $env:TEMP\warm.txt) | ConvertTo-Json"'
+            }).TotalSeconds
+            "$($args[0]): $([math]::Round($seconds, 1)) s"
+          }
+          & $start 'first start'
+          & $start 'second start'
+          [Environment]::SetEnvironmentVariable('PSModulePath', "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules", 'Machine')
+          & $start 'Windows modules only'
       # Giải nén vào đúng chỗ đã dựng, vì test ghi sẵn đường dẫn tới chương trình của host.
       - run: cargo nextest run --profile ci --archive-file tests.tar.zst --extract-to . --extract-overwrite --partition slice:${{ matrix.part }}/3
 
