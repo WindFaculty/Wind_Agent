@@ -10,35 +10,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture, tool,
-};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, WorkspaceFixture, tool};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
+use windagent_runtime_host::work::WorkStore;
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
+use windagent_types::{OrchDispatchId, OrchRunId};
 
-fn set_mock_credentials(host: &mut HostProcess) {
-    for provider in [
-        "mock-coord",
-        "mock-worker",
-        "mock-helper",
-        "mock-parent",
-        "mock-a",
-        "mock-b",
-    ] {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
-    }
-}
-
-fn enable_orchestration(host: &mut HostProcess) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
+fn enable_orchestration(client: &mut Client) {
+    let mut current = client.call("setting.get", json!({}))["setting"].clone();
+    current["orchestration"]["enabled"] = json!(true);
+    current["orchestration"]["min_free_disk_gb"] = json!(0);
+    client.call(
+        "setting.update",
+        json!({
+            "expected_revision": current["revision"],
+            "orchestration": current["orchestration"],
+        }),
+    );
 }
 
 /// Sets the next mock script so that the first step is picked for the next
@@ -53,14 +44,19 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     mock.set_steps(all);
 }
 
-fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, String, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    set_mock_credentials(&mut host);
-    enable_orchestration(&mut host);
-    let workspace_id = host.open_workspace(workspace);
-    let created = host.request(
-        "session/new",
+fn spawn_and_setup(
+    profile: &ProfileFixture,
+    workspace: &Path,
+    providers: &[&str],
+) -> (Client, String, String) {
+    let (mut client, _) = Client::open(profile);
+    for provider in providers {
+        client.store_key(provider, "wa-test-key");
+    }
+    enable_orchestration(&mut client);
+    let workspace_id = client.open_workspace(workspace);
+    let created = client.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock-coord", "model_id": "mock-coord" },
@@ -68,24 +64,37 @@ fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, 
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let session_id = created["result"]["session_id"]
+    let session_id = created["session"]["session_id"]
         .as_str()
         .expect("coordinator session id")
         .to_string();
-    (host, session_id, workspace_id)
+    client.subscribe(&[&format!("session:{session_id}")]);
+    (client, session_id, workspace_id)
+}
+
+fn all_workers(detail: &Value) -> Vec<&Value> {
+    detail["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|task| task["workers"].as_array().into_iter().flatten())
+        .collect()
+}
+
+/// A worker whose model has not answered yet still shows as starting.
+fn launched(worker: &Value) -> bool {
+    matches!(worker["state"].as_str(), Some("starting" | "running"))
 }
 
 fn wait_for_run(
-    host: &mut HostProcess,
+    client: &mut Client,
     run_id: &str,
     timeout: Duration,
     predicate: impl Fn(&Value) -> bool,
 ) -> Value {
     let deadline = Instant::now() + timeout;
     loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let result = response["result"].clone();
+        let result = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         if predicate(&result) {
             return result;
         }
@@ -96,16 +105,15 @@ fn wait_for_run(
     }
 }
 
-fn single_run_id(host: &mut HostProcess) -> String {
-    let runs = host.request("orch/run.list", json!({}));
-    assert!(runs.get("error").is_none(), "{runs}");
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+fn single_run_id(client: &mut Client) -> String {
+    let runs = client.call("orchestration.run.list", json!({}));
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    runs[0]["id"].as_str().expect("run id").to_string()
+    runs[0]["run_id"].as_str().expect("run id").to_string()
 }
 
 fn plan_tasks(
-    host: &mut HostProcess,
+    client: &mut Client,
     coord: &str,
     mock_coord: &MockProvider,
     tasks: Value,
@@ -120,21 +128,21 @@ fn plan_tasks(
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(coord, "plan");
-    host.wait_for_turn_completed(coord, Duration::from_secs(30));
-    let run_id = single_run_id(host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let task_ids = detail["result"]["tasks"]
+    let turn = client.prompt(coord, "plan");
+    client.wait_for_turn_end(coord, &turn, Duration::from_secs(30));
+    let run_id = single_run_id(client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let task_ids = detail["tasks"]
         .as_array()
         .expect("tasks")
         .iter()
-        .map(|task| task["id"].as_str().expect("task id").to_string())
+        .map(|task| task["task_id"].as_str().expect("task id").to_string())
         .collect();
     (run_id, task_ids)
 }
 
 fn start_task(
-    host: &mut HostProcess,
+    client: &mut Client,
     coord: &str,
     mock_coord: &MockProvider,
     task_id: &str,
@@ -156,8 +164,8 @@ fn start_task(
             MockStep::Text("started".to_string()),
         ],
     );
-    host.prompt(coord, "start");
-    host.wait_for_turn_completed(coord, Duration::from_secs(30));
+    let turn = client.prompt(coord, "start");
+    client.wait_for_turn_end(coord, &turn, Duration::from_secs(30));
 }
 
 fn worktree_entries(profile: &ProfileFixture) -> Vec<String> {
@@ -195,16 +203,17 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, workspace_id) = spawn_and_setup(&profile, repo.path());
+    let (mut client, coord, workspace_id) =
+        spawn_and_setup(&profile, repo.path(), &["mock-coord", "mock-worker"]);
 
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Edit file", "spec": "Create wt-edit.txt with the worker text." }]),
     );
     start_task(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_ids[0],
@@ -212,38 +221,40 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
         "worktree",
     );
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(90), |detail| {
-        let dispatch = &detail["dispatches"][0];
-        dispatch["state"] == "completed" || dispatch["state"] == "failed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(90), |detail| {
+        let worker = &detail["tasks"][0]["workers"][0];
+        worker["state"] == "succeeded" || worker["state"] == "failed"
     });
-    let dispatch = &detail["dispatches"][0];
-    assert_eq!(dispatch["state"], "completed", "{detail}");
-    assert_eq!(dispatch["worker"]["state"], "succeeded", "{detail}");
-    assert_eq!(dispatch["outcome"], "succeeded", "{detail}");
+    let worker = &detail["tasks"][0]["workers"][0];
+    assert_eq!(worker["state"], "succeeded", "{detail}");
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
-    let changeset_id = dispatch["changeset_id"].as_str().expect("changeset id");
-    assert!(dispatch["changeset_id"].is_string(), "{detail}");
-    assert_eq!(
-        dispatch["files_modified"],
-        json!(["wt-edit.txt"]),
-        "{detail}"
-    );
+    let worker_id = worker["worker_id"].as_str().expect("worker id");
+    let worker_files: Vec<&str> = worker["files"]
+        .as_array()
+        .expect("worker files")
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert_eq!(worker_files, vec!["wt-edit.txt"], "{detail}");
 
     // The main workspace has the file and the ChangeSet lists it.
     assert_eq!(
         fs::read_to_string(repo.path().join("wt-edit.txt")).unwrap(),
         "from worker\n"
     );
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    assert!(list.get("error").is_none(), "{list}");
-    let changesets = list["result"]["changesets"].as_array().expect("changesets");
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let changesets = list["items"].as_array().expect("changesets");
     assert_eq!(changesets.len(), 1, "{list}");
-    assert_eq!(changesets[0]["changeset_id"], changeset_id, "{list}");
-    assert_eq!(changesets[0]["files"], 1, "{list}");
+    let changeset_id = changesets[0]["change_id"].as_str().expect("change id");
+    assert_eq!(
+        changesets[0]["files"].as_array().map(Vec::len),
+        Some(1),
+        "{list}"
+    );
     assert_eq!(changesets[0]["source"], "subagent", "{list}");
     assert!(changesets[0]["session_id"].is_string(), "{list}");
-    let got = host.request("changeset/get", json!({ "changeset_id": changeset_id }));
-    let files = got["result"]["files"].as_array().expect("files");
+    let got = client.call("change.get", json!({ "change_id": changeset_id }));
+    let files = got["files"].as_array().expect("files");
     assert_eq!(files[0]["path"], "wt-edit.txt", "{got}");
 
     // No orphan worktree remains.
@@ -254,8 +265,8 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
     );
 
     // One worker_done message to the Run mailbox from agent:internal.
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let messages = messages["result"]["messages"].as_array().expect("messages");
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let messages = messages["items"].as_array().expect("messages");
     let done: Vec<&Value> = messages
         .iter()
         .filter(|message| message["kind"] == "worker_done")
@@ -263,8 +274,8 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
     assert_eq!(done.len(), 1, "{messages:?}");
     assert_eq!(done[0]["from"], "agent:internal", "{done:?}");
     assert_eq!(done[0]["to"], format!("run:{run_id}"), "{done:?}");
-    assert_eq!(done[0]["dispatch_id"], dispatch["id"], "{done:?}");
-    assert_eq!(done[0]["thread_id"], Value::Null, "{done:?}");
+    assert_eq!(done[0]["worker_id"], worker_id, "{done:?}");
+    assert!(done[0].get("thread_id").is_none(), "{done:?}");
     assert!(
         done[0]["body"]
             .as_str()
@@ -290,10 +301,7 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
     let first = requests[0].to_string();
     assert!(first.contains("Your task ID is:"), "{first}");
     assert!(
-        first.contains(&format!(
-            "Your dispatch ID is: {}",
-            dispatch["id"].as_str().unwrap()
-        )),
+        first.contains(&format!("Your dispatch ID is: {worker_id}")),
         "{first}"
     );
     assert!(first.contains("=== TASK ==="), "{first}");
@@ -304,7 +312,7 @@ fn f08_1_worker_worktree_edit_merges_changeset_and_discards_worktree() {
     assert!(first.contains("The summary is three sentences"), "{first}");
     assert!(first.contains("orch_done"), "{first}");
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -317,16 +325,17 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) =
+        spawn_and_setup(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
 
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Say hi", "spec": "Say hi and stop." }]),
     );
     start_task(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_ids[0],
@@ -334,22 +343,17 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
         "shared",
     );
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        let dispatch = &detail["dispatches"][0];
-        dispatch["state"] == "failed"
-            || dispatch["state"] == "circuit_broken"
-            || dispatch["state"] == "completed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let worker = &detail["tasks"][0]["workers"][0];
+        worker["state"] == "failed" || worker["state"] == "succeeded"
     });
-    let dispatch = &detail["dispatches"][0];
-    assert_eq!(dispatch["state"], "failed", "{detail}");
-    assert_eq!(dispatch["worker"]["state"], "failed", "{detail}");
-    assert_eq!(dispatch["outcome"], "failed", "{detail}");
+    let worker = &detail["tasks"][0]["workers"][0];
+    assert_eq!(worker["state"], "failed", "{detail}");
     assert_eq!(detail["tasks"][0]["state"], "ready", "{detail}");
-    assert_eq!(detail["tasks"][0]["attempt"], 0, "{detail}");
-    let first_dispatch_id = dispatch["id"].as_str().expect("dispatch id").to_string();
+    let first_dispatch_id = worker["worker_id"].as_str().expect("worker id").to_string();
 
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let messages = messages["result"]["messages"].as_array().expect("messages");
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let messages = messages["items"].as_array().expect("messages");
     let done = messages
         .iter()
         .filter(|message| message["kind"] == "worker_done")
@@ -357,7 +361,7 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
     assert_eq!(done.len(), 1, "{messages:?}");
     assert_eq!(done[0]["from"], "system", "{done:?}");
     assert_eq!(done[0]["to"], format!("run:{run_id}"), "{done:?}");
-    assert_eq!(done[0]["dispatch_id"], first_dispatch_id, "{done:?}");
+    assert_eq!(done[0]["worker_id"], first_dispatch_id, "{done:?}");
     let body = done[0]["body"].as_str().unwrap();
     assert!(body.contains("outcome: failed"), "{body}");
     assert!(
@@ -371,7 +375,7 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
 
     // PH09: the host `worker_done` mail wakes the coordinator with the batch;
     // wait for that wake turn to finish before prompting the retry.
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    client.wait_next_turn_end(&coord, Duration::from_secs(30));
 
     // Retry the failed dispatch; the new worker calls orch_done.
     mock_worker.set_steps(vec![MockStep::ToolCalls(vec![tool(
@@ -392,24 +396,21 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
             MockStep::Text("retried".to_string()),
         ],
     );
-    host.prompt(&coord, "retry");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn = client.prompt(&coord, "retry");
+    client.wait_for_turn_end(&coord, &turn, Duration::from_secs(30));
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"]
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        detail["tasks"][0]["workers"]
             .as_array()
-            .is_some_and(|dispatches| dispatches.len() == 2)
-            && detail["dispatches"][1]["state"] == "completed"
+            .is_some_and(|workers| workers.len() == 2)
+            && detail["tasks"][0]["workers"][1]["state"] == "succeeded"
     });
-    let retried = &detail["dispatches"][1];
-    assert_eq!(retried["state"], "completed", "{detail}");
-    assert_eq!(retried["retry_of"], first_dispatch_id, "{detail}");
-    assert_eq!(retried["worker"]["state"], "succeeded", "{detail}");
+    let retried = &detail["tasks"][0]["workers"][1];
+    assert_eq!(retried["state"], "succeeded", "{detail}");
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
-    assert_eq!(detail["tasks"][0]["attempt"], 1, "{detail}");
 
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done: Vec<&Value> = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done: Vec<&Value> = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -422,7 +423,24 @@ fn f08_2_exit_without_done_fails_dispatch_and_reports_host_mail_then_retry_succe
         "{done:?}"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
+
+    // Verify retry_of and task attempt counter in the durable store.
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open work db");
+    let dispatches = store
+        .list_orch_dispatches(&OrchRunId::from(run_id.as_str()))
+        .expect("dispatches");
+    assert_eq!(dispatches.len(), 2);
+    assert_eq!(
+        dispatches[1].retry_of,
+        Some(OrchDispatchId::from(first_dispatch_id.as_str()))
+    );
+    let task = store
+        .get_orch_task(&windagent_types::OrchTaskId::from(task_ids[0].as_str()))
+        .expect("task")
+        .expect("task row");
+    assert_eq!(task.attempt.get(), 1);
 }
 
 #[test]
@@ -439,10 +457,14 @@ fn f08_3_stop_parent_stops_helper_subtree_without_lingering_requests() {
         ("mock-helper".to_string(), mock_helper.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) = spawn_and_setup(
+        &profile,
+        workspace.path(),
+        &["mock-coord", "mock-worker", "mock-helper"],
+    );
 
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -465,7 +487,7 @@ fn f08_3_stop_parent_stops_helper_subtree_without_lingering_requests() {
         MockStep::Stall,
     ]);
     start_task(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &parent_task,
@@ -473,72 +495,56 @@ fn f08_3_stop_parent_stops_helper_subtree_without_lingering_requests() {
         "shared",
     );
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        let dispatches = detail["dispatches"].as_array();
-        dispatches.is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches.iter().all(|dispatch| {
-                    dispatch["state"] == "dispatched" && dispatch["worker"]["state"] == "ready"
-                })
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let workers = all_workers(detail);
+        workers.len() == 2 && workers.iter().all(|w| launched(w))
     });
-    let dispatches = detail["dispatches"].as_array().unwrap();
-    let parent_id = dispatches
+    let workers = all_workers(&detail);
+    let parent_id = workers
         .iter()
-        .find(|d| d["task_id"] == parent_task)
-        .expect("parent dispatch")["id"]
+        .find(|w| w["task_id"] == parent_task)
+        .expect("parent worker")["worker_id"]
         .as_str()
-        .expect("parent dispatch id")
+        .expect("parent worker id")
         .to_string();
-    let child_id = dispatches
+    let child_id = workers
         .iter()
-        .find(|d| d["task_id"] == child_task)
-        .expect("child dispatch")["id"]
+        .find(|w| w["task_id"] == child_task)
+        .expect("child worker")["worker_id"]
         .as_str()
-        .expect("child dispatch id")
+        .expect("child worker id")
         .to_string();
     // Let both workers reach the stalled model request.
     std::thread::sleep(Duration::from_millis(300));
 
-    let stopped = host.request(
-        "orch/worker.stop",
-        json!({ "dispatch_id": parent_id, "request_id": "stop-parent-1" }),
+    let stopped = client.reply_with_request_id(
+        "orchestration.worker.stop",
+        json!({ "worker_id": parent_id }),
+        "stop-parent-1",
     );
     assert!(stopped.get("error").is_none(), "{stopped}");
-    assert_eq!(
-        stopped["result"]["dispatch"]["state"], "failed",
-        "{stopped}"
-    );
-    assert_eq!(
-        stopped["result"]["dispatch"]["worker"]["state"], "stopped",
-        "{stopped}"
-    );
+    assert_eq!(stopped["result"]["state"], "stopped", "{stopped}");
 
-    // Replaying the same request_id returns the settled dispatch.
-    let replayed = host.request(
-        "orch/worker.stop",
-        json!({ "dispatch_id": parent_id, "request_id": "stop-parent-1" }),
+    // Replaying the same request_id returns the settled worker.
+    let replayed = client.reply_with_request_id(
+        "orchestration.worker.stop",
+        json!({ "worker_id": parent_id }),
+        "stop-parent-1",
     );
     assert!(replayed.get("error").is_none(), "{replayed}");
-    assert_eq!(
-        replayed["result"]["dispatch"]["state"], "failed",
-        "{replayed}"
-    );
+    assert_eq!(replayed["result"]["state"], "stopped", "{replayed}");
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(30), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.iter().all(|dispatch| {
-                dispatch["state"] == "failed" && dispatch["worker"]["state"] == "stopped"
-            })
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(30), |detail| {
+        let workers = all_workers(detail);
+        !workers.is_empty() && workers.iter().all(|w| w["state"] == "stopped")
     });
     assert_eq!(detail["tasks"][0]["state"], "ready", "{detail}");
     assert_eq!(detail["tasks"][1]["state"], "ready", "{detail}");
 
     // Both dispatches report a host worker_done from system; the helper
     // reports into the parent dispatch mailbox.
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done: Vec<&Value> = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done: Vec<&Value> = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -548,22 +554,20 @@ fn f08_3_stop_parent_stops_helper_subtree_without_lingering_requests() {
     assert!(done.iter().all(|m| m["from"] == "system"), "{done:?}");
     assert!(
         done.iter()
-            .any(|m| m["dispatch_id"] == parent_id && m["to"] == format!("run:{run_id}")),
+            .any(|m| m["worker_id"] == parent_id && m["to"] == format!("run:{run_id}")),
         "{done:?}"
     );
     // The helper's mail targets the parent dispatch mailbox, so the mailbox's
-    // target dispatch becomes the message dispatch_id (DES-ORCH-006).
+    // target dispatch becomes the message worker_id (DES-ORCH-006).
     assert!(
         done.iter()
-            .any(|m| m["dispatch_id"] == parent_id && m["to"] == format!("dispatch:{parent_id}")),
+            .any(|m| m["worker_id"] == parent_id && m["to"] == format!("dispatch:{parent_id}")),
         "{done:?}"
     );
     assert!(
-        detail["dispatches"]
-            .as_array()
-            .unwrap()
+        all_workers(&detail)
             .iter()
-            .any(|d| d["id"] == child_id),
+            .any(|w| w["worker_id"] == child_id),
         "{detail}"
     );
 
@@ -577,7 +581,7 @@ fn f08_3_stop_parent_stops_helper_subtree_without_lingering_requests() {
     );
     assert!(worktree_entries(&profile).is_empty());
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -620,10 +624,14 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
         ("mock-helper".to_string(), mock_helper.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) = spawn_and_setup(
+        &profile,
+        workspace.path(),
+        &["mock-coord", "mock-worker", "mock-helper"],
+    );
 
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -649,7 +657,7 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
         MockStep::Stall,
     ]);
     start_task(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &parent_task,
@@ -657,27 +665,21 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
         "shared",
     );
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        let dispatches = detail["dispatches"].as_array();
-        dispatches.is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches
-                    .iter()
-                    .any(|d| d["task_id"] == child_task && d["state"] == "completed")
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let workers = all_workers(detail);
+        workers.len() == 2
+            && workers
+                .iter()
+                .any(|w| w["task_id"] == child_task && w["state"] == "succeeded")
     });
-    let dispatches = detail["dispatches"].as_array().unwrap();
+    let workers = all_workers(&detail);
     assert_eq!(
-        dispatches.len(),
+        workers.len(),
         2,
         "depth 3 dispatch must never be created: {detail}"
     );
-    let helper_dispatch = dispatches
-        .iter()
-        .find(|d| d["task_id"] == child_task)
-        .unwrap();
-    assert_eq!(helper_dispatch["depth"], 2, "{detail}");
-    assert_eq!(helper_dispatch["state"], "completed", "{detail}");
+    let helper_worker = workers.iter().find(|w| w["task_id"] == child_task).unwrap();
+    assert_eq!(helper_worker["state"], "succeeded", "{detail}");
     assert_eq!(detail["tasks"][1]["state"], "completed", "{detail}");
     let helper_requests = mock_helper.requests();
     assert_eq!(
@@ -691,27 +693,34 @@ fn f08_4_helper_at_max_depth_cannot_start_another_worker_or_spawn_agent() {
         "{second}"
     );
     // No lingering worker_done task creation: still exactly two dispatches.
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(10), |_| true);
-    assert_eq!(
-        detail["dispatches"].as_array().map(Vec::len),
-        Some(2),
-        "{detail}"
-    );
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(10), |_| true);
+    assert_eq!(all_workers(&detail).len(), 2, "{detail}");
 
     // Clean up the still-running parent worker (waiting on its helper).
-    let parent_dispatch = dispatches
-        .iter()
-        .find(|d| d["task_id"] == parent_task)
-        .unwrap()["id"]
+    let parent_worker = all_workers(&detail)
+        .into_iter()
+        .find(|w| w["task_id"] == parent_task)
+        .unwrap()["worker_id"]
         .as_str()
         .unwrap()
         .to_string();
-    let stopped = host.request(
-        "orch/worker.stop",
-        json!({ "dispatch_id": parent_dispatch, "request_id": "stop-depth-parent" }),
+    client.call(
+        "orchestration.worker.stop",
+        json!({ "worker_id": parent_worker }),
     );
-    assert!(stopped.get("error").is_none(), "{stopped}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
+
+    // Verify depth == 2 on the helper dispatch in the durable store.
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open work db");
+    let dispatches = store
+        .list_orch_dispatches(&OrchRunId::from(run_id.as_str()))
+        .expect("dispatches");
+    let helper_row = dispatches
+        .iter()
+        .find(|d| d.task_id.as_str() == child_task.as_str())
+        .expect("helper dispatch");
+    assert_eq!(helper_row.depth.get(), 2);
 }
 
 fn done_step(summary: &str) -> MockStep {
@@ -744,9 +753,10 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         ("mock-worker".to_string(), mock_worker.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) =
+        spawn_and_setup(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Ask", "spec": "Ask the coordinator and finish." }]),
@@ -771,8 +781,8 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
             MockStep::Text("noted".to_string()),
         ],
     );
-    host.prompt(&coord, "start");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn = client.prompt(&coord, "start");
+    client.wait_for_turn_end(&coord, &turn, Duration::from_secs(30));
 
     // The worker asked and entered WaitingAnswer; the coordinator wake turn
     // must run even though the worker still owns the workspace exclusively.
@@ -781,8 +791,8 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         "coordinator was not woken while the shared worker waited: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let question = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let question = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -790,7 +800,7 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         .expect("question mail")
         .clone();
     assert_eq!(question["from"], "agent:internal", "{question}");
-    let question_id = question["id"].as_str().unwrap().to_string();
+    let question_id = question["message_id"].as_str().unwrap().to_string();
     assert_eq!(
         mock_worker.requests().len(),
         1,
@@ -801,11 +811,11 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         json!({ "message_id": question_id, "body": "A" }),
     )]);
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "completed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        detail["tasks"][0]["workers"][0]["state"] == "succeeded"
     });
     assert_eq!(
-        detail["dispatches"][0]["worker"]["state"], "succeeded",
+        detail["tasks"][0]["workers"][0]["state"], "succeeded",
         "{detail}"
     );
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
@@ -819,8 +829,8 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         resumed.contains("A"),
         "answer missing from wake turn: {resumed}"
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let answer = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let answer = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -832,11 +842,13 @@ fn f10_shared_worker_ask_releases_write_lock_for_coordinator_and_resumes() {
         answer["to"],
         format!(
             "dispatch:{}",
-            detail["dispatches"][0]["id"].as_str().unwrap()
+            detail["tasks"][0]["workers"][0]["worker_id"]
+                .as_str()
+                .unwrap()
         ),
         "{answer}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 /// PH10 waiting rule: a shared parent in WaitingHelpers yields the write lock
@@ -855,9 +867,13 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
         ("mock-helper".to_string(), mock_helper.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) = spawn_and_setup(
+        &profile,
+        workspace.path(),
+        &["mock-coord", "mock-parent", "mock-helper"],
+    );
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -908,27 +924,22 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
             MockStep::Text("extra".to_string()),
         ],
     );
-    host.prompt(&coord, "start parent");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn = client.prompt(&coord, "start parent");
+    client.wait_for_turn_end(&coord, &turn, Duration::from_secs(30));
 
     // The parent created the shared helper and is still inside its turn; the
-    // helper is registered (`ready`) and waits for the write lock.
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches.iter().any(|dispatch| {
-                    dispatch["task_id"] == child_task.as_str()
-                        && dispatch["state"] == "dispatched"
-                        && dispatch["worker"]["state"] == "ready"
-                })
-        })
+    // helper is registered (`running`) and waits for the write lock.
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let workers = all_workers(detail);
+        workers.len() == 2
+            && workers
+                .iter()
+                .any(|w| w["task_id"] == child_task.as_str() && launched(w))
     });
-    let helper_dispatch_id = detail["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|dispatch| dispatch["task_id"] == child_task.as_str())
-        .unwrap()["id"]
+    let helper_dispatch_id = all_workers(&detail)
+        .into_iter()
+        .find(|w| w["task_id"] == child_task.as_str())
+        .unwrap()["worker_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -940,8 +951,8 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
         "coordinator was not woken while parent+helper waited: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let question = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let question = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -949,11 +960,11 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
         .expect("helper question mail")
         .clone();
     assert_eq!(
-        question["dispatch_id"],
+        question["worker_id"],
         helper_dispatch_id.as_str(),
         "{question}"
     );
-    let question_id = question["id"].as_str().unwrap().to_string();
+    let question_id = question["message_id"].as_str().unwrap().to_string();
     assert_eq!(mock_helper.requests().len(), 1);
     assert_eq!(mock_parent.requests().len(), 2);
     *dynamic.lock().unwrap() = Some(vec![tool(
@@ -961,13 +972,9 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
         json!({ "message_id": question_id, "body": "tiếp đi" }),
     )]);
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches
-                    .iter()
-                    .all(|dispatch| dispatch["state"] == "completed")
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let workers = all_workers(detail);
+        workers.len() == 2 && workers.iter().all(|w| w["state"] == "succeeded")
     });
     assert!(
         detail["tasks"]
@@ -991,12 +998,12 @@ fn f10_shared_parent_and_shared_helper_wait_and_resume_without_deadlock() {
         3,
         "parent resumed after helper"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 /// PH10 waiting rule: while a shared worker waits for an answer it keeps the
 /// exclusive workspace claim (holder + slot), so a second shared worker stays
-/// pending and only runs after the first finishes.
+/// queued and only runs after the first finishes.
 #[test]
 fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
     let mock_coord = MockProvider::start(vec![]);
@@ -1015,9 +1022,13 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
         ("mock-b".to_string(), mock_b.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) = spawn_and_setup(
+        &profile,
+        workspace.path(),
+        &["mock-coord", "mock-a", "mock-b"],
+    );
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -1048,8 +1059,8 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
             MockStep::Text("extra".to_string()),
         ],
     );
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn = client.prompt(&coord, "start A");
+    client.wait_for_turn_end(&coord, &turn, Duration::from_secs(30));
 
     // Worker A asked and is waiting; the coordinator wake turn is blocked on
     // the dynamic reply where it will answer A and start shared worker B.
@@ -1058,15 +1069,15 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
         "coordinator was not woken while worker A waited: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let question = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let question = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
         .find(|message| message["kind"] == "question")
         .expect("worker A question mail")
         .clone();
-    let question_id = question["id"].as_str().unwrap().to_string();
+    let question_id = question["message_id"].as_str().unwrap().to_string();
     assert_eq!(
         mock_b.requests().len(),
         0,
@@ -1092,19 +1103,16 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
     // claim until it finishes, so B must make no model request before then.
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let dispatches = detail["result"]["dispatches"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        if dispatches.len() == 2 && dispatches[0]["state"] != "completed" {
+        let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        let workers = all_workers(&detail);
+        if workers.len() == 2 && workers[0]["state"] != "succeeded" {
             assert_eq!(
                 mock_b.requests().len(),
                 0,
                 "worker B started before worker A finished: {detail}"
             );
         }
-        if dispatches.len() == 2 && dispatches[0]["state"] == "completed" {
+        if workers.len() == 2 && workers[0]["state"] == "succeeded" {
             break;
         }
         assert!(
@@ -1113,21 +1121,18 @@ fn f10_shared_workers_stay_sequential_while_one_waits_for_answer() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches
-                    .iter()
-                    .all(|dispatch| dispatch["state"] == "completed")
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let workers = all_workers(detail);
+        workers.len() == 2 && workers.iter().all(|w| w["state"] == "succeeded")
     });
     assert_eq!(mock_a.requests().len(), 2, "A asked once then finished");
     assert_eq!(mock_b.requests().len(), 1, "B ran once after A finished");
     assert_eq!(
-        detail["dispatches"][0]["id"], question["dispatch_id"],
+        all_workers(&detail)[0]["worker_id"],
+        question["worker_id"],
         "{detail}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -1136,9 +1141,10 @@ fn desktop_kind_is_refused_at_dispatch_while_the_setting_is_off() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, workspace.path());
+    let (mut client, coord, _workspace_id) =
+        spawn_and_setup(&profile, workspace.path(), &["mock-coord"]);
     let (run_id, task_ids) = plan_tasks(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "d", "title": "Desktop", "spec": "Read a window." }]),
@@ -1159,16 +1165,12 @@ fn desktop_kind_is_refused_at_dispatch_while_the_setting_is_off() {
             MockStep::Text("refused".to_string()),
         ],
     );
-    host.prompt(&coord, "start");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn = client.prompt(&coord, "start");
+    client.wait_for_turn_end(&coord, &turn, Duration::from_secs(30));
 
     let last = mock_coord.requests().last().expect("request").to_string();
     assert!(last.contains("orchestration.worker_desktop"), "{last}");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(
-        detail["result"]["dispatches"].as_array().map(Vec::len),
-        Some(0),
-        "{detail}"
-    );
-    assert_eq!(host.shutdown().code(), Some(0));
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(all_workers(&detail).len(), 0, "{detail}");
+    client.close();
 }

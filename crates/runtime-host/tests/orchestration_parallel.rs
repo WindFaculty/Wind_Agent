@@ -11,12 +11,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
 use serde_json::{Value, json};
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_orchestration_api::OrchWorkerState;
+use windagent_runtime_host::orchestration::limits::set_test_free_disk_bytes;
+use windagent_runtime_host::work::WorkStore;
 use windagent_setting_api::{BackgroundSettings, HostSettings, OrchestrationSettings};
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_until;
+use windagent_types::OrchDispatchId;
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
@@ -41,20 +47,9 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
     .expect("write settings.json");
 }
 
-fn settings_update(host: &mut HostProcess, mutate: impl FnOnce(&mut Value)) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    mutate(&mut settings);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-}
-
-fn set_credentials(host: &mut HostProcess, providers: &[&str]) {
+fn set_credentials(client: &mut Client, providers: &[&str]) {
     for provider in providers {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
+        client.store_key(provider, "wa-test-key");
     }
 }
 
@@ -67,17 +62,12 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     mock.set_steps(all);
 }
 
-fn spawn_orch(
-    profile: &ProfileFixture,
-    workspace: &Path,
-    providers: &[&str],
-) -> (HostProcess, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    set_credentials(&mut host, providers);
-    let workspace_id = host.open_workspace(workspace);
-    let created = host.request(
-        "session/new",
+fn spawn_orch(profile: &ProfileFixture, workspace: &Path, providers: &[&str]) -> (Client, String) {
+    let (mut client, _) = Client::open(profile);
+    set_credentials(&mut client, providers);
+    let workspace_id = client.open_workspace(workspace);
+    let created = client.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock-coord", "model_id": "mock-coord" },
@@ -85,28 +75,36 @@ fn spawn_orch(
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let coord = created["result"]["session_id"]
+    let coord = created["session"]["session_id"]
         .as_str()
         .expect("coordinator session id")
         .to_string();
-    (host, coord)
+    client.subscribe(&[&format!("session:{coord}")]);
+    (client, coord)
 }
 
-fn single_run_id(host: &mut HostProcess) -> String {
-    let runs = host.request("orch/run.list", json!({}));
-    assert!(runs.get("error").is_none(), "{runs}");
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+fn prompt_and_wait(client: &mut Client, session_id: &str, text: &str) {
+    let turn_id = client.prompt(session_id, text);
+    client.wait_for_turn_end(session_id, &turn_id, Duration::from_secs(30));
+}
+
+fn all_workers(detail: &Value) -> Vec<&Value> {
+    detail["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|task| task["workers"].as_array().into_iter().flatten())
+        .collect()
+}
+
+fn single_run_id(client: &mut Client) -> String {
+    let runs = client.call("orchestration.run.list", json!({}));
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    runs[0]["id"].as_str().expect("run id").to_string()
+    runs[0]["run_id"].as_str().expect("run id").to_string()
 }
 
-fn plan_turn(
-    host: &mut HostProcess,
-    coord: &str,
-    mock_coord: &MockProvider,
-    tasks: Value,
-) -> String {
+fn plan_turn(client: &mut Client, coord: &str, mock_coord: &MockProvider, tasks: Value) -> String {
     script_from(
         mock_coord,
         vec![
@@ -117,24 +115,23 @@ fn plan_turn(
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(coord, "plan");
-    host.wait_for_turn_completed(coord, Duration::from_secs(30));
-    single_run_id(host)
+    prompt_and_wait(client, coord, "plan");
+    single_run_id(client)
 }
 
 fn task_ids_by_title(
-    host: &mut HostProcess,
+    client: &mut Client,
     run_id: &str,
 ) -> std::collections::HashMap<String, String> {
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    detail["result"]["tasks"]
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    detail["tasks"]
         .as_array()
         .expect("tasks")
         .iter()
         .map(|task| {
             (
                 task["title"].as_str().expect("title").to_string(),
-                task["id"].as_str().expect("task id").to_string(),
+                task["task_id"].as_str().expect("task id").to_string(),
             )
         })
         .collect()
@@ -160,15 +157,14 @@ fn done_tool(summary: &str) -> ToolCallSpec {
 }
 
 fn wait_for_run(
-    host: &mut HostProcess,
+    client: &mut Client,
     run_id: &str,
     timeout: Duration,
     predicate: impl Fn(&Value) -> bool,
 ) -> Value {
     let deadline = Instant::now() + timeout;
     loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let result = response["result"].clone();
+        let result = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         if predicate(&result) {
             return result;
         }
@@ -179,47 +175,48 @@ fn wait_for_run(
     }
 }
 
-fn run_state(host: &mut HostProcess, run_id: &str) -> String {
-    let res = host.request("run/get", json!({ "run_id": run_id }));
-    res["result"]["run"]["state"]
-        .as_str()
-        .unwrap_or("?")
-        .to_string()
+fn run_state(client: &mut Client, run_id: &str) -> String {
+    let res = client.call("run.get", json!({ "run_id": run_id }));
+    res["run"]["state"].as_str().unwrap_or("?").to_string()
 }
 
 fn upsert_and_run(
-    host: &mut HostProcess,
+    client: &mut Client,
     workspace_id: &str,
     name: &str,
     model_ref: &str,
+    isolation: &str,
 ) -> String {
     let (provider, model) = model_ref.split_once('/').expect("provider/model");
-    let upsert = host.request(
-        "schedule/upsert",
+    let upsert = client.call(
+        "schedule.upsert",
         json!({
             "schedule": {
                 "name": name,
                 "enabled": true,
-                "paused": false,
-                "trigger": { "type": "every", "every_seconds": 3600 },
+                "trigger": { "type": "every", "every_ms": 3_600_000 },
                 "prompt": "run the background task",
                 "model_ref": { "provider_id": provider, "model_id": model },
-                "isolation": "worktree",
+                "isolation": isolation,
                 "workspace_id": workspace_id,
+                "delegate_agents": [],
+                "mcp_servers": [],
             }
         }),
     );
-    assert!(upsert.get("error").is_none(), "{upsert}");
-    let schedule_id = upsert["result"]["schedule"]["id"]
+    let schedule_id = upsert["schedule_id"]
         .as_str()
         .expect("schedule id")
         .to_string();
-    let run_now = host.request("schedule/run_now", json!({ "schedule_id": schedule_id }));
-    assert!(run_now.get("error").is_none(), "{run_now}");
-    run_now["result"]["run_id"]
-        .as_str()
-        .expect("run id")
-        .to_string()
+    let run_now = client.call("schedule.run_now", json!({ "schedule_id": schedule_id }));
+    run_now["run_id"].as_str().expect("run id").to_string()
+}
+
+fn close_with_timeout(mut client: Client, timeout: Duration) {
+    let _ = client.reply_within("system.shutdown", json!({}), timeout);
+    if client.host.wait_for_exit(timeout).is_none() {
+        client.host.kill();
+    }
 }
 
 #[test]
@@ -257,13 +254,13 @@ fn f10_1_seven_workers_never_exceed_six_and_seventh_runs_fifo() {
         let mut providers: Vec<String> = vec!["mock-coord".to_string()];
         providers.extend((0..7).map(|index| format!("mock-w{index}")));
         let provider_refs: Vec<&str> = providers.iter().map(String::as_str).collect();
-        let (mut host, coord) = spawn_orch(&profile, repo.path(), &provider_refs);
+        let (mut client, coord) = spawn_orch(&profile, repo.path(), &provider_refs);
 
         let tasks: Vec<Value> = (1..=7)
             .map(|index| json!({ "key": format!("t{index}"), "title": format!("Task {index}"), "spec": "Wait." }))
             .collect();
-        let run_id = plan_turn(&mut host, &coord, &mock_coord, Value::Array(tasks));
-        let ids = task_ids_by_title(&mut host, &run_id);
+        let run_id = plan_turn(&mut client, &coord, &mock_coord, Value::Array(tasks));
+        let ids = task_ids_by_title(&mut client, &run_id);
         let start_calls: Vec<ToolCallSpec> = (1..=7)
             .map(|index| {
                 orch_start_tool(
@@ -280,27 +277,21 @@ fn f10_1_seven_workers_never_exceed_six_and_seventh_runs_fifo() {
                 MockStep::Text("started seven".to_string()),
             ],
         );
-        host.prompt(&coord, "start all");
-        host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+        prompt_and_wait(&mut client, &coord, "start all");
 
         // Six workers reach the model (blocked in WaitFor), the seventh stays
-        // pending; the dispatched count never exceeds 6 while polling.
+        // queued; the active count never exceeds 6 while polling.
         let mut max_dispatched = 0usize;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-            let dispatches = detail["result"]["dispatches"]
-                .as_array()
-                .expect("dispatches");
-            let dispatched = dispatches
+            let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+            let list = all_workers(&detail);
+            let dispatched = list
                 .iter()
-                .filter(|dispatch| dispatch["state"] == "dispatched")
+                .filter(|w| matches!(w["state"].as_str(), Some("starting" | "running")))
                 .count();
             max_dispatched = max_dispatched.max(dispatched);
-            let pending = dispatches
-                .iter()
-                .filter(|dispatch| dispatch["state"] == "pending")
-                .count();
+            let pending = list.iter().filter(|w| w["state"] == "queued").count();
             let started = workers
                 .iter()
                 .filter(|worker| !worker.requests().is_empty())
@@ -318,12 +309,10 @@ fn f10_1_seven_workers_never_exceed_six_and_seventh_runs_fifo() {
             max_dispatched <= 6,
             "never more than six concurrent workers"
         );
-        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let pending_dispatch = detail["result"]["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|dispatch| dispatch["state"] == "pending")
+        let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        let pending_dispatch = all_workers(&detail)
+            .into_iter()
+            .find(|w| w["state"] == "queued")
             .expect("pending dispatch");
         let pending_task = pending_dispatch["task_id"].as_str().unwrap().to_string();
         assert_eq!(
@@ -339,26 +328,24 @@ fn f10_1_seven_workers_never_exceed_six_and_seventh_runs_fifo() {
                 .is_empty()),
             "seventh worker never started after a slot was freed"
         );
-        let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let pending_after = detail["result"]["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|dispatch| dispatch["state"] == "pending")
+        let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        let pending_after = all_workers(&detail)
+            .into_iter()
+            .filter(|w| w["state"] == "queued")
             .count();
         assert_eq!(pending_after, 0, "{detail}");
         // Releasing the rest lets every worker finish (exit without done).
         for flag in &flags[1..] {
             flag.store(true, Ordering::SeqCst);
         }
-        wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-            detail["dispatches"].as_array().is_some_and(|dispatches| {
-                dispatches.iter().all(|dispatch| {
-                    dispatch["state"] != "pending" && dispatch["state"] != "dispatched"
+        wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+            let list = all_workers(detail);
+            list.len() == 7
+                && list.iter().all(|w| {
+                    !matches!(w["state"].as_str(), Some("queued" | "starting" | "running"))
                 })
-            })
         });
-        assert_eq!(host.shutdown().code(), Some(0));
+        client.close();
     }
 }
 
@@ -406,20 +393,20 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
     providers.extend((0..5).map(|index| format!("mock-b{index}")));
     providers.extend((0..2).map(|index| format!("mock-w{index}")));
     let provider_refs: Vec<&str> = providers.iter().map(String::as_str).collect();
-    let (mut host, coord) = spawn_orch(&profile, repo.path(), &provider_refs);
+    let (mut client, coord) = spawn_orch(&profile, repo.path(), &provider_refs);
 
-    let workspace_id =
-        host.request("workspace/list", json!({}))["result"]["workspaces"][0]["workspace_id"]
-            .as_str()
-            .expect("workspace id")
-            .to_string();
+    let workspace_id = client.call("workspace.list", json!({}))["items"][0]["workspace_id"]
+        .as_str()
+        .expect("workspace id")
+        .to_string();
     let mut run_ids = Vec::new();
     for index in 0..5 {
         run_ids.push(upsert_and_run(
-            &mut host,
+            &mut client,
             &workspace_id,
             &format!("bg-{index}"),
             &format!("mock-b{index}/mock-b{index}"),
+            "worktree",
         ));
     }
     assert!(
@@ -432,7 +419,7 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
     );
 
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -440,7 +427,7 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
             { "key": "w2", "title": "Worker 2", "spec": "Wait." }
         ]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     script_from(
         &mock_coord,
         vec![
@@ -451,8 +438,7 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
             MockStep::Text("started two".to_string()),
         ],
     );
-    host.prompt(&coord, "start workers");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    prompt_and_wait(&mut client, &coord, "start workers");
 
     // Five background runs hold five slots; only one of the two workers fits.
     assert!(
@@ -471,12 +457,10 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
         .filter(|worker| !worker.requests().is_empty())
         .count();
     assert_eq!(started, 1, "shared cap 6 must hold");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let dispatched = detail["result"]["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|dispatch| dispatch["state"] == "dispatched")
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let dispatched = all_workers(&detail)
+        .into_iter()
+        .filter(|w| matches!(w["state"].as_str(), Some("starting" | "running")))
         .count();
     assert_eq!(dispatched, 1, "{detail}");
 
@@ -488,12 +472,10 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
         }),
         "second worker never started after a background run ended"
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let dispatched = detail["result"]["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|dispatch| dispatch["state"] == "dispatched")
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let dispatched = all_workers(&detail)
+        .into_iter()
+        .filter(|w| matches!(w["state"].as_str(), Some("starting" | "running")))
         .count();
     assert_eq!(dispatched, 2, "{detail}");
     // Cleanup: release everything.
@@ -504,7 +486,7 @@ fn f10_1b_shared_cap_between_five_background_runs_and_workers() {
         flag.store(true, Ordering::SeqCst);
     }
     let _ = run_ids;
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+    close_with_timeout(client, Duration::from_secs(10));
 }
 
 #[test]
@@ -544,25 +526,30 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
             .max_parallel_workers = windagent_types::SafeU64::new(1);
     });
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_orch(
+    let (mut client, coord) = spawn_orch(
         &profile,
         repo.path(),
         &["mock-coord", "mock-r1", "mock-w1", "mock-r2"],
     );
-    let workspace_id =
-        host.request("workspace/list", json!({}))["result"]["workspaces"][0]["workspace_id"]
-            .as_str()
-            .expect("workspace id")
-            .to_string();
+    let workspace_id = client.call("workspace.list", json!({}))["items"][0]["workspace_id"]
+        .as_str()
+        .expect("workspace id")
+        .to_string();
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "w", "title": "Task W", "spec": "Wait." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
 
-    let bg1 = upsert_and_run(&mut host, &workspace_id, "r1", "mock-r1/mock-r1");
+    let bg1 = upsert_and_run(
+        &mut client,
+        &workspace_id,
+        "r1",
+        "mock-r1/mock-r1",
+        "worktree",
+    );
     assert!(
         wait_until(Duration::from_secs(60), || !r1.requests().is_empty()),
         "R1 did not start"
@@ -579,14 +566,19 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
             MockStep::Text("started W1".to_string()),
         ],
     );
-    host.prompt(&coord, "start W1");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    prompt_and_wait(&mut client, &coord, "start W1");
     std::thread::sleep(Duration::from_millis(40));
-    let bg2 = upsert_and_run(&mut host, &workspace_id, "r2", "mock-r2/mock-r2");
+    let bg2 = upsert_and_run(
+        &mut client,
+        &workspace_id,
+        "r2",
+        "mock-r2/mock-r2",
+        "worktree",
+    );
     std::thread::sleep(Duration::from_millis(200));
     assert!(w1.requests().is_empty(), "W1 must wait for the single slot");
     assert!(r2.requests().is_empty(), "R2 must wait for the single slot");
-    assert_eq!(run_state(&mut host, &bg2), "queued");
+    assert_eq!(run_state(&mut client, &bg2), "queued");
 
     // Releasing R1: W1 (T2) goes before R2 (T3).
     flags[0].store(true, Ordering::SeqCst);
@@ -596,7 +588,7 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
     );
     std::thread::sleep(Duration::from_millis(200));
     assert!(r2.requests().is_empty(), "R2 must stay queued behind W1");
-    assert_eq!(run_state(&mut host, &bg2), "queued");
+    assert_eq!(run_state(&mut client, &bg2), "queued");
     // Releasing W1 lets R2 run.
     flags[1].store(true, Ordering::SeqCst);
     assert!(
@@ -605,35 +597,7 @@ fn f10_1c_global_fifo_between_background_run_and_worker() {
     );
     flags[2].store(true, Ordering::SeqCst);
     let _ = bg1;
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
-}
-
-/// Sets the worker limit of a session over API v4, in a host run of its own.
-fn limit_workers(profile: &ProfileFixture, session_id: &str, max_workers: u32) {
-    let mut host = HostProcess::spawn(profile);
-    let calls = [
-        (
-            "system.handshake",
-            json!({ "api_version": 4, "client": { "name": "test", "version": "1" } }),
-        ),
-        (
-            "session.config.set",
-            json!({ "session_id": session_id, "max_workers": max_workers }),
-        ),
-        ("system.shutdown", json!({})),
-    ];
-    for (id, (method, params)) in calls.into_iter().enumerate() {
-        host.send(&json!({
-            "jsonrpc": "2.0", "id": id, "method": method, "params": params,
-            "request_id": format!("r{id}"),
-        }));
-        let reply = host
-            .wait_for(Duration::from_secs(60), |message| message["id"] == id)
-            .unwrap_or_else(|| panic!("no reply to {method}"));
-        assert!(reply.get("error").is_none(), "{method}: {reply}");
-    }
-    host.wait_for_exit(Duration::from_secs(10))
-        .expect("host stops");
+    close_with_timeout(client, Duration::from_secs(10));
 }
 
 #[test]
@@ -655,9 +619,9 @@ fn a_session_runs_no_more_workers_than_its_own_limit() {
     ]);
     write_settings(&profile, |_| {});
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_orch(&profile, repo.path(), &providers);
+    let (mut client, coord) = spawn_orch(&profile, repo.path(), &providers);
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -665,13 +629,16 @@ fn a_session_runs_no_more_workers_than_its_own_limit() {
             { "key": "b", "title": "Task 1", "spec": "Wait." }
         ]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
-    limit_workers(&profile, &coord, 1);
+    let ids = task_ids_by_title(&mut client, &run_id);
+    client.call(
+        "session.config.set",
+        json!({ "session_id": coord, "max_workers": 1 }),
+    );
+    close_with_timeout(client, Duration::from_secs(10));
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credentials(&mut host, &providers);
+    let (mut client, _) = Client::open(&profile);
+    set_credentials(&mut client, &providers);
+    client.subscribe(&[&format!("session:{coord}")]);
     let start = |n: usize| {
         orch_start_tool(
             &ids[&format!("Task {n}")],
@@ -686,8 +653,7 @@ fn a_session_runs_no_more_workers_than_its_own_limit() {
             MockStep::Text("started both".to_string()),
         ],
     );
-    host.prompt(&coord, "start both");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    prompt_and_wait(&mut client, &coord, "start both");
     assert!(
         wait_until(Duration::from_secs(60), || !workers[0]
             .requests()
@@ -707,7 +673,7 @@ fn a_session_runs_no_more_workers_than_its_own_limit() {
         "the second worker did not start after the first ended"
     );
     flags[1].store(true, Ordering::SeqCst);
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+    close_with_timeout(client, Duration::from_secs(10));
 }
 
 #[test]
@@ -741,20 +707,19 @@ fn f10_1c_background_run_queued_behind_worker_starts_when_worker_ends() {
             .max_parallel_workers = windagent_types::SafeU64::new(1);
     });
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) =
+    let (mut client, coord) =
         spawn_orch(&profile, repo.path(), &["mock-coord", "mock-w1", "mock-r1"]);
-    let workspace_id =
-        host.request("workspace/list", json!({}))["result"]["workspaces"][0]["workspace_id"]
-            .as_str()
-            .expect("workspace id")
-            .to_string();
+    let workspace_id = client.call("workspace.list", json!({}))["items"][0]["workspace_id"]
+        .as_str()
+        .expect("workspace id")
+        .to_string();
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "w", "title": "Task W", "spec": "Wait." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     script_from(
         &mock_coord,
         vec![
@@ -766,27 +731,32 @@ fn f10_1c_background_run_queued_behind_worker_starts_when_worker_ends() {
             MockStep::Text("started W1".to_string()),
         ],
     );
-    host.prompt(&coord, "start W1");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    prompt_and_wait(&mut client, &coord, "start W1");
     assert!(
         wait_until(Duration::from_secs(60), || !w1.requests().is_empty()),
         "W1 did not start"
     );
     std::thread::sleep(Duration::from_millis(40));
-    let bg = upsert_and_run(&mut host, &workspace_id, "r1", "mock-r1/mock-r1");
+    let bg = upsert_and_run(
+        &mut client,
+        &workspace_id,
+        "r1",
+        "mock-r1/mock-r1",
+        "worktree",
+    );
     std::thread::sleep(Duration::from_millis(200));
     assert!(
         r1.requests().is_empty(),
         "background run must wait for the worker"
     );
-    assert_eq!(run_state(&mut host, &bg), "queued");
+    assert_eq!(run_state(&mut client, &bg), "queued");
     flag_w.store(true, Ordering::SeqCst);
     assert!(
         wait_until(Duration::from_secs(60), || !r1.requests().is_empty()),
         "background run did not start after the worker finished"
     );
     flag_r.store(true, Ordering::SeqCst);
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+    close_with_timeout(client, Duration::from_secs(10));
 }
 
 fn run_cap_case(
@@ -804,14 +774,15 @@ fn run_cap_case(
     ]);
     write_settings(&profile, settings_mutate);
     let workspace = common::WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_orch(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
+    let (mut client, coord) =
+        spawn_orch(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([{ "key": "a", "title": "Task A", "spec": "Do A." }]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     script_from(
         &mock_coord,
         vec![
@@ -823,21 +794,40 @@ fn run_cap_case(
             MockStep::Text("started".to_string()),
         ],
     );
-    host.prompt(&coord, "start");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
+    prompt_and_wait(&mut client, &coord, "start");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
         // The host writes the worker's `last_error` just after the state.
-        let dispatch = &detail["dispatches"][0];
-        (dispatch["state"] == "failed" || dispatch["state"] == "circuit_broken")
-            && dispatch["worker"]["last_error"].is_string()
+        let Some(worker) = all_workers(detail).into_iter().next() else {
+            return false;
+        };
+        if worker["state"] != "failed" {
+            return false;
+        }
+        let Some(worker_id) = worker["worker_id"].as_str() else {
+            return false;
+        };
+        WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+            .ok()
+            .and_then(|store| {
+                store
+                    .get_orch_dispatch(&OrchDispatchId::from(worker_id))
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|dispatch| dispatch.worker.last_error.is_some())
     });
-    let dispatch = &detail["dispatches"][0];
-    let summary = dispatch["summary"].as_str().unwrap_or_default().to_string();
+    let worker = all_workers(&detail)[0];
+    let dispatch_id = worker["worker_id"].as_str().expect("worker id").to_string();
+    assert_eq!(worker["state"], "failed", "{detail}");
+    let stored = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open work store")
+        .get_orch_dispatch(&OrchDispatchId::from(dispatch_id.as_str()))
+        .expect("dispatch")
+        .expect("dispatch row");
+    let summary = stored.summary.as_deref().unwrap_or_default();
     assert!(summary.contains(expected_reason), "summary: {summary}");
-    assert_eq!(dispatch["worker"]["state"], "failed", "{detail}");
-    let last_error = dispatch["worker"]["last_error"]
-        .as_str()
-        .unwrap_or_default();
+    assert_eq!(stored.worker.state, OrchWorkerState::Failed, "{stored:?}");
+    let last_error = stored.worker.last_error.as_deref().unwrap_or_default();
     assert!(
         last_error.contains(expected_reason),
         "last_error: {last_error}"
@@ -850,15 +840,15 @@ fn run_cap_case(
             "provider must not be called"
         );
     }
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
         .find(|m| m["kind"] == "worker_done")
         .expect("worker_done mail");
     assert_eq!(done["from"], "system");
-    assert_eq!(done["dispatch_id"], dispatch["id"]);
+    assert_eq!(done["worker_id"], dispatch_id);
     assert!(
         done["body"]
             .as_str()
@@ -871,7 +861,7 @@ fn run_cap_case(
         "coordinator was not woken: {}",
         mock_coord.requests().len()
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -948,23 +938,59 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
             windagent_types::SafeU64::new(10);
     });
     let workspace = common::WorkspaceFixture::new(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_orch(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
-    let set_free = |host: &mut HostProcess, bytes: Option<u64>| {
-        let res = host.request("debug/set_test_free_disk_bytes", json!({ "bytes": bytes }));
-        assert!(res.get("error").is_none(), "{res}");
-    };
-    set_free(&mut host, Some(0));
+    set_test_free_disk_bytes(Some(0));
+    let mut client = Client::in_process(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let coord = client.call(
+        "session.create",
+        json!({
+            "workspace_id": workspace_id,
+            "model_ref": { "provider_id": "mock-coord", "model_id": "mock-coord" },
+            "mode": "orchestrate",
+            "execution": "host"
+        }),
+    )["session"]["session_id"]
+        .as_str()
+        .expect("coordinator session id")
+        .to_string();
+    client.subscribe(&[&format!("session:{coord}")]);
 
-    let run_id = plan_turn(
-        &mut host,
-        &coord,
+    script_from(
         &mock_coord,
-        json!([
-            { "key": "a", "title": "Task A", "spec": "Do A." },
-            { "key": "b", "title": "Task B", "spec": "Do B." }
-        ]),
+        vec![
+            MockStep::ToolCalls(vec![tool(
+                "orch_plan",
+                json!({
+                    "objective": "F10 parallel test",
+                    "tasks": [
+                        { "key": "a", "title": "Task A", "spec": "Do A." },
+                        { "key": "b", "title": "Task B", "spec": "Do B." }
+                    ]
+                }),
+            )]),
+            MockStep::Text("planned".to_string()),
+        ],
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let turn_id = client.prompt(&coord, "plan");
+    client.wait_for_turn_end(&coord, &turn_id, Duration::from_secs(30));
+    let runs = client.call("orchestration.run.list", json!({}));
+    let run_id = runs["items"][0]["run_id"]
+        .as_str()
+        .expect("run id")
+        .to_string();
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let ids: std::collections::HashMap<String, String> = detail["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .map(|task| {
+            (
+                task["title"].as_str().expect("title").to_string(),
+                task["task_id"].as_str().expect("task id").to_string(),
+            )
+        })
+        .collect();
+
     script_from(
         &mock_coord,
         vec![
@@ -976,27 +1002,27 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
             MockStep::Text("started A".to_string()),
         ],
     );
-    host.prompt(&coord, "start A");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn_id = client.prompt(&coord, "start A");
+    client.wait_for_turn_end(&coord, &turn_id, Duration::from_secs(30));
     // The disk status mail wakes the coordinator; wait for that turn too.
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let dispatch_a = detail["result"]["dispatches"][0]["id"]
+    client.wait_next_turn_end(&coord, Duration::from_secs(30));
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let dispatch_a = all_workers(&detail)[0]["worker_id"]
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(detail["result"]["dispatches"][0]["state"], "pending");
+    assert_eq!(all_workers(&detail)[0]["state"], "queued");
     assert!(
         wait_until(Duration::from_secs(30), || {
-            let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-            messages["result"]["messages"]
+            let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+            messages["items"]
                 .as_array()
                 .is_some_and(|list| list.iter().filter(|m| m["kind"] == "status").count() == 1)
         }),
         "missing disk status mail"
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let status = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let status = messages["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1004,7 +1030,7 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
         .unwrap()
         .clone();
     assert_eq!(status["from"], "system");
-    assert_eq!(status["dispatch_id"], dispatch_a);
+    assert_eq!(status["worker_id"], dispatch_a);
     assert_eq!(status["subject"], "worker waiting for free disk");
     let body = status["body"].as_str().unwrap_or_default();
     assert!(body.contains("threshold 10 GB"), "{body}");
@@ -1023,20 +1049,20 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
             MockStep::Text("started B".to_string()),
         ],
     );
-    host.prompt(&coord, "start B");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    let turn_id = client.prompt(&coord, "start B");
+    client.wait_for_turn_end(&coord, &turn_id, Duration::from_secs(30));
+    client.wait_next_turn_end(&coord, Duration::from_secs(30));
     assert!(wait_until(Duration::from_secs(30), || {
-        let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-        messages["result"]["messages"]
+        let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+        messages["items"]
             .as_array()
             .is_some_and(|list| list.iter().filter(|m| m["kind"] == "status").count() == 2)
     }));
-    settings_update(&mut host, |_| {});
+    client.call("setting.update", json!({}));
     std::thread::sleep(Duration::from_millis(250));
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
     assert_eq!(
-        messages["result"]["messages"]
+        messages["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1048,21 +1074,29 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
     assert!(mock_worker.requests().is_empty());
 
     // 5 GiB is still below the 10 GB threshold; 20 GiB passes and starts both.
-    set_free(&mut host, Some(5 * 1024 * 1024 * 1024));
-    settings_update(&mut host, |_| {});
+    set_test_free_disk_bytes(Some(5 * 1024 * 1024 * 1024));
+    client.call("setting.update", json!({}));
     std::thread::sleep(Duration::from_millis(250));
     assert!(mock_worker.requests().is_empty(), "5 GiB must stay blocked");
-    set_free(&mut host, Some(20 * 1024 * 1024 * 1024));
-    settings_update(&mut host, |_| {});
-    wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"]
-            .as_array()
-            .is_some_and(|list| list.len() == 2 && list.iter().all(|d| d["state"] == "completed"))
-    });
+    set_test_free_disk_bytes(Some(20 * 1024 * 1024 * 1024));
+    client.call("setting.update", json!({}));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        let list = all_workers(&detail);
+        if list.len() == 2 && list.iter().all(|w| w["state"] == "succeeded") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for run {run_id}: {detail}"
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
     assert_eq!(mock_worker.requests().len(), 2);
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
     assert_eq!(
-        messages["result"]["messages"]
+        messages["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1071,8 +1105,8 @@ fn f10_3_disk_gate_keeps_worker_pending_with_one_status_mail() {
         2,
         "no new waiting mail after disk becomes available"
     );
-    set_free(&mut host, None);
-    assert_eq!(host.shutdown().code(), Some(0));
+    set_test_free_disk_bytes(None);
+    client.close();
 }
 
 fn target_script() -> String {
@@ -1106,15 +1140,15 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
             ("README.md", "hello\n"),
             ("target/sentinel.txt", "keep\n"),
         ]);
-        let (mut host, coord) =
+        let (mut client, coord) =
             spawn_orch(&profile, workspace.path(), &["mock-coord", "mock-worker"]);
         let run_id = plan_turn(
-            &mut host,
+            &mut client,
             &coord,
             &mock_coord,
             json!([{ "key": "a", "title": "Task A", "spec": "Build." }]),
         );
-        let ids = task_ids_by_title(&mut host, &run_id);
+        let ids = task_ids_by_title(&mut client, &run_id);
         script_from(
             &mock_coord,
             vec![
@@ -1126,12 +1160,16 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
                 MockStep::Text("started".to_string()),
             ],
         );
-        host.prompt(&coord, "start");
-        host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-        let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-            detail["dispatches"][0]["id"].is_string()
+        prompt_and_wait(&mut client, &coord, "start");
+        let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+            all_workers(detail)
+                .first()
+                .is_some_and(|w| w["worker_id"].is_string())
         });
-        let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+        let dispatch_id = all_workers(&detail)[0]["worker_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let target = profile
             .root()
             .join("orchestration")
@@ -1149,8 +1187,10 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
             "worker must not write into the workspace target/"
         );
         fs::write(target.join("release"), "go").expect("release");
-        wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-            detail["dispatches"][0]["state"] == "completed"
+        wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+            all_workers(detail)
+                .first()
+                .is_some_and(|w| w["state"] == "succeeded")
         });
         assert!(
             !target.exists(),
@@ -1161,7 +1201,7 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
             "keep\n",
             "workspace target/sentinel must be untouched"
         );
-        assert_eq!(host.shutdown().code(), Some(0));
+        client.close();
     }
     // Worktree isolation worker: target is still under the profile, never in
     // the worktree, and the tool output reports it.
@@ -1181,14 +1221,14 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
         ]);
         write_settings(&profile, |_| {});
         let repo = git_repo(&[("README.md", "hello\n"), ("target/sentinel.txt", "keep\n")]);
-        let (mut host, coord) = spawn_orch(&profile, repo.path(), &["mock-coord", "mock-worker"]);
+        let (mut client, coord) = spawn_orch(&profile, repo.path(), &["mock-coord", "mock-worker"]);
         let run_id = plan_turn(
-            &mut host,
+            &mut client,
             &coord,
             &mock_coord,
             json!([{ "key": "a", "title": "Task A", "spec": "Build." }]),
         );
-        let ids = task_ids_by_title(&mut host, &run_id);
+        let ids = task_ids_by_title(&mut client, &run_id);
         script_from(
             &mock_coord,
             vec![
@@ -1200,12 +1240,16 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
                 MockStep::Text("started".to_string()),
             ],
         );
-        host.prompt(&coord, "start");
-        host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-        let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-            detail["dispatches"][0]["id"].is_string()
+        prompt_and_wait(&mut client, &coord, "start");
+        let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+            all_workers(detail)
+                .first()
+                .is_some_and(|w| w["worker_id"].is_string())
         });
-        let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+        let dispatch_id = all_workers(&detail)[0]["worker_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let target = profile
             .root()
             .join("orchestration")
@@ -1218,30 +1262,30 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
             "worktree worker did not build into its host-owned target dir"
         );
         fs::write(target.join("release"), "go").expect("release");
-        let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-            detail["dispatches"][0]["state"] == "completed"
+        let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+            all_workers(detail)
+                .first()
+                .is_some_and(|w| w["state"] == "succeeded")
         });
         assert!(
             !target.exists(),
             "target dir must be removed after completion"
         );
-        let files = detail["dispatches"][0]["files_modified"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let worker = all_workers(&detail)[0];
+        let files = worker["files"].as_array().cloned().unwrap_or_default();
         assert!(
             files
                 .iter()
-                .all(|file| !file.as_str().unwrap_or("").contains("target")),
+                .all(|file| !file["path"].as_str().unwrap_or("").contains("target")),
             "target must not leak into ChangeSet: {files:?}"
         );
         // The worker session log records the TARGET=... output.
-        let worker_session = detail["dispatches"][0]["worker"]["session_id"]
+        let worker_session = worker["session_id"]
             .as_str()
             .expect("worker session id")
             .to_string();
-        let items = host.request(
-            "session/load",
+        let items = client.call(
+            "session.get",
             json!({ "session_id": worker_session, "limit": 200 }),
         );
         let joined = serde_json::to_string(&items).expect("items json");
@@ -1255,7 +1299,7 @@ fn f10_4_worker_target_is_host_owned_and_removed_after_completion() {
             !repo.path().join("target").join("marker.txt").exists(),
             "no target/ inside the main workspace"
         );
-        assert_eq!(host.shutdown().code(), Some(0));
+        client.close();
     }
 }
 
@@ -1289,18 +1333,17 @@ fn f10_5_shared_workspace_lock_serializes_shared_workers_and_gates_background_ru
     ]);
     write_settings(&profile, |_| {});
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord) = spawn_orch(
+    let (mut client, coord) = spawn_orch(
         &profile,
         repo.path(),
         &["mock-coord", "mock-w1", "mock-w2", "mock-w3", "mock-bg"],
     );
-    let workspace_id =
-        host.request("workspace/list", json!({}))["result"]["workspaces"][0]["workspace_id"]
-            .as_str()
-            .expect("workspace id")
-            .to_string();
+    let workspace_id = client.call("workspace.list", json!({}))["items"][0]["workspace_id"]
+        .as_str()
+        .expect("workspace id")
+        .to_string();
     let run_id = plan_turn(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         json!([
@@ -1309,7 +1352,7 @@ fn f10_5_shared_workspace_lock_serializes_shared_workers_and_gates_background_ru
             { "key": "c", "title": "Worktree 3", "spec": "Do." }
         ]),
     );
-    let ids = task_ids_by_title(&mut host, &run_id);
+    let ids = task_ids_by_title(&mut client, &run_id);
     // Start both shared workers and the worktree worker in one coordinator
     // turn: a later coordinator turn would wait for the shared workspace lock
     // (begin_turn takes the read side) while a shared worker holds it.
@@ -1324,54 +1367,36 @@ fn f10_5_shared_workspace_lock_serializes_shared_workers_and_gates_background_ru
             MockStep::Text("started all".to_string()),
         ],
     );
-    host.prompt(&coord, "start all");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    prompt_and_wait(&mut client, &coord, "start all");
     assert!(
         wait_until(Duration::from_secs(60), || !mock_w1.requests().is_empty()),
         "shared worker 1 did not start"
     );
     // The worktree worker is not blocked by the shared workspace lock.
-    wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][2]["state"] == "completed"
+    wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .get(2)
+            .is_some_and(|w| w["state"] == "succeeded")
     });
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         mock_w2.requests().is_empty(),
         "shared worker 2 must wait for the workspace lock"
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(
-        detail["result"]["dispatches"][1]["state"], "pending",
-        "{detail}"
-    );
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(all_workers(&detail)[1]["state"], "queued", "{detail}");
 
     // A shared background run on the same workspace stays queued while the
     // shared worker holds the lock.
-    let upsert = host.request(
-        "schedule/upsert",
-        json!({
-            "schedule": {
-                "name": "shared-bg",
-                "enabled": true,
-                "paused": false,
-                "trigger": { "type": "every", "every_seconds": 3600 },
-                "prompt": "run shared",
-                "model_ref": { "provider_id": "mock-bg", "model_id": "mock-bg" },
-                "isolation": "shared",
-                "workspace_id": workspace_id,
-            }
-        }),
+    let bg_run = upsert_and_run(
+        &mut client,
+        &workspace_id,
+        "shared-bg",
+        "mock-bg/mock-bg",
+        "shared",
     );
-    assert!(upsert.get("error").is_none(), "{upsert}");
-    let schedule_id = upsert["result"]["schedule"]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let run_now = host.request("schedule/run_now", json!({ "schedule_id": schedule_id }));
-    assert!(run_now.get("error").is_none(), "{run_now}");
-    let bg_run = run_now["result"]["run_id"].as_str().unwrap().to_string();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(run_state(&mut host, &bg_run), "queued");
+    assert_eq!(run_state(&mut client, &bg_run), "queued");
     assert!(mock_bg.requests().is_empty());
 
     // Releasing worker 1 starts shared worker 2; the background run still waits.
@@ -1380,9 +1405,9 @@ fn f10_5_shared_workspace_lock_serializes_shared_workers_and_gates_background_ru
         wait_until(Duration::from_secs(60), || !mock_w2.requests().is_empty()),
         "shared worker 2 did not start after worker 1 ended"
     );
-    assert_eq!(run_state(&mut host, &bg_run), "queued");
+    assert_eq!(run_state(&mut client, &bg_run), "queued");
     assert!(mock_bg.requests().is_empty());
-    let _ = host.shutdown_with_timeout(Duration::from_secs(10));
+    close_with_timeout(client, Duration::from_secs(10));
 }
 
 #[test]

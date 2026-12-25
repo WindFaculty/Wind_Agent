@@ -12,19 +12,22 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, error_code, tool, wait_until,
-};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool, wait_until};
+use rusqlite::OptionalExtension as _;
 use serde_json::{Value, json};
 use windagent_company_api::CompanySettings;
+use windagent_disk::ProfileRoot;
 use windagent_extension_api::{AcpAgentConfig, AcpAgentSource, AcpInstallMethod};
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_orchestration_api::{OrchDispatchState, OrchWorkerState};
+use windagent_runtime_host::work::WorkStore;
 use windagent_setting_api::{
     BackgroundSettings, HostPermissionMode, HostSettings, OrchestrationSettings,
 };
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_for_value;
-use windagent_types::SafeU64;
+use windagent_types::{OrchDispatchId, OrchTaskId, SafeU64};
 
 // ---------------------------------------------------------------------------
 // Fake ACP agent (PowerShell, ACP stdio + MCP child)
@@ -303,21 +306,92 @@ fn write_settings(
     .expect("write settings.json");
 }
 
-fn set_mock_credentials(host: &mut HostProcess) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock-coord", "value": "wa-test-key" }),
-    );
-    assert!(res.get("error").is_none(), "{res}");
+fn open_work_store(profile: &ProfileFixture) -> WorkStore {
+    WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open work store")
 }
 
-fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, String, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    set_mock_credentials(&mut host);
-    let workspace_id = host.open_workspace(workspace);
-    let created = host.request(
-        "session/new",
+fn worker_token_revoked(profile: &ProfileFixture, dispatch_id: &str) -> bool {
+    let store = open_work_store(profile);
+    let revoked: Option<Option<i64>> = store
+        .with_conn(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT revoked_ms FROM orch_worker_tokens WHERE dispatch_id=?1",
+                    rusqlite::params![dispatch_id],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+        .expect("query orch_worker_tokens");
+    matches!(revoked, Some(Some(_)))
+}
+
+fn token_from_fixture_log(log: &Path) -> String {
+    wait_log_contains(
+        log,
+        &["NEW cwd=", "WINDAGENT_ORCH_TOKEN"],
+        Duration::from_secs(10),
+    );
+    let (_, token) = bridge_logins(log).swap_remove(0);
+    token
+}
+
+/// The bridge address and the token given to each start of the fixture.
+fn bridge_logins(log: &Path) -> Vec<(String, String)> {
+    read_log(log)
+        .lines()
+        .filter(|line| line.starts_with("NEW cwd="))
+        .filter_map(|line| line.split_once(" mcp="))
+        .map(|(_, mcp)| {
+            let mcp: Value = serde_json::from_str(mcp).expect("parse mcp json");
+            let value = |name: &str| {
+                mcp["env"]
+                    .as_array()
+                    .expect("mcp env array")
+                    .iter()
+                    .find(|entry| entry["name"] == name)
+                    .and_then(|entry| entry["value"].as_str())
+                    .unwrap_or_else(|| panic!("{name} in {mcp}"))
+                    .to_string()
+            };
+            (value("WINDAGENT_ORCH_URL"), value("WINDAGENT_ORCH_TOKEN"))
+        })
+        .collect()
+}
+
+/// What the worker bridge at `endpoint` answers to a note sent with `token`.
+fn note_status(endpoint: &str, token: &str) -> u16 {
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(async {
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("http client")
+                .post(format!("{endpoint}/v1/worker/call"))
+                .bearer_auth(token)
+                .json(&json!({
+                    "tool": "note",
+                    "call_id": "0123456789abcdef0123456789abcdef:1",
+                    "arguments": { "note": "late" }
+                }))
+                .send()
+                .await
+                .expect("bridge request")
+                .status()
+                .as_u16()
+        })
+}
+
+fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (Client, String, String) {
+    setup(Client::open(profile).0, workspace)
+}
+
+fn setup(mut client: Client, workspace: &Path) -> (Client, String, String) {
+    let workspace_id = client.open_workspace(workspace);
+    let created = client.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock-coord", "model_id": "mock-coord" },
@@ -325,12 +399,26 @@ fn spawn_and_setup(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, 
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let session_id = created["result"]["session_id"]
+    let session_id = created["session"]["session_id"]
         .as_str()
         .expect("coordinator session id")
         .to_string();
-    (host, session_id, workspace_id)
+    client.subscribe(&[&format!("session:{session_id}"), "approval"]);
+    (client, session_id, workspace_id)
+}
+
+fn prompt_and_wait(client: &mut Client, coord: &str, text: &str) {
+    let turn_id = client.prompt(coord, text);
+    client.wait_for_turn_end(coord, &turn_id, Duration::from_secs(30));
+}
+
+fn all_workers(detail: &Value) -> Vec<&Value> {
+    detail["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|task| task["workers"].as_array().into_iter().flatten())
+        .collect()
 }
 
 fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
@@ -342,15 +430,15 @@ fn script_from(mock: &MockProvider, steps: Vec<MockStep>) {
     mock.set_steps(all);
 }
 
-fn single_run_id(host: &mut HostProcess) -> String {
-    let runs = host.request("orch/run.list", json!({}));
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+fn single_run_id(client: &mut Client) -> String {
+    let runs = client.call("orchestration.run.list", json!({}));
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    runs[0]["id"].as_str().expect("run id").to_string()
+    runs[0]["run_id"].as_str().expect("run id").to_string()
 }
 
 fn plan_one(
-    host: &mut HostProcess,
+    client: &mut Client,
     coord: &str,
     mock_coord: &MockProvider,
     title: &str,
@@ -365,11 +453,10 @@ fn plan_one(
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(coord, "plan");
-    host.wait_for_turn_completed(coord, Duration::from_secs(30));
-    let run_id = single_run_id(host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let task_id = detail["result"]["tasks"][0]["id"]
+    prompt_and_wait(client, coord, "plan");
+    let run_id = single_run_id(client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let task_id = detail["tasks"][0]["task_id"]
         .as_str()
         .expect("task id")
         .to_string();
@@ -377,15 +464,14 @@ fn plan_one(
 }
 
 fn wait_for_run(
-    host: &mut HostProcess,
+    client: &mut Client,
     run_id: &str,
     timeout: Duration,
     predicate: impl Fn(&Value) -> bool,
 ) -> Value {
     let deadline = Instant::now() + timeout;
     loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let result = response["result"].clone();
+        let result = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         if predicate(&result) {
             return result;
         }
@@ -397,46 +483,64 @@ fn wait_for_run(
 }
 
 fn prompt_and_maybe_allow(
-    host: &mut HostProcess,
+    client: &mut Client,
     coord: &str,
     text: &str,
     expect_permission: bool,
     decision: &str,
 ) {
-    host.prompt(coord, text);
+    let turn_id = client.prompt(coord, text);
+    let session_topic = format!("session:{coord}");
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut answered = 0;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let message = host
+        let message = client
+            .host
             .wait_for(remaining, |message| {
-                if message.get("method").and_then(Value::as_str) != Some("session/update")
-                    || message["params"]["session_id"].as_str() != Some(coord)
-                {
+                if message.get("method").and_then(Value::as_str) != Some("event") {
                     return false;
                 }
-                let kind = message["params"]["update"]["type"].as_str().unwrap_or("");
-                kind == "permission_requested" || kind == "turn_completed"
+                let topic = message["params"]["topic"].as_str().unwrap_or("");
+                let kind = message["params"]["type"].as_str().unwrap_or("");
+                let data = &message["params"]["data"];
+                if topic == "approval"
+                    && kind == "approval.requested"
+                    && data["source"]["session_id"].as_str() == Some(coord)
+                {
+                    return true;
+                }
+                topic == session_topic
+                    && kind == "turn.updated"
+                    && data["turn_id"].as_str() == Some(turn_id.as_str())
+                    && matches!(
+                        data["state"].as_str(),
+                        Some("completed" | "cancelled" | "failed" | "interrupted")
+                    )
             })
             .unwrap_or_else(|| {
                 panic!(
-                    "turn did not complete after prompt {text:?}; updates={:?}",
-                    host.session_updates(coord)
+                    "turn did not complete after prompt {text:?}; events={:?}",
+                    client.topic_events(&session_topic)
                 )
             });
-        let update = &message["params"]["update"];
-        if update["type"] == "permission_requested" {
-            assert!(expect_permission, "unexpected permission request: {update}");
-            assert_eq!(update["category"], "external_agent", "{update}");
-            let response = host.request(
-                "permission/respond",
+        let kind = message["params"]["type"].as_str().unwrap_or("");
+        let data = &message["params"]["data"];
+        if kind == "approval.requested" {
+            assert!(expect_permission, "unexpected approval request: {data}");
+            assert_eq!(data["category"], "external_agent", "{data}");
+            let v4_decision = match decision {
+                "allow_once" | "allow" => "allow",
+                "deny" => "deny",
+                other => panic!("unexpected decision {other}"),
+            };
+            client.call(
+                "approval.decide",
                 json!({
-                    "request_id": update["request_id"],
-                    "approval_token": update["approval_token"],
-                    "decision": decision,
+                    "approval_id": data["approval_id"],
+                    "decision": v4_decision,
                 }),
             );
-            assert!(response.get("error").is_none(), "{response}");
             answered += 1;
             continue;
         }
@@ -452,7 +556,7 @@ fn prompt_and_maybe_allow(
 
 #[allow(clippy::too_many_arguments)]
 fn start_external(
-    host: &mut HostProcess,
+    client: &mut Client,
     coord: &str,
     mock_coord: &MockProvider,
     task_id: &str,
@@ -480,7 +584,7 @@ fn start_external(
             MockStep::Text("started".to_string()),
         ],
     );
-    prompt_and_maybe_allow(host, coord, "start", expect_permission, decision);
+    prompt_and_maybe_allow(client, coord, "start", expect_permission, decision);
 }
 
 fn host_log_text(profile: &ProfileFixture) -> String {
@@ -528,24 +632,12 @@ fn process_alive(pid: &str) -> bool {
     String::from_utf8_lossy(&output.stdout).contains(pid)
 }
 
-fn probe(host: &mut HostProcess, agent_id: &str) {
-    let response = host.request("acp/agents/probe", json!({ "agent_id": agent_id }));
+fn probe(client: &mut Client, agent_id: &str) {
+    let result = client.call("agent.external.probe", json!({ "agent_id": agent_id }));
     assert_eq!(
-        response["result"]["reachable"], true,
-        "probe {agent_id} failed: {response}"
+        result["reachable"], true,
+        "probe {agent_id} failed: {result}"
     );
-}
-
-fn debug_token(host: &mut HostProcess, dispatch_id: &str) -> (String, String) {
-    let response = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": dispatch_id }),
-    );
-    assert!(response.get("error").is_none(), "{response}");
-    (
-        response["result"]["endpoint"].as_str().unwrap().to_string(),
-        response["result"]["token"].as_str().unwrap().to_string(),
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -556,7 +648,7 @@ fn debug_token(host: &mut HostProcess, dispatch_id: &str) -> (String, String) {
 fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("fake.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -572,11 +664,11 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP task");
+    let (mut client, coord, workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP task");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -586,37 +678,54 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| matches!(w["state"].as_str(), Some("running" | "succeeded")))
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
-    let (_endpoint, token) = debug_token(&mut host, &dispatch_id);
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "completed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "succeeded")
     });
-    let dispatch = &detail["dispatches"][0];
-    assert_eq!(dispatch["worker"]["state"], "succeeded", "{detail}");
+    let worker = all_workers(&detail)[0];
+    assert_eq!(worker["state"], "succeeded", "{detail}");
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
-    assert!(
-        dispatch["changeset_id"].is_string(),
-        "worktree ChangeSet missing: {detail}"
-    );
-    assert_eq!(
-        dispatch["files_modified"],
-        json!(["from-fake-acp.txt"]),
-        "{detail}"
-    );
+    let files: Vec<&str> = worker["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .collect();
+    assert_eq!(files, vec!["from-fake-acp.txt"], "{detail}");
     assert_eq!(
         fs::read_to_string(repo.path().join("from-fake-acp.txt"))
             .unwrap()
             .trim(),
         "from acp"
     );
-    // Task note from MCP `note`.
-    let detail_tasks = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(detail_tasks["result"]["tasks"][0]["note"], "dang chay");
+    {
+        let store = open_work_store(&profile);
+        let stored_dispatch = store
+            .get_orch_dispatch(&OrchDispatchId::from(dispatch_id.as_str()))
+            .expect("dispatch")
+            .expect("dispatch row");
+        assert!(
+            stored_dispatch.changeset_id.is_some(),
+            "worktree ChangeSet missing: {stored_dispatch:?}"
+        );
+        // Task note from MCP `note`.
+        let stored_task = store
+            .get_orch_task(&OrchTaskId::from(task_id.as_str()))
+            .expect("task")
+            .expect("task row");
+        assert_eq!(stored_task.note.as_deref(), Some("dang chay"));
+    }
 
     // Coordinator woken by worker_done.
     assert!(
@@ -624,14 +733,14 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
         "coordinator was not woken: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let list = messages["result"]["messages"].as_array().expect("messages");
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let list = messages["items"].as_array().expect("messages");
     let done = list
         .iter()
         .find(|message| message["kind"] == "worker_done")
         .expect("worker_done mail");
     assert_eq!(done["from"], "agent:acp:fake-acp", "{done}");
-    assert_eq!(done["dispatch_id"], dispatch_id.as_str(), "{done}");
+    assert_eq!(done["worker_id"], dispatch_id.as_str(), "{done}");
 
     // Fixture saw the MCP launch config, used only ask/note/done, never
     // authenticated, and built into the host-owned target dir.
@@ -640,6 +749,7 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
         &["MCP_CALL done", "MODE build", "ENV_TARGET"],
         Duration::from_secs(10),
     );
+    let token = token_from_fixture_log(&log);
     assert!(log_text.contains("INIT"), "{log_text}");
     assert!(!log_text.contains("AUTHENTICATE"), "{log_text}");
     assert!(log_text.contains("NEW cwd="), "{log_text}");
@@ -681,24 +791,20 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
             .map(|entries| entries.flatten().collect::<Vec<_>>())
             .unwrap_or_default()
     );
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changesets = list["result"]["changesets"].as_array().expect("changesets");
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let changesets = list["items"].as_array().expect("changesets");
     assert_eq!(changesets.len(), 1, "{list}");
 
     // Token revoked, never in run.get or host log.
-    let after = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": dispatch_id }),
-    );
     assert!(
-        matches!(error_code(&after), "stale_dispatch" | "policy_denied"),
-        "{after}"
+        worker_token_revoked(&profile, &dispatch_id),
+        "token for {dispatch_id} was not revoked"
     );
     let run_json = serde_json::to_string(&detail).unwrap();
     assert!(!run_json.contains(&token));
     let host_log = host_log_text(&profile);
     assert!(!host_log.contains(&token), "token leaked into host log");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -709,7 +815,7 @@ fn f13_1_acp_worker_done_via_mcp_merges_worktree_and_wakes_coordinator() {
 fn f13_2_model_and_effort_apply_only_when_advertised() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log_opt = fixture_dir.path().join("opt.log");
     let log_none = fixture_dir.path().join("none.log");
@@ -735,9 +841,9 @@ fn f13_2_model_and_effort_apply_only_when_advertised() {
     );
     write_settings(&profile, vec![cfg_opt, cfg_none], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-opt");
-    probe(&mut host, "fake-none");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-opt");
+    probe(&mut client, "fake-none");
     script_from(
         &mock_coord,
         vec![
@@ -751,18 +857,17 @@ fn f13_2_model_and_effort_apply_only_when_advertised() {
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(&coord, "plan");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let run_id = single_run_id(&mut host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let tasks: HashMap<String, String> = detail["result"]["tasks"]
+    prompt_and_wait(&mut client, &coord, "plan");
+    let run_id = single_run_id(&mut client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let tasks: HashMap<String, String> = detail["tasks"]
         .as_array()
         .unwrap()
         .iter()
         .map(|task| {
             (
                 task["title"].as_str().unwrap().to_string(),
-                task["id"].as_str().unwrap().to_string(),
+                task["task_id"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -795,14 +900,10 @@ fn f13_2_model_and_effort_apply_only_when_advertised() {
         ],
     );
     // First external use in the coordinator session asks once for the batch.
-    prompt_and_maybe_allow(&mut host, &coord, "start both", true, "allow_once");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(90), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches
-                    .iter()
-                    .all(|dispatch| dispatch["state"] == "completed")
-        })
+    prompt_and_maybe_allow(&mut client, &coord, "start both", true, "allow_once");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(90), |detail| {
+        let list = all_workers(detail);
+        list.len() == 2 && list.iter().all(|worker| worker["state"] == "succeeded")
     });
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
     let opt_log = wait_log_contains(
@@ -823,7 +924,7 @@ fn f13_2_model_and_effort_apply_only_when_advertised() {
         host_log.contains("orch_worker_option_unsupported"),
         "{host_log}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -834,7 +935,7 @@ fn f13_2_model_and_effort_apply_only_when_advertised() {
 fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("ask.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -850,9 +951,9 @@ fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP ask");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP ask");
     let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
     script_from(
         &mock_coord,
@@ -871,19 +972,24 @@ fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
             MockStep::Text("noted".to_string()),
         ],
     );
-    prompt_and_maybe_allow(&mut host, &coord, "start", true, "allow_once");
+    prompt_and_maybe_allow(&mut client, &coord, "start", true, "allow_once");
     // The worker asks and ends its turn: WaitingAnswer wakes the coordinator.
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| matches!(w["state"].as_str(), Some("starting" | "running")))
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
         "coordinator not woken by ACP question: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let question = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let question = messages["items"]
         .as_array()
         .expect("messages")
         .iter()
@@ -891,16 +997,18 @@ fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
         .expect("question mail")
         .clone();
     assert_eq!(question["from"], "agent:acp:fake-acp", "{question}");
-    assert_eq!(question["dispatch_id"], dispatch_id.as_str(), "{question}");
-    let question_id = question["id"].as_str().unwrap().to_string();
+    assert_eq!(question["worker_id"], dispatch_id.as_str(), "{question}");
+    let question_id = question["message_id"].as_str().unwrap().to_string();
     *dynamic.lock().unwrap() = Some(vec![tool(
         "orch_reply",
         json!({ "message_id": question_id, "body": "A" }),
     )]);
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "completed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "succeeded")
     });
-    assert_eq!(detail["dispatches"][0]["worker"]["state"], "succeeded");
+    assert_eq!(all_workers(&detail)[0]["state"], "succeeded");
     assert!(
         wait_until(Duration::from_secs(10), || {
             let log_text = read_log(&log);
@@ -921,7 +1029,7 @@ fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
         "answer missing from wake prompt: {prompt2}"
     );
     assert!(log_text.contains("MCP_CALL done"), "{log_text}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -932,7 +1040,7 @@ fn f13_3_ask_then_answer_wakes_worker_and_finishes() {
 fn f13_4_exit_or_eof_without_done_fails_with_last_message() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log_exit = fixture_dir.path().join("exit.log");
     let log_eof = fixture_dir.path().join("eof.log");
@@ -958,9 +1066,9 @@ fn f13_4_exit_or_eof_without_done_fails_with_last_message() {
     );
     write_settings(&profile, vec![cfg_exit, cfg_eof], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-exit");
-    probe(&mut host, "fake-eof");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-exit");
+    probe(&mut client, "fake-eof");
     script_from(
         &mock_coord,
         vec![
@@ -974,18 +1082,17 @@ fn f13_4_exit_or_eof_without_done_fails_with_last_message() {
             MockStep::Text("planned".to_string()),
         ],
     );
-    host.prompt(&coord, "plan");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let run_id = single_run_id(&mut host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let tasks: HashMap<String, String> = detail["result"]["tasks"]
+    prompt_and_wait(&mut client, &coord, "plan");
+    let run_id = single_run_id(&mut client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let tasks: HashMap<String, String> = detail["tasks"]
         .as_array()
         .unwrap()
         .iter()
         .map(|task| {
             (
                 task["title"].as_str().unwrap().to_string(),
-                task["id"].as_str().unwrap().to_string(),
+                task["task_id"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -1013,51 +1120,47 @@ fn f13_4_exit_or_eof_without_done_fails_with_last_message() {
             MockStep::Text("started both".to_string()),
         ],
     );
-    prompt_and_maybe_allow(&mut host, &coord, "start both", true, "allow_once");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(90), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2
-                && dispatches
-                    .iter()
-                    .all(|dispatch| dispatch["state"] == "failed")
-        })
+    prompt_and_maybe_allow(&mut client, &coord, "start both", true, "allow_once");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(90), |detail| {
+        let list = all_workers(detail);
+        list.len() == 2 && list.iter().all(|worker| worker["state"] == "failed")
     });
-    let by_title = |title: &str| -> Value {
+    let summary_for = |title: &str| -> String {
         let task_id = &tasks[title];
-        detail["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|dispatch| dispatch["task_id"] == task_id.as_str())
-            .cloned()
+        let worker_id = all_workers(&detail)
+            .into_iter()
+            .find(|worker| worker["task_id"] == task_id.as_str())
+            .and_then(|worker| worker["worker_id"].as_str())
+            .expect("worker id");
+        open_work_store(&profile)
+            .get_orch_dispatch(&OrchDispatchId::from(worker_id))
             .expect("dispatch")
+            .expect("dispatch row")
+            .summary
+            .unwrap_or_default()
     };
-    let exit = by_title("Exit");
-    assert_eq!(exit["worker"]["state"], "failed", "{exit}");
-    let exit_summary = exit["summary"].as_str().unwrap_or("");
+    let exit_summary = summary_for("Exit");
     assert!(
         exit_summary.contains("ended turn without done")
             && exit_summary.contains("fake-acp running"),
         "{exit_summary}"
     );
-    let eof = by_title("Eof");
-    assert_eq!(eof["worker"]["state"], "failed", "{eof}");
-    let eof_summary = eof["summary"].as_str().unwrap_or("");
+    let eof_summary = summary_for("Eof");
     assert!(
         eof_summary.contains("exited without done") && eof_summary.contains("fake-acp stderr boom"),
         "{eof_summary}"
     );
     assert_eq!(detail["tasks"][0]["state"], "ready", "{detail}");
     assert_eq!(detail["tasks"][1]["state"], "ready", "{detail}");
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done_count = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done_count = messages["items"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|message| message["kind"] == "worker_done")
         .count();
     assert_eq!(done_count, 2, "{messages}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,7 +1171,7 @@ fn f13_4_exit_or_eof_without_done_fails_with_last_message() {
 fn f13_5_stop_terminates_process_and_settles_stopped() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("stall.log");
     let pid_file = fixture_dir.path().join("fake.pid");
@@ -1084,11 +1187,11 @@ fn f13_5_stop_terminates_process_and_settles_stopped() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP stop");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP stop");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1098,43 +1201,45 @@ fn f13_5_stop_terminates_process_and_settles_stopped() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || pid_file.exists()),
         "fixture did not reach session/prompt"
     );
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_string();
     assert!(process_alive(&pid), "fixture process {pid} not alive");
-    let stopped = host.request(
-        "orch/worker.stop",
-        json!({ "dispatch_id": dispatch_id, "request_id": "stop-acp-1" }),
+    let stopped = client.reply_with_request_id(
+        "orchestration.worker.stop",
+        json!({ "worker_id": dispatch_id }),
+        "stop-acp-1",
     );
     assert!(stopped.get("error").is_none(), "{stopped}");
-    assert_eq!(
-        stopped["result"]["dispatch"]["state"], "failed",
-        "{stopped}"
-    );
-    assert_eq!(
-        stopped["result"]["dispatch"]["worker"]["state"], "stopped",
-        "{stopped}"
-    );
+    assert_eq!(stopped["result"]["state"], "stopped", "{stopped}");
+    {
+        let stored = open_work_store(&profile)
+            .get_orch_dispatch(&OrchDispatchId::from(dispatch_id.as_str()))
+            .expect("dispatch")
+            .expect("dispatch row");
+        assert_eq!(stored.state, OrchDispatchState::Failed, "{stored:?}");
+        assert_eq!(stored.worker.state, OrchWorkerState::Stopped, "{stored:?}");
+    }
     assert!(
         wait_until(Duration::from_secs(10), || !process_alive(&pid)),
         "ACP process {pid} still alive after stop"
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(detail["result"]["tasks"][0]["state"], "ready");
-    let after = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": dispatch_id }),
-    );
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(detail["tasks"][0]["state"], "ready");
     assert!(
-        matches!(error_code(&after), "stale_dispatch" | "policy_denied"),
-        "{after}"
+        worker_token_revoked(&profile, &dispatch_id),
+        "token for {dispatch_id} was not revoked after stop"
     );
     let target = profile
         .root()
@@ -1142,7 +1247,7 @@ fn f13_5_stop_terminates_process_and_settles_stopped() {
         .join("targets")
         .join(&dispatch_id);
     assert!(!target.exists(), "target dir must be cleaned after stop");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1153,7 +1258,7 @@ fn f13_5_stop_terminates_process_and_settles_stopped() {
 fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("auth.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -1198,16 +1303,16 @@ fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
         None,
     );
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-auth");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-auth");
     // fake-missing: probe fails (not installed), so it is never probed.
-    let missing_probe = host.request("acp/agents/probe", json!({ "agent_id": "fake-missing" }));
-    assert_eq!(
-        missing_probe["result"]["reachable"], false,
-        "{missing_probe}"
+    let missing_probe = client.call(
+        "agent.external.probe",
+        json!({ "agent_id": "fake-missing" }),
     );
+    assert_eq!(missing_probe["reachable"], false, "{missing_probe}");
     // fake-unprobed is intentionally not probed.
-    let (run_id, _task_id) = plan_one(&mut host, &coord, &mock_coord, "Launch failures");
+    let (run_id, _task_id) = plan_one(&mut client, &coord, &mock_coord, "Launch failures");
     // We need three separate tasks; add two more.
     script_from(
         &mock_coord,
@@ -1222,17 +1327,16 @@ fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
             MockStep::Text("planned more".to_string()),
         ],
     );
-    host.prompt(&coord, "plan more");
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let tasks: HashMap<String, String> = detail["result"]["tasks"]
+    prompt_and_wait(&mut client, &coord, "plan more");
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let tasks: HashMap<String, String> = detail["tasks"]
         .as_array()
         .unwrap()
         .iter()
         .map(|task| {
             (
                 task["title"].as_str().unwrap().to_string(),
-                task["id"].as_str().unwrap().to_string(),
+                task["task_id"].as_str().unwrap().to_string(),
             )
         })
         .collect();
@@ -1257,25 +1361,24 @@ fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
             MockStep::Text("started three".to_string()),
         ],
     );
-    prompt_and_maybe_allow(&mut host, &coord, "start three", true, "allow_once");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(90), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 3
-                && dispatches
-                    .iter()
-                    .all(|dispatch| dispatch["state"] == "failed")
-        })
+    prompt_and_maybe_allow(&mut client, &coord, "start three", true, "allow_once");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(90), |detail| {
+        let list = all_workers(detail);
+        list.len() == 3 && list.iter().all(|worker| worker["state"] == "failed")
     });
     let summary_for = |title: &str| -> String {
         let task_id = &tasks[title];
-        detail["dispatches"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|dispatch| dispatch["task_id"] == task_id.as_str())
-            .and_then(|dispatch| dispatch["summary"].as_str())
-            .unwrap_or("")
-            .to_string()
+        let worker_id = all_workers(&detail)
+            .into_iter()
+            .find(|worker| worker["task_id"] == task_id.as_str())
+            .and_then(|worker| worker["worker_id"].as_str())
+            .expect("worker id");
+        open_work_store(&profile)
+            .get_orch_dispatch(&OrchDispatchId::from(worker_id))
+            .expect("dispatch")
+            .expect("dispatch row")
+            .summary
+            .unwrap_or_default()
     };
     let missing = summary_for("Launch failures");
     assert!(missing.contains("chưa được cài đặt"), "{missing}");
@@ -1295,15 +1398,15 @@ fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
         "coordinator was not woken for launch failures: {}",
         mock_coord.requests().len()
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let done_count = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let done_count = messages["items"]
         .as_array()
         .unwrap()
         .iter()
         .filter(|message| message["kind"] == "worker_done")
         .count();
     assert_eq!(done_count, 3, "{messages}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1314,7 +1417,7 @@ fn f13_6_launch_failures_are_clear_and_reported_to_coordinator() {
 fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("stall_once.log");
     let pid_file = fixture_dir.path().join("fake.pid");
@@ -1330,11 +1433,11 @@ fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP restart");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP restart");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1344,11 +1447,15 @@ fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let old_dispatch = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let old_dispatch = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || pid_file.exists()),
         "fixture did not stall"
@@ -1356,16 +1463,15 @@ fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_string();
     assert!(process_alive(&pid), "fixture process {pid} not alive");
     // Hard kill the host: the Job Object kill-on-close must kill the ACP process.
-    host.kill();
-    drop(host);
+    client.host.kill();
+    drop(client);
     assert!(
         wait_until(Duration::from_secs(10), || !process_alive(&pid)),
         "ACP process {pid} survived host death (Job kill-on-close failed)"
     );
     // Restart on the same profile: reconcile marks start_unknown + status mail.
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credentials(&mut host);
+    let (mut client, _) = Client::open(&profile);
+    client.subscribe(&[&format!("session:{coord}")]);
     script_from(
         &mock_coord,
         vec![MockStep::Text("noted unknown".to_string())],
@@ -1375,51 +1481,68 @@ fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
         "coordinator was not woken after restart: {}",
         mock_coord.requests().len()
     );
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(30), |detail| {
-        detail["dispatches"][0]["worker"]["state"] == "start_unknown"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(30), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "uncertain")
     });
-    assert_eq!(detail["dispatches"][0]["state"], "dispatched", "{detail}");
-    let debug = host.request(
-        "debug/orch_worker_token",
-        json!({ "dispatch_id": old_dispatch }),
-    );
+    assert_eq!(all_workers(&detail)[0]["state"], "uncertain", "{detail}");
+    {
+        let stored = open_work_store(&profile)
+            .get_orch_dispatch(&OrchDispatchId::from(old_dispatch.as_str()))
+            .expect("dispatch")
+            .expect("dispatch row");
+        assert_eq!(stored.state, OrchDispatchState::Dispatched, "{stored:?}");
+        assert_eq!(
+            stored.worker.state,
+            OrchWorkerState::StartUnknown,
+            "{stored:?}"
+        );
+    }
     assert!(
-        debug.get("error").is_some(),
-        "token must be revoked: {debug}"
+        worker_token_revoked(&profile, &old_dispatch),
+        "token must be revoked after restart"
     );
-    let abandon = host.request(
-        "orch/worker.abandon",
-        json!({ "dispatch_id": old_dispatch, "request_id": "abandon-acp-1" }),
+    let abandon = client.reply_with_request_id(
+        "orchestration.worker.abandon",
+        json!({ "worker_id": old_dispatch }),
+        "abandon-acp-1",
     );
     assert!(abandon.get("error").is_none(), "{abandon}");
-    assert_eq!(abandon["result"]["dispatch"]["state"], "failed");
-    assert_eq!(
-        abandon["result"]["dispatch"]["worker"]["state"],
-        "abandoned"
-    );
+    assert_eq!(abandon["result"]["state"], "abandoned", "{abandon}");
     // Retry: the fixture sees the state file and completes this time.
-    let retried = host.request(
-        "orch/worker.retry",
-        json!({ "dispatch_id": old_dispatch, "request_id": "retry-acp-1" }),
+    let retried = client.reply_with_request_id(
+        "orchestration.worker.retry",
+        json!({ "worker_id": old_dispatch }),
+        "retry-acp-1",
     );
     assert!(retried.get("error").is_none(), "{retried}");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 2 && dispatches[1]["state"] == "completed"
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let list = all_workers(detail);
+        list.len() == 2 && list[1]["state"] == "succeeded"
     });
-    assert_eq!(
-        detail["dispatches"][1]["worker"]["state"], "succeeded",
-        "{detail}"
-    );
+    let list = all_workers(&detail);
+    assert_eq!(list[1]["state"], "succeeded", "{detail}");
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
+    let new_dispatch = list[1]["worker_id"].as_str().expect("new worker id");
+    let stored_new = open_work_store(&profile)
+        .get_orch_dispatch(&OrchDispatchId::from(new_dispatch))
+        .expect("new dispatch")
+        .expect("new dispatch row");
     assert_eq!(
-        detail["dispatches"][1]["retry_of"],
-        old_dispatch.as_str(),
-        "{detail}"
+        stored_new.retry_of.as_ref().map(|id| id.as_str()),
+        Some(old_dispatch.as_str()),
+        "{stored_new:?}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+
+    // The token of the abandoned worker stays dead on the restarted bridge.
+    let logins = bridge_logins(&log);
+    let [(old_endpoint, old_token), .., (endpoint, _)] = logins.as_slice() else {
+        panic!("two starts of the fixture: {logins:?}");
+    };
+    assert_ne!(endpoint, old_endpoint, "a restarted host uses a new port");
+    assert_eq!(note_status(endpoint, old_token), 401);
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1430,7 +1553,7 @@ fn f13_7_restart_marks_unknown_kills_process_and_retry_succeeds() {
 fn f13_8_timeout_fails_worker_and_kills_process() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("stall.log");
     let pid_file = fixture_dir.path().join("fake.pid");
@@ -1446,11 +1569,11 @@ fn f13_8_timeout_fails_worker_and_kills_process() {
     );
     write_settings(&profile, vec![config], true, Some(10));
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP timeout");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP timeout");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1460,28 +1583,35 @@ fn f13_8_timeout_fails_worker_and_kills_process() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
-            && detail["dispatches"][0]["worker"]["state"] == "ready"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "running")
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || pid_file.exists()),
         "fixture did not stall"
     );
     let pid = fs::read_to_string(&pid_file).unwrap().trim().to_string();
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(30), |detail| {
-        detail["dispatches"][0]["state"] == "failed"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(30), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "failed")
     });
-    let summary = detail["dispatches"][0]["summary"].as_str().unwrap_or("");
+    let stored = open_work_store(&profile)
+        .get_orch_dispatch(&OrchDispatchId::from(dispatch_id.as_str()))
+        .expect("dispatch")
+        .expect("dispatch row");
+    let summary = stored.summary.as_deref().unwrap_or("");
     assert!(
         summary.contains("timeout: per-run timeout 10s exceeded"),
         "{summary}"
     );
-    assert_eq!(
-        detail["dispatches"][0]["worker"]["state"], "failed",
-        "{detail}"
-    );
+    assert_eq!(stored.worker.state, OrchWorkerState::Failed, "{stored:?}");
     assert_eq!(detail["tasks"][0]["state"], "ready", "{detail}");
     assert!(
         wait_until(Duration::from_secs(10), || !process_alive(&pid)),
@@ -1493,7 +1623,7 @@ fn f13_8_timeout_fails_worker_and_kills_process() {
         .join("targets")
         .join(&dispatch_id);
     assert!(!target.exists(), "target dir must be cleaned after timeout");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1504,7 +1634,7 @@ fn f13_8_timeout_fails_worker_and_kills_process() {
 fn f13_9_external_start_policy_and_external_workers_flag() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("policy.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -1520,13 +1650,13 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP policy");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP policy");
     // First external start denied by the user: no dispatch is created and the
     // claim is released so the next start asks again.
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1536,15 +1666,11 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
         true,
         "deny",
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(
-        detail["result"]["dispatches"].as_array().map(Vec::len),
-        Some(0),
-        "{detail}"
-    );
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(all_workers(&detail).len(), 0, "{detail}");
     // Second start asks again (claim released) and is allowed -> completes.
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1554,10 +1680,9 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"].as_array().is_some_and(|dispatches| {
-            dispatches.len() == 1 && dispatches[0]["state"] == "completed"
-        })
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        let list = all_workers(detail);
+        list.len() == 1 && list[0]["state"] == "succeeded"
     });
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
     // Let the coordinator wake turn for worker_done finish before prompting.
@@ -1566,14 +1691,13 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
         "coordinator was not woken by worker_done: {}",
         mock_coord.requests().len()
     );
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
+    client.wait_next_turn_end(&coord, Duration::from_secs(30));
 
     // external_workers_enabled=false -> orch_start rejects external agents
     // with a clear policy error and creates no dispatch.
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["orchestration"]["external_workers_enabled"] = json!(false);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
+    let mut orch = client.call("setting.get", json!({}))["setting"]["orchestration"].clone();
+    orch["external_workers_enabled"] = json!(false);
+    client.call("setting.update", json!({ "orchestration": orch }));
     script_from(
         &mock_coord,
         vec![
@@ -1585,21 +1709,21 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
         ],
     );
     // First use was already allowed in this session, so no permission prompt.
-    prompt_and_maybe_allow(&mut host, &coord, "start disabled", false, "allow_once");
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
+    prompt_and_maybe_allow(&mut client, &coord, "start disabled", false, "allow_once");
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
     assert_eq!(
-        detail["result"]["dispatches"].as_array().map(Vec::len),
-        Some(1),
+        all_workers(&detail).len(),
+        1,
         "no new dispatch when external workers are disabled: {detail}"
     );
     // The tool error is visible in the coordinator history.
-    let updates = host.session_updates(&coord);
-    let text = serde_json::to_string(&updates).unwrap();
+    let history = client.call("session.get", json!({ "session_id": coord, "limit": 200 }));
+    let text = serde_json::to_string(&history).unwrap();
     assert!(
         text.contains("external workers are disabled"),
         "missing policy error: {text}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1611,7 +1735,7 @@ fn f13_9_external_start_policy_and_external_workers_flag() {
 fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("perm.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -1627,9 +1751,16 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP delete");
+    let (mut client, coord, _workspace_id) = setup(
+        Client::open_with_env(
+            &profile,
+            &[("WINDAGENT_TEST_SAFETY_VERDICT", "allow".to_string())],
+        )
+        .0,
+        repo.path(),
+    );
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP delete");
     let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
     script_from(
         &mock_coord,
@@ -1644,23 +1775,28 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
             MockStep::Text("noted".to_string()),
         ],
     );
-    prompt_and_maybe_allow(&mut host, &coord, "start", true, "allow_once");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
+    prompt_and_maybe_allow(&mut client, &coord, "start", true, "allow_once");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail).first().is_some_and(|worker| {
+            matches!(worker["state"].as_str(), Some("running" | "waiting_user"))
+        })
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     // The worker's permission request created a PH11 approval + approval mail.
     assert!(
         wait_until(Duration::from_secs(30), || {
-            let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-            messages["result"]["messages"]
+            let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+            messages["items"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|m| m["kind"] == "approval"))
         }),
         "approval mail not created"
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let approval = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let approval = messages["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1668,21 +1804,18 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
         .expect("approval mail")
         .clone();
     assert_eq!(approval["from"], "system", "{approval}");
-    assert_eq!(approval["dispatch_id"], dispatch_id.as_str(), "{approval}");
+    assert_eq!(approval["worker_id"], dispatch_id.as_str(), "{approval}");
     assert_eq!(approval["to"], format!("run:{run_id}"), "{approval}");
-    let approval_id = approval["id"].as_str().unwrap().to_string();
-    let inbox = host.request("approvals/list", json!({}));
-    let entries = inbox["result"]["approvals"].as_array().expect("approvals");
+    let approval_id = approval["message_id"].as_str().unwrap().to_string();
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
+    let entries = inbox["items"].as_array().expect("approvals");
     assert_eq!(entries.len(), 1, "{inbox}");
-    assert_eq!(entries[0]["dispatch_id"], dispatch_id.as_str(), "{inbox}");
-    assert_eq!(entries[0]["category"], "delete", "{inbox}");
     assert_eq!(
-        host.request(
-            "debug/set_test_safety_verdict",
-            json!({ "verdict": "allow" })
-        )["error"],
-        Value::Null
+        entries[0]["source"]["worker_id"],
+        dispatch_id.as_str(),
+        "{inbox}"
     );
+    assert_eq!(entries[0]["category"], "delete", "{inbox}");
     assert!(
         wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
         "coordinator was not woken by the approval mail: {}",
@@ -1692,13 +1825,11 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
         "orch_reply",
         json!({ "message_id": approval_id, "body": "ok xóa", "decision": "allow" }),
     )]);
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "completed"
+    wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|worker| worker["state"] == "succeeded")
     });
-    assert_eq!(
-        detail["dispatches"][0]["worker"]["state"], "succeeded",
-        "{detail}"
-    );
     let log_text = wait_log_contains(
         &log,
         &["PERM 1 cancelled", "PERM 2 selected:allow", "MCP_CALL done"],
@@ -1707,15 +1838,15 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
     assert!(log_text.contains("PERM 1 cancelled"), "{log_text}");
     assert!(log_text.contains("PERM 2 selected:allow"), "{log_text}");
     assert!(log_text.contains("MCP_CALL done"), "{log_text}");
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let list = messages["result"]["messages"].as_array().unwrap();
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let list = messages["items"].as_array().unwrap();
     let answer = list
         .iter()
-        .find(|m| m["kind"] == "answer" && m["thread_id"] == approval["id"])
+        .find(|m| m["kind"] == "answer" && m["thread_id"] == approval["message_id"])
         .expect("answer mail");
     assert_eq!(answer["from"], "coordinator", "{answer}");
     assert_eq!(answer["to"], format!("dispatch:{dispatch_id}"), "{answer}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1727,7 +1858,7 @@ fn f13_10_delete_in_worktree_coordinator_approves_and_worker_retries() {
 fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("exec.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -1743,9 +1874,16 @@ fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
     );
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP execute");
+    let (mut client, coord, _workspace_id) = setup(
+        Client::open_with_env(
+            &profile,
+            &[("WINDAGENT_TEST_SAFETY_VERDICT", "allow".to_string())],
+        )
+        .0,
+        repo.path(),
+    );
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP execute");
     let dynamic: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
     script_from(
         &mock_coord,
@@ -1760,46 +1898,43 @@ fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
             MockStep::Text("noted".to_string()),
         ],
     );
-    prompt_and_maybe_allow(&mut host, &coord, "start", true, "allow_once");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
+    prompt_and_maybe_allow(&mut client, &coord, "start", true, "allow_once");
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail).first().is_some_and(|worker| {
+            matches!(worker["state"].as_str(), Some("running" | "waiting_user"))
+        })
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || {
-            let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-            messages["result"]["messages"]
+            let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+            messages["items"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|m| m["kind"] == "approval"))
         }),
         "approval mail not created"
     );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    let approval = messages["result"]["messages"]
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
+    let approval = messages["items"]
         .as_array()
         .unwrap()
         .iter()
         .find(|m| m["kind"] == "approval")
         .expect("approval mail")
         .clone();
-    let approval_id = approval["id"].as_str().unwrap().to_string();
-    let inbox = host.request("approvals/list", json!({}));
-    let entry = inbox["result"]["approvals"]
+    let approval_id = approval["message_id"].as_str().unwrap().to_string();
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
+    let entry = inbox["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["dispatch_id"] == dispatch_id.as_str())
+        .find(|e| e["source"]["worker_id"] == dispatch_id.as_str())
         .expect("inbox approval")
         .clone();
     assert_eq!(entry["category"], "external_agent", "{inbox}");
-    let action_key = entry["action_key"].as_str().unwrap().to_string();
-    assert_eq!(
-        host.request(
-            "debug/set_test_safety_verdict",
-            json!({ "verdict": "allow" })
-        )["error"],
-        Value::Null
-    );
     assert!(
         wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 5),
         "coordinator was not woken: {}",
@@ -1810,37 +1945,24 @@ fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
         json!({ "message_id": approval_id, "body": "cho chạy", "decision": "allow" }),
     )]);
     // Coordinator turn ends with a policy_denied tool result; approval stays.
-    host.wait_for_turn_completed(&coord, Duration::from_secs(30));
-    let inbox = host.request("approvals/list", json!({}));
+    client.wait_next_turn_end(&coord, Duration::from_secs(30));
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
     assert_eq!(
-        inbox["result"]["approvals"].as_array().map(Vec::len),
+        inbox["items"].as_array().map(Vec::len),
         Some(1),
         "coordinator must not resolve a human-only approval: {inbox}"
     );
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert_eq!(
-        detail["result"]["dispatches"][0]["state"], "dispatched",
-        "{detail}"
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    assert_eq!(all_workers(&detail)[0]["state"], "waiting_user", "{detail}");
+    client.call(
+        "approval.decide",
+        json!({ "approval_id": entry["approval_id"], "decision": "allow" }),
     );
-    // Human decides through approvals/decide (dispatch_id disambiguates).
-    let decided = host.request(
-        "approvals/decide",
-        json!({
-            "run_id": run_id,
-            "action_key": action_key,
-            "dispatch_id": dispatch_id,
-            "decision": "allow"
-        }),
-    );
-    assert!(decided.get("error").is_none(), "{decided}");
-    assert_eq!(decided["result"]["state"], "running", "{decided}");
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "completed"
+    wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|worker| worker["state"] == "succeeded")
     });
-    assert_eq!(
-        detail["dispatches"][0]["worker"]["state"], "succeeded",
-        "{detail}"
-    );
     let log_text = wait_log_contains(
         &log,
         &["PERM 1 cancelled", "PERM 2 selected:allow", "MCP_CALL done"],
@@ -1849,7 +1971,7 @@ fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
     assert!(log_text.contains("PERM 1 cancelled"), "{log_text}");
     assert!(log_text.contains("PERM 2 selected:allow"), "{log_text}");
     assert!(log_text.contains("MCP_CALL done"), "{log_text}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1860,7 +1982,7 @@ fn f13_11_execute_is_human_only_and_human_approval_resumes_worker() {
 fn f13_12_hard_deny_creates_no_approval_and_rejects() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("hard.log");
     let pid = fixture_dir.path().join("fake.pid");
@@ -1877,11 +1999,11 @@ fn f13_12_hard_deny_creates_no_approval_and_rejects() {
     write_settings(&profile, vec![config], true, None);
     let repo = git_repo(&[("README.md", "hello\n")]);
     let git_config = fs::read(repo.path().join(".git").join("config")).unwrap();
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP hard deny");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP hard deny");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1893,9 +2015,11 @@ fn f13_12_hard_deny_creates_no_approval_and_rejects() {
     );
     let deadline = Instant::now() + Duration::from_secs(15);
     let detail = loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let detail = response["result"].clone();
-        if detail["dispatches"][0]["state"] == "failed" {
+        let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        if all_workers(&detail)
+            .first()
+            .is_some_and(|w| w["state"] == "failed")
+        {
             break detail;
         }
         if Instant::now() >= deadline {
@@ -1907,36 +2031,36 @@ fn f13_12_hard_deny_creates_no_approval_and_rejects() {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert_eq!(
-        detail["dispatches"][0]["worker"]["state"], "failed",
-        "{detail}"
-    );
-    let summary = detail["dispatches"][0]["summary"].as_str().unwrap_or("");
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .expect("worker id");
+    let stored = open_work_store(&profile)
+        .get_orch_dispatch(&OrchDispatchId::from(dispatch_id))
+        .expect("dispatch")
+        .expect("dispatch row");
+    assert_eq!(stored.worker.state, OrchWorkerState::Failed, "{stored:?}");
+    let summary = stored.summary.as_deref().unwrap_or("");
     assert!(summary.contains("ended turn without done"), "{summary}");
     let log_text = wait_log_contains(&log, &["PERM 1 selected:reject"], Duration::from_secs(10));
     assert!(log_text.contains("PERM 1 selected:reject"), "{log_text}");
     assert!(!log_text.contains("HARD_DENY_ALLOWED"), "{log_text}");
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
+    let messages = client.call("orchestration.message.list", json!({ "run_id": run_id }));
     assert!(
-        !messages["result"]["messages"]
+        !messages["items"]
             .as_array()
             .unwrap()
             .iter()
             .any(|m| m["kind"] == "approval"),
         "hard deny must not create an approval mail: {messages}"
     );
-    let inbox = host.request("approvals/list", json!({}));
-    assert_eq!(
-        inbox["result"]["approvals"].as_array().map(Vec::len),
-        Some(0),
-        "{inbox}"
-    );
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
+    assert_eq!(inbox["items"].as_array().map(Vec::len), Some(0), "{inbox}");
     assert_eq!(
         fs::read(repo.path().join(".git").join("config")).unwrap(),
         git_config,
         ".git/config must be untouched"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -1948,7 +2072,7 @@ fn f13_12_hard_deny_creates_no_approval_and_rejects() {
 fn f13_13_timeout_while_waiting_approval_cancels_approval() {
     let mock_coord = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock-coord".to_string(), mock_coord.port)]);
+    profile.write_catalog_no_auth(&[("mock-coord".to_string(), mock_coord.port)]);
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let log = fixture_dir.path().join("timeout_perm.log");
     let pid_file = fixture_dir.path().join("fake.pid");
@@ -1964,11 +2088,11 @@ fn f13_13_timeout_while_waiting_approval_cancels_approval() {
     );
     write_settings(&profile, vec![config], true, Some(15));
     let repo = git_repo(&[("README.md", "hello\n")]);
-    let (mut host, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
-    probe(&mut host, "fake-acp");
-    let (run_id, task_id) = plan_one(&mut host, &coord, &mock_coord, "ACP approval timeout");
+    let (mut client, coord, _workspace_id) = spawn_and_setup(&profile, repo.path());
+    probe(&mut client, "fake-acp");
+    let (run_id, task_id) = plan_one(&mut client, &coord, &mock_coord, "ACP approval timeout");
     start_external(
-        &mut host,
+        &mut client,
         &coord,
         &mock_coord,
         &task_id,
@@ -1978,57 +2102,65 @@ fn f13_13_timeout_while_waiting_approval_cancels_approval() {
         true,
         "allow_once",
     );
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(60), |detail| {
-        detail["dispatches"][0]["state"] == "dispatched"
+    let detail = wait_for_run(&mut client, &run_id, Duration::from_secs(60), |detail| {
+        all_workers(detail).first().is_some_and(|w| {
+            matches!(
+                w["state"].as_str(),
+                Some("starting" | "running" | "waiting_user")
+            )
+        })
     });
-    let dispatch_id = detail["dispatches"][0]["id"].as_str().unwrap().to_string();
+    let dispatch_id = all_workers(&detail)[0]["worker_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         wait_until(Duration::from_secs(30), || {
-            let inbox = host.request("approvals/list", json!({}));
-            inbox["result"]["approvals"].as_array().is_some_and(|list| {
+            let inbox = client.call("approval.list", json!({ "state": "pending" }));
+            inbox["items"].as_array().is_some_and(|list| {
                 list.iter()
-                    .any(|entry| entry["dispatch_id"] == dispatch_id.as_str())
+                    .any(|entry| entry["source"]["worker_id"] == dispatch_id.as_str())
             })
         }),
         "approval entry not created"
     );
-    let inbox = host.request("approvals/list", json!({}));
-    let entry = inbox["result"]["approvals"]
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
+    let entry = inbox["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|entry| entry["dispatch_id"] == dispatch_id.as_str())
+        .find(|entry| entry["source"]["worker_id"] == dispatch_id.as_str())
         .unwrap()
         .clone();
-    let action_key = entry["action_key"].as_str().unwrap().to_string();
-    let detail = wait_for_run(&mut host, &run_id, Duration::from_secs(30), |detail| {
-        detail["dispatches"][0]["state"] == "failed"
+    let approval_id = entry["approval_id"].as_str().unwrap().to_string();
+    wait_for_run(&mut client, &run_id, Duration::from_secs(30), |detail| {
+        all_workers(detail)
+            .first()
+            .is_some_and(|w| w["state"] == "failed")
     });
-    let summary = detail["dispatches"][0]["summary"].as_str().unwrap_or("");
+    let stored = open_work_store(&profile)
+        .get_orch_dispatch(&OrchDispatchId::from(dispatch_id.as_str()))
+        .expect("dispatch")
+        .expect("dispatch row");
+    let summary = stored.summary.as_deref().unwrap_or("");
     assert!(
         summary.contains("timeout: per-run timeout 15s exceeded"),
         "{summary}"
     );
-    let inbox = host.request("approvals/list", json!({}));
+    let inbox = client.call("approval.list", json!({ "state": "pending" }));
     assert_eq!(
-        inbox["result"]["approvals"].as_array().map(Vec::len),
+        inbox["items"].as_array().map(Vec::len),
         Some(0),
         "approval must be cancelled on timeout: {inbox}"
     );
-    let late = host.request(
-        "approvals/decide",
+    let late = client.error(
+        "approval.decide",
         json!({
-            "run_id": run_id,
-            "action_key": action_key,
-            "dispatch_id": dispatch_id,
+            "approval_id": approval_id,
             "decision": "allow"
         }),
     );
-    assert!(
-        late.get("error").is_some(),
-        "late decision must fail: {late}"
-    );
-    assert_eq!(error_code(&late), "answer_conflict", "{late}");
+    assert_eq!(late["code"], "approval_expired", "{late}");
     if pid_file.exists() {
         let pid = fs::read_to_string(&pid_file).unwrap().trim().to_string();
         assert!(
@@ -2036,7 +2168,7 @@ fn f13_13_timeout_while_waiting_approval_cancels_approval() {
             "ACP process {pid} still alive after approval timeout"
         );
     }
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -2082,17 +2214,19 @@ fn write_company_settings(profile: &ProfileFixture, agents: Vec<AcpAgentConfig>)
     .expect("write settings.json");
 }
 
-fn seed_company_org(host: &mut HostProcess) {
+fn seed_company_org(client: &mut Client) {
     for (id, name) in [
         ("exec", "Executive"),
         ("eng", "Engineering"),
         ("qa", "Quality"),
     ] {
-        let res = host.request(
-            "company/org/upsert",
-            json!({ "department": { "id": id, "name": name, "path": id, "enabled": true } }),
+        client.call(
+            "company.org.upsert",
+            json!({
+                "department_id": id,
+                "spec": { "name": name, "enabled": true }
+            }),
         );
-        assert!(res.get("error").is_none(), "{res}");
     }
     let employees = [
         (
@@ -2130,8 +2264,7 @@ fn seed_company_org(host: &mut HostProcess) {
         ),
     ];
     for (id, name, title, dept, reports_to, role, provider, harness, acp_agents) in employees {
-        let mut employee = json!({
-            "id": id,
+        let mut spec = json!({
             "name": name,
             "title": title,
             "department_id": dept,
@@ -2145,55 +2278,55 @@ fn seed_company_org(host: &mut HostProcess) {
             "execution": "host",
             "max_parallel_runs": 1,
             "autonomy": "auto_inside_policy",
-            "enabled": true,
-            "created_ms": 1,
-            "updated_ms": 1
+            "enabled": true
         });
         if let Some(manager) = reports_to {
-            employee["reports_to"] = json!(manager);
+            spec["reports_to"] = json!(manager);
         }
-        let res = host.request("company/employee/upsert", json!({ "employee": employee }));
-        assert!(res.get("error").is_none(), "{res}");
+        client.call(
+            "company.employee.upsert",
+            json!({ "employee_id": id, "spec": spec }),
+        );
     }
 }
 
-fn company_tasks(host: &mut HostProcess) -> Vec<Value> {
-    let res = host.request("company/task/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["tasks"]
+fn company_tasks(client: &mut Client) -> Vec<Value> {
+    client.call("company.task.list", json!({}))["items"]
         .as_array()
         .cloned()
         .unwrap_or_default()
 }
 
-fn company_schedule_for(host: &mut HostProcess, employee_id: &str) -> String {
-    let res = host.request("schedule/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["schedules"]
-        .as_array()
-        .expect("schedules")
+fn company_schedule_for(profile: &ProfileFixture, employee_id: &str) -> String {
+    let schedules = open_work_store(profile)
+        .schedules()
+        .list(None)
+        .expect("list schedules");
+    schedules
         .iter()
-        .find(|schedule| schedule["employee_id"] == employee_id)
-        .and_then(|schedule| schedule["id"].as_str())
-        .unwrap_or_else(|| panic!("schedule for {employee_id} not found: {res}"))
+        .find(|schedule| {
+            schedule
+                .employee_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == employee_id)
+        })
+        .unwrap_or_else(|| panic!("schedule for {employee_id} not found: {schedules:?}"))
+        .id
+        .as_str()
         .to_string()
 }
 
 /// Starts the company goal and drives the CEO plan until the work task "Build
 /// it" is ready and assigned to eng-1 (external ACP fake-acp).
 fn start_company_work(
-    host: &mut HostProcess,
+    client: &mut Client,
     ceo_calls: &Arc<Mutex<Option<Vec<ToolCallSpec>>>>,
 ) -> String {
-    let started = host.request(
-        "company/start",
+    let started = client.call(
+        "company.start",
         json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
     );
-    assert!(started.get("error").is_none(), "{started}");
-    let goal_id = started["result"]["goal_id"]
-        .as_str()
-        .expect("goal id")
-        .to_string();
+    let goal_id = started["goal_id"].as_str().expect("goal id").to_string();
     let plan = json!({
         "goal_id": goal_id,
         "tasks": [{
@@ -2211,7 +2344,7 @@ fn start_company_work(
         json!({ "title": "Plan", "body": body }),
     )]);
     let work = wait_for_value("ceo plan work task", Duration::from_secs(60), || {
-        let tasks = company_tasks(host);
+        let tasks = company_tasks(client);
         tasks
             .iter()
             .find(|task| task["title"] == "Build it" && task["state"] == "ready")
@@ -2219,19 +2352,18 @@ fn start_company_work(
     });
     assert_eq!(work["kind"], "work");
     assert_eq!(work["assignee"], "eng-1");
-    work["id"].as_str().unwrap().to_string()
+    work["task_id"].as_str().unwrap().to_string()
 }
 
-fn seed_company_docs(host: &mut HostProcess) {
+fn seed_company_docs(client: &mut Client) {
     for (kind, content) in [
         ("soul", "SOUL-MARKER: follow the company rules\n"),
         ("memory", "MEMORY-MARKER: always verify\n"),
     ] {
-        let res = host.request(
-            "company/employee/doc/update",
+        client.call(
+            "company.employee.doc.update",
             json!({ "employee_id": "eng-1", "kind": kind, "content": content }),
         );
-        assert!(res.get("error").is_none(), "{res}");
     }
 }
 
@@ -2256,7 +2388,7 @@ fn f13_14_company_acp_worker_gets_context_pack_and_done_goes_through_review() {
         MockStep::Text("review done".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-ceo".to_string(), ceo_mock.port),
         ("mock-eng".to_string(), eng_mock.port),
         ("mock-reviewer".to_string(), review_mock.port),
@@ -2277,28 +2409,21 @@ fn f13_14_company_acp_worker_gets_context_pack_and_done_goes_through_review() {
     write_company_settings(&profile, vec![config]);
     let repo = git_repo(&[("README.md", "base\n")]);
     let stderr_path = std::env::temp_dir().join("ph13-company-host-stderr.log");
-    let mut host = HostProcess::spawn_with_env_and_stderr(&profile, true, &[], Some(&stderr_path));
-    host.initialize();
-    for provider in ["mock-ceo", "mock-eng", "mock-reviewer"] {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
-    }
-    let _workspace_id = host.open_workspace(repo.path());
-    seed_company_org(&mut host);
-    seed_company_docs(&mut host);
-    probe(&mut host, "fake-acp");
+    let (mut client, _) = Client::open_logged(&profile, &[], &stderr_path);
+    let _workspace_id = client.open_workspace(repo.path());
+    seed_company_org(&mut client);
+    seed_company_docs(&mut client);
+    probe(&mut client, "fake-acp");
 
-    let work_id = start_company_work(&mut host, &ceo_calls);
-    let eng_schedule = company_schedule_for(&mut host, "eng-1");
-    let res = host.request("schedule/run_now", json!({ "schedule_id": eng_schedule }));
-    assert!(res.get("error").is_none(), "{res}");
+    let work_id = start_company_work(&mut client, &ceo_calls);
+    let eng_schedule = company_schedule_for(&profile, "eng-1");
+    client.call("schedule.run_now", json!({ "schedule_id": eng_schedule }));
 
     let (work_review, review) = wait_for_value("work review task", Duration::from_secs(90), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         if work["state"] != "review" {
             return None;
         }
@@ -2337,36 +2462,36 @@ fn f13_14_company_acp_worker_gets_context_pack_and_done_goes_through_review() {
     // The worktree is not merged before the review approves.
     assert!(!repo.path().join("from-fake-acp.txt").exists());
 
-    let run_id = single_run_id(&mut host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let dispatch = detail["result"]["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|dispatch| dispatch["worker"]["agent"] == "acp:fake-acp")
+    let run_id = single_run_id(&mut client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let worker = all_workers(&detail)
+        .into_iter()
+        .find(|worker| worker["runner"] == "acp:fake-acp")
         .unwrap_or_else(|| panic!("external dispatch missing: {detail}"));
-    assert_eq!(dispatch["state"], "completed", "{detail}");
-    assert_eq!(dispatch["worker"]["state"], "succeeded", "{detail}");
+    assert_eq!(worker["state"], "succeeded", "{detail}");
 
     // Approve in review -> merge + done.
-    let review_id = review["id"].as_str().unwrap().to_string();
-    let reviewer_schedule = company_schedule_for(&mut host, "reviewer");
-    let res = host.request(
-        "schedule/run_now",
+    let review_id = review["task_id"].as_str().unwrap().to_string();
+    let reviewer_schedule = company_schedule_for(&profile, "reviewer");
+    client.call(
+        "schedule.run_now",
         json!({ "schedule_id": reviewer_schedule }),
     );
-    assert!(res.get("error").is_none(), "{res}");
     wait_for_value("review done", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
-        let review = tasks.iter().find(|task| task["id"] == review_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
+        let review = tasks
+            .iter()
+            .find(|task| task["task_id"] == review_id.as_str())?;
         (work["state"] == "done" && review["state"] == "done").then_some(())
     });
     assert_eq!(
         fs::read_to_string(repo.path().join("from-fake-acp.txt")).expect("merged file"),
         "from acp\r\n"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -2379,7 +2504,7 @@ fn f13_15_company_acp_clean_turn_end_counts_as_success() {
     let eng_mock = MockProvider::start(vec![]);
     let review_mock = MockProvider::start(vec![]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-ceo".to_string(), ceo_mock.port),
         ("mock-eng".to_string(), eng_mock.port),
         ("mock-reviewer".to_string(), review_mock.port),
@@ -2399,30 +2524,23 @@ fn f13_15_company_acp_clean_turn_end_counts_as_success() {
     );
     write_company_settings(&profile, vec![config]);
     let repo = git_repo(&[("README.md", "base\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    for provider in ["mock-ceo", "mock-eng", "mock-reviewer"] {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
-    }
-    let _workspace_id = host.open_workspace(repo.path());
-    seed_company_org(&mut host);
-    seed_company_docs(&mut host);
-    probe(&mut host, "fake-acp");
+    let (mut client, _) = Client::open(&profile);
+    let _workspace_id = client.open_workspace(repo.path());
+    seed_company_org(&mut client);
+    seed_company_docs(&mut client);
+    probe(&mut client, "fake-acp");
 
-    let work_id = start_company_work(&mut host, &ceo_calls);
-    let eng_schedule = company_schedule_for(&mut host, "eng-1");
-    let res = host.request("schedule/run_now", json!({ "schedule_id": eng_schedule }));
-    assert!(res.get("error").is_none(), "{res}");
+    let work_id = start_company_work(&mut client, &ceo_calls);
+    let eng_schedule = company_schedule_for(&profile, "eng-1");
+    client.call("schedule.run_now", json!({ "schedule_id": eng_schedule }));
 
     // Clean turn end without MCP done: PH22 contract counts it as success,
     // so the company flow opens the review gate.
     let work_review = wait_for_value("work review task", Duration::from_secs(90), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         (work["state"] == "review").then(|| work.clone())
     });
     assert!(work_review["worktree_id"].is_string(), "{work_review}");
@@ -2435,17 +2553,19 @@ fn f13_15_company_acp_clean_turn_end_counts_as_success() {
         log_text.contains("=== COMPANY CONTEXT ===") && log_text.contains("=== COMPANY TASK ==="),
         "{log_text}"
     );
-    let run_id = single_run_id(&mut host);
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    let dispatch = detail["result"]["dispatches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|dispatch| dispatch["worker"]["agent"] == "acp:fake-acp")
+    let run_id = single_run_id(&mut client);
+    let detail = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let worker = all_workers(&detail)
+        .into_iter()
+        .find(|worker| worker["runner"] == "acp:fake-acp")
         .unwrap_or_else(|| panic!("external dispatch missing: {detail}"));
-    assert_eq!(dispatch["state"], "completed", "{detail}");
-    assert_eq!(dispatch["worker"]["state"], "succeeded", "{detail}");
-    let summary = dispatch["summary"].as_str().unwrap_or("");
+    assert_eq!(worker["state"], "succeeded", "{detail}");
+    let worker_id = worker["worker_id"].as_str().expect("worker id");
+    let stored = open_work_store(&profile)
+        .get_orch_dispatch(&OrchDispatchId::from(worker_id))
+        .expect("dispatch")
+        .expect("dispatch row");
+    let summary = stored.summary.as_deref().unwrap_or("");
     assert!(summary.contains("turn completed"), "{summary}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }

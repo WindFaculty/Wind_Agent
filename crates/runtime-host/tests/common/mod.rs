@@ -4,6 +4,7 @@
 //! scripted OpenAI-chat mock provider and a blocking stdio host client.
 
 pub mod company;
+pub mod in_process;
 pub mod v4;
 
 use std::{

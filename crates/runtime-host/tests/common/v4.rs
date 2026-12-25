@@ -7,19 +7,37 @@ use serde_json::{Value, json};
 
 use super::{HostProcess, ProfileFixture, WorkspaceFixture};
 
+/// How a [`Client`] reaches its host.
+pub trait Link {
+    fn send(&mut self, message: &Value);
+
+    /// Waits for a frame matching `predicate`, keeping the others for later.
+    fn wait_for(&mut self, timeout: Duration, predicate: impl Fn(&Value) -> bool) -> Option<Value>;
+}
+
+impl Link for HostProcess {
+    fn send(&mut self, message: &Value) {
+        HostProcess::send(self, message);
+    }
+
+    fn wait_for(&mut self, timeout: Duration, predicate: impl Fn(&Value) -> bool) -> Option<Value> {
+        HostProcess::wait_for(self, timeout, predicate)
+    }
+}
+
 /// A connection that speaks v4.
-pub struct Client {
-    pub host: HostProcess,
+pub struct Client<L = HostProcess> {
+    pub host: L,
     next_id: u64,
 }
 
 impl Client {
     pub fn open(profile: &ProfileFixture) -> (Self, Value) {
-        Self::with_host(HostProcess::spawn(profile))
+        Self::with_link(HostProcess::spawn(profile))
     }
 
     pub fn open_with_env(profile: &ProfileFixture, extra: &[(&str, String)]) -> (Self, Value) {
-        Self::with_host(HostProcess::spawn_with_env(profile, true, extra))
+        Self::with_link(HostProcess::spawn_with_env(profile, true, extra))
     }
 
     /// Keeps what the host writes to stderr in `log`.
@@ -28,7 +46,7 @@ impl Client {
         extra: &[(&str, String)],
         log: &std::path::Path,
     ) -> (Self, Value) {
-        Self::with_host(HostProcess::spawn_with_env_and_stderr(
+        Self::with_link(HostProcess::spawn_with_env_and_stderr(
             profile,
             true,
             extra,
@@ -36,7 +54,43 @@ impl Client {
         ))
     }
 
-    fn with_host(host: HostProcess) -> (Self, Value) {
+    pub fn close(mut self) {
+        self.call("system.shutdown", json!({}));
+        let status = self
+            .host
+            .wait_for_exit(Duration::from_secs(10))
+            .expect("the host stops after system.shutdown");
+        assert!(status.success(), "{status}");
+    }
+
+    /// Answers the key dialog of `provider` with `key`.
+    pub fn type_key(&mut self, provider: &str, key: &str) -> Value {
+        std::fs::write(self.host.typed_key(), key).expect("type the key");
+        let answer = self.call("credential.prompt", json!({ "provider_id": provider }));
+        std::fs::remove_file(self.host.typed_key()).expect("close the dialog");
+        answer
+    }
+
+    pub fn store_key(&mut self, provider: &str, key: &str) {
+        let answer = self.type_key(provider, key);
+        assert_eq!(answer["stored"], true, "{answer}");
+    }
+
+    pub fn topic_events(&self, topic: &str) -> Vec<Value> {
+        self.host
+            .received_frames()
+            .into_iter()
+            .filter(|message| {
+                message.get("method").and_then(Value::as_str) == Some("event")
+                    && message["params"]["topic"].as_str() == Some(topic)
+            })
+            .map(|message| message["params"].clone())
+            .collect()
+    }
+}
+
+impl<L: Link> Client<L> {
+    pub(super) fn with_link(host: L) -> (Self, Value) {
         let mut client = Self { host, next_id: 1 };
         let hello = client.call(
             "system.handshake",
@@ -98,15 +152,6 @@ impl Client {
         data["params"]["data"].clone()
     }
 
-    pub fn close(mut self) {
-        self.call("system.shutdown", json!({}));
-        let status = self
-            .host
-            .wait_for_exit(Duration::from_secs(10))
-            .expect("the host stops after system.shutdown");
-        assert!(status.success(), "{status}");
-    }
-
     pub fn reply_with_request_id(
         &mut self,
         method: &str,
@@ -138,19 +183,6 @@ impl Client {
             .as_str()
             .expect("workspace id")
             .to_string()
-    }
-
-    /// Answers the key dialog of `provider` with `key`.
-    pub fn type_key(&mut self, provider: &str, key: &str) -> Value {
-        std::fs::write(self.host.typed_key(), key).expect("type the key");
-        let answer = self.call("credential.prompt", json!({ "provider_id": provider }));
-        std::fs::remove_file(self.host.typed_key()).expect("close the dialog");
-        answer
-    }
-
-    pub fn store_key(&mut self, provider: &str, key: &str) {
-        let answer = self.type_key(provider, key);
-        assert_eq!(answer["stored"], true, "{answer}");
     }
 
     /// Waits for a job to end and returns it.
@@ -240,16 +272,15 @@ impl Client {
         })
     }
 
-    pub fn topic_events(&self, topic: &str) -> Vec<Value> {
-        self.host
-            .received_frames()
-            .into_iter()
-            .filter(|message| {
-                message.get("method").and_then(Value::as_str) == Some("event")
-                    && message["params"]["topic"].as_str() == Some(topic)
-            })
-            .map(|message| message["params"].clone())
-            .collect()
+    /// Waits for the next turn of `session_id` to end, whichever it is.
+    pub fn wait_next_turn_end(&mut self, session_id: &str, timeout: Duration) -> Value {
+        let topic = format!("session:{session_id}");
+        self.event_where_within(&topic, "turn.updated", timeout, |data| {
+            matches!(
+                data["state"].as_str(),
+                Some("completed" | "cancelled" | "failed" | "interrupted")
+            )
+        })
     }
 }
 

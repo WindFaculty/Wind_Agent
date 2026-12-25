@@ -1,11 +1,14 @@
-//! F17 (TASK-ORCH-017): worktree listing and guarded cleanup through the
-//! real host binary with temporary git repositories.
+//! F17 (TASK-ORCH-017): worktree listing and guarded cleanup with temporary git
+//! repositories. API v4 only offers the safe part, so this asks the host's own
+//! functions.
 
 mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
+use common::in_process::InProcess;
+use common::v4::Client;
+use common::{ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
 use windagent_disk::ProfileRoot;
 use windagent_orchestration_api::{
@@ -13,9 +16,36 @@ use windagent_orchestration_api::{
     OrchWorkerState,
 };
 use windagent_run::WorktreeRow;
+use windagent_runtime_host::runs::cleanup;
 use windagent_runtime_host::work::WorkStore;
 use windagent_scm_api::WorktreeState;
 use windagent_types::{OrchDispatchId, OrchRunId, OrchTaskId, RunId, SafeU64, SessionId};
+
+fn request(client: &Client<InProcess>, what: &str, params: Value) -> Value {
+    fn answer<T: serde::Serialize>(result: Result<T, windagent_types::ErrorCode>) -> Value {
+        match result {
+            Ok(result) => json!({ "result": result }),
+            Err(code) => json!({ "error": { "data": code } }),
+        }
+    }
+    let state = &client.host.state;
+    client.host.runtime.block_on(async {
+        match what {
+            "list" => {
+                let params = serde_json::from_value(params).expect("list params");
+                answer(cleanup::list_worktrees(state, params).await)
+            }
+            "preview" => {
+                let params = serde_json::from_value(params).expect("preview params");
+                answer(cleanup::preview_cleanup(state, params).await)
+            }
+            _ => {
+                let params = serde_json::from_value(params).expect("apply params");
+                answer(cleanup::apply_cleanup(state, params).await)
+            }
+        }
+    })
+}
 
 fn git(dir: &Path, args: &[&str]) -> String {
     windagent_testkit::git::stdout_with_config(
@@ -292,11 +322,10 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         .unwrap();
     drop(store);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
+    let host = Client::in_process(&profile);
 
     // ---- worktree/list ----
-    let listed = host.request("worktree/list", json!({}));
+    let listed = request(&host, "list", json!({}));
     assert!(listed.get("error").is_none(), "{listed}");
     let entries = &listed["result"]["worktrees"];
     assert_eq!(entries.as_array().map(Vec::len), Some(9), "{listed}");
@@ -348,7 +377,7 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     assert_eq!(gone["size_bytes"], 0);
 
     // ---- preview: defaults (older than 7 days, leftover+discarded, dirty kept) ----
-    let preview = host.request("worktree/cleanup_preview", json!({ "older_than_days": 7 }));
+    let preview = request(&host, "preview", json!({ "older_than_days": 7 }));
     assert!(preview.get("error").is_none(), "{preview}");
     let preview = &preview["result"];
     assert_eq!(preview["rules"]["older_than_days"], 7);
@@ -390,8 +419,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     let token1 = preview["preview_token"].as_str().unwrap().to_string();
 
     // ---- preview: include_dirty opts dirty worktrees in ----
-    let with_dirty = host.request(
-        "worktree/cleanup_preview",
+    let with_dirty = request(
+        &host,
+        "preview",
         json!({ "older_than_days": 7, "include_dirty": true }),
     );
     assert!(with_dirty.get("error").is_none(), "{with_dirty}");
@@ -406,8 +436,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     );
 
     // ---- preview: state filter and age filter ----
-    let discarded_only = host.request(
-        "worktree/cleanup_preview",
+    let discarded_only = request(
+        &host,
+        "preview",
         json!({ "older_than_days": 7, "states": ["discarded"] }),
     );
     assert_eq!(
@@ -415,8 +446,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         json!(["wt-gone"]),
         "{discarded_only}"
     );
-    let leftover_only = host.request(
-        "worktree/cleanup_preview",
+    let leftover_only = request(
+        &host,
+        "preview",
         json!({ "older_than_days": 7, "states": ["leftover"] }),
     );
     assert!(
@@ -426,22 +458,21 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
             .contains(&json!("wt-gone")),
         "{leftover_only}"
     );
-    let too_old = host.request("worktree/cleanup_preview", json!({ "older_than_days": 30 }));
+    let too_old = request(&host, "preview", json!({ "older_than_days": 30 }));
     assert_eq!(too_old["result"]["eligible_ids"], json!([]), "{too_old}");
-    let bad_state = host.request(
-        "worktree/cleanup_preview",
-        json!({ "states": ["creating"] }),
-    );
+    let bad_state = request(&host, "preview", json!({ "states": ["creating"] }));
     assert_eq!(error_code(&bad_state), "invalid_params", "{bad_state}");
 
     // ---- apply: token / id validation deletes nothing ----
-    let bad_token = host.request(
-        "worktree/cleanup_apply",
+    let bad_token = request(
+        &host,
+        "apply",
         json!({ "preview_token": "nope", "worktree_ids": ["wt-clean"] }),
     );
     assert_eq!(error_code(&bad_token), "lifecycle_conflict", "{bad_token}");
-    let not_eligible = host.request(
-        "worktree/cleanup_apply",
+    let not_eligible = request(
+        &host,
+        "apply",
         json!({ "preview_token": token1, "worktree_ids": ["wt-dirty"] }),
     );
     assert_eq!(
@@ -450,8 +481,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         "{not_eligible}"
     );
     assert!(path_clean.exists() && path_dirty.exists());
-    let empty_ids = host.request(
-        "worktree/cleanup_apply",
+    let empty_ids = request(
+        &host,
+        "apply",
         json!({ "preview_token": token1, "worktree_ids": [] }),
     );
     assert_eq!(error_code(&empty_ids), "invalid_params", "{empty_ids}");
@@ -520,8 +552,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
             .unwrap();
     }
 
-    let applied = host.request(
-        "worktree/cleanup_apply",
+    let applied = request(
+        &host,
+        "apply",
         json!({
             "preview_token": token1,
             "worktree_ids": ["wt-clean", "wt-inuse", "wt-run", "wt-gone"]
@@ -588,15 +621,17 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     );
 
     // The token is single-use.
-    let reused = host.request(
-        "worktree/cleanup_apply",
+    let reused = request(
+        &host,
+        "apply",
         json!({ "preview_token": token1, "worktree_ids": ["wt-clean"] }),
     );
     assert_eq!(error_code(&reused), "lifecycle_conflict", "{reused}");
 
     // ---- include_dirty=true deletes a dirty worktree; default re-checks dirty ----
-    let dirty_preview = host.request(
-        "worktree/cleanup_preview",
+    let dirty_preview = request(
+        &host,
+        "preview",
         json!({ "older_than_days": 7, "include_dirty": true, "states": ["leftover"] }),
     );
     assert!(dirty_preview.get("error").is_none(), "{dirty_preview}");
@@ -613,8 +648,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     // wt-dirty2 becomes dirty after a default-rules preview, but here the
     // user opted into dirty cleanup.
     std::fs::write(path_dirty2.join("new-dirty.txt"), "x").unwrap();
-    let applied_dirty = host.request(
-        "worktree/cleanup_apply",
+    let applied_dirty = request(
+        &host,
+        "apply",
         json!({ "preview_token": dirty_token, "worktree_ids": ["wt-dirty", "wt-dirty2"] }),
     );
     assert!(applied_dirty.get("error").is_none(), "{applied_dirty}");
@@ -642,8 +678,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
             None,
         );
     }
-    let late_preview = host.request(
-        "worktree/cleanup_preview",
+    let late_preview = request(
+        &host,
+        "preview",
         json!({ "older_than_days": 7, "states": ["leftover"] }),
     );
     let late_token = late_preview["result"]["preview_token"]
@@ -658,8 +695,9 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
         "{late_preview}"
     );
     std::fs::write(path_late_dirty.join("late-dirty.txt"), "uncommitted").unwrap();
-    let applied_late = host.request(
-        "worktree/cleanup_apply",
+    let applied_late = request(
+        &host,
+        "apply",
         json!({ "preview_token": late_token, "worktree_ids": ["wt-late-dirty"] }),
     );
     assert!(applied_late.get("error").is_none(), "{applied_late}");
@@ -675,5 +713,5 @@ fn worktree_list_preview_and_apply_keep_unmerged_dirty_and_active_worktrees() {
     assert_eq!(applied_late["result"]["kept"][0]["reason"], "dirty");
     assert!(path_late_dirty.join("late-dirty.txt").exists());
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.close();
 }

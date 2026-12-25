@@ -2,8 +2,8 @@
 
 //! F6 (TASK-G5-007) hooks end-to-end integration tests:
 //! - Workspace hook approval + 1-byte script edit invalidation + stale hash
-//!   (`hook_changed`) + per-workspace approval isolation + `hooks/set_enabled`
-//!   + script preview & warnings in `hooks/list`.
+//!   (`conflict`) + per-workspace approval isolation + `hook.enabled.set`
+//!   + script preview & warnings in `hook.list`.
 //! - `PreToolUse` `block` (exit 2, JSON `decision: "block"`, `onFailure: "block"`)
 //!   prevents tool execution; `onFailure: "ignore"` continues; tools blocked by
 //!   the mode gate do not trigger hooks.
@@ -18,25 +18,16 @@ mod common;
 use std::{
     collections::BTreeMap,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
-};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 use windagent_platform::job::{descendant_pids, is_process_alive};
 
-fn set_mock_credential(host: &mut HostProcess, value: &str) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": value }),
-    );
-    assert!(res.get("error").is_none(), "{res}");
-}
-
-fn new_session(host: &mut HostProcess, workspace_id: &str, mode: Option<&str>) -> String {
+fn new_session(client: &mut Client, workspace_id: &str, mode: Option<&str>) -> String {
     let mut params = json!({
         "workspace_id": workspace_id,
         "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -44,33 +35,62 @@ fn new_session(host: &mut HostProcess, workspace_id: &str, mode: Option<&str>) -
     if let Some(mode) = mode {
         params["mode"] = json!(mode);
     }
-    let res = host.request("session/new", params);
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["session_id"]
+    let res = client.call("session.create", params);
+    let session_id = res["session"]["session_id"]
         .as_str()
         .expect("session_id")
-        .to_string()
+        .to_string();
+    client.subscribe(&[&format!("session:{session_id}")]);
+    session_id
 }
 
-fn update_profile_hooks(host: &mut HostProcess, profile_hooks: Value) {
-    let get = host.request("settings/get", json!({}));
-    assert!(get.get("error").is_none(), "{get}");
-    let mut settings = get["result"]["settings"].clone();
+/// Writes `hooks.profile_hooks` directly to `config/settings.json` before
+/// opening the v4 host (API v4 `setting.update` does not expose a `hooks`
+/// section).
+fn write_profile_hooks(profile: &ProfileFixture, profile_hooks: Value) {
+    let config = profile.root().join("config");
+    let path = config.join("settings.json");
+    let mut settings: Value = match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).expect("settings json"),
+        Err(_) => serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
+            .expect("default settings json"),
+    };
     settings["hooks"] = json!({
         "profile_hooks": profile_hooks,
         "approved": [],
         "disabled": [],
     });
-    let upd = host.request("settings/update", json!({ "settings": settings }));
-    assert!(upd.get("error").is_none(), "{upd}");
+    fs::create_dir_all(&config).expect("config dir");
+    fs::write(
+        &path,
+        serde_json::to_vec_pretty(&settings).expect("encode settings"),
+    )
+    .expect("write settings.json");
 }
 
-fn hook_ran_events(host: &HostProcess, session_id: &str) -> Vec<Value> {
-    host.session_updates(session_id)
+fn hook_ran_activities(client: &Client, session_id: &str) -> Vec<Value> {
+    client
+        .topic_events(&format!("session:{session_id}"))
         .into_iter()
-        .filter_map(|payload| {
-            (payload["update"]["type"] == "hook_ran").then(|| payload["update"].clone())
+        .filter_map(|event| {
+            (event["type"] == "item.added"
+                && event["data"]["body"]["type"] == "activity"
+                && event["data"]["body"]["kind"] == "hook")
+                .then(|| event["data"]["body"].clone())
         })
+        .collect()
+}
+
+fn session_log_hook_ran(profile: &ProfileFixture, session_id: &str) -> Vec<Value> {
+    let file_name = format!("{session_id}.jsonl");
+    let log_path = walk_jsonl(&profile.root().join("data-v4").join("sessions"))
+        .into_iter()
+        .find(|path| path.file_name().and_then(|name| name.to_str()) == Some(file_name.as_str()))
+        .unwrap_or_else(|| panic!("session log file not found for {session_id}"));
+    let raw = fs::read_to_string(&log_path).expect("read session jsonl");
+    raw.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|record| (record["type"] == "hook_ran").then(|| record["payload"].clone()))
         .collect()
 }
 
@@ -136,16 +156,14 @@ fn workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolatio
         ("scripts/check.cmd", script_v1),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_a_id = host.open_workspace(ws_a.path());
-    let ws_b_id = host.open_workspace(ws_b.path());
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_a_id = client.open_workspace(ws_a.path());
+    let ws_b_id = client.open_workspace(ws_b.path());
 
-    // 1. hooks/list returns current hash, script contents, and warnings for unresolved/outside tokens.
-    let list_a = host.request("hooks/list", json!({ "workspace_id": ws_a_id }));
-    assert!(list_a.get("error").is_none(), "{list_a}");
-    let hooks_a = list_a["result"]["hooks"].as_array().expect("hooks array");
+    // 1. hook.list returns current hash, script contents, and warnings for unresolved/outside tokens.
+    let list_a = client.call("hook.list", json!({ "workspace_id": ws_a_id }));
+    let hooks_a = list_a["items"].as_array().expect("hooks array");
     assert_eq!(hooks_a.len(), 2, "{list_a}");
 
     let primary = hooks_a
@@ -174,8 +192,8 @@ fn workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolatio
     );
 
     // Same declaration in workspace B has the exact same hook_id and hash.
-    let list_b = host.request("hooks/list", json!({ "workspace_id": ws_b_id }));
-    let hooks_b = list_b["result"]["hooks"].as_array().expect("hooks B");
+    let list_b = client.call("hook.list", json!({ "workspace_id": ws_b_id }));
+    let hooks_b = list_b["items"].as_array().expect("hooks B");
     let primary_b = hooks_b
         .iter()
         .find(|h| h["hook_id"] == hook_id)
@@ -184,36 +202,36 @@ fn workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolatio
     assert_eq!(primary_b["approved"], false);
 
     // 2. Unapproved workspace hook does NOT run and emits SkippedUnapproved.
-    let ses_a1 = new_session(&mut host, &ws_a_id, None);
-    host.prompt(&ses_a1, "Đọc README.md");
-    let done = host.wait_for_turn_completed(&ses_a1, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let ses_a1 = new_session(&mut client, &ws_a_id, None);
+    let t = client.prompt(&ses_a1, "Đọc README.md");
+    let done = client.wait_for_turn_end(&ses_a1, &t, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     assert!(
         !ws_a.path().join("hook_runs.txt").exists(),
         "unapproved hook must not execute"
     );
-    let ran_a1 = hook_ran_events(&host, &ses_a1);
+    let expected_title = format!("PreToolUse · {hook_id}");
+    let ran_a1 = hook_ran_activities(&client, &ses_a1);
     assert!(
         ran_a1
             .iter()
-            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "skipped_unapproved"),
-        "expected skipped_unapproved event: {ran_a1:?}"
+            .any(|e| e["title"] == expected_title && e["ok"] == false),
+        "expected skipped_unapproved hook activity: {ran_a1:?}"
     );
 
     // 3. Approve in workspace A only; workspace B remains unapproved.
-    let approve_a = host.request(
-        "hooks/approve",
+    let approve_a = client.call(
+        "hook.approve",
         json!({
             "workspace_id": ws_a_id,
             "hook_id": hook_id,
             "approved_hash": hash_v1,
         }),
     );
-    assert!(approve_a.get("error").is_none(), "{approve_a}");
-    assert_eq!(approve_a["result"]["hash"], hash_v1);
+    assert_eq!(approve_a["hash"], hash_v1);
 
-    let list_b_after = host.request("hooks/list", json!({ "workspace_id": ws_b_id }));
-    let primary_b_after = list_b_after["result"]["hooks"]
+    let list_b_after = client.call("hook.list", json!({ "workspace_id": ws_b_id }));
+    let primary_b_after = list_b_after["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -225,39 +243,38 @@ fn workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolatio
     );
 
     // Approved hook runs in workspace A...
-    let ses_a2 = new_session(&mut host, &ws_a_id, None);
-    host.prompt(&ses_a2, "Đọc lại README.md");
-    let done = host.wait_for_turn_completed(&ses_a2, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let ses_a2 = new_session(&mut client, &ws_a_id, None);
+    let t = client.prompt(&ses_a2, "Đọc lại README.md");
+    let done = client.wait_for_turn_end(&ses_a2, &t, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     let runs_a = fs::read_to_string(ws_a.path().join("hook_runs.txt")).expect("hook ran in A");
     assert!(runs_a.contains("ran_v1"), "{runs_a}");
-    let ran_a2 = hook_ran_events(&host, &ses_a2);
+    let ran_a2 = hook_ran_activities(&client, &ses_a2);
     assert!(
         ran_a2
             .iter()
-            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "ran"),
+            .any(|e| e["title"] == expected_title && e["ok"] == true),
         "expected ran outcome in A: {ran_a2:?}"
     );
 
     // ...and still does NOT run in workspace B!
-    let ses_b1 = new_session(&mut host, &ws_b_id, None);
-    host.prompt(&ses_b1, "Đọc README.md ở B");
-    let done = host.wait_for_turn_completed(&ses_b1, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let ses_b1 = new_session(&mut client, &ws_b_id, None);
+    let t = client.prompt(&ses_b1, "Đọc README.md ở B");
+    let done = client.wait_for_turn_end(&ses_b1, &t, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     assert!(
         !ws_b.path().join("hook_runs.txt").exists(),
         "hook must remain unapproved in workspace B"
     );
 
-    // 4. Disable per hook via hooks/set_enabled (approval preserved, hook skipped).
-    let disable_res = host.request(
-        "hooks/set_enabled",
+    // 4. Disable per hook via hook.enabled.set (approval preserved, hook skipped).
+    let disable_res = client.call(
+        "hook.enabled.set",
         json!({ "workspace_id": ws_a_id, "hook_id": hook_id, "enabled": false }),
     );
-    assert!(disable_res.get("error").is_none(), "{disable_res}");
-    assert_eq!(disable_res["result"]["enabled"], false);
-    let list_disabled = host.request("hooks/list", json!({ "workspace_id": ws_a_id }));
-    let disabled_view = list_disabled["result"]["hooks"]
+    assert_eq!(disable_res["enabled"], false);
+    let list_disabled = client.call("hook.list", json!({ "workspace_id": ws_a_id }));
+    let disabled_view = list_disabled["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -268,69 +285,90 @@ fn workspace_hook_approval_script_mutation_stale_hash_and_per_workspace_isolatio
         disabled_view["approved"], true,
         "disabling a hook must not erase approval"
     );
-    let enable_res = host.request(
-        "hooks/set_enabled",
+    client.call(
+        "hook.enabled.set",
         json!({ "workspace_id": ws_a_id, "hook_id": hook_id, "enabled": true }),
     );
-    assert!(enable_res.get("error").is_none(), "{enable_res}");
 
     // 5. Change ONE BYTE of the referenced script -> hook stops running until re-approved.
     let script_v2 = "@echo off\r\necho ran_v2>>hook_runs.txt\r\nexit /b 0\r\n";
     ws_a.write("scripts/check.cmd", script_v2);
 
-    // Approve with stale hash -> hook_changed { hook_id, current_hash }.
-    let stale_err = host.request(
-        "hooks/approve",
+    // Approve with stale hash -> conflict, and hook.list exposes the new hash_v2.
+    let stale_err = client.error(
+        "hook.approve",
         json!({
             "workspace_id": ws_a_id,
             "hook_id": hook_id,
             "approved_hash": hash_v1,
         }),
     );
-    assert_eq!(error_code(&stale_err), "hook_changed", "{stale_err}");
-    assert_eq!(stale_err["error"]["data"]["hook_id"], hook_id);
-    let hash_v2 = stale_err["error"]["data"]["current_hash"]
-        .as_str()
-        .expect("current_hash")
+    assert_eq!(stale_err["code"], "conflict", "{stale_err}");
+    let list_changed = client.call("hook.list", json!({ "workspace_id": ws_a_id }));
+    let hash_v2 = list_changed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["hook_id"] == hook_id)
+        .and_then(|h| h["hash"].as_str())
+        .expect("current hash after edit")
         .to_string();
     assert_ne!(hash_v2, hash_v1);
 
     // Running before re-approval does NOT execute script_v2.
-    let ses_a3 = new_session(&mut host, &ws_a_id, None);
-    host.prompt(&ses_a3, "Đọc README.md sau khi sửa script");
-    let done = host.wait_for_turn_completed(&ses_a3, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let ses_a3 = new_session(&mut client, &ws_a_id, None);
+    let t = client.prompt(&ses_a3, "Đọc README.md sau khi sửa script");
+    let done = client.wait_for_turn_end(&ses_a3, &t, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     let runs_after_edit = fs::read_to_string(ws_a.path().join("hook_runs.txt")).unwrap();
     assert!(
         !runs_after_edit.contains("ran_v2"),
         "changed script must not run before re-approval: {runs_after_edit}"
     );
-    let ran_a3 = hook_ran_events(&host, &ses_a3);
+    let ran_a3 = hook_ran_activities(&client, &ses_a3);
     assert!(
         ran_a3
             .iter()
-            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "skipped_unapproved"),
+            .any(|e| e["title"] == expected_title && e["ok"] == false),
         "expected skipped_unapproved after 1-byte script change: {ran_a3:?}"
     );
 
     // Re-approve with hash_v2 -> runs script_v2!
-    let reapprove = host.request(
-        "hooks/approve",
+    client.call(
+        "hook.approve",
         json!({
             "workspace_id": ws_a_id,
             "hook_id": hook_id,
             "approved_hash": hash_v2,
         }),
     );
-    assert!(reapprove.get("error").is_none(), "{reapprove}");
-    let ses_a4 = new_session(&mut host, &ws_a_id, None);
-    host.prompt(&ses_a4, "Đọc README.md sau khi duyệt lại");
-    let done = host.wait_for_turn_completed(&ses_a4, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let ses_a4 = new_session(&mut client, &ws_a_id, None);
+    let t = client.prompt(&ses_a4, "Đọc README.md sau khi duyệt lại");
+    let done = client.wait_for_turn_end(&ses_a4, &t, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     let runs_final = fs::read_to_string(ws_a.path().join("hook_runs.txt")).unwrap();
     assert!(
         runs_final.contains("ran_v2"),
         "re-approved script must run: {runs_final}"
+    );
+
+    client.close();
+
+    // Verify exact HookOutcome variants in the persisted session logs.
+    assert!(
+        session_log_hook_ran(&profile, &ses_a1)
+            .iter()
+            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "skipped_unapproved")
+    );
+    assert!(
+        session_log_hook_ran(&profile, &ses_a2)
+            .iter()
+            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "ran")
+    );
+    assert!(
+        session_log_hook_ran(&profile, &ses_a3)
+            .iter()
+            .any(|e| e["hook_id"] == hook_id && e["outcome"] == "skipped_unapproved")
     );
 }
 
@@ -347,14 +385,22 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
     profile.write_catalog(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
+    let run_case = |hooks: Value, mode: Option<&str>, prompt: &str| -> (String, Vec<Value>) {
+        write_profile_hooks(&profile, hooks);
+        let (mut client, _) = Client::open(&profile);
+        client.store_key("mock", "wa-test-key");
+        let ws_id = client.open_workspace(workspace.path());
+        let ses = new_session(&mut client, &ws_id, mode);
+        let turn = client.prompt(&ses, prompt);
+        let done = client.wait_for_turn_end(&ses, &turn, Duration::from_secs(30));
+        assert_eq!(done["state"], "completed");
+        let activities = hook_ran_activities(&client, &ses);
+        client.close();
+        (ses, activities)
+    };
 
     // Case A: PreToolUse hook with JSON decision:"block" prevents write_file.
-    update_profile_hooks(
-        &mut host,
+    let (ses_block, ran_block) = run_case(
         json!([{
             "event": "PreToolUse",
             "matcher": "write_file",
@@ -362,26 +408,30 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
             "command": r#"echo {"decision":"block","reason":"chặn ghi tệp từ hook"}"#,
             "timeout_secs": 15
         }]),
+        None,
+        "Ghi target.txt",
     );
-    let ses_block = new_session(&mut host, &ws_id, None);
-    host.prompt(&ses_block, "Ghi target.txt");
-    let done = host.wait_for_turn_completed(&ses_block, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
     assert!(
         !workspace.path().join("target.txt").exists(),
         "PreToolUse block must prevent write_file"
     );
-    let ran_block = hook_ran_events(&host, &ses_block);
     assert!(
-        ran_block
+        ran_block.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+                && e["ok"] == false
+        }),
+        "expected blocked hook activity: {ran_block:?}"
+    );
+    assert!(
+        session_log_hook_ran(&profile, &ses_block)
             .iter()
-            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "blocked"),
-        "expected blocked HookRan: {ran_block:?}"
+            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "blocked")
     );
 
     // Case B: PreToolUse hook with on_failure:"block" failing (exit 1) prevents write_file.
-    update_profile_hooks(
-        &mut host,
+    let (ses_fail_block, ran_fb) = run_case(
         json!([{
             "event": "PreToolUse",
             "matcher": "write_file",
@@ -390,27 +440,31 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
             "timeout_secs": 15,
             "on_failure": "block"
         }]),
+        None,
+        "Ghi target.txt với on_failure=block",
     );
-    let ses_fail_block = new_session(&mut host, &ws_id, None);
-    host.prompt(&ses_fail_block, "Ghi target.txt với on_failure=block");
-    let done = host.wait_for_turn_completed(&ses_fail_block, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
     assert!(
         !workspace.path().join("target.txt").exists(),
         "on_failure=block must prevent write_file when hook fails"
     );
-    let ran_fb = hook_ran_events(&host, &ses_fail_block);
     assert!(
-        ran_fb
+        ran_fb.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+                && e["ok"] == false
+        }),
+        "expected error hook activity: {ran_fb:?}"
+    );
+    assert!(
+        session_log_hook_ran(&profile, &ses_fail_block)
             .iter()
-            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "error"),
-        "expected error HookRan: {ran_fb:?}"
+            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "error")
     );
 
     // Case C: PreToolUse hook in PLAN mode: write_file is blocked by the mode gate
     // BEFORE hooks run, so the PreToolUse hook must NOT be triggered at all.
-    update_profile_hooks(
-        &mut host,
+    let (ses_plan, ran_plan) = run_case(
         json!([{
             "event": "PreToolUse",
             "matcher": "write_file",
@@ -418,11 +472,9 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
             "command": "echo triggered>>mode_gate_probe.txt && exit /b 0",
             "timeout_secs": 15
         }]),
+        Some("plan"),
+        "Thử ghi target.txt trong plan mode",
     );
-    let ses_plan = new_session(&mut host, &ws_id, Some("plan"));
-    host.prompt(&ses_plan, "Thử ghi target.txt trong plan mode");
-    let done = host.wait_for_turn_completed(&ses_plan, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
     assert!(
         !workspace.path().join("target.txt").exists(),
         "mode gate must block write_file in plan mode"
@@ -431,15 +483,22 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
         !workspace.path().join("mode_gate_probe.txt").exists(),
         "tool blocked by mode gate must not trigger PreToolUse hook"
     );
-    let ran_plan = hook_ran_events(&host, &ses_plan);
     assert!(
-        !ran_plan.iter().any(|e| e["event"] == "PreToolUse"),
+        !ran_plan.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+        }),
         "no PreToolUse HookRan should fire when mode gate blocks tool: {ran_plan:?}"
+    );
+    assert!(
+        !session_log_hook_ran(&profile, &ses_plan)
+            .iter()
+            .any(|e| e["event"] == "PreToolUse")
     );
 
     // Case D: PreToolUse hook with on_failure:"ignore" failing (exit 1) continues and allows write_file.
-    update_profile_hooks(
-        &mut host,
+    let (ses_ignore, ran_ignore) = run_case(
         json!([{
             "event": "PreToolUse",
             "matcher": "write_file",
@@ -448,21 +507,26 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
             "timeout_secs": 15,
             "on_failure": "ignore"
         }]),
+        None,
+        "Ghi target.txt với on_failure=ignore",
     );
-    let ses_ignore = new_session(&mut host, &ws_id, None);
-    host.prompt(&ses_ignore, "Ghi target.txt với on_failure=ignore");
-    let done = host.wait_for_turn_completed(&ses_ignore, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
     assert!(
         workspace.path().join("target.txt").is_file(),
         "on_failure=ignore must allow write_file to execute"
     );
-    let ran_ignore = hook_ran_events(&host, &ses_ignore);
     assert!(
-        ran_ignore
+        ran_ignore.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+                && e["ok"] == false
+        }),
+        "expected error hook activity on ignore: {ran_ignore:?}"
+    );
+    assert!(
+        session_log_hook_ran(&profile, &ses_ignore)
             .iter()
-            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "error"),
-        "expected error HookRan on ignore: {ran_ignore:?}"
+            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "error")
     );
 }
 
@@ -470,7 +534,7 @@ fn before_tool_block_ignore_and_mode_gate_precedence() {
 fn all_seven_hook_events_fire_exactly_once_in_scripted_session() {
     // Turn 1 (prompt): SessionStart (1), UserPromptSubmit (1), PreToolUse (1),
     //   PostToolUse (1), then step 2 returns provider error -> TurnState::Failed -> Stop (1).
-    // Turn 2 (resume from failed turn 1): stalls -> session/cancel -> Interrupt (1)
+    // Turn 2 (resume from failed turn 1): stalls -> turn.cancel -> Interrupt (1)
     //   (no second SessionStart, no second UserPromptSubmit, no second Stop).
     // Workspace close -> SessionEnd (1).
     let mock = MockProvider::start(vec![
@@ -482,10 +546,6 @@ fn all_seven_hook_events_fire_exactly_once_in_scripted_session() {
     profile.write_catalog(&[("mock".to_string(), mock.port)]);
 
     let workspace = WorkspaceFixture::new(&[("README.md", "seven events\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
 
     // Register one profile hook per event (all 7 events in DES-G5-109/110).
     let seven = [
@@ -508,44 +568,45 @@ fn all_seven_hook_events_fire_exactly_once_in_scripted_session() {
             })
         })
         .collect();
-    update_profile_hooks(&mut host, Value::Array(decls));
+    write_profile_hooks(&profile, Value::Array(decls));
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    let turn1_id = host.prompt(&session_id, "Chạy kịch bản đủ bảy sự kiện");
-    let done1 = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done1["params"]["update"]["state"], "failed", "{done1}");
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
+
+    let session_id = new_session(&mut client, &ws_id, None);
+    let session_topic = format!("session:{session_id}");
+    let turn1_id = client.prompt(&session_id, "Chạy kịch bản đủ bảy sự kiện");
+    let done1 = client.wait_for_turn_end(&session_id, &turn1_id, Duration::from_secs(30));
+    assert_eq!(done1["state"], "failed", "{done1}");
 
     // Resume from failed Turn 1; switch mock to Stall so we can cancel cleanly.
     mock.set_steps(vec![MockStep::Stall]);
-    let resume_res = host.request(
-        "session/resume",
+    let resume_res = client.call(
+        "session.resume",
         json!({
             "session_id": session_id,
-            "interrupted_turn_id": turn1_id,
+            "turn_id": turn1_id,
         }),
     );
-    assert!(resume_res.get("error").is_none(), "{resume_res}");
-    let turn2_id = resume_res["result"]["turn_id"]
+    let turn2_id = resume_res["turn"]["turn_id"]
         .as_str()
         .expect("turn2_id")
         .to_string();
 
     // Wait until the stalled stream emits its first chunk before cancelling.
-    host.wait_for_session_update(&session_id, Duration::from_secs(15), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("stalled stream chunk");
-    let cancel_res = host.request(
-        "session/cancel",
+    client.event_where_within(&session_topic, "item.text", Duration::from_secs(15), |_| {
+        true
+    });
+    client.call(
+        "turn.cancel",
         json!({ "session_id": session_id, "turn_id": turn2_id }),
     );
-    assert!(cancel_res.get("error").is_none(), "{cancel_res}");
-    let done2 = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done2["params"]["update"]["state"], "cancelled", "{done2}");
+    let done2 = client.wait_for_turn_end(&session_id, &turn2_id, Duration::from_secs(30));
+    assert_eq!(done2["state"], "cancelled", "{done2}");
 
     // Closing the workspace closes the session and fires SessionEnd once.
-    let close_res = host.request("workspace/close", json!({ "workspace_id": ws_id }));
-    assert!(close_res.get("error").is_none(), "{close_res}");
+    client.call("workspace.close", json!({ "workspace_id": ws_id }));
 
     let log_text = wait_for_file(
         &workspace.path().join("events_fired.log"),
@@ -565,8 +626,32 @@ fn all_seven_hook_events_fire_exactly_once_in_scripted_session() {
     }
     assert_eq!(counts.len(), 7, "unexpected extra events: {counts:?}");
 
-    // Also verify all 7 HookRan notifications were emitted with outcome=ran.
-    let hook_runs = hook_ran_events(&host, &session_id);
+    // Live v4 session topic receives the first 6 hook activities before
+    // workspace.close removes the session actor (SessionEnd is verified from
+    // the persisted session log below).
+    let live_activities = hook_ran_activities(&client, &session_id);
+    let mut live_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in &live_activities {
+        assert_eq!(entry["ok"], true, "{entry}");
+        let ev = entry["title"]
+            .as_str()
+            .and_then(|title| title.split(" · ").next())
+            .unwrap_or("")
+            .to_string();
+        *live_counts.entry(ev).or_insert(0) += 1;
+    }
+    for ev in &seven[..6] {
+        assert_eq!(
+            live_counts.get(*ev).copied().unwrap_or(0),
+            1,
+            "live hook activity for {ev} must appear exactly once; live_counts={live_counts:?}"
+        );
+    }
+
+    client.close();
+
+    // Also verify all 7 HookRan records were written with outcome=ran.
+    let hook_runs = session_log_hook_ran(&profile, &session_id);
     let mut ran_counts: BTreeMap<String, usize> = BTreeMap::new();
     for entry in &hook_runs {
         assert_eq!(entry["outcome"], "ran", "{entry}");
@@ -604,13 +689,8 @@ Start-Sleep -Seconds 60
         ("sleeper.ps1", sleeper_ps1),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
-
-    update_profile_hooks(
-        &mut host,
+    write_profile_hooks(
+        &profile,
         json!([{
             "event": "PreToolUse",
             "matcher": "read_file",
@@ -622,6 +702,10 @@ Start-Sleep -Seconds 60
             "on_failure": "ignore"
         }]),
     );
+
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
 
     let pid_file = workspace.path().join("pids.txt");
     let observer = std::thread::spawn(move || {
@@ -660,16 +744,20 @@ Start-Sleep -Seconds 60
         observed
     });
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    host.prompt(&session_id, "Kích hoạt hook timeout");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn_id = client.prompt(&session_id, "Kích hoạt hook timeout");
+    let done = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    assert_eq!(done["state"], "completed");
 
-    let ran = hook_ran_events(&host, &session_id);
+    let ran = hook_ran_activities(&client, &session_id);
     assert!(
-        ran.iter()
-            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "timeout"),
-        "expected timeout HookRan: {ran:?}"
+        ran.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+                && e["ok"] == false
+        }),
+        "expected timeout hook activity: {ran:?}"
     );
 
     let pids = observer.join().expect("pid observer thread");
@@ -694,6 +782,14 @@ Start-Sleep -Seconds 60
         );
         std::thread::sleep(Duration::from_millis(25));
     }
+
+    client.close();
+    assert!(
+        session_log_hook_ran(&profile, &session_id)
+            .iter()
+            .any(|e| e["event"] == "PreToolUse" && e["outcome"] == "timeout"),
+        "expected timeout HookRan in session log"
+    );
 }
 
 #[test]
@@ -711,14 +807,9 @@ fn secrets_in_hook_output_are_redacted_in_event_log_and_audit() {
 
     let workspace = WorkspaceFixture::new(&[("README.md", "redact test\n")]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, registered_secret);
-    let ws_id = host.open_workspace(workspace.path());
-
     // Hook exits 2 with secrets in stderr -> recorded in HookRan.summary, tool result, and audit.
-    update_profile_hooks(
-        &mut host,
+    write_profile_hooks(
+        &profile,
         json!([{
             "event": "PreToolUse",
             "matcher": "read_file",
@@ -730,18 +821,27 @@ fn secrets_in_hook_output_are_redacted_in_event_log_and_audit() {
         }]),
     );
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    host.prompt(&session_id, "Đọc README.md");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", registered_secret);
+    let ws_id = client.open_workspace(workspace.path());
 
-    // Check HookRan summary in live notifications.
-    let ran = hook_ran_events(&host, &session_id);
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn_id = client.prompt(&session_id, "Đọc README.md");
+    let done = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
+
+    // Check HookRan summary in live v4 activity events.
+    let ran = hook_ran_activities(&client, &session_id);
     let blocked = ran
         .iter()
-        .find(|e| e["event"] == "PreToolUse" && e["outcome"] == "blocked")
-        .expect("blocked HookRan event");
-    let summary = blocked["summary"].as_str().expect("summary");
+        .find(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("PreToolUse · "))
+                && e["ok"] == false
+        })
+        .expect("blocked HookRan activity");
+    let summary = blocked["detail"].as_str().expect("summary detail");
     assert!(summary.contains("[REDACTED]"), "summary={summary}");
     for secret in [registered_secret, openai_like, bearer_token] {
         assert!(
@@ -751,8 +851,7 @@ fn secrets_in_hook_output_are_redacted_in_event_log_and_audit() {
     }
 
     // Shutdown cleanly so session log and audit log are flushed to disk.
-    let _ = host.request("shutdown", json!({}));
-    drop(host);
+    client.close();
 
     // Check raw session JSONL event log on disk.
     let mut found_session_log = false;
@@ -818,13 +917,8 @@ Write-Output '{}'
         ("capture.ps1", capture_ps1),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
-
-    update_profile_hooks(
-        &mut host,
+    write_profile_hooks(
+        &profile,
         json!([
             {
                 "event": "PreToolUse",
@@ -843,10 +937,14 @@ Write-Output '{}'
         ]),
     );
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    let turn_id = host.prompt(&session_id, "Đọc README.md");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
+
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn_id = client.prompt(&session_id, "Đọc README.md");
+    let done = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
 
     // Verify PreToolUse stdin JSON payload fields (DES-G5-110).
     let stdin_raw = fs::read_to_string(workspace.path().join("pre_stdin.json"))
@@ -873,10 +971,11 @@ Write-Output '{}'
         second_req_text.contains("post-hook-extra-context"),
         "PostToolUse additionalContext missing from model request: {second_req_text}"
     );
+    client.close();
 
     // Verify UserPromptSubmit block stops turn BEFORE calling the model.
-    update_profile_hooks(
-        &mut host,
+    write_profile_hooks(
+        &profile,
         json!([{
             "event": "UserPromptSubmit",
             "type": "command",
@@ -884,21 +983,36 @@ Write-Output '{}'
             "timeout_secs": 15
         }]),
     );
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
+
     let req_count_before = mock.requests().len();
-    let ses2 = new_session(&mut host, &ws_id, None);
-    host.prompt(&ses2, "Prompt bị chặn");
-    let done2 = host.wait_for_turn_completed(&ses2, Duration::from_secs(30));
-    assert_eq!(done2["params"]["update"]["state"], "failed");
+    let ses2 = new_session(&mut client, &ws_id, None);
+    let turn2 = client.prompt(&ses2, "Prompt bị chặn");
+    let done2 = client.wait_for_turn_end(&ses2, &turn2, Duration::from_secs(30));
+    assert_eq!(done2["state"], "failed");
     assert_eq!(
         mock.requests().len(),
         req_count_before,
         "blocked UserPromptSubmit must prevent model call"
     );
-    let ran2 = hook_ran_events(&host, &ses2);
+    let ran2 = hook_ran_activities(&client, &ses2);
     assert!(
-        ran2.iter()
+        ran2.iter().any(|e| {
+            e["title"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("UserPromptSubmit · "))
+                && e["ok"] == false
+        }),
+        "expected blocked UserPromptSubmit activity: {ran2:?}"
+    );
+    client.close();
+    assert!(
+        session_log_hook_ran(&profile, &ses2)
+            .iter()
             .any(|e| e["event"] == "UserPromptSubmit" && e["outcome"] == "blocked"),
-        "expected blocked UserPromptSubmit HookRan: {ran2:?}"
+        "expected blocked UserPromptSubmit HookRan in session log"
     );
 }
 
@@ -926,14 +1040,12 @@ fn oversized_referenced_script_warns_blocks_approval_and_never_runs() {
         ("scripts/big.cmd", &big),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
 
-    let list = host.request("hooks/list", json!({ "workspace_id": ws_id }));
-    assert!(list.get("error").is_none(), "{list}");
-    let hook = list["result"]["hooks"]
+    let list = client.call("hook.list", json!({ "workspace_id": ws_id }));
+    let hook = list["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -950,20 +1062,20 @@ fn oversized_referenced_script_warns_blocks_approval_and_never_runs() {
     assert_eq!(hook["approved"], false);
     let hash = hook["hash"].as_str().expect("hash").to_string();
 
-    let approve = host.request(
-        "hooks/approve",
+    let approve = client.error(
+        "hook.approve",
         json!({ "workspace_id": ws_id, "hook_id": hook["hook_id"], "approved_hash": hash }),
     );
-    assert_eq!(error_code(&approve), "invalid_params", "{approve}");
+    assert_eq!(approve["code"], "invalid_params", "{approve}");
     assert!(
-        approve["error"]["message"]
+        approve["message"]
             .as_str()
             .is_some_and(|m| m.contains("lớn hơn 1 MiB")),
         "oversized approval must explain why: {approve}"
     );
 
-    let list_after = host.request("hooks/list", json!({ "workspace_id": ws_id }));
-    let after = list_after["result"]["hooks"]
+    let list_after = client.call("hook.list", json!({ "workspace_id": ws_id }));
+    let after = list_after["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -975,14 +1087,15 @@ fn oversized_referenced_script_warns_blocks_approval_and_never_runs() {
     );
     assert!(after.get("approved_hash").is_none());
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    host.prompt(&session_id, "Đọc README.md");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn = client.prompt(&session_id, "Đọc README.md");
+    let done = client.wait_for_turn_end(&session_id, &turn, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     assert!(
         !workspace.path().join("hook_runs.txt").exists(),
         "oversized hook must never run"
     );
+    client.close();
 }
 
 #[test]
@@ -1006,14 +1119,12 @@ fn pathext_extensionless_command_is_hashed_and_edit_invalidates_approval() {
         ("check.cmd", check_v1),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
 
-    let list = host.request("hooks/list", json!({ "workspace_id": ws_id }));
-    assert!(list.get("error").is_none(), "{list}");
-    let hook = list["result"]["hooks"]
+    let list = client.call("hook.list", json!({ "workspace_id": ws_id }));
+    let hook = list["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1030,16 +1141,15 @@ fn pathext_extensionless_command_is_hashed_and_edit_invalidates_approval() {
     assert_eq!(hook["approved"], false);
     let hash_v1 = hook["hash"].as_str().expect("hash").to_string();
 
-    let approve = host.request(
-        "hooks/approve",
+    client.call(
+        "hook.approve",
         json!({ "workspace_id": ws_id, "hook_id": hook["hook_id"], "approved_hash": hash_v1 }),
     );
-    assert!(approve.get("error").is_none(), "{approve}");
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    host.prompt(&session_id, "Đọc README.md");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(done["params"]["update"]["state"], "completed");
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn = client.prompt(&session_id, "Đọc README.md");
+    let done = client.wait_for_turn_end(&session_id, &turn, Duration::from_secs(30));
+    assert_eq!(done["state"], "completed");
     let runs = fs::read_to_string(workspace.path().join("hook_runs.txt"))
         .expect("pathext hook ran check.cmd");
     assert!(runs.contains("ran_v1"), "{runs}");
@@ -1049,8 +1159,8 @@ fn pathext_extensionless_command_is_hashed_and_edit_invalidates_approval() {
         "check.cmd",
         "@echo off\r\necho ran_v2>>hook_runs.txt\r\nexit /b 0\r\n",
     );
-    let list2 = host.request("hooks/list", json!({ "workspace_id": ws_id }));
-    let hook2 = list2["result"]["hooks"]
+    let list2 = client.call("hook.list", json!({ "workspace_id": ws_id }));
+    let hook2 = list2["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1058,6 +1168,7 @@ fn pathext_extensionless_command_is_hashed_and_edit_invalidates_approval() {
         .unwrap();
     assert_eq!(hook2["approved"], false, "{hook2}");
     assert_ne!(hook2["hash"], hash_v1);
+    client.close();
 }
 
 #[test]
@@ -1081,7 +1192,7 @@ fn settings_junction_outside_workspace_yields_no_hooks_and_warning() {
     // Skip when a junction cannot be created (no permission in this environment).
     let link = workspace.path().join(".claude");
     let created = std::process::Command::new("cmd")
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
         .args(["/c", "mklink", "/J"])
         .arg(&link)
         .arg(&outside_claude)
@@ -1094,19 +1205,17 @@ fn settings_junction_outside_workspace_yields_no_hooks_and_warning() {
         return;
     }
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
 
-    let list = host.request("hooks/list", json!({ "workspace_id": ws_id }));
-    assert!(list.get("error").is_none(), "{list}");
-    let hooks = list["result"]["hooks"].as_array().expect("hooks");
+    let list = client.call("hook.list", json!({ "workspace_id": ws_id }));
+    let hooks = list["items"].as_array().expect("hooks");
     assert!(
         hooks.iter().all(|h| h["source"] != "workspace"),
         "escaped settings must yield no workspace hooks: {list}"
     );
-    let warnings = list["result"]["warnings"].as_array().expect("warnings");
+    let warnings = list["warnings"].as_array().expect("warnings");
     assert!(
         warnings.iter().any(|w| {
             w.as_str()
@@ -1114,6 +1223,7 @@ fn settings_junction_outside_workspace_yields_no_hooks_and_warning() {
         }),
         "expected containment warning: {list}"
     );
+    client.close();
 }
 
 #[test]
@@ -1147,12 +1257,8 @@ if ($n -eq 1) { Write-Output '{"continue":false,"stopReason":"stop after first"}
         ("stop_after_first.ps1", stop_ps1),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host, "wa-test-key");
-    let ws_id = host.open_workspace(workspace.path());
-    update_profile_hooks(
-        &mut host,
+    write_profile_hooks(
+        &profile,
         json!([{
             "event": "PreToolUse",
             "matcher": "write_file",
@@ -1163,10 +1269,14 @@ if ($n -eq 1) { Write-Output '{"continue":false,"stopReason":"stop after first"}
         }]),
     );
 
-    let session_id = new_session(&mut host, &ws_id, None);
-    host.prompt(&session_id, "Ghi hai tệp");
-    let done = host.wait_for_turn_completed(&session_id, Duration::from_secs(120));
-    assert_eq!(done["params"]["update"]["state"], "completed", "{done}");
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    let ws_id = client.open_workspace(workspace.path());
+
+    let session_id = new_session(&mut client, &ws_id, None);
+    let turn = client.prompt(&session_id, "Ghi hai tệp");
+    let done = client.wait_for_turn_end(&session_id, &turn, Duration::from_secs(120));
+    assert_eq!(done["state"], "completed", "{done}");
 
     let calls =
         fs::read_to_string(workspace.path().join("hook_calls.txt")).expect("hook call counter");
@@ -1185,9 +1295,10 @@ if ($n -eq 1) { Write-Output '{"continue":false,"stopReason":"stop after first"}
         1,
         "hook-stopped turn must not call the model again"
     );
+    client.close();
 }
 
-fn walk_jsonl(dir: &Path) -> Vec<std::path::PathBuf> {
+fn walk_jsonl(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
         return out;
