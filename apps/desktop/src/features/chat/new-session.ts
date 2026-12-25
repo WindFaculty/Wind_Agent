@@ -1,4 +1,4 @@
-import type { Execution, MethodTypes } from "@/shared/api";
+import type { Execution, MethodTypes, Setting } from "@/shared/api";
 import { AUTO } from "@/shared/lib/model";
 
 /** What to ask for when the first message or call makes a conversation. */
@@ -12,5 +12,11 @@ export function newSession(workspaceId: string, orchestrates: boolean): MethodTy
     ...(orchestrates ? { mode: "orchestrate", execution: "host" } : { mode: "normal" }),
   };
 }
+
+/** Shown while the host makes a conversation; it answers once the machine is on. */
+export const openingNote = ({ orchestration, agent }: Setting): string =>
+  !orchestration.enabled && agent.default_execution === "vm"
+    ? "Đang mở hội thoại trong máy ảo. Nếu máy đang tắt thì phải chờ khởi động, lần đầu lâu hơn."
+    : "Đang mở hội thoại…";
 
 export const PLACES: Record<Execution, string> = { host: "Trên máy của bạn", vm: "Trong máy ảo" };

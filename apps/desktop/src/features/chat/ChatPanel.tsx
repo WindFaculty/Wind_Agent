@@ -11,7 +11,7 @@ import { Composer } from "./Composer";
 import { SessionPicker } from "./SessionPicker";
 import { EntryView, QueuedView } from "./Timeline";
 import { timeline } from "./entries";
-import { newSession, PLACES } from "./new-session";
+import { newSession, openingNote, PLACES } from "./new-session";
 import { unread, type Queued } from "./queue";
 
 const explain = (error: unknown): string => (error instanceof ApiError ? error.message : String(error));
@@ -106,6 +106,8 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const [problem, setProblem] = useState<string>();
   /** Why a conversation made here runs on the user's computer after all. */
   const [moved, setMoved] = useState<{ sessionId: string; reason: string }>();
+  /** What to say while the host makes the conversation. */
+  const [opening, setOpening] = useState<string>();
   const [queue, setQueue] = useState<Queued[]>([]);
   const view = state.status === "ready" ? state.data : undefined;
   const gone = state.status === "error" && state.error.code === "not_found";
@@ -121,12 +123,17 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   async function ensureSession(): Promise<string> {
     if (sessionId !== undefined) return sessionId;
     const { setting } = await client.setting.get();
-    const { session, fallback_reason: reason } = await client.session.create(
-      newSession(workspaceId, setting.orchestration.enabled),
-    );
-    if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
-    openSession(session.session_id);
-    return session.session_id;
+    setOpening(openingNote(setting));
+    try {
+      const { session, fallback_reason: reason } = await client.session.create(
+        newSession(workspaceId, setting.orchestration.enabled),
+      );
+      if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
+      openSession(session.session_id);
+      return session.session_id;
+    } finally {
+      setOpening(undefined);
+    }
   }
 
   async function talk() {
@@ -186,6 +193,10 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
       )}
       {view ? (
         <Log key={view.session.session_id} view={view} queue={queue} onResend={(content) => void send(content)} />
+      ) : sessionId === undefined && opening !== undefined ? (
+        <Empty>
+          <span role="status">{opening}</span>
+        </Empty>
       ) : sessionId === undefined ? (
         <Empty>Nói điều bạn muốn làm. Agent chính lập kế hoạch rồi chia việc cho worker.</Empty>
       ) : state.status === "error" ? (
@@ -209,7 +220,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         <Composer
           running={turn !== undefined}
           call={voice.call && <CallBox voice={voice} call={voice.call} />}
-          onTalk={voice.available && !voice.call && !voice.busy ? () => void talk() : undefined}
+          onTalk={voice.available && !voice.call && !voice.busy && opening === undefined ? () => void talk() : undefined}
           onSend={send}
           onStop={stop}
           onError={setProblem}
