@@ -271,7 +271,7 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
         windagent_orchestration_api::OrchDispatchState::Pending
     );
     assert_eq!(dispatch["task_id"], task_one.as_str());
-    assert_eq!(dispatch["state"], "starting");
+    assert_eq!(dispatch["state"], "queued");
     assert_eq!(stored_dispatch.depth.get(), 1);
 
     host.event(&topic, "run.updated");
@@ -323,7 +323,7 @@ fn worker_retry_rpc_is_receipted_pushes_updates_and_startup_clears_old_log() {
     let conflict_state = host.reply_with_request_id(
         "orchestration.worker.retry",
         json!({ "worker_id": dispatch_one.as_str() }),
-        "retry-req-2",
+        "retry-req-3",
     );
     assert_eq!(
         conflict_state["error"]["data"]["code"], "invalid_state",
