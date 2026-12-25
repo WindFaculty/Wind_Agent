@@ -1,6 +1,6 @@
 import { MousePointer2, Terminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isCommand, isRunning } from "@/entities/machine";
+import { isCommand, isRunning, outputOf } from "@/entities/machine";
 import { useClient, type VmActivity } from "@/shared/api";
 import { cx } from "@/shared/lib/cx";
 import { formatTimeSeconds } from "@/shared/lib/format";
@@ -101,6 +101,7 @@ export function ActivityLog({ vmId, list, index, showWorker, onPick }: {
           const running = isRunning(entry);
           const Icon = command ? Terminal : MousePointer2;
           const open = at === index;
+          const output = open ? outputOf(vmId, entry) : undefined;
           return (
             <li key={entry.activity_id} ref={open ? current : undefined}>
               <button type="button" className={css.entry} aria-current={open || undefined} onClick={() => onPick(at)}>
@@ -116,10 +117,10 @@ export function ActivityLog({ vmId, list, index, showWorker, onPick }: {
                   entry.ok === false && <State tone="stop">Có lỗi</State>
                 )}
               </button>
-              {command && entry.exec_id !== undefined && open && (
+              {output && (
                 <div className={css.under}>
-                  <Output vmId={vmId} execId={entry.exec_id} running={running} />
-                  {running && <StopCommand vmId={vmId} execId={entry.exec_id} />}
+                  <Output {...output} running={running} />
+                  {running && <StopCommand {...output} />}
                 </div>
               )}
             </li>

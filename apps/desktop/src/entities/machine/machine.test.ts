@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { VmActivity } from "@/shared/api";
 import { Live, type LiveState } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { applyActivityEvent, isRunning, screenOwners } from "./model";
+import { applyActivityEvent, HOST_ID, isRunning, outputOf, screenOwners, SHARED_ID } from "./model";
 import { activityLive, machinesLive, metricsLive } from "./queries";
 
 const VM = "Máy ảo 1";
@@ -77,4 +77,12 @@ test("the shared machine names who worked in it, the most recent first", () => {
     { sessionId: "a", name: "Sửa lỗi giao diện" },
     { sessionId: "b", name: "Phiên chưa đặt tên" },
   ]);
+});
+
+test("the output of a command is read where the host keeps it", () => {
+  const entry: VmActivity = { activity_id: "1", at_ms: 1, kind: "command", summary: "ls", session_id: "s", tool_call_id: "c", ok: true };
+  expect(outputOf(SHARED_ID, entry)).toEqual({ vmId: "s", execId: "c" });
+  expect(outputOf(VM, { ...entry, exec_id: "e" })).toEqual({ vmId: VM, execId: "e" });
+  expect(outputOf(HOST_ID, entry)).toBeUndefined();
+  expect(outputOf(SHARED_ID, { ...entry, kind: "click" })).toBeUndefined();
 });

@@ -61,3 +61,15 @@ export function screenOwners(list: readonly VmActivity[]): ScreenOwner[] {
 
 export const isCommand = (entry: VmActivity): boolean => entry.kind === "command";
 export const isRunning = (entry: VmActivity): boolean => entry.exec_id !== undefined && entry.ok === undefined;
+
+/**
+ * Where to read what a command printed. The shared machine keeps it with the
+ * session that ran the command, under the tool call; there is none to read for
+ * a command on the user's computer.
+ */
+export function outputOf(machineId: string, entry: VmActivity): { vmId: string; execId: string } | undefined {
+  if (!isCommand(entry)) return undefined;
+  if (entry.exec_id !== undefined) return { vmId: machineId, execId: entry.exec_id };
+  if (machineId !== SHARED_ID || entry.tool_call_id === undefined) return undefined;
+  return { vmId: entry.session_id, execId: entry.tool_call_id };
+}
