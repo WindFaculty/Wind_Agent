@@ -102,3 +102,24 @@ impl HostPaths {
         self.config_dir.join("workspaces.g2.json")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_and_production_share_no_folder() {
+        let root = tempfile::tempdir().expect("temp");
+        let dev = HostPaths::from_root(Profile::Dev, root.path()).expect("dev");
+        let production = HostPaths::from_root(Profile::Production, root.path()).expect("prod");
+        for (paths, id) in [
+            (&dev, "io.windagent.v2.dev"),
+            (&production, "io.windagent.v2"),
+        ] {
+            let own = root.path().join(id);
+            for folder in [&paths.config_dir, &paths.data_dir, &paths.log_dir] {
+                assert!(folder.is_dir() && folder.starts_with(&own), "{folder:?}");
+            }
+        }
+    }
+}
