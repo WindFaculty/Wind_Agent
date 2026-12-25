@@ -199,6 +199,13 @@ impl Drop for SharedVm {
         if !std::thread::panicking() {
             return;
         }
+        let host_logs = std::fs::read_dir(self.profile.root().join("logs"));
+        for log in host_logs.into_iter().flatten().flatten() {
+            let text = std::fs::read_to_string(log.path()).unwrap_or_default();
+            for line in text.lines().filter(|line| line.contains("vm")) {
+                eprintln!("[E2E] {}", line.chars().take(900).collect::<String>());
+            }
+        }
         let years = std::fs::read_dir(self.profile.root().join("data-v4").join("sessions"));
         let logs = years
             .into_iter()
@@ -236,6 +243,10 @@ impl SharedVm {
     fn prepare(settings_on_top: Value) -> Self {
         let shipped = ShippedPackage::open(host_program().with_file_name("vm"));
         let env = if shipped.is_some() {
+            assert!(
+                std::env::var_os("WINDAGENT_NVX_RUNTIME_ROOT").is_none(),
+                "bỏ WINDAGENT_NVX_RUNTIME_ROOT: host sẽ dùng nó thay cho gói đi kèm"
+            );
             Vec::new()
         } else {
             ["WINDAGENT_GUESTD_BIN", "WINDAGENT_GUEST_RUNTIME_BIN"]
@@ -521,6 +532,10 @@ fn may_ao_song_qua_mot_lan_host_bi_giet() {
             "permission": "auto",
         }),
         Duration::from_secs(600),
+    );
+    assert!(
+        created["result"].get("fallback_reason").is_none(),
+        "{created}"
     );
     let session = &created["result"]["session"];
     let session_id = session["session_id"].as_str().expect("session").to_owned();
@@ -829,7 +844,7 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
             tool("run_command", json!({ "command": long_command })),
             tool(
                 "run_command",
-                json!({ "command": "seq 1 400; echo '--- output ---'; echo loi-cuoi >&2; exit 3" }),
+                json!({ "command": "seq 1 400; echo '--- output ---'; sleep 1; echo loi-cuoi >&2; exit 3" }),
             ),
         ]),
         MockStep::WaitFor(Arc::clone(&release_turn), "Đã xong.".to_owned()),
