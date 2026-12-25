@@ -217,6 +217,8 @@ impl Session {
                         record_stream_event(self, turn_id, call_id, started, event, &mut acc)
                             .await?;
                     }
+                    // A stop by the user also ends the stream with an error.
+                    Some(Err(_)) if cancel.is_cancelled() => break,
                     Some(Err(failure)) => {
                         error = Some(failure);
                         break;

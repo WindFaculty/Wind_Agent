@@ -21,7 +21,9 @@ use windagent_agent_api::item::Item;
 use windagent_gateway::{GatewayError, ModelEvent, ModelGateway, ModelRequest};
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
 use windagent_policy_api::PermissionCategory;
+use windagent_session_api::log::StoredEvent;
 use windagent_session_api::{ContentBlock, ModeSource, SessionMode, TurnState};
+use windagent_session_store::read_log;
 use windagent_types::ModelRef;
 
 const OVERFLOW_BODY: &str =
@@ -779,4 +781,56 @@ async fn autonomous_post_batch_compaction_failure_notes_and_continues() {
         gateway.summary_calls() >= 1,
         "phải thử tóm tắt sau đợt tool vượt ngưỡng"
     );
+}
+
+/// Answers a cancelled call with an error, as the gateway service does.
+struct CancelledCallGateway;
+
+impl ModelGateway for CancelledCallGateway {
+    fn stream(
+        &self,
+        _req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> impl futures_util::Stream<Item = Result<ModelEvent, GatewayError>> + Send + 'static {
+        stream::once(async move {
+            cancel.cancelled().await;
+            Err(GatewayError::Cancelled)
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_call_stopped_by_the_user_is_never_logged_as_failed() {
+    // The error and the cancellation arrive together; either may be seen first.
+    for _ in 0..20 {
+        let fixture = fixture(&[]);
+        let (session, _sink) = new_session(&fixture, "mock-1").await;
+        let turn = session
+            .prompt(text("làm việc"), None)
+            .await
+            .expect("prompt");
+        let run_session = Arc::clone(&session);
+        let turn_for_task = turn.clone();
+        let handle = tokio::spawn(async move {
+            run_session
+                .run_turn(&turn_for_task, Arc::new(CancelledCallGateway))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        session.cancel(Some(&turn)).await.expect("cancel");
+        let outcome = handle.await.expect("join").expect("run");
+        assert_eq!(outcome.state, TurnState::Cancelled);
+        session.flush().await.expect("flush");
+
+        let calls: Vec<_> = read_log(&fixture.log_path)
+            .expect("read log")
+            .events
+            .into_iter()
+            .filter_map(|record| match record.event {
+                StoredEvent::ModelCallFinished(call) => Some((call.stop_reason, call.error)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls, vec![(Some("cancelled".to_string()), None)]);
+    }
 }
