@@ -675,10 +675,10 @@ async fn worker_retry(
     params: OrchestrationWorkerParams,
 ) -> Result<OrchestrationWorker> {
     let dispatch_id = OrchDispatchId::from(params.worker_id.0);
-    ops::retry_worker(&bridge.state, &dispatch_id, &request_id("retry"))
+    let next = ops::retry_worker(&bridge.state, &dispatch_id, &request_id("retry"))
         .await
         .map_err(error::from_failure)?;
-    current_worker(bridge, &dispatch_id).await
+    current_worker(bridge, &next.id).await
 }
 
 async fn worker_abandon(
