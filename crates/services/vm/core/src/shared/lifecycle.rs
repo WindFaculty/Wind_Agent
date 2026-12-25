@@ -423,7 +423,9 @@ impl AgentVmService {
                 )
             })?
             .map_err(|e| vm_failure(&e, e.to_string()))?;
-        if running.state == VmState::Running {
+        if running.state == VmState::Running
+            || (force && !matches!(running.state, VmState::NotCreated | VmState::Stopped))
+        {
             self.note_intentional_stop(name);
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();

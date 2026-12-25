@@ -37,7 +37,7 @@ use crate::admission::{AdmissionPolicy, VmRequest, VmUsage, admission_decision};
 use crate::error::{VmError, VmResult};
 use crate::export::{ShareSpec, build_export_plan, create_private_session_dir, create_share_dirs};
 use crate::network::build_network;
-use crate::orphans::{Orphan, OrphanHost, scan_orphans};
+use crate::orphans::{Orphan, OrphanHost, openvmm_pids_for_dir, scan_orphans};
 use crate::paths::{SessionPaths, VmRoot};
 use crate::runtime::{IMAGE_UUID, boot_command_line, build_runtime, probe};
 use crate::saved::{
@@ -123,6 +123,38 @@ fn socket_directory_for(vm_dir: &Path) -> Option<PathBuf> {
         .map(|base| PathBuf::from(base).join("WindAgent").join("vs"))
         .filter(|dir| dir.join("0123456789abcdef.m.sock").as_os_str().len() <= AF_UNIX_PATH_BUDGET)
         .or_else(|| Some(std::env::temp_dir().join("windagent-vs")))
+}
+
+/// Quyết định trước khi boot khi `saved-vm.json` đã có mặt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SavedBootDecision {
+    ReuseRunning,
+    AllowBoot,
+    RefuseLegacyRunning,
+}
+
+fn decide_boot_with_saved(
+    state: VmState,
+    machine_dir: &Path,
+    processes: &[HostProcess],
+) -> SavedBootDecision {
+    match state {
+        VmState::Running => SavedBootDecision::ReuseRunning,
+        VmState::Stopped => SavedBootDecision::AllowBoot,
+        _ => {
+            if openvmm_pids_for_dir(processes, machine_dir).is_empty() {
+                SavedBootDecision::AllowBoot
+            } else {
+                SavedBootDecision::RefuseLegacyRunning
+            }
+        }
+    }
+}
+
+fn legacy_running_error() -> VmError {
+    VmError::conflict(
+        "Máy ảo đang chạy bằng gói của phiên bản trước; cần buộc dừng máy rồi mở lại để tránh hỏng đĩa.",
+    )
 }
 
 /// nvx chỉ boot vào thư mục VM chưa có output nào, còn một lần boot đã xong
@@ -937,11 +969,22 @@ impl VmManager {
     ) -> VmResult<VmStatus> {
         spec.validate().map_err(VmError::invalid)?;
         let paths = self.paths(session_id)?;
-        // Đã sống rồi? Gắn lại và dùng ngay (không boot trùng).
+        // Đã sống rồi? Gắn lại và dùng ngay; khi trạng thái khác Running/Stopped
+        // (vd. đổi gói sau cập nhật), kiểm tra tiến trình OpenVMM của đúng thư
+        // mục máy còn sống không để không boot máy thứ hai lên cùng đĩa ext4.
         if paths.saved_vm_json().is_file() {
             let current = self.status(session_id)?;
-            if current.state == VmState::Running {
-                return Ok(current);
+            let processes = if matches!(current.state, VmState::Running | VmState::Stopped) {
+                Vec::new()
+            } else {
+                list_processes()
+            };
+            match decide_boot_with_saved(current.state, &paths.dir(), &processes) {
+                SavedBootDecision::ReuseRunning => return Ok(current),
+                SavedBootDecision::AllowBoot => {}
+                SavedBootDecision::RefuseLegacyRunning => {
+                    return Err(legacy_running_error());
+                }
             }
         }
         match self.probe() {
@@ -1627,14 +1670,48 @@ impl VmManager {
         self.status(session_id)
     }
 
-    /// Kill cứng tiến trình OpenVMM theo PID đã lưu.
+    /// Kill cứng tiến trình OpenVMM của máy ảo này: ưu tiên handle từ
+    /// `saved-vm.json` (không kiểm tra danh tính runtime), dự phòng tìm đúng
+    /// tiến trình `openvmm.exe` có dòng lệnh trỏ vào thư mục máy.
     pub fn kill(&self, session_id: &str) -> VmResult<VmStatus> {
         let paths = self.paths(session_id)?;
-        let (file, _saved) = load_saved_vm(&paths)?;
-        match Process::open(&file.process)? {
-            Opened::Exited(_) => {}
-            Opened::Running(proc) => {
-                proc.kill()?;
+        let mut killed_any = false;
+        let saved_err = match load_saved_vm(&paths) {
+            Ok((file, _saved)) => match Process::open(&file.process) {
+                Ok(Opened::Running(proc)) => match proc.kill() {
+                    Ok(()) => {
+                        killed_any = true;
+                        None
+                    }
+                    Err(error) => Some(VmError::from(error)),
+                },
+                Ok(Opened::Exited(_)) => None,
+                Err(error) => Some(VmError::from(error)),
+            },
+            Err(error) => Some(error),
+        };
+        if !killed_any {
+            let processes = list_processes();
+            let pids = openvmm_pids_for_dir(&processes, &paths.dir());
+            if !pids.is_empty() {
+                let mut failed = Vec::new();
+                for pid in pids {
+                    if !terminate_process(pid) {
+                        failed.push(pid);
+                    }
+                }
+                if !failed.is_empty() {
+                    let list = failed
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(VmError::conflict(format!(
+                        "Không buộc dừng được tiến trình OpenVMM (pid {list}) của máy ảo {session_id}."
+                    )));
+                }
+            } else if let Some(error) = saved_err {
+                return Err(error);
             }
         }
         self.cpu_samples
@@ -3272,5 +3349,83 @@ mod tests {
             grown
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn host_process(name: &str, pid: u32, command_line: &str) -> HostProcess {
+        HostProcess {
+            pid,
+            name: name.to_string(),
+            command_line: command_line.to_string(),
+        }
+    }
+
+    #[test]
+    fn decide_boot_with_saved_tu_choi_khi_loi_va_openvmm_cung_thu_muc_con_song() {
+        let machine = Path::new(r"D:\Root_Agent\sessions\s1");
+        let processes = vec![
+            host_process(
+                "openvmm.exe",
+                4242,
+                r"D:\Root_Agent\runtime\app-old\bin\openvmm.exe --vm-dir D:\Root_Agent\sessions\s1\vm",
+            ),
+            host_process(
+                "openvmm.exe",
+                9000,
+                r"D:\Root_Agent\runtime\app-old\bin\openvmm.exe --vm-dir D:\Root_Agent\sessions\s10\vm",
+            ),
+        ];
+        assert_eq!(
+            decide_boot_with_saved(VmState::Error, machine, &processes),
+            SavedBootDecision::RefuseLegacyRunning
+        );
+        let error = legacy_running_error();
+        assert!(matches!(error, VmError::Conflict(_)), "{error:?}");
+        let text = error.to_string();
+        assert!(text.contains("phiên bản trước"), "{text}");
+        assert!(text.contains("buộc dừng"), "{text}");
+
+        let shared = Path::new(r"D:\Root_Agent\vms\default");
+        let shared_procs = vec![host_process(
+            "openvmm.exe",
+            7777,
+            r"D:\Root_Agent\runtime\app-old\bin\openvmm.exe --vm-dir D:\Root_Agent\vms\default\vm",
+        )];
+        assert_eq!(
+            decide_boot_with_saved(VmState::Error, shared, &shared_procs),
+            SavedBootDecision::RefuseLegacyRunning
+        );
+    }
+
+    #[test]
+    fn decide_boot_with_saved_cho_boot_khi_khong_con_openvmm_cua_may_nay() {
+        let machine = Path::new(r"D:\Root_Agent\sessions\s1");
+        let other_processes = vec![
+            host_process(
+                "openvmm.exe",
+                100,
+                r"C:\nvx\openvmm.exe --vm-dir D:\Root_Agent\sessions\s10\vm",
+            ),
+            host_process(
+                "notepad.exe",
+                101,
+                r"notepad.exe D:\Root_Agent\sessions\s1\vm\openvmm.log",
+            ),
+        ];
+        assert_eq!(
+            decide_boot_with_saved(VmState::Error, machine, &[]),
+            SavedBootDecision::AllowBoot
+        );
+        assert_eq!(
+            decide_boot_with_saved(VmState::Error, machine, &other_processes),
+            SavedBootDecision::AllowBoot
+        );
+        assert_eq!(
+            decide_boot_with_saved(VmState::Running, machine, &[]),
+            SavedBootDecision::ReuseRunning
+        );
+        assert_eq!(
+            decide_boot_with_saved(VmState::Stopped, machine, &other_processes),
+            SavedBootDecision::AllowBoot
+        );
     }
 }

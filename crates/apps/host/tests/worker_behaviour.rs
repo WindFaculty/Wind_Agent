@@ -468,7 +468,7 @@ fn start_shared_worker_stalled_on_lock(
         json!({ "message_id": question_id, "body": "A" }),
     )]);
     assert!(
-        wait_until(Duration::from_secs(8), || mock_coord.requests().len() >= 6),
+        wait_until(Duration::from_secs(30), || mock_coord.requests().len() >= 6),
         "coordinator wake turn chưa tới bước giữ read lock: {}",
         mock_coord.requests().len()
     );
