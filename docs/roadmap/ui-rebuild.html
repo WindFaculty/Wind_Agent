@@ -474,7 +474,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 </section>
 <section id="thay-the">
 <h2>Thay giao diện cũ</h2>
-<p>RPC v3 ở phía Rust và test của nó vẫn giữ tới <a data-ref="TASK-BE-008" href="backend-restructure.html#TASK-BE-008">BE8</a> làm lưới an toàn. Phần bị thay ở đây chỉ là giao diện và cầu Tauri v3.</p>
+<p>RPC v3 ở phía Rust, cầu Tauri v3 và test của chúng đã bị xóa ở <a data-ref="TASK-BE-008" href="backend-restructure.html#TASK-BE-008">BE8</a> (25/12/2026). Giao diện chỉ còn nói chuyện với host qua ba lệnh Tauri <code>api_open</code>, <code>api_send</code> và <code>api_close</code>.</p>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-3">
   <table>
     <caption id="bang-3">Điều kiện trước khi xóa</caption>
