@@ -33,7 +33,7 @@ use windagent_api_v4::value::Cursor;
 use windagent_events::AnyEvent;
 use windagent_rpc::Router;
 use windagent_types::Failure;
-use windagent_types::{OrchDispatchId, OrchRunId, SafeU64 as V3SafeU64};
+use windagent_types::{OrchDispatchId, OrchRunId, SafeU64};
 
 use super::{Bridge, Result, convert, error, session};
 use windagent_host_orchestration::orchestration::control;
@@ -131,8 +131,8 @@ pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
     }
 }
 
-fn now_safe() -> V3SafeU64 {
-    V3SafeU64::new(u64::try_from(convert::now_ms().max(0)).unwrap_or(0))
+fn now_safe() -> SafeU64 {
+    SafeU64::new(u64::try_from(convert::now_ms().max(0)).unwrap_or(0))
 }
 
 fn request_id(kind: &str) -> String {
@@ -148,7 +148,7 @@ fn not_found_worker() -> ApiError {
 }
 
 /// Translates a core lifecycle error: the common worker mistakes get a clear
-/// Vietnamese message; anything else keeps the v3 mapping.
+/// Vietnamese message; anything else uses the shared error mapping.
 fn lifecycle_error(error: LifecycleError) -> ApiError {
     let LifecycleError { code, message } = error;
     let code = *code;

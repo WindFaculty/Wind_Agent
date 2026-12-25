@@ -6751,7 +6751,6 @@ dependencies = [
  "windagent-disk",
  "windagent-gateway-api",
  "windagent-guest-runtime",
- "windagent-guestd-proto",
  "windagent-host-base",
  "windagent-host-sessions",
  "windagent-log",
@@ -7185,36 +7184,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "windagent-protocol"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "tokio",
- "windagent-agent-api",
- "windagent-assistant-api",
- "windagent-code-api",
- "windagent-company-api",
- "windagent-desktop-api",
- "windagent-extension-api",
- "windagent-gateway-api",
- "windagent-memory-api",
- "windagent-orchestration-api",
- "windagent-policy-api",
- "windagent-redaction",
- "windagent-run-api",
- "windagent-schedule-api",
- "windagent-scm-api",
- "windagent-session-api",
- "windagent-setting-api",
- "windagent-types",
- "windagent-vm-api",
- "windagent-workspace-api",
-]
-
-[[package]]
 name = "windagent-redaction"
 version = "0.1.0"
 dependencies = [
@@ -7290,8 +7259,6 @@ dependencies = [
  "windagent-agent-context",
  "windagent-agent-external",
  "windagent-api-v4",
- "windagent-assistant",
- "windagent-assistant-api",
  "windagent-audit",
  "windagent-clock",
  "windagent-code",
@@ -7306,7 +7273,6 @@ dependencies = [
  "windagent-extension-api",
  "windagent-gateway",
  "windagent-gateway-api",
- "windagent-guest-runtime",
  "windagent-guestd-proto",
  "windagent-host-base",
  "windagent-host-core",
@@ -7322,13 +7288,11 @@ dependencies = [
  "windagent-platform",
  "windagent-policy",
  "windagent-policy-api",
- "windagent-redaction",
  "windagent-rpc",
  "windagent-run",
  "windagent-run-api",
  "windagent-schedule",
  "windagent-schedule-api",
- "windagent-scm",
  "windagent-scm-api",
  "windagent-session-api",
  "windagent-session-store",
@@ -7345,7 +7309,6 @@ dependencies = [
  "windagent-vm-core",
  "windagent-workspace",
  "windagent-workspace-api",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

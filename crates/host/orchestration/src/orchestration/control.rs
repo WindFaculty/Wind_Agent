@@ -1,7 +1,7 @@
 //! Owner controls over orchestration workers: pause, resume and reassign.
 //!
-//! A paused worker keeps its dispatch row: the v3 worker state stays `ready`
-//! (the v3 enum has no paused value) and the durable `paused_ms` column marks
+//! A paused worker keeps its dispatch row: the stored worker state stays `ready`
+//! and the durable `paused_ms` column marks
 //! it. The runner finishes the model/tool turn in flight, parks the session on
 //! disk and gives back its parallel slot, so the scheduler hands it no more
 //! work and a host restart still sees it paused. Resume reopens the same

@@ -7,29 +7,29 @@ use crate::value::{Empty, JobAccepted, SafeU64, TraceId, WorkspaceId};
 crate::methods! {
     group C;
     /// Reads the state and size of the workspace code graph without waiting for indexing.
-    query "code.graph.status" GraphStatus(GraphWorkspaceParams) -> GraphStatusResult, v3 ["codegraph/status"];
+    query "code.graph.status" GraphStatus(GraphWorkspaceParams) -> GraphStatusResult;
     /// Lists the files of the graph, with edges folded per pair of files.
-    query "code.graph.map" GraphMap(GraphMapParams) -> GraphMapResult, v3 ["codegraph/map"];
+    query "code.graph.map" GraphMap(GraphMapParams) -> GraphMapResult;
     /// Searches symbols and files by name and path words.
-    query "code.graph.search" GraphSearch(GraphSearchParams) -> GraphSearchResult, v3 ["codegraph/search"];
+    query "code.graph.search" GraphSearch(GraphSearchParams) -> GraphSearchResult;
     /// Reads one file or symbol with its incoming and outgoing edges.
-    query "code.graph.inspect" GraphInspect(GraphInspectParams) -> GraphInspectResult, v3 ["codegraph/inspect"];
+    query "code.graph.inspect" GraphInspect(GraphInspectParams) -> GraphInspectResult;
     /// Lists the edges around a file or symbol, up to a few hops away.
-    query "code.graph.neighbors" GraphNeighbors(GraphNeighborsParams) -> GraphNeighborsResult, v3 ["codegraph/neighbors"];
+    query "code.graph.neighbors" GraphNeighbors(GraphNeighborsParams) -> GraphNeighborsResult;
     /// Shows the calls that run from an entry symbol, as a tree in source order.
-    query "code.graph.flow" GraphFlow(GraphFlowParams) -> GraphFlowResult, v3 ["codegraph/flow"];
+    query "code.graph.flow" GraphFlow(GraphFlowParams) -> GraphFlowResult;
     /// Shows what is affected by changed files or symbols.
-    query "code.graph.impact" GraphImpact(GraphImpactParams) -> GraphImpactResult, v3 ["codegraph/impact"];
+    query "code.graph.impact" GraphImpact(GraphImpactParams) -> GraphImpactResult;
     /// Resolves method calls with type information; `Job.result` is the `GraphRefreshResult`.
-    job "code.graph.refresh" GraphRefresh(GraphWorkspaceParams) -> JobAccepted => GraphRefreshResult, v3 ["codegraph/semantic_refresh"];
+    job "code.graph.refresh" GraphRefresh(GraphWorkspaceParams) -> JobAccepted => GraphRefreshResult;
     /// Switches runtime tracing on or off.
-    command "code.trace.control" TraceControl(TraceControlParams) -> TraceControlResult, v3 ["codegraph/trace_control"];
+    command "code.trace.control" TraceControl(TraceControlParams) -> TraceControlResult;
     /// Lists the runtime traces kept in memory, newest first.
-    query "code.trace.list" TraceList(Empty) -> TraceListResult, v3 ["codegraph/trace_list"];
+    query "code.trace.list" TraceList(Empty) -> TraceListResult;
     /// Reads one runtime trace with its spans.
-    query "code.trace.get" TraceGet(TraceGetParams) -> TraceGetResult, v3 ["codegraph/trace_get"];
+    query "code.trace.get" TraceGet(TraceGetParams) -> TraceGetResult;
     /// Installs the language server of one language; `Job.result` is the `LspInstallResult`.
-    job "code.lsp.install" LspInstall(LspInstallParams) -> JobAccepted => LspInstallResult, v3 ["lsp/install"];
+    job "code.lsp.install" LspInstall(LspInstallParams) -> JobAccepted => LspInstallResult;
 }
 
 #[dto]

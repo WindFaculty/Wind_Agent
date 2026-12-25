@@ -1,5 +1,4 @@
-//! `approval.*`: one inbox for the questions of chat turns and of background
-//! work, which v3 keeps in two places.
+//! `approval.*`: one inbox for the questions of chat turns and background work.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

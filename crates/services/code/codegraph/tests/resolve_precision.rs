@@ -1127,7 +1127,7 @@ fn production_file_named_test_tool_and_cfg_feature_symbols_resolve() {
     let tool = "pub fn enabled_from_env() -> bool { true }\n";
     let mod_rs = "pub mod test_tool;\nfn m1() {\n    if test_tool::enabled_from_env() {}\n}\n";
     let feature =
-        "#[cfg(feature = \"g2-test-directives\")]\nfn parse_hold() {}\nfn f() { parse_hold(); }\n";
+        "#[cfg(feature = \"test-directives\")]\nfn parse_hold() {}\nfn f() { parse_hold(); }\n";
     let graph = build_sources(&[
         ("crates/a/src/test_tool.rs", RUST, tool),
         ("crates/a/src/lib.rs", RUST, mod_rs),

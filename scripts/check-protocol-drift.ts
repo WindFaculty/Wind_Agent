@@ -63,7 +63,7 @@ async function matches(generatedPath: string, committedPath: string): Promise<bo
   return true;
 }
 
-const tmp = await mkdtemp(join(tmpdir(), "windagent-protocol-drift-"));
+const tmp = await mkdtemp(join(tmpdir(), "windagent-api-v4-drift-"));
 try {
   let drifted = false;
   for (const contract of contracts) {
@@ -86,7 +86,7 @@ try {
   if (drifted) {
     process.exitCode = 1;
   } else {
-    console.log("no drift: generated protocol files are up to date");
+    console.log("no drift: generated API v4 files are up to date");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

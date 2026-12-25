@@ -111,24 +111,6 @@ pub enum UsageGroupBy {
     Model,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UsageGroup {
-    pub key: String,
-    pub input_tokens: SafeU64,
-    pub output_tokens: SafeU64,
-    pub reasoning_tokens: SafeU64,
-    pub cache_tokens: SafeU64,
-    pub calls: SafeU64,
-    /// Decimal string; absent until cost accounting lands.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub cost_usd: Option<String>,
-}
-
 /// One finished model call.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UsageRecord {

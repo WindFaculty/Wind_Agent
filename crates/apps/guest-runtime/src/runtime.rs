@@ -339,7 +339,7 @@ impl GuestRuntime {
         configure_guest_session(
             &session,
             Arc::clone(&gateway),
-            params.gateway.protocol.to_v3_protocol(),
+            params.gateway.protocol.to_gateway_protocol(),
             &params.settings,
         )?;
 
@@ -491,7 +491,7 @@ impl GuestRuntime {
             (
                 Arc::clone(&active.session),
                 Arc::clone(&active.gateway),
-                active.gateway_protocol.to_v3_protocol(),
+                active.gateway_protocol.to_gateway_protocol(),
             )
         };
         let guest_ref = guest_model_ref_for(&params.model_ref);
@@ -630,7 +630,7 @@ impl GuestRuntime {
             .map_err(|error| RpcError::internal(format!("Không xoay được gateway: {error}")))?;
         active
             .session
-            .set_protocol(protocol.to_v3_protocol())
+            .set_protocol(protocol.to_gateway_protocol())
             .map_err(map_session_error)?;
         active.gateway_protocol = protocol;
 
@@ -788,7 +788,7 @@ fn normalize_gateway_base_url(raw: &str) -> Result<String, RpcError> {
 
 fn build_guest_provider(config: &GuestGatewayConfig) -> Result<Provider, RpcError> {
     let base_url = normalize_gateway_base_url(&config.base_url)?;
-    let protocol = config.protocol.to_v3_protocol();
+    let protocol = config.protocol.to_gateway_protocol();
     let auth = match config.protocol {
         GuestGatewayProtocol::OpenaiChat | GuestGatewayProtocol::OpenaiResponses => {
             AuthKind::Bearer

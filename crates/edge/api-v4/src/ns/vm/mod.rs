@@ -39,41 +39,41 @@ pub(crate) fn register(registry: &mut Registry) {
 crate::methods! {
     group D;
     /// State and use of a machine.
-    query "vm.status" VmStatusGet(VmIdParams) -> VmStatusResult, v3 ["vm/status"];
+    query "vm.status" VmStatusGet(VmIdParams) -> VmStatusResult;
     /// The machines, last updated first, and the computer they run on.
-    query "vm.list" VmList(VmListParams) -> VmListResult, v3 ["vm/list"];
+    query "vm.list" VmList(VmListParams) -> VmListResult;
     /// Adds a machine that no session owns. It is not started.
-    command "vm.create" VmCreate(VmCreateParams) -> VmStatus, v3 [];
+    command "vm.create" VmCreate(VmCreateParams) -> VmStatus;
     /// Boots a stopped machine.
-    command "vm.start" VmStart(VmIdParams) -> VmStatus, v3 [], timeout_ms 180_000;
+    command "vm.start" VmStart(VmIdParams) -> VmStatus, timeout_ms 180_000;
     /// Shuts the machine down cleanly.
-    command "vm.stop" VmStop(VmIdParams) -> VmStatus, v3 ["vm/stop"];
+    command "vm.stop" VmStop(VmIdParams) -> VmStatus;
     /// Ends the machine at once.
-    command "vm.kill" VmKill(VmIdParams) -> VmStatus, v3 ["vm/kill"];
+    command "vm.kill" VmKill(VmIdParams) -> VmStatus;
     /// Removes the machine, and its files when `delete_data` is set.
-    command "vm.delete" VmDelete(VmDeleteParams) -> Empty, v3 ["vm/delete"];
+    command "vm.delete" VmDelete(VmDeleteParams) -> Empty;
     /// Changes processors and memory, restarting the machine if it must.
-    command "vm.resize" VmResize(VmResizeParams) -> VmStatus, v3 ["vm/resize"];
+    command "vm.resize" VmResize(VmResizeParams) -> VmStatus;
     /// Processors and memory of the running guest.
-    query "vm.resource.get" VmResourceGet(VmIdParams) -> VmResources, v3 ["vm/resources"];
+    query "vm.resource.get" VmResourceGet(VmIdParams) -> VmResources;
     /// Changes processors, memory or limits of the running guest, without a restart.
-    command "vm.resource.set" VmResourceSet(VmResourceSetParams) -> VmResources, v3 ["vm/resources_set"];
+    command "vm.resource.set" VmResourceSet(VmResourceSetParams) -> VmResources;
     /// Changes what the guest can reach on the network.
-    command "vm.network.set" VmNetworkSet(VmNetworkSetParams) -> VmStatus, v3 ["vm/set_network"];
+    command "vm.network.set" VmNetworkSet(VmNetworkSetParams) -> VmStatus;
     /// Brings the guest changes into the workspace. `Job.result` is `{ "files_changed", "files_deleted", "conflicts" }`.
-    job "vm.import" VmImport(VmIdParams) -> JobAccepted => VmImportResult, v3 ["vm/import"];
+    job "vm.import" VmImport(VmIdParams) -> JobAccepted => VmImportResult;
     /// Copies the guest changes to the shared work folder. `Job.result` is `{ "files_changed" }`.
-    job "vm.export" VmExport(VmIdParams) -> JobAccepted => VmExportResult, v3 ["vm/export"];
+    job "vm.export" VmExport(VmIdParams) -> JobAccepted => VmExportResult;
     /// Last lines of the machine log.
-    query "vm.log" VmLog(VmLogParams) -> VmLogResult, v3 ["vm/log"];
+    query "vm.log" VmLog(VmLogParams) -> VmLogResult;
     /// End of the serial console of the guest.
-    query "vm.console" VmConsole(VmConsoleParams) -> VmText, v3 ["vm/console"];
+    query "vm.console" VmConsole(VmConsoleParams) -> VmText;
     /// Machines and folders that no session owns. Changes nothing.
-    query "vm.orphan.list" VmOrphanList(Empty) -> VmOrphanListResult, v3 ["vm/orphans"];
+    query "vm.orphan.list" VmOrphanList(Empty) -> VmOrphanListResult;
     /// Removes the orphans that are proven to be ours and old enough.
-    command "vm.orphan.clean" VmOrphanClean(Empty) -> VmOrphanCleanResult, v3 [];
+    command "vm.orphan.clean" VmOrphanClean(Empty) -> VmOrphanCleanResult;
     /// Reads the desktop template, and starts building it when `build` is set.
-    command "vm.gui_template" VmGuiTemplate(VmGuiTemplateParams) -> VmTemplate, v3 ["vm/gui_template"];
+    command "vm.gui_template" VmGuiTemplate(VmGuiTemplateParams) -> VmTemplate;
 }
 
 crate::topics! {

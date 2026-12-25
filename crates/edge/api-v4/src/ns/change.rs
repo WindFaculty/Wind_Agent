@@ -11,31 +11,31 @@ use crate::value::{
 crate::methods! {
     group B;
     /// Lists change sets of a workspace, newest first.
-    query "change.list" ChangeList(ChangeListParams) -> ChangeListResult, v3 ["changeset/list"];
+    query "change.list" ChangeList(ChangeListParams) -> ChangeListResult;
     /// Reads one change set with its files and hunks; only one file when `path` is set.
-    query "change.get" ChangeGet(ChangeGetParams) -> Change, v3 ["changeset/get"];
+    query "change.get" ChangeGet(ChangeGetParams) -> Change;
     /// Returns the unified diff of one file in a change set.
-    query "change.diff.get" ChangeDiffGet(ChangeDiffGetParams) -> ChangeDiffGetResult, v3 [];
+    query "change.diff.get" ChangeDiffGet(ChangeDiffGetParams) -> ChangeDiffGetResult;
     /// Keeps or reverts files or hunks of a change set, or of every change set of a turn.
-    command "change.review" ChangeReview(ChangeReviewParams) -> ChangeReviewResult, v3 ["changeset/review"];
+    command "change.review" ChangeReview(ChangeReviewParams) -> ChangeReviewResult;
     /// Lists the files a session created or changed, one entry per path with its latest change set.
-    query "change.file.list" ChangeFileList(ChangeFileListParams) -> ChangeFileListResult, v3 [];
+    query "change.file.list" ChangeFileList(ChangeFileListParams) -> ChangeFileListResult;
     /// Adds a note on a file, or on a change set when `change_id` is set.
-    command "change.note.add" ChangeNoteAdd(ChangeNoteAddParams) -> ChangeNote, v3 ["review/note.add"];
+    command "change.note.add" ChangeNoteAdd(ChangeNoteAddParams) -> ChangeNote;
     /// Changes the text or the anchor of a note.
-    command "change.note.update" ChangeNoteUpdate(ChangeNoteUpdateParams) -> ChangeNote, v3 ["review/note.update"];
+    command "change.note.update" ChangeNoteUpdate(ChangeNoteUpdateParams) -> ChangeNote;
     /// Marks a note as resolved or open again.
-    command "change.note.resolve" ChangeNoteResolve(ChangeNoteResolveParams) -> ChangeNote, v3 ["review/note.resolve"];
+    command "change.note.resolve" ChangeNoteResolve(ChangeNoteResolveParams) -> ChangeNote;
     /// Deletes a note.
-    command "change.note.delete" ChangeNoteDelete(ChangeNoteDeleteParams) -> Empty, v3 ["review/note.delete"];
+    command "change.note.delete" ChangeNoteDelete(ChangeNoteDeleteParams) -> Empty;
     /// Lists notes of a workspace, of one file or of one change set.
-    query "change.note.list" ChangeNoteList(ChangeNoteListParams) -> ChangeNoteListResult, v3 ["review/note.list"];
+    query "change.note.list" ChangeNoteList(ChangeNoteListParams) -> ChangeNoteListResult;
     /// Lists checkpoints of a workspace, newest first.
-    query "checkpoint.list" CheckpointList(CheckpointListParams) -> CheckpointListResult, v3 ["checkpoint/list"];
+    query "checkpoint.list" CheckpointList(CheckpointListParams) -> CheckpointListResult;
     /// Lists files that differ between a checkpoint and another checkpoint or the working tree.
-    query "checkpoint.diff" CheckpointDiff(CheckpointDiffParams) -> CheckpointDiffResult, v3 ["checkpoint/diff"];
+    query "checkpoint.diff" CheckpointDiff(CheckpointDiffParams) -> CheckpointDiffResult;
     /// Restores files, the conversation or both to a checkpoint.
-    command "checkpoint.restore" CheckpointRestore(CheckpointRestoreParams) -> CheckpointRestoreResult, v3 ["checkpoint/restore"];
+    command "checkpoint.restore" CheckpointRestore(CheckpointRestoreParams) -> CheckpointRestoreResult;
 }
 
 #[dto]

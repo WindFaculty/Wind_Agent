@@ -10,7 +10,7 @@
 import { join } from "node:path";
 import { changedFiles } from "./affected";
 import { type Baseline, type Config, checkCycles, checkDependencies, cyclicEdges, type ModuleGraph, shrinkBaseline } from "./arch/rules";
-import { functionSizes, modulePath, rootReexports, rootReferences, stripRust, stripTests } from "./arch/rust-source";
+import { functionSizes, modulePath, productSources, rootReexports, rootReferences } from "./arch/rust-source";
 import { checkTables, type SqlSource } from "./arch/tables";
 import { loadCrates, root } from "./arch/workspace";
 
@@ -29,22 +29,12 @@ const sql: SqlSource[] = [];
 
 for (const crate of crates) {
   const source = `${crate.path}/src`;
-  const files: { path: string; relative: string; text: string; sql: string }[] = [];
-  const tests = new Set<string>();
-  for await (const found of new Bun.Glob("**/*.rs").scan({ cwd: join(root, source) })) {
-    const relative = found.replaceAll("\\", "/");
-    if (relative.startsWith("bin/")) continue;
-    const raw = await Bun.file(join(root, source, relative)).text();
-    const { text, parallel, testModules } = stripTests(stripRust(raw), stripRust(raw, true));
-    const parent = modulePath(relative);
-    for (const name of testModules) tests.add([...parent, name].join("/"));
-    files.push({ path: `${source}/${relative}`, relative, text, sql: parallel });
-  }
-  const live = files
-    .filter(({ relative }) => {
-      const path = modulePath(relative);
-      return !path.some((_, i) => tests.has(path.slice(0, i + 1).join("/")));
-    })
+  const files = await productSources(async (relative) => {
+    const file = Bun.file(join(root, source, relative));
+    return (await file.exists()) ? file.text() : undefined;
+  });
+  const live = [...files]
+    .map(([relative, { text, parallel }]) => ({ path: `${source}/${relative}`, relative, text, sql: parallel }))
     .sort((a, b) => a.path.localeCompare(b.path));
 
   for (const { path, sql: text } of live) sql.push({ crate: crate.name, path, text });

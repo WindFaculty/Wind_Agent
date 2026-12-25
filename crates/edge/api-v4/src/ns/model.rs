@@ -8,36 +8,36 @@ use crate::value::{Empty, JobAccepted, ModelId, ModelRef, ProviderId, SafeU64, W
 crate::methods! {
     group A;
     /// Lists the model catalogue, of one provider when `provider_id` is set.
-    query "model.list" ModelList(ModelListParams) -> ModelListResult, v3 ["models/list"];
+    query "model.list" ModelList(ModelListParams) -> ModelListResult;
     /// Refreshes the catalogue from the providers; `Job.result` has `{ "models": count }`.
-    job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult, v3 ["models/refresh"];
+    job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult;
     /// Turns models of one provider on or off; returns the provider's models afterwards.
-    command "model.enabled.set" ModelEnabledSet(ModelEnabledSetParams) -> ModelEnabledSetResult, v3 [];
+    command "model.enabled.set" ModelEnabledSet(ModelEnabledSetParams) -> ModelEnabledSetResult;
     /// Reads how `auto` chooses a model.
-    query "model.auto.get" ModelAutoGet(Empty) -> AutoModel, v3 [];
+    query "model.auto.get" ModelAutoGet(Empty) -> AutoModel;
     /// Replaces how `auto` chooses a model; fails with `conflict` when `expected_revision` is stale.
-    command "model.auto.set" ModelAutoSet(ModelAutoSetParams) -> AutoModel, v3 [];
+    command "model.auto.set" ModelAutoSet(ModelAutoSetParams) -> AutoModel;
     /// Lists the providers with their state, latency and reported limits.
-    query "provider.list" ProviderList(Empty) -> ProviderListResult, v3 ["providers/list"];
+    query "provider.list" ProviderList(Empty) -> ProviderListResult;
     /// Creates or updates a provider; fails with `conflict` when `expected_revision` is stale.
-    command "provider.upsert" ProviderUpsert(ProviderUpsertParams) -> Provider, v3 ["providers/upsert"];
+    command "provider.upsert" ProviderUpsert(ProviderUpsertParams) -> Provider;
     /// Removes a custom provider and its stored key.
-    command "provider.remove" ProviderRemove(ProviderRemoveParams) -> Empty, v3 ["providers/remove"];
+    command "provider.remove" ProviderRemove(ProviderRemoveParams) -> Empty;
     /// Turns a provider on or off; a disabled provider's models are not used.
-    command "provider.enabled.set" ProviderEnabledSet(ProviderEnabledSetParams) -> Provider, v3 [];
+    command "provider.enabled.set" ProviderEnabledSet(ProviderEnabledSetParams) -> Provider;
     /// Sends one test request to the provider and measures the latency.
-    command "provider.test" ProviderTest(ProviderTestParams) -> ProviderTestResult, v3 ["providers/test"];
+    command "provider.test" ProviderTest(ProviderTestParams) -> ProviderTestResult;
     /// Says which providers have a stored key; the key itself is never returned.
-    query "credential.status" CredentialStatusGet(Empty) -> CredentialStatusResult, v3 ["credentials/status"];
+    query "credential.status" CredentialStatusGet(Empty) -> CredentialStatusResult;
     /// Opens the operating system dialog to enter a key; the key never passes through this API.
     /// A provider with `auth` `account` opens its sign-in page in the browser instead.
-    command "credential.prompt" CredentialPrompt(CredentialPromptParams) -> CredentialPromptResult, v3 ["credentials/prompt"], timeout_ms 300_000;
+    command "credential.prompt" CredentialPrompt(CredentialPromptParams) -> CredentialPromptResult, timeout_ms 300_000;
     /// Deletes the stored key of a provider, or signs its account out.
-    command "credential.delete" CredentialDelete(CredentialDeleteParams) -> CredentialStatus, v3 ["credentials/delete"];
+    command "credential.delete" CredentialDelete(CredentialDeleteParams) -> CredentialStatus;
     /// Reports whether the local runtime runs and which models are loaded.
-    query "model.local.status" ModelLocalStatus(Empty) -> LocalModelStatus, v3 ["ollama/status"];
+    query "model.local.status" ModelLocalStatus(Empty) -> LocalModelStatus;
     /// Downloads a model into the local runtime; `Job.result` is empty.
-    job "model.local.pull" ModelLocalPull(ModelLocalPullParams) -> JobAccepted => Empty, v3 ["ollama/pull"];
+    job "model.local.pull" ModelLocalPull(ModelLocalPullParams) -> JobAccepted => Empty;
 }
 
 crate::topics! {

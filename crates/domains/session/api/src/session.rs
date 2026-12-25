@@ -130,50 +130,6 @@ pub struct SessionItem {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SessionLoadParams {
-    pub session_id: SessionId,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub after_seq: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub before_seq: Option<SafeU64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub limit: Option<SafeU64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SessionLoadResult {
-    pub items: Vec<SessionItem>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub next_after_seq: Option<SafeU64>,
-    pub has_more_before: bool,
-    /// `true` khi phiên chạy trong máy ảo dùng chung (G7 P5).
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional::deserialize"
-    )]
-    pub shared_vm: Option<bool>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct PlanExecuteParams {
     pub session_id: SessionId,
     pub target: PlanTarget,

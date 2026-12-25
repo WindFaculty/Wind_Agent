@@ -13,11 +13,11 @@ use crate::value::{
 crate::methods! {
     group B;
     /// Totals of cost, tokens, calls and failures by day, provider and model for a time range.
-    query "usage.summary" UsageSummary(UsageSummaryParams) -> UsageSummaryResult, v3 ["usage/summary"];
+    query "usage.summary" UsageSummary(UsageSummaryParams) -> UsageSummaryResult;
     /// Lists recorded model calls, newest first.
-    query "usage.call.list" UsageCallList(UsageCallListParams) -> UsageCallListResult, v3 ["usage/calls"];
+    query "usage.call.list" UsageCallList(UsageCallListParams) -> UsageCallListResult;
     /// Reads each budget with its limit, spend and state.
-    query "usage.budget.get" UsageBudgetGet(Empty) -> UsageBudgetGetResult, v3 ["budgets/status"];
+    query "usage.budget.get" UsageBudgetGet(Empty) -> UsageBudgetGetResult;
 }
 
 #[dto]

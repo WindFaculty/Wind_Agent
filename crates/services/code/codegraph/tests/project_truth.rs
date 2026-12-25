@@ -498,8 +498,7 @@ fn project_boundary_changes() {
             GraphBoundary::Test
         } else if path.starts_with("apps/desktop/src/ipc")
             || has(path, "src-tauri")
-            || path.starts_with("crates/protocol")
-            || path.starts_with("crates/runtime-host/src/rpc")
+            || path.starts_with("crates/edge/api-v4/src/ns/")
         {
             GraphBoundary::Ipc
         } else if has(path, "generated") && name != "generated" {

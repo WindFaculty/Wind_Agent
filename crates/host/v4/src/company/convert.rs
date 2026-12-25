@@ -1,4 +1,4 @@
-//! Chuyển kiểu công ty giữa v3 và v4.
+//! Chuyển kiểu công ty giữa nghiệp vụ và API v4.
 
 use std::collections::BTreeMap;
 

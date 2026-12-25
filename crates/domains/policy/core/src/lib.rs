@@ -15,8 +15,8 @@
 //! Encoded or dynamic commands (`-EncodedCommand`/`-enc`/`-e`, `iex`,
 //! `Invoke-Expression`, `Start-Process`, `cmd /c` with an empty body) cannot be
 //! analysed for scope, so they map to the `outside_workspace` category with the
-//! fixed reason [`command::DYNAMIC_COMMAND_REASON`] because protocol v3 has no
-//! dedicated category. Nested `cmd /c` and `powershell -Command` bodies that can
+//! fixed reason [`command::DYNAMIC_COMMAND_REASON`]. Nested `cmd /c` and
+//! `powershell -Command` bodies that can
 //! be parsed are classified recursively instead. The classifier is best-effort;
 //! the Job Object and the audit log are the backstop (SEC-G3-002).
 

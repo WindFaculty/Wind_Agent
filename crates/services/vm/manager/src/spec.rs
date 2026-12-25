@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Preset mạng của máy ảo (khớp `VmNetworkPreset` trong protocol v3).
+/// Preset mạng của máy ảo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum VmNetworkPreset {

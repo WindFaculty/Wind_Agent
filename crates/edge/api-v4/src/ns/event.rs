@@ -7,9 +7,9 @@ use crate::value::{Empty, Watermark};
 crate::methods! {
     group A;
     /// Starts sending events of these topics. Missed events since `since` come first.
-    command "event.subscribe" EventSubscribe(EventSubscribeParams) -> EventSubscribeResult, v3 [];
+    command "event.subscribe" EventSubscribe(EventSubscribeParams) -> EventSubscribeResult;
     /// Stops sending events of these topics.
-    command "event.unsubscribe" EventUnsubscribe(EventUnsubscribeParams) -> Empty, v3 [];
+    command "event.unsubscribe" EventUnsubscribe(EventUnsubscribeParams) -> Empty;
 }
 
 #[dto]

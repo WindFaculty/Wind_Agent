@@ -1,5 +1,5 @@
 //! Nghiệp vụ `models/*`, `providers/*`, `credentials/*` và `ollama/*`.
-//! Handler v3 và v4 cùng gọi các hàm này; lớp thấp nhất cần là [`Models`].
+//! Các thao tác dùng [`Models`].
 
 use std::collections::HashSet;
 
@@ -9,7 +9,7 @@ use windagent_agent_api::wire::WireCode as _;
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway_api::{
     ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, CredentialChanged, CredentialStatus,
-    ModelCatalogEntry, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
+    ModelCatalogEntry, Protocol, ProvidersTestResult, UsageRecorded,
 };
 use windagent_gateway_api::{
     CODEX_PROVIDER_ID, CatalogError, CredentialPromptState, OllamaPull, Provider,
@@ -34,7 +34,7 @@ pub fn catalog_error(error: CatalogError) -> ErrorCode {
     }
 }
 
-/// Provider fields accepted by `providers/upsert`, independent of wire types.
+/// Provider fields accepted by `provider.upsert`, independent of wire types.
 pub struct UpsertProvider {
     pub id: ProviderId,
     pub name: String,
@@ -230,30 +230,6 @@ async fn record_catalog_call(
             is_final: true,
         })
         .await;
-}
-
-pub fn providers_list(models: &Models) -> Vec<ProviderInfo> {
-    let builtins: std::collections::HashSet<String> = Provider::builtins()
-        .into_iter()
-        .map(|provider| provider.id.as_str().to_string())
-        .collect();
-    models
-        .gateway
-        .providers()
-        .into_iter()
-        .map(|provider| {
-            let protocols = provider.supported_protocols();
-            ProviderInfo {
-                builtin: builtins.contains(provider.id.as_str()),
-                id: provider.id,
-                name: provider.name,
-                protocol: provider.protocol,
-                protocols,
-                base_url: provider.base_url,
-                auth: provider.auth,
-            }
-        })
-        .collect()
 }
 
 pub async fn upsert_provider(models: &Models, input: UpsertProvider) -> Result<(), ErrorCode> {

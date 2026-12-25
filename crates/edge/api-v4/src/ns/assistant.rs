@@ -13,49 +13,38 @@ use crate::value::{
 crate::methods! {
     group D;
     /// State, settings and task queue of the assistant.
-    query "assistant.status" AssistantStatusGet(Empty) -> AssistantStatusResult, v3 ["assistant/status"];
+    query "assistant.status" AssistantStatusGet(Empty) -> AssistantStatusResult;
     /// What was said to and by the assistant, newest first. Kept apart from sessions.
     query "assistant.history.list" AssistantHistoryList(AssistantHistoryListParams)
-        -> AssistantHistoryListResult, v3 [];
+        -> AssistantHistoryListResult;
     /// Screens and windows the assistant can watch.
-    query "assistant.source.list" AssistantSourceList(Empty) -> AssistantSourceListResult,
-        v3 ["assistant/list_sources"];
+    query "assistant.source.list" AssistantSourceList(Empty) -> AssistantSourceListResult;
     /// Sends a short piece of audio, for push-to-talk without an audio stream.
-    command "assistant.audio.send" AssistantAudioSend(AssistantAudioParams) -> Empty,
-        v3 ["assistant/send_audio"];
+    command "assistant.audio.send" AssistantAudioSend(AssistantAudioParams) -> Empty;
     /// Types a message. Works with and without a call.
-    command "assistant.text.send" AssistantTextSend(AssistantTextParams) -> Empty,
-        v3 ["assistant/send_text"];
+    command "assistant.text.send" AssistantTextSend(AssistantTextParams) -> Empty;
     /// Chooses what the assistant watches.
-    command "assistant.capture.set" AssistantCaptureSet(AssistantCaptureParams) -> AssistantStatus,
-        v3 ["assistant/set_capture"];
+    command "assistant.capture.set" AssistantCaptureSet(AssistantCaptureParams) -> AssistantStatus;
     /// Tells the assistant which workspace and session the user is looking at.
-    command "assistant.context.set" AssistantContextSet(AssistantContextParams) -> AssistantStatus,
-        v3 ["assistant/set_context"];
+    command "assistant.context.set" AssistantContextSet(AssistantContextParams) -> AssistantStatus;
     /// Sets how much the assistant may do on the desktop.
-    command "assistant.mode.set" AssistantModeSet(AssistantModeParams) -> AssistantStatus,
-        v3 ["assistant/set_mode"];
+    command "assistant.mode.set" AssistantModeSet(AssistantModeParams) -> AssistantStatus;
     /// Changes the models and the voice of the assistant. Omitted ones stay.
-    command "assistant.config.set" AssistantConfigSet(AssistantConfigParams) -> AssistantStatus,
-        v3 ["assistant/set_config"];
+    command "assistant.config.set" AssistantConfigSet(AssistantConfigParams) -> AssistantStatus;
     /// Queues a desktop task.
-    command "assistant.task.run" AssistantTaskRun(AssistantTaskRunParams) -> AssistantTask,
-        v3 ["assistant/run_task"];
+    command "assistant.task.run" AssistantTaskRun(AssistantTaskRunParams) -> AssistantTask;
     /// Stops the task that is running.
-    command "assistant.task.stop" AssistantTaskStop(Empty) -> AssistantStatus, v3 ["assistant/stop_task"];
+    command "assistant.task.stop" AssistantTaskStop(Empty) -> AssistantStatus;
     /// Answers a question the assistant asked before acting.
-    command "assistant.confirm" AssistantConfirmReply(AssistantConfirmParams) -> Empty,
-        v3 ["assistant/confirm_reply"];
+    command "assistant.confirm" AssistantConfirmReply(AssistantConfirmParams) -> Empty;
     /// Turns recorded audio into text, without a conversation.
-    command "assistant.transcribe" AssistantTranscribe(AssistantAudioParams) -> AssistantTranscript,
-        v3 ["assistant/transcribe"], timeout_ms 120_000;
+    command "assistant.transcribe" AssistantTranscribe(AssistantAudioParams) -> AssistantTranscript, timeout_ms 120_000;
     /// Starts a voice call with an agent or the assistant. The app has one microphone: a call that is running is paused and resumes when this one ends or stops. A paused call keeps its audio WebSocket; the host sends nothing and ignores its audio while paused, `call.updated` reports the pause and the resume, and if the WebSocket dropped while paused, call `voice.call.start` for the paused target to open a new one.
-    command "voice.call.start" VoiceCallStart(VoiceCallStartParams) -> VoiceCallStartResult,
-        v3 ["assistant/start"];
+    command "voice.call.start" VoiceCallStart(VoiceCallStartParams) -> VoiceCallStartResult;
     /// Ends the voice call; the paused call, if any, resumes. Succeeds when it already ended.
-    command "voice.call.stop" VoiceCallStop(VoiceCallStopParams) -> Empty, v3 ["assistant/stop"];
+    command "voice.call.stop" VoiceCallStop(VoiceCallStopParams) -> Empty;
     /// Which call holds the microphone, and which one waits paused.
-    query "voice.call.get" VoiceCallGet(Empty) -> VoiceCallGetResult, v3 [];
+    query "voice.call.get" VoiceCallGet(Empty) -> VoiceCallGetResult;
 }
 
 crate::topics! {

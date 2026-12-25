@@ -1,9 +1,7 @@
 //! Host-wide state: profile layout, settings, index, audit, catalog and
 //! background recovery (DES-G3-002/006, F4c).
 //!
-//! One [`HostState`] is built per v3 connection and owns every long-lived
-//! service. `HostRuntime` keeps the G2 engine for the legacy v2 probe; both
-//! share the same profile layout.
+//! One [`HostState`] per host process owns the long-lived services and profile.
 
 use std::{
     ops::Deref,
@@ -30,7 +28,7 @@ impl Default for RecoveryView {
     }
 }
 
-/// The host side of one v3 connection.
+/// Shared state for the host process.
 pub struct HostState {
     pub layer: Arc<Schedules>,
     pub memory: Arc<windagent_memory::Memory>,

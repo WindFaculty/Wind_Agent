@@ -11,7 +11,7 @@
 //!
 //! Encoded or dynamic execution cannot be analysed for scope and is reported as
 //! `dynamic`; callers map it to the `outside_workspace` category with
-//! [`DYNAMIC_COMMAND_REASON`] because protocol v3 has no dedicated category.
+//! [`DYNAMIC_COMMAND_REASON`].
 //! This is best-effort by design: the Job Object and audit log are the backstop.
 
 use windagent_policy_api::{

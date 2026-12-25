@@ -22,24 +22,6 @@ pub enum AutoRoutingError {
     Io(String),
 }
 
-impl AutoRoutingError {
-    /// Vietnamese message ready for an API error.
-    #[must_use]
-    pub fn message_vi(&self) -> String {
-        match self {
-            Self::Conflict { current_revision } => format!(
-                "Cấu hình auto model đã thay đổi (revision hiện tại: {current_revision}). Mở lại rồi thử tiếp."
-            ),
-            Self::Invalid(problems) => problems
-                .iter()
-                .map(|(field, reason)| format!("{field}: {reason}"))
-                .collect::<Vec<_>>()
-                .join("; "),
-            Self::Io(error) => format!("Không lưu được cấu hình auto model: {error}"),
-        }
-    }
-}
-
 /// Path of the auto-model routing config inside a profile.
 #[must_use]
 pub fn auto_routing_path(root: &ProfileRoot) -> PathBuf {

@@ -409,7 +409,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_quote_survives_the_trip_through_the_v3_log() {
+    fn a_quote_survives_the_trip_through_the_event_log() {
         let sent = vec![
             ContentBlock::Quote {
                 path: "docs/a>b.html".into(),

@@ -12,33 +12,33 @@ use crate::value::{
 crate::methods! {
     group C;
     /// Lists orchestration runs, newest first, optionally of one workspace.
-    query "orchestration.run.list" OrchestrationRunList(OrchestrationRunListParams) -> OrchestrationRunListResult, v3 ["orch/run.list"];
+    query "orchestration.run.list" OrchestrationRunList(OrchestrationRunListParams) -> OrchestrationRunListResult;
     /// Snapshot of one run with its tasks, workers and gates; follow topic `orchestration:<run_id>`.
-    query "orchestration.run.get" OrchestrationRunGet(OrchestrationRunGetParams) -> OrchestrationRunGetResult, v3 ["orch/run.get"];
+    query "orchestration.run.get" OrchestrationRunGet(OrchestrationRunGetParams) -> OrchestrationRunGetResult;
     /// Lists the tasks of a run, optionally only those in one state.
-    query "orchestration.task.list" OrchestrationTaskList(OrchestrationTaskListParams) -> OrchestrationTaskListResult, v3 ["orch/task.list"];
+    query "orchestration.task.list" OrchestrationTaskList(OrchestrationTaskListParams) -> OrchestrationTaskListResult;
     /// Lists the runners a worker can get, and whether each is usable now; `runner` is what `orchestration.worker.reassign` takes.
-    query "orchestration.runner.list" OrchestrationRunnerList(Empty) -> OrchestrationRunnerListResult, v3 [];
+    query "orchestration.runner.list" OrchestrationRunnerList(Empty) -> OrchestrationRunnerListResult;
     /// Asks a worker to stop. Fails with `invalid_state` when it cannot stop.
-    command "orchestration.worker.stop" OrchestrationWorkerStop(OrchestrationWorkerParams) -> OrchestrationWorker, v3 ["orch/worker.stop"];
+    command "orchestration.worker.stop" OrchestrationWorkerStop(OrchestrationWorkerParams) -> OrchestrationWorker;
     /// Starts a new worker for the same task after a failed one; the result is the new worker.
-    command "orchestration.worker.retry" OrchestrationWorkerRetry(OrchestrationWorkerParams) -> OrchestrationWorker, v3 ["orch/worker.retry"];
+    command "orchestration.worker.retry" OrchestrationWorkerRetry(OrchestrationWorkerParams) -> OrchestrationWorker;
     /// Fences a worker whose start or stop outcome is unknown, marking it `abandoned`.
-    command "orchestration.worker.abandon" OrchestrationWorkerAbandon(OrchestrationWorkerParams) -> OrchestrationWorker, v3 ["orch/worker.abandon"];
+    command "orchestration.worker.abandon" OrchestrationWorkerAbandon(OrchestrationWorkerParams) -> OrchestrationWorker;
     /// Pauses a running worker; `orchestration.worker.resume` continues it.
-    command "orchestration.worker.pause" OrchestrationWorkerPause(OrchestrationWorkerParams) -> OrchestrationWorker, v3 [];
+    command "orchestration.worker.pause" OrchestrationWorkerPause(OrchestrationWorkerParams) -> OrchestrationWorker;
     /// Continues a paused worker.
-    command "orchestration.worker.resume" OrchestrationWorkerResume(OrchestrationWorkerParams) -> OrchestrationWorker, v3 [];
+    command "orchestration.worker.resume" OrchestrationWorkerResume(OrchestrationWorkerParams) -> OrchestrationWorker;
     /// Hands a task to a new worker with another runner, model or place; omitted fields stay.
-    command "orchestration.worker.reassign" OrchestrationWorkerReassign(OrchestrationWorkerReassignParams) -> OrchestrationWorker, v3 [];
+    command "orchestration.worker.reassign" OrchestrationWorkerReassign(OrchestrationWorkerReassignParams) -> OrchestrationWorker;
     /// Lists the newest log entries of one worker, oldest first; older entries follow `next_cursor`.
-    query "orchestration.worker.log.list" OrchestrationWorkerLogList(OrchestrationWorkerLogListParams) -> OrchestrationWorkerLogListResult, v3 [];
+    query "orchestration.worker.log.list" OrchestrationWorkerLogList(OrchestrationWorkerLogListParams) -> OrchestrationWorkerLogListResult;
     /// Answers a gate waiting for the owner; the first answer wins.
-    command "orchestration.gate.resolve" OrchestrationGateResolve(OrchestrationGateResolveParams) -> OrchestrationGate, v3 ["orch/gate.resolve"];
+    command "orchestration.gate.resolve" OrchestrationGateResolve(OrchestrationGateResolveParams) -> OrchestrationGate;
     /// Answers a question message; approvals are answered with `approval.decide`.
-    command "orchestration.message.reply" OrchestrationMessageReply(OrchestrationMessageReplyParams) -> OrchestrationMessage, v3 ["orch/message.reply"];
+    command "orchestration.message.reply" OrchestrationMessageReply(OrchestrationMessageReplyParams) -> OrchestrationMessage;
     /// Lists the messages of a run, oldest first.
-    query "orchestration.message.list" OrchestrationMessageList(OrchestrationMessageListParams) -> OrchestrationMessageListResult, v3 ["orch/message.list"];
+    query "orchestration.message.list" OrchestrationMessageList(OrchestrationMessageListParams) -> OrchestrationMessageListResult;
 }
 
 crate::topics! {

@@ -20,7 +20,7 @@ fn rpc_request_links_to_handler_through_name_constant() {
         Some(0),
         8,
     )];
-    let mut proto = file("crates/protocol/src/v3/settings.rs", RUST);
+    let mut proto = file("crates/example-contract/src/methods/settings.rs", RUST);
     proto.symbols = vec![symbol("SETTINGS_GET", None, GraphSymbolKind::Constant)];
     proto.channels = vec![channel(
         ChannelRole::Name,
@@ -62,7 +62,7 @@ fn rpc_without_handler_links_to_the_name_constant() {
     let mut ui = file("apps/desktop/src/ipc/client.ts", TS);
     ui.symbols = vec![func("callHost")];
     ui.channels = vec![channel(ChannelRole::Request, "vm/start", None, Some(0), 4)];
-    let mut proto = file("crates/protocol/src/v3/vm.rs", RUST);
+    let mut proto = file("crates/example-contract/src/methods/vm.rs", RUST);
     proto.symbols = vec![symbol("VM_START", None, GraphSymbolKind::Constant)];
     proto.channels = vec![channel(
         ChannelRole::Name,
@@ -73,7 +73,11 @@ fn rpc_without_handler_links_to_the_name_constant() {
     )];
     let graph = build(vec![ui, proto]);
     let caller = node(&graph, "apps/desktop/src/ipc/client.ts", "callHost");
-    let constant = node(&graph, "crates/protocol/src/v3/vm.rs", "VM_START");
+    let constant = node(
+        &graph,
+        "crates/example-contract/src/methods/vm.rs",
+        "VM_START",
+    );
     let edge = graph
         .edges
         .iter()

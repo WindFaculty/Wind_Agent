@@ -9,17 +9,17 @@ use crate::value::{
 crate::methods! {
     group B;
     /// Lists a folder of the workspace, up to three levels deep.
-    query "file.list" FileList(FileListParams) -> FileListResult, v3 ["fs/tree"];
+    query "file.list" FileList(FileListParams) -> FileListResult;
     /// Reads lines of a text file.
-    query "file.read" FileRead(FileReadParams) -> FileReadResult, v3 ["fs/read"];
+    query "file.read" FileRead(FileReadParams) -> FileReadResult;
     /// Writes a text file; fails with `conflict` when `expected_version` is stale, `workspace_busy` while a turn holds the lock.
-    command "file.write" FileWrite(FileWriteParams) -> FileWriteResult, v3 ["fs/write"];
+    command "file.write" FileWrite(FileWriteParams) -> FileWriteResult;
     /// Searches the workspace for text, line by line.
-    query "file.search" FileSearch(FileSearchParams) -> FileSearchResult, v3 ["fs/search"];
+    query "file.search" FileSearch(FileSearchParams) -> FileSearchResult;
     /// Finds files by name or path, matches in the file name first; leaves out files that are hidden or ignored by `.gitignore`.
-    query "file.find" FileFind(FileFindParams) -> FileFindResult, v3 [];
+    query "file.find" FileFind(FileFindParams) -> FileFindResult;
     /// Opens a read-only loopback address that serves an HTML file with its CSS and images for an iframe.
-    command "file.preview.open" FilePreviewOpen(FilePreviewOpenParams) -> FilePreviewOpenResult, v3 [];
+    command "file.preview.open" FilePreviewOpen(FilePreviewOpenParams) -> FilePreviewOpenResult;
 }
 
 #[dto]

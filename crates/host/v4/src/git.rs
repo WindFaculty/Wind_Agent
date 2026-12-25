@@ -77,7 +77,7 @@ fn file_entry(entry: windagent_scm_api::GitFileEntry) -> GitFileEntry {
     }
 }
 
-/// v3 keeps the porcelain code, such as `M`, `R100` or `T`.
+/// The domain stores the porcelain code, such as `M`, `R100` or `T`.
 fn file_status(status: &str) -> GitFileStatus {
     match status.chars().next() {
         Some('A') => GitFileStatus::Added,
@@ -352,7 +352,7 @@ async fn ci_list(bridge: &Bridge, params: GitCiListParams) -> Result<GitCiListRe
     })
 }
 
-/// v3 puts `gh`'s own output in `error`; the contract asks for a short
+/// The Git service puts `gh`'s output in `error`; the contract asks for a short
 /// Vietnamese reason, not the raw stderr.
 fn ci_error_message(raw: &str, available: bool) -> String {
     let lower = raw.to_ascii_lowercase();

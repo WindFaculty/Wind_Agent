@@ -1,4 +1,4 @@
-//! Chuyển kiểu nhóm `run` giữa v3 và v4 (lịch, việc nền, trigger, hộp chờ, insight).
+//! Chuyển kiểu nhóm `run` giữa kiểu lưu trữ và API v4 (lịch, việc nền, trigger, hộp chờ, insight).
 
 use std::collections::BTreeMap;
 
@@ -133,7 +133,7 @@ fn timeout_ms(value: Option<SafeU64>) -> Result<Option<windagent_types::SafeU64>
         .map(convert::domain_num))
 }
 
-/// Lịch v3 → v4; `revision` là băm của chính khung nhìn này (đặt 0 trước khi băm).
+/// Khung nhìn lịch của API; `revision` là băm của chính khung nhìn này (đặt 0 trước khi băm).
 pub fn schedule_view(value: windagent_schedule_api::Schedule) -> Result<q::Schedule> {
     let id = value
         .id
@@ -172,7 +172,7 @@ pub fn schedule_view(value: windagent_schedule_api::Schedule) -> Result<q::Sched
     Ok(view)
 }
 
-/// Đầu vào v4 → lịch v3. Khi sửa, giữ `paused` và các trường công ty của bản cũ
+/// Chuyển đầu vào API sang lịch lưu trữ. Khi sửa, giữ `paused` và các trường công ty của bản cũ
 /// vì biểu mẫu tạo/sửa lịch không có chúng.
 pub fn schedule_input(
     params: q::ScheduleUpsertParams,

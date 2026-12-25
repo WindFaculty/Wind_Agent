@@ -58,7 +58,7 @@ pub enum GuestGatewayProtocol {
 
 impl GuestGatewayProtocol {
     #[must_use]
-    pub const fn to_v3_protocol(self) -> Protocol {
+    pub const fn to_gateway_protocol(self) -> Protocol {
         match self {
             Self::OpenaiChat => Protocol::OpenaiChat,
             Self::Anthropic => Protocol::AnthropicMessages,

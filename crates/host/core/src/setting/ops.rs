@@ -1,4 +1,4 @@
-//! Kiểm tra, áp dụng và lưu cài đặt host; handler v3 và v4 cùng gọi các hàm này.
+//! Kiểm tra, áp dụng và lưu cài đặt host.
 
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use windagent_types::{ErrorCode, Failure};
 use crate::state::HostState;
 use windagent_host_base::models::Models;
 
-/// Checks settings and the models they name; shared by v3 `settings/update` and v4 `setting.update`.
+/// Checks settings and the models they name.
 pub async fn check_settings(state: &Models, settings: &HostSettings) -> Result<(), Failure> {
     windagent_host_base::settings_check::validate_settings(settings)
         .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
@@ -54,7 +54,7 @@ pub async fn check_settings(state: &Models, settings: &HostSettings) -> Result<(
 }
 
 /// Applies validated, saved settings to the gateway, loopback, triggers, LSP,
-/// MCP and open sessions; shared by v3 `settings/update` and v4 `setting.update`.
+/// MCP and open sessions.
 pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> Result<(), Failure> {
     let previous_skills = state.settings_snapshot().skills;
     if let Ok(mut slot) = state.settings.write() {
@@ -141,7 +141,7 @@ pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> R
     Ok(())
 }
 
-/// `settings/update` (v3): giữ khóa, kiểm tra, lưu rồi áp dụng cài đặt.
+/// Giữ khóa, kiểm tra, lưu rồi áp dụng cài đặt.
 pub async fn update(
     state: &Arc<HostState>,
     settings: HostSettings,

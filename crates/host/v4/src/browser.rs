@@ -43,13 +43,13 @@ pub fn register(router: &mut Router<Bridge>) {
         open_profile(&bridge).await
     });
     router.handle::<BrowserTakeover, _, _>(|bridge, params| async move {
-        control(&bridge, params, "browser/takeover").await
+        control(&bridge, params, "browser.takeover").await
     });
     router.handle::<BrowserResume, _, _>(|bridge, params| async move {
-        control(&bridge, params, "browser/resume").await
+        control(&bridge, params, "browser.resume").await
     });
     router.handle::<BrowserStop, _, _>(|bridge, params| async move {
-        control(&bridge, params, "browser/stop").await
+        control(&bridge, params, "browser.stop").await
     });
 }
 
@@ -114,11 +114,11 @@ async fn control(bridge: &Bridge, params: BrowserRunParams, method: &str) -> Res
     let run_id = params.browser_run_id.0;
     let browser = bridge.state.browser.as_ref();
     let outcome = match method {
-        "browser/takeover" => {
+        "browser.takeover" => {
             windagent_host_sessions::browser::ops::takeover(browser, &run_id).await
         }
-        "browser/resume" => windagent_host_sessions::browser::ops::resume(browser, &run_id).await,
-        "browser/stop" => windagent_host_sessions::browser::ops::stop(browser, &run_id).await,
+        "browser.resume" => windagent_host_sessions::browser::ops::resume(browser, &run_id).await,
+        "browser.stop" => windagent_host_sessions::browser::ops::stop(browser, &run_id).await,
         _ => return Err(error::internal("unknown browser control")),
     };
     outcome.map_err(error::from_code)?;

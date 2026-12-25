@@ -56,7 +56,7 @@ jobs:
         working-directory: packages/api-client
       - name: Format
         run: cargo fmt --all -- --check
-      - name: Generated protocol is up to date
+      - name: Generated API v4 is up to date
         run: bun scripts/check-protocol-drift.ts
 
   clippy:

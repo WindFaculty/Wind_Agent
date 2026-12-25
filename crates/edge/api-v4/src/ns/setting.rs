@@ -12,9 +12,9 @@ use crate::value::{BudgetId, Empty, ModelRef, ProviderId, SafeU64, Watermark, Wo
 crate::methods! {
     group A;
     /// Reads every settings section together with the settings revision.
-    query "setting.get" SettingGet(Empty) -> SettingGetResult, v3 ["settings/get"];
+    query "setting.get" SettingGet(Empty) -> SettingGetResult;
     /// Replaces the sections present in the patch; fails with `conflict` when `expected_revision` is stale.
-    command "setting.update" SettingUpdate(SettingUpdateParams) -> Setting, v3 ["settings/update"];
+    command "setting.update" SettingUpdate(SettingUpdateParams) -> Setting;
 }
 
 crate::topics! {

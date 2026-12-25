@@ -1,6 +1,6 @@
 //! `vm.*` và hai chủ đề `vms`, `vm:<vm_id>`.
 //!
-//! Máy ảo của phiên đi qua các handler v3 hiện có; máy đứng riêng do
+//! Máy ảo của phiên dùng nghiệp vụ máy ảo của phiên; máy đứng riêng do
 //! `vm.create` tạo được lưu trong hồ sơ host và boot bằng `VmManager` như
 //! mọi máy khác. Số liệu lấy từ `windagent-vm-metrics`, nhật ký hoạt động
 //! lấy từ `windagent-vm-activity` với ảnh nằm trong object store.

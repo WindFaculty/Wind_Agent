@@ -20083,9 +20083,6 @@
       "kind": "query",
       "name": "system.handshake",
       "params": "HandshakeParams",
-      "replaces": [
-        "initialize"
-      ],
       "result": "HandshakeResult",
       "timeout_ms": 30000
     },
@@ -20095,9 +20092,6 @@
       "kind": "query",
       "name": "system.health",
       "params": "Empty",
-      "replaces": [
-        "health"
-      ],
       "result": "Empty",
       "timeout_ms": 30000
     },
@@ -20107,9 +20101,6 @@
       "kind": "query",
       "name": "system.status",
       "params": "Empty",
-      "replaces": [
-        "host/status"
-      ],
       "result": "SystemStatusResult",
       "timeout_ms": 30000
     },
@@ -20119,9 +20110,6 @@
       "kind": "command",
       "name": "system.shutdown",
       "params": "Empty",
-      "replaces": [
-        "shutdown"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20131,9 +20119,6 @@
       "kind": "query",
       "name": "blob.read",
       "params": "BlobReadParams",
-      "replaces": [
-        "blob/read"
-      ],
       "result": "BlobReadResult",
       "timeout_ms": 30000
     },
@@ -20143,7 +20128,6 @@
       "kind": "command",
       "name": "event.subscribe",
       "params": "EventSubscribeParams",
-      "replaces": [],
       "result": "EventSubscribeResult",
       "timeout_ms": 60000
     },
@@ -20153,7 +20137,6 @@
       "kind": "command",
       "name": "event.unsubscribe",
       "params": "EventUnsubscribeParams",
-      "replaces": [],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20163,7 +20146,6 @@
       "kind": "query",
       "name": "job.get",
       "params": "JobGetParams",
-      "replaces": [],
       "result": "Job",
       "timeout_ms": 30000
     },
@@ -20173,7 +20155,6 @@
       "kind": "query",
       "name": "job.list",
       "params": "JobListParams",
-      "replaces": [],
       "result": "JobListResult",
       "timeout_ms": 30000
     },
@@ -20183,7 +20164,6 @@
       "kind": "command",
       "name": "job.cancel",
       "params": "JobGetParams",
-      "replaces": [],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20193,9 +20173,6 @@
       "kind": "command",
       "name": "session.create",
       "params": "SessionCreateParams",
-      "replaces": [
-        "session/new"
-      ],
       "result": "SessionCreateResult",
       "timeout_ms": 60000
     },
@@ -20205,9 +20182,6 @@
       "kind": "query",
       "name": "session.list",
       "params": "SessionListParams",
-      "replaces": [
-        "session/list"
-      ],
       "result": "SessionListResult",
       "timeout_ms": 30000
     },
@@ -20217,9 +20191,6 @@
       "kind": "query",
       "name": "session.get",
       "params": "SessionGetParams",
-      "replaces": [
-        "session/load"
-      ],
       "result": "SessionGetResult",
       "timeout_ms": 30000
     },
@@ -20229,9 +20200,6 @@
       "kind": "command",
       "name": "session.resume",
       "params": "SessionResumeParams",
-      "replaces": [
-        "session/resume"
-      ],
       "result": "SessionResumeResult",
       "timeout_ms": 60000
     },
@@ -20242,9 +20210,6 @@
       "kind": "job",
       "name": "session.compact",
       "params": "SessionIdParams",
-      "replaces": [
-        "session/compact"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -20254,9 +20219,6 @@
       "kind": "command",
       "name": "session.delete",
       "params": "SessionIdParams",
-      "replaces": [
-        "session/delete"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20266,9 +20228,6 @@
       "kind": "command",
       "name": "session.rename",
       "params": "SessionRenameParams",
-      "replaces": [
-        "session/rename"
-      ],
       "result": "Session",
       "timeout_ms": 60000
     },
@@ -20278,9 +20237,6 @@
       "kind": "command",
       "name": "session.mode.set",
       "params": "SessionModeSetParams",
-      "replaces": [
-        "session/set_mode"
-      ],
       "result": "Session",
       "timeout_ms": 60000
     },
@@ -20290,9 +20246,6 @@
       "kind": "command",
       "name": "session.config.set",
       "params": "SessionConfigSetParams",
-      "replaces": [
-        "session/set_model"
-      ],
       "result": "Session",
       "timeout_ms": 60000
     },
@@ -20302,9 +20255,6 @@
       "kind": "command",
       "name": "plan.execute",
       "params": "PlanExecuteParams",
-      "replaces": [
-        "plan/execute"
-      ],
       "result": "PlanExecuteResult",
       "timeout_ms": 60000
     },
@@ -20314,9 +20264,6 @@
       "kind": "query",
       "name": "spec.get",
       "params": "SpecGetParams",
-      "replaces": [
-        "spec/get"
-      ],
       "result": "Spec",
       "timeout_ms": 30000
     },
@@ -20326,9 +20273,6 @@
       "kind": "command",
       "name": "spec.task.update",
       "params": "SpecTaskUpdateParams",
-      "replaces": [
-        "spec/update_task"
-      ],
       "result": "Spec",
       "timeout_ms": 60000
     },
@@ -20338,9 +20282,6 @@
       "kind": "command",
       "name": "turn.start",
       "params": "TurnStartParams",
-      "replaces": [
-        "session/prompt"
-      ],
       "result": "TurnStartResult",
       "timeout_ms": 60000
     },
@@ -20350,9 +20291,6 @@
       "kind": "command",
       "name": "turn.cancel",
       "params": "TurnCancelParams",
-      "replaces": [
-        "session/cancel"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20362,9 +20300,6 @@
       "kind": "command",
       "name": "turn.steer",
       "params": "TurnSteerParams",
-      "replaces": [
-        "session/steer"
-      ],
       "result": "TurnSteerResult",
       "timeout_ms": 60000
     },
@@ -20374,9 +20309,6 @@
       "kind": "query",
       "name": "approval.list",
       "params": "ApprovalListParams",
-      "replaces": [
-        "approvals/list"
-      ],
       "result": "ApprovalListResult",
       "timeout_ms": 30000
     },
@@ -20386,10 +20318,6 @@
       "kind": "command",
       "name": "approval.decide",
       "params": "ApprovalDecideParams",
-      "replaces": [
-        "permission/respond",
-        "approvals/decide"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20399,9 +20327,6 @@
       "kind": "query",
       "name": "overview.get",
       "params": "OverviewGetParams",
-      "replaces": [
-        "manager/summary"
-      ],
       "result": "OverviewGetResult",
       "timeout_ms": 30000
     },
@@ -20411,7 +20336,6 @@
       "kind": "query",
       "name": "notification.list",
       "params": "NotificationListParams",
-      "replaces": [],
       "result": "NotificationListResult",
       "timeout_ms": 30000
     },
@@ -20421,7 +20345,6 @@
       "kind": "command",
       "name": "notification.read",
       "params": "NotificationReadParams",
-      "replaces": [],
       "result": "NotificationReadResult",
       "timeout_ms": 60000
     },
@@ -20431,9 +20354,6 @@
       "kind": "command",
       "name": "company.start",
       "params": "CompanyStartParams",
-      "replaces": [
-        "company/start"
-      ],
       "result": "Goal",
       "timeout_ms": 60000
     },
@@ -20443,9 +20363,6 @@
       "kind": "command",
       "name": "company.pause",
       "params": "Empty",
-      "replaces": [
-        "company/pause"
-      ],
       "result": "CompanyPauseResult",
       "timeout_ms": 60000
     },
@@ -20455,9 +20372,6 @@
       "kind": "query",
       "name": "company.summary",
       "params": "Empty",
-      "replaces": [
-        "company/summary"
-      ],
       "result": "CompanySummary",
       "timeout_ms": 30000
     },
@@ -20467,9 +20381,6 @@
       "kind": "query",
       "name": "company.org.get",
       "params": "Empty",
-      "replaces": [
-        "company/org/get"
-      ],
       "result": "CompanyOrg",
       "timeout_ms": 30000
     },
@@ -20479,9 +20390,6 @@
       "kind": "command",
       "name": "company.org.upsert",
       "params": "CompanyOrgUpsertParams",
-      "replaces": [
-        "company/org/upsert"
-      ],
       "result": "Department",
       "timeout_ms": 60000
     },
@@ -20491,9 +20399,6 @@
       "kind": "query",
       "name": "company.task.list",
       "params": "CompanyTaskListParams",
-      "replaces": [
-        "company/task/list"
-      ],
       "result": "CompanyTaskListResult",
       "timeout_ms": 30000
     },
@@ -20503,9 +20408,6 @@
       "kind": "command",
       "name": "company.employee.upsert",
       "params": "EmployeeUpsertParams",
-      "replaces": [
-        "company/employee/upsert"
-      ],
       "result": "Employee",
       "timeout_ms": 60000
     },
@@ -20515,9 +20417,6 @@
       "kind": "command",
       "name": "company.employee.enabled.set",
       "params": "EmployeeEnabledSetParams",
-      "replaces": [
-        "company/employee/set_enabled"
-      ],
       "result": "Employee",
       "timeout_ms": 60000
     },
@@ -20527,9 +20426,6 @@
       "kind": "query",
       "name": "company.employee.doc.get",
       "params": "EmployeeDocGetParams",
-      "replaces": [
-        "company/employee/doc/get"
-      ],
       "result": "EmployeeDoc",
       "timeout_ms": 30000
     },
@@ -20539,9 +20435,6 @@
       "kind": "command",
       "name": "company.employee.doc.update",
       "params": "EmployeeDocUpdateParams",
-      "replaces": [
-        "company/employee/doc/update"
-      ],
       "result": "EmployeeDoc",
       "timeout_ms": 60000
     },
@@ -20551,9 +20444,6 @@
       "kind": "command",
       "name": "company.project.upsert",
       "params": "ProjectUpsertParams",
-      "replaces": [
-        "company/project/upsert"
-      ],
       "result": "Project",
       "timeout_ms": 60000
     },
@@ -20563,9 +20453,6 @@
       "kind": "query",
       "name": "company.project.list",
       "params": "ProjectListParams",
-      "replaces": [
-        "company/project/list"
-      ],
       "result": "ProjectListResult",
       "timeout_ms": 30000
     },
@@ -20575,9 +20462,6 @@
       "kind": "command",
       "name": "company.eval.suite.upsert",
       "params": "EvalSuiteUpsertParams",
-      "replaces": [
-        "company/eval/suite/upsert"
-      ],
       "result": "EvalSuite",
       "timeout_ms": 60000
     },
@@ -20588,9 +20472,6 @@
       "kind": "job",
       "name": "company.eval.run",
       "params": "EvalRunParams",
-      "replaces": [
-        "company/eval/run"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -20600,9 +20481,6 @@
       "kind": "query",
       "name": "company.eval.get",
       "params": "EvalGetParams",
-      "replaces": [
-        "company/eval/get"
-      ],
       "result": "EvalRun",
       "timeout_ms": 30000
     },
@@ -20612,9 +20490,6 @@
       "kind": "query",
       "name": "company.team.list",
       "params": "TeamListParams",
-      "replaces": [
-        "company/team/list"
-      ],
       "result": "TeamListResult",
       "timeout_ms": 30000
     },
@@ -20624,9 +20499,6 @@
       "kind": "command",
       "name": "company.team.install",
       "params": "TeamInstallParams",
-      "replaces": [
-        "company/team/install"
-      ],
       "result": "TeamInstallResult",
       "timeout_ms": 60000
     },
@@ -20636,9 +20508,6 @@
       "kind": "command",
       "name": "company.team.uninstall",
       "params": "TeamUninstallParams",
-      "replaces": [
-        "company/team/uninstall"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20648,9 +20517,6 @@
       "kind": "command",
       "name": "company.connector.upsert",
       "params": "ConnectorUpsertParams",
-      "replaces": [
-        "company/connector/upsert"
-      ],
       "result": "ConnectorAccount",
       "timeout_ms": 60000
     },
@@ -20660,9 +20526,6 @@
       "kind": "query",
       "name": "company.connector.list",
       "params": "Empty",
-      "replaces": [
-        "company/connector/list"
-      ],
       "result": "ConnectorListResult",
       "timeout_ms": 30000
     },
@@ -20672,9 +20535,6 @@
       "kind": "query",
       "name": "assistant.status",
       "params": "Empty",
-      "replaces": [
-        "assistant/status"
-      ],
       "result": "AssistantStatusResult",
       "timeout_ms": 30000
     },
@@ -20684,7 +20544,6 @@
       "kind": "query",
       "name": "assistant.history.list",
       "params": "AssistantHistoryListParams",
-      "replaces": [],
       "result": "AssistantHistoryListResult",
       "timeout_ms": 30000
     },
@@ -20694,9 +20553,6 @@
       "kind": "query",
       "name": "assistant.source.list",
       "params": "Empty",
-      "replaces": [
-        "assistant/list_sources"
-      ],
       "result": "AssistantSourceListResult",
       "timeout_ms": 30000
     },
@@ -20706,9 +20562,6 @@
       "kind": "command",
       "name": "assistant.audio.send",
       "params": "AssistantAudioParams",
-      "replaces": [
-        "assistant/send_audio"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20718,9 +20571,6 @@
       "kind": "command",
       "name": "assistant.text.send",
       "params": "AssistantTextParams",
-      "replaces": [
-        "assistant/send_text"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20730,9 +20580,6 @@
       "kind": "command",
       "name": "assistant.capture.set",
       "params": "AssistantCaptureParams",
-      "replaces": [
-        "assistant/set_capture"
-      ],
       "result": "AssistantStatus",
       "timeout_ms": 60000
     },
@@ -20742,9 +20589,6 @@
       "kind": "command",
       "name": "assistant.context.set",
       "params": "AssistantContextParams",
-      "replaces": [
-        "assistant/set_context"
-      ],
       "result": "AssistantStatus",
       "timeout_ms": 60000
     },
@@ -20754,9 +20598,6 @@
       "kind": "command",
       "name": "assistant.mode.set",
       "params": "AssistantModeParams",
-      "replaces": [
-        "assistant/set_mode"
-      ],
       "result": "AssistantStatus",
       "timeout_ms": 60000
     },
@@ -20766,9 +20607,6 @@
       "kind": "command",
       "name": "assistant.config.set",
       "params": "AssistantConfigParams",
-      "replaces": [
-        "assistant/set_config"
-      ],
       "result": "AssistantStatus",
       "timeout_ms": 60000
     },
@@ -20778,9 +20616,6 @@
       "kind": "command",
       "name": "assistant.task.run",
       "params": "AssistantTaskRunParams",
-      "replaces": [
-        "assistant/run_task"
-      ],
       "result": "AssistantTask",
       "timeout_ms": 60000
     },
@@ -20790,9 +20625,6 @@
       "kind": "command",
       "name": "assistant.task.stop",
       "params": "Empty",
-      "replaces": [
-        "assistant/stop_task"
-      ],
       "result": "AssistantStatus",
       "timeout_ms": 60000
     },
@@ -20802,9 +20634,6 @@
       "kind": "command",
       "name": "assistant.confirm",
       "params": "AssistantConfirmParams",
-      "replaces": [
-        "assistant/confirm_reply"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20814,9 +20643,6 @@
       "kind": "command",
       "name": "assistant.transcribe",
       "params": "AssistantAudioParams",
-      "replaces": [
-        "assistant/transcribe"
-      ],
       "result": "AssistantTranscript",
       "timeout_ms": 120000
     },
@@ -20826,9 +20652,6 @@
       "kind": "command",
       "name": "voice.call.start",
       "params": "VoiceCallStartParams",
-      "replaces": [
-        "assistant/start"
-      ],
       "result": "VoiceCallStartResult",
       "timeout_ms": 60000
     },
@@ -20838,9 +20661,6 @@
       "kind": "command",
       "name": "voice.call.stop",
       "params": "VoiceCallStopParams",
-      "replaces": [
-        "assistant/stop"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20850,7 +20670,6 @@
       "kind": "query",
       "name": "voice.call.get",
       "params": "Empty",
-      "replaces": [],
       "result": "VoiceCallGetResult",
       "timeout_ms": 30000
     },
@@ -20860,9 +20679,6 @@
       "kind": "query",
       "name": "vm.status",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/status"
-      ],
       "result": "VmStatusResult",
       "timeout_ms": 30000
     },
@@ -20872,9 +20688,6 @@
       "kind": "query",
       "name": "vm.list",
       "params": "VmListParams",
-      "replaces": [
-        "vm/list"
-      ],
       "result": "VmListResult",
       "timeout_ms": 30000
     },
@@ -20884,7 +20697,6 @@
       "kind": "command",
       "name": "vm.create",
       "params": "VmCreateParams",
-      "replaces": [],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -20894,7 +20706,6 @@
       "kind": "command",
       "name": "vm.start",
       "params": "VmIdParams",
-      "replaces": [],
       "result": "VmStatus",
       "timeout_ms": 180000
     },
@@ -20904,9 +20715,6 @@
       "kind": "command",
       "name": "vm.stop",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/stop"
-      ],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -20916,9 +20724,6 @@
       "kind": "command",
       "name": "vm.kill",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/kill"
-      ],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -20928,9 +20733,6 @@
       "kind": "command",
       "name": "vm.delete",
       "params": "VmDeleteParams",
-      "replaces": [
-        "vm/delete"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -20940,9 +20742,6 @@
       "kind": "command",
       "name": "vm.resize",
       "params": "VmResizeParams",
-      "replaces": [
-        "vm/resize"
-      ],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -20952,9 +20751,6 @@
       "kind": "query",
       "name": "vm.resource.get",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/resources"
-      ],
       "result": "VmResources",
       "timeout_ms": 30000
     },
@@ -20964,9 +20760,6 @@
       "kind": "command",
       "name": "vm.resource.set",
       "params": "VmResourceSetParams",
-      "replaces": [
-        "vm/resources_set"
-      ],
       "result": "VmResources",
       "timeout_ms": 60000
     },
@@ -20976,9 +20769,6 @@
       "kind": "command",
       "name": "vm.network.set",
       "params": "VmNetworkSetParams",
-      "replaces": [
-        "vm/set_network"
-      ],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -20989,9 +20779,6 @@
       "kind": "job",
       "name": "vm.import",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/import"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21002,9 +20789,6 @@
       "kind": "job",
       "name": "vm.export",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/export"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21014,9 +20798,6 @@
       "kind": "query",
       "name": "vm.log",
       "params": "VmLogParams",
-      "replaces": [
-        "vm/log"
-      ],
       "result": "VmLogResult",
       "timeout_ms": 30000
     },
@@ -21026,9 +20807,6 @@
       "kind": "query",
       "name": "vm.console",
       "params": "VmConsoleParams",
-      "replaces": [
-        "vm/console"
-      ],
       "result": "VmText",
       "timeout_ms": 30000
     },
@@ -21038,9 +20816,6 @@
       "kind": "query",
       "name": "vm.orphan.list",
       "params": "Empty",
-      "replaces": [
-        "vm/orphans"
-      ],
       "result": "VmOrphanListResult",
       "timeout_ms": 30000
     },
@@ -21050,7 +20825,6 @@
       "kind": "command",
       "name": "vm.orphan.clean",
       "params": "Empty",
-      "replaces": [],
       "result": "VmOrphanCleanResult",
       "timeout_ms": 60000
     },
@@ -21060,9 +20834,6 @@
       "kind": "command",
       "name": "vm.gui_template",
       "params": "VmGuiTemplateParams",
-      "replaces": [
-        "vm/gui_template"
-      ],
       "result": "VmTemplate",
       "timeout_ms": 60000
     },
@@ -21072,7 +20843,6 @@
       "kind": "query",
       "name": "vm.activity.list",
       "params": "VmActivityListParams",
-      "replaces": [],
       "result": "VmActivityListResult",
       "timeout_ms": 30000
     },
@@ -21082,9 +20852,6 @@
       "kind": "command",
       "name": "vm.display.open",
       "params": "VmDisplayOpenParams",
-      "replaces": [
-        "vm/display_open"
-      ],
       "result": "VmDisplayOpenResult",
       "timeout_ms": 60000
     },
@@ -21094,9 +20861,6 @@
       "kind": "command",
       "name": "vm.display.close",
       "params": "VmDisplayParams",
-      "replaces": [
-        "vm/display_close"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -21106,9 +20870,6 @@
       "kind": "query",
       "name": "vm.display.status",
       "params": "VmDisplayParams",
-      "replaces": [
-        "vm/display_status"
-      ],
       "result": "VmDisplayStatus",
       "timeout_ms": 30000
     },
@@ -21118,9 +20879,6 @@
       "kind": "command",
       "name": "vm.display.ticket",
       "params": "VmDisplayParams",
-      "replaces": [
-        "vm/display_ticket"
-      ],
       "result": "StreamTicket",
       "timeout_ms": 60000
     },
@@ -21130,9 +20888,6 @@
       "kind": "command",
       "name": "vm.display.lease",
       "params": "VmDisplayLeaseParams",
-      "replaces": [
-        "vm/display_lease"
-      ],
       "result": "VmDisplayStatus",
       "timeout_ms": 60000
     },
@@ -21142,9 +20897,6 @@
       "kind": "query",
       "name": "vm.exec.list",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/exec_list"
-      ],
       "result": "VmExecListResult",
       "timeout_ms": 30000
     },
@@ -21154,9 +20906,6 @@
       "kind": "query",
       "name": "vm.exec.output",
       "params": "VmExecOutputParams",
-      "replaces": [
-        "vm/exec_output"
-      ],
       "result": "VmExecOutputResult",
       "timeout_ms": 30000
     },
@@ -21166,9 +20915,6 @@
       "kind": "command",
       "name": "vm.exec.stdin",
       "params": "VmExecStdinParams",
-      "replaces": [
-        "vm/exec_stdin"
-      ],
       "result": "VmExecStdinResult",
       "timeout_ms": 60000
     },
@@ -21178,9 +20924,6 @@
       "kind": "command",
       "name": "vm.exec.cancel",
       "params": "VmExecParams",
-      "replaces": [
-        "vm/exec_cancel"
-      ],
       "result": "VmExecCancelResult",
       "timeout_ms": 60000
     },
@@ -21190,9 +20933,6 @@
       "kind": "command",
       "name": "vm.exec.forget",
       "params": "VmExecParams",
-      "replaces": [
-        "vm/exec_forget"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -21202,9 +20942,6 @@
       "kind": "query",
       "name": "vm.process.list",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/processes"
-      ],
       "result": "VmProcessListResult",
       "timeout_ms": 30000
     },
@@ -21214,9 +20951,6 @@
       "kind": "command",
       "name": "vm.terminal.open",
       "params": "VmTerminalOpenParams",
-      "replaces": [
-        "vm/terminal_open"
-      ],
       "result": "VmTerminal",
       "timeout_ms": 60000
     },
@@ -21226,9 +20960,6 @@
       "kind": "query",
       "name": "vm.terminal.read",
       "params": "VmTerminalReadParams",
-      "replaces": [
-        "vm/terminal_read"
-      ],
       "result": "VmTerminalReadResult",
       "timeout_ms": 30000
     },
@@ -21238,9 +20969,6 @@
       "kind": "command",
       "name": "vm.terminal.write",
       "params": "VmTerminalWriteParams",
-      "replaces": [
-        "vm/terminal_write"
-      ],
       "result": "VmInputResult",
       "timeout_ms": 60000
     },
@@ -21250,9 +20978,6 @@
       "kind": "command",
       "name": "vm.terminal.resize",
       "params": "VmTerminalResizeParams",
-      "replaces": [
-        "vm/terminal_resize"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -21262,9 +20987,6 @@
       "kind": "command",
       "name": "vm.terminal.close",
       "params": "VmTerminalParams",
-      "replaces": [
-        "vm/terminal_close"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -21274,7 +20996,6 @@
       "kind": "query",
       "name": "vm.metrics.get",
       "params": "VmMetricsGetParams",
-      "replaces": [],
       "result": "VmMetricsGetResult",
       "timeout_ms": 30000
     },
@@ -21284,9 +21005,6 @@
       "kind": "query",
       "name": "vm.shared.status",
       "params": "VmSharedParams",
-      "replaces": [
-        "agent_vm/status"
-      ],
       "result": "SharedVmStatusResult",
       "timeout_ms": 30000
     },
@@ -21297,9 +21015,6 @@
       "kind": "job",
       "name": "vm.shared.start",
       "params": "VmSharedStartParams",
-      "replaces": [
-        "agent_vm/start"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21309,9 +21024,6 @@
       "kind": "command",
       "name": "vm.shared.stop",
       "params": "VmSharedStopParams",
-      "replaces": [
-        "agent_vm/stop"
-      ],
       "result": "SharedVmStatus",
       "timeout_ms": 60000
     },
@@ -21321,9 +21033,6 @@
       "kind": "command",
       "name": "vm.shared.resource.set",
       "params": "VmSharedResourceSetParams",
-      "replaces": [
-        "agent_vm/set_resources"
-      ],
       "result": "SharedVmStatus",
       "timeout_ms": 60000
     },
@@ -21334,9 +21043,6 @@
       "kind": "job",
       "name": "vm.shared.disk.resize",
       "params": "VmSharedDiskResizeParams",
-      "replaces": [
-        "agent_vm/resize_disk"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21347,9 +21053,6 @@
       "kind": "job",
       "name": "vm.shared.template.build",
       "params": "Empty",
-      "replaces": [
-        "agent_vm/build_template"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21360,9 +21063,6 @@
       "kind": "job",
       "name": "vm.shared.cleanup",
       "params": "VmSharedCleanupParams",
-      "replaces": [
-        "agent_vm/cleanup"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21372,9 +21072,6 @@
       "kind": "query",
       "name": "vm.sync.changes",
       "params": "VmIdParams",
-      "replaces": [
-        "vm/changes"
-      ],
       "result": "VmSyncChangesResult",
       "timeout_ms": 30000
     },
@@ -21384,9 +21081,6 @@
       "kind": "query",
       "name": "vm.sync.diff",
       "params": "VmSyncDiffParams",
-      "replaces": [
-        "vm/diff"
-      ],
       "result": "VmSyncDiffResult",
       "timeout_ms": 30000
     },
@@ -21396,9 +21090,6 @@
       "kind": "query",
       "name": "vm.sync.log",
       "params": "VmSyncLogParams",
-      "replaces": [
-        "vm/sync_log"
-      ],
       "result": "VmSyncLogResult",
       "timeout_ms": 30000
     },
@@ -21408,9 +21099,6 @@
       "kind": "command",
       "name": "vm.sync.resolve",
       "params": "VmSyncResolveParams",
-      "replaces": [
-        "vm/resolve_conflict"
-      ],
       "result": "VmStatus",
       "timeout_ms": 60000
     },
@@ -21420,9 +21108,6 @@
       "kind": "query",
       "name": "orchestration.run.list",
       "params": "OrchestrationRunListParams",
-      "replaces": [
-        "orch/run.list"
-      ],
       "result": "OrchestrationRunListResult",
       "timeout_ms": 30000
     },
@@ -21432,9 +21117,6 @@
       "kind": "query",
       "name": "orchestration.run.get",
       "params": "OrchestrationRunGetParams",
-      "replaces": [
-        "orch/run.get"
-      ],
       "result": "OrchestrationRunGetResult",
       "timeout_ms": 30000
     },
@@ -21444,9 +21126,6 @@
       "kind": "query",
       "name": "orchestration.task.list",
       "params": "OrchestrationTaskListParams",
-      "replaces": [
-        "orch/task.list"
-      ],
       "result": "OrchestrationTaskListResult",
       "timeout_ms": 30000
     },
@@ -21456,7 +21135,6 @@
       "kind": "query",
       "name": "orchestration.runner.list",
       "params": "Empty",
-      "replaces": [],
       "result": "OrchestrationRunnerListResult",
       "timeout_ms": 30000
     },
@@ -21466,9 +21144,6 @@
       "kind": "command",
       "name": "orchestration.worker.stop",
       "params": "OrchestrationWorkerParams",
-      "replaces": [
-        "orch/worker.stop"
-      ],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21478,9 +21153,6 @@
       "kind": "command",
       "name": "orchestration.worker.retry",
       "params": "OrchestrationWorkerParams",
-      "replaces": [
-        "orch/worker.retry"
-      ],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21490,9 +21162,6 @@
       "kind": "command",
       "name": "orchestration.worker.abandon",
       "params": "OrchestrationWorkerParams",
-      "replaces": [
-        "orch/worker.abandon"
-      ],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21502,7 +21171,6 @@
       "kind": "command",
       "name": "orchestration.worker.pause",
       "params": "OrchestrationWorkerParams",
-      "replaces": [],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21512,7 +21180,6 @@
       "kind": "command",
       "name": "orchestration.worker.resume",
       "params": "OrchestrationWorkerParams",
-      "replaces": [],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21522,7 +21189,6 @@
       "kind": "command",
       "name": "orchestration.worker.reassign",
       "params": "OrchestrationWorkerReassignParams",
-      "replaces": [],
       "result": "OrchestrationWorker",
       "timeout_ms": 60000
     },
@@ -21532,7 +21198,6 @@
       "kind": "query",
       "name": "orchestration.worker.log.list",
       "params": "OrchestrationWorkerLogListParams",
-      "replaces": [],
       "result": "OrchestrationWorkerLogListResult",
       "timeout_ms": 30000
     },
@@ -21542,9 +21207,6 @@
       "kind": "command",
       "name": "orchestration.gate.resolve",
       "params": "OrchestrationGateResolveParams",
-      "replaces": [
-        "orch/gate.resolve"
-      ],
       "result": "OrchestrationGate",
       "timeout_ms": 60000
     },
@@ -21554,9 +21216,6 @@
       "kind": "command",
       "name": "orchestration.message.reply",
       "params": "OrchestrationMessageReplyParams",
-      "replaces": [
-        "orch/message.reply"
-      ],
       "result": "OrchestrationMessage",
       "timeout_ms": 60000
     },
@@ -21566,9 +21225,6 @@
       "kind": "query",
       "name": "orchestration.message.list",
       "params": "OrchestrationMessageListParams",
-      "replaces": [
-        "orch/message.list"
-      ],
       "result": "OrchestrationMessageListResult",
       "timeout_ms": 30000
     },
@@ -21578,9 +21234,6 @@
       "kind": "command",
       "name": "workspace.open",
       "params": "WorkspaceOpenParams",
-      "replaces": [
-        "workspace/open"
-      ],
       "result": "Workspace",
       "timeout_ms": 60000
     },
@@ -21590,9 +21243,6 @@
       "kind": "command",
       "name": "workspace.close",
       "params": "WorkspaceIdParams",
-      "replaces": [
-        "workspace/close"
-      ],
       "result": "Workspace",
       "timeout_ms": 60000
     },
@@ -21602,9 +21252,6 @@
       "kind": "query",
       "name": "workspace.list",
       "params": "Empty",
-      "replaces": [
-        "workspace/list"
-      ],
       "result": "WorkspaceListResult",
       "timeout_ms": 30000
     },
@@ -21614,9 +21261,6 @@
       "kind": "command",
       "name": "workspace.storage.set",
       "params": "WorkspaceStorageSetParams",
-      "replaces": [
-        "workspace/set_storage"
-      ],
       "result": "Workspace",
       "timeout_ms": 60000
     },
@@ -21626,9 +21270,6 @@
       "kind": "command",
       "name": "workspace.write.grant",
       "params": "WorkspaceIdParams",
-      "replaces": [
-        "workspace/grant_write"
-      ],
       "result": "Workspace",
       "timeout_ms": 60000
     },
@@ -21638,9 +21279,6 @@
       "kind": "command",
       "name": "workspace.write.revoke",
       "params": "WorkspaceIdParams",
-      "replaces": [
-        "workspace/revoke_write"
-      ],
       "result": "WorkspaceWriteRevokeResult",
       "timeout_ms": 60000
     },
@@ -21650,9 +21288,6 @@
       "kind": "query",
       "name": "model.list",
       "params": "ModelListParams",
-      "replaces": [
-        "models/list"
-      ],
       "result": "ModelListResult",
       "timeout_ms": 30000
     },
@@ -21663,9 +21298,6 @@
       "kind": "job",
       "name": "model.refresh",
       "params": "ModelRefreshParams",
-      "replaces": [
-        "models/refresh"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21675,7 +21307,6 @@
       "kind": "command",
       "name": "model.enabled.set",
       "params": "ModelEnabledSetParams",
-      "replaces": [],
       "result": "ModelEnabledSetResult",
       "timeout_ms": 60000
     },
@@ -21685,7 +21316,6 @@
       "kind": "query",
       "name": "model.auto.get",
       "params": "Empty",
-      "replaces": [],
       "result": "AutoModel",
       "timeout_ms": 30000
     },
@@ -21695,7 +21325,6 @@
       "kind": "command",
       "name": "model.auto.set",
       "params": "ModelAutoSetParams",
-      "replaces": [],
       "result": "AutoModel",
       "timeout_ms": 60000
     },
@@ -21705,9 +21334,6 @@
       "kind": "query",
       "name": "provider.list",
       "params": "Empty",
-      "replaces": [
-        "providers/list"
-      ],
       "result": "ProviderListResult",
       "timeout_ms": 30000
     },
@@ -21717,9 +21343,6 @@
       "kind": "command",
       "name": "provider.upsert",
       "params": "ProviderUpsertParams",
-      "replaces": [
-        "providers/upsert"
-      ],
       "result": "Provider",
       "timeout_ms": 60000
     },
@@ -21729,9 +21352,6 @@
       "kind": "command",
       "name": "provider.remove",
       "params": "ProviderRemoveParams",
-      "replaces": [
-        "providers/remove"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -21741,7 +21361,6 @@
       "kind": "command",
       "name": "provider.enabled.set",
       "params": "ProviderEnabledSetParams",
-      "replaces": [],
       "result": "Provider",
       "timeout_ms": 60000
     },
@@ -21751,9 +21370,6 @@
       "kind": "command",
       "name": "provider.test",
       "params": "ProviderTestParams",
-      "replaces": [
-        "providers/test"
-      ],
       "result": "ProviderTestResult",
       "timeout_ms": 60000
     },
@@ -21763,9 +21379,6 @@
       "kind": "query",
       "name": "credential.status",
       "params": "Empty",
-      "replaces": [
-        "credentials/status"
-      ],
       "result": "CredentialStatusResult",
       "timeout_ms": 30000
     },
@@ -21775,9 +21388,6 @@
       "kind": "command",
       "name": "credential.prompt",
       "params": "CredentialPromptParams",
-      "replaces": [
-        "credentials/prompt"
-      ],
       "result": "CredentialPromptResult",
       "timeout_ms": 300000
     },
@@ -21787,9 +21397,6 @@
       "kind": "command",
       "name": "credential.delete",
       "params": "CredentialDeleteParams",
-      "replaces": [
-        "credentials/delete"
-      ],
       "result": "CredentialStatus",
       "timeout_ms": 60000
     },
@@ -21799,9 +21406,6 @@
       "kind": "query",
       "name": "model.local.status",
       "params": "Empty",
-      "replaces": [
-        "ollama/status"
-      ],
       "result": "LocalModelStatus",
       "timeout_ms": 30000
     },
@@ -21812,9 +21416,6 @@
       "kind": "job",
       "name": "model.local.pull",
       "params": "ModelLocalPullParams",
-      "replaces": [
-        "ollama/pull"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -21824,9 +21425,6 @@
       "kind": "query",
       "name": "setting.get",
       "params": "Empty",
-      "replaces": [
-        "settings/get"
-      ],
       "result": "SettingGetResult",
       "timeout_ms": 30000
     },
@@ -21836,9 +21434,6 @@
       "kind": "command",
       "name": "setting.update",
       "params": "SettingUpdateParams",
-      "replaces": [
-        "settings/update"
-      ],
       "result": "Setting",
       "timeout_ms": 60000
     },
@@ -21848,9 +21443,6 @@
       "kind": "query",
       "name": "file.list",
       "params": "FileListParams",
-      "replaces": [
-        "fs/tree"
-      ],
       "result": "FileListResult",
       "timeout_ms": 30000
     },
@@ -21860,9 +21452,6 @@
       "kind": "query",
       "name": "file.read",
       "params": "FileReadParams",
-      "replaces": [
-        "fs/read"
-      ],
       "result": "FileReadResult",
       "timeout_ms": 30000
     },
@@ -21872,9 +21461,6 @@
       "kind": "command",
       "name": "file.write",
       "params": "FileWriteParams",
-      "replaces": [
-        "fs/write"
-      ],
       "result": "FileWriteResult",
       "timeout_ms": 60000
     },
@@ -21884,9 +21470,6 @@
       "kind": "query",
       "name": "file.search",
       "params": "FileSearchParams",
-      "replaces": [
-        "fs/search"
-      ],
       "result": "FileSearchResult",
       "timeout_ms": 30000
     },
@@ -21896,7 +21479,6 @@
       "kind": "query",
       "name": "file.find",
       "params": "FileFindParams",
-      "replaces": [],
       "result": "FileFindResult",
       "timeout_ms": 30000
     },
@@ -21906,7 +21488,6 @@
       "kind": "command",
       "name": "file.preview.open",
       "params": "FilePreviewOpenParams",
-      "replaces": [],
       "result": "FilePreviewOpenResult",
       "timeout_ms": 60000
     },
@@ -21916,9 +21497,6 @@
       "kind": "query",
       "name": "change.list",
       "params": "ChangeListParams",
-      "replaces": [
-        "changeset/list"
-      ],
       "result": "ChangeListResult",
       "timeout_ms": 30000
     },
@@ -21928,9 +21506,6 @@
       "kind": "query",
       "name": "change.get",
       "params": "ChangeGetParams",
-      "replaces": [
-        "changeset/get"
-      ],
       "result": "Change",
       "timeout_ms": 30000
     },
@@ -21940,7 +21515,6 @@
       "kind": "query",
       "name": "change.diff.get",
       "params": "ChangeDiffGetParams",
-      "replaces": [],
       "result": "ChangeDiffGetResult",
       "timeout_ms": 30000
     },
@@ -21950,9 +21524,6 @@
       "kind": "command",
       "name": "change.review",
       "params": "ChangeReviewParams",
-      "replaces": [
-        "changeset/review"
-      ],
       "result": "ChangeReviewResult",
       "timeout_ms": 60000
     },
@@ -21962,7 +21533,6 @@
       "kind": "query",
       "name": "change.file.list",
       "params": "ChangeFileListParams",
-      "replaces": [],
       "result": "ChangeFileListResult",
       "timeout_ms": 30000
     },
@@ -21972,9 +21542,6 @@
       "kind": "command",
       "name": "change.note.add",
       "params": "ChangeNoteAddParams",
-      "replaces": [
-        "review/note.add"
-      ],
       "result": "ChangeNote",
       "timeout_ms": 60000
     },
@@ -21984,9 +21551,6 @@
       "kind": "command",
       "name": "change.note.update",
       "params": "ChangeNoteUpdateParams",
-      "replaces": [
-        "review/note.update"
-      ],
       "result": "ChangeNote",
       "timeout_ms": 60000
     },
@@ -21996,9 +21560,6 @@
       "kind": "command",
       "name": "change.note.resolve",
       "params": "ChangeNoteResolveParams",
-      "replaces": [
-        "review/note.resolve"
-      ],
       "result": "ChangeNote",
       "timeout_ms": 60000
     },
@@ -22008,9 +21569,6 @@
       "kind": "command",
       "name": "change.note.delete",
       "params": "ChangeNoteDeleteParams",
-      "replaces": [
-        "review/note.delete"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22020,9 +21578,6 @@
       "kind": "query",
       "name": "change.note.list",
       "params": "ChangeNoteListParams",
-      "replaces": [
-        "review/note.list"
-      ],
       "result": "ChangeNoteListResult",
       "timeout_ms": 30000
     },
@@ -22032,9 +21587,6 @@
       "kind": "query",
       "name": "checkpoint.list",
       "params": "CheckpointListParams",
-      "replaces": [
-        "checkpoint/list"
-      ],
       "result": "CheckpointListResult",
       "timeout_ms": 30000
     },
@@ -22044,9 +21596,6 @@
       "kind": "query",
       "name": "checkpoint.diff",
       "params": "CheckpointDiffParams",
-      "replaces": [
-        "checkpoint/diff"
-      ],
       "result": "CheckpointDiffResult",
       "timeout_ms": 30000
     },
@@ -22056,9 +21605,6 @@
       "kind": "command",
       "name": "checkpoint.restore",
       "params": "CheckpointRestoreParams",
-      "replaces": [
-        "checkpoint/restore"
-      ],
       "result": "CheckpointRestoreResult",
       "timeout_ms": 60000
     },
@@ -22068,9 +21614,6 @@
       "kind": "query",
       "name": "git.status",
       "params": "GitStatusParams",
-      "replaces": [
-        "git/status"
-      ],
       "result": "GitStatusResult",
       "timeout_ms": 30000
     },
@@ -22080,9 +21623,6 @@
       "kind": "command",
       "name": "git.commit.create",
       "params": "GitCommitCreateParams",
-      "replaces": [
-        "git/commit"
-      ],
       "result": "GitCommitResult",
       "timeout_ms": 60000
     },
@@ -22092,9 +21632,6 @@
       "kind": "command",
       "name": "git.push",
       "params": "GitPushParams",
-      "replaces": [
-        "git/push"
-      ],
       "result": "GitPushResult",
       "timeout_ms": 60000
     },
@@ -22104,9 +21641,6 @@
       "kind": "command",
       "name": "git.continue",
       "params": "GitContinueParams",
-      "replaces": [
-        "git/continue"
-      ],
       "result": "GitContinueResult",
       "timeout_ms": 60000
     },
@@ -22116,9 +21650,6 @@
       "kind": "command",
       "name": "git.commit.draft",
       "params": "GitCommitDraftParams",
-      "replaces": [
-        "git/generate_commit"
-      ],
       "result": "GitCommitDraftResult",
       "timeout_ms": 60000
     },
@@ -22128,9 +21659,6 @@
       "kind": "command",
       "name": "git.pr.draft",
       "params": "GitPrDraftParams",
-      "replaces": [
-        "git/generate_pr"
-      ],
       "result": "GitPrDraftResult",
       "timeout_ms": 60000
     },
@@ -22140,9 +21668,6 @@
       "kind": "command",
       "name": "git.fix.commit",
       "params": "GitFixParams",
-      "replaces": [
-        "git/fix_commit_failure"
-      ],
       "result": "GitAiSessionResult",
       "timeout_ms": 60000
     },
@@ -22152,9 +21677,6 @@
       "kind": "command",
       "name": "git.fix.conflict",
       "params": "GitFixParams",
-      "replaces": [
-        "git/resolve_conflicts"
-      ],
       "result": "GitAiSessionResult",
       "timeout_ms": 60000
     },
@@ -22164,9 +21686,6 @@
       "kind": "query",
       "name": "git.ci.list",
       "params": "GitCiListParams",
-      "replaces": [
-        "git/ci_failures"
-      ],
       "result": "GitCiListResult",
       "timeout_ms": 30000
     },
@@ -22176,9 +21695,6 @@
       "kind": "query",
       "name": "git.ci.log",
       "params": "GitCiLogParams",
-      "replaces": [
-        "git/ci_log"
-      ],
       "result": "GitCiLogResult",
       "timeout_ms": 30000
     },
@@ -22188,9 +21704,6 @@
       "kind": "command",
       "name": "git.ci.fix",
       "params": "GitCiFixParams",
-      "replaces": [
-        "git/ci_fix_task"
-      ],
       "result": "GitCiFixResult",
       "timeout_ms": 60000
     },
@@ -22200,9 +21713,6 @@
       "kind": "query",
       "name": "worktree.list",
       "params": "WorktreeListParams",
-      "replaces": [
-        "worktree/list"
-      ],
       "result": "WorktreeListResult",
       "timeout_ms": 30000
     },
@@ -22212,9 +21722,6 @@
       "kind": "query",
       "name": "worktree.cleanup.preview",
       "params": "WorktreeCleanupPreviewParams",
-      "replaces": [
-        "worktree/cleanup_preview"
-      ],
       "result": "WorktreeCleanupPreviewResult",
       "timeout_ms": 30000
     },
@@ -22224,9 +21731,6 @@
       "kind": "command",
       "name": "worktree.cleanup.apply",
       "params": "WorktreeCleanupApplyParams",
-      "replaces": [
-        "worktree/cleanup_apply"
-      ],
       "result": "WorktreeCleanupApplyResult",
       "timeout_ms": 60000
     },
@@ -22236,9 +21740,6 @@
       "kind": "query",
       "name": "usage.summary",
       "params": "UsageSummaryParams",
-      "replaces": [
-        "usage/summary"
-      ],
       "result": "UsageSummaryResult",
       "timeout_ms": 30000
     },
@@ -22248,9 +21749,6 @@
       "kind": "query",
       "name": "usage.call.list",
       "params": "UsageCallListParams",
-      "replaces": [
-        "usage/calls"
-      ],
       "result": "UsageCallListResult",
       "timeout_ms": 30000
     },
@@ -22260,9 +21758,6 @@
       "kind": "query",
       "name": "usage.budget.get",
       "params": "Empty",
-      "replaces": [
-        "budgets/status"
-      ],
       "result": "UsageBudgetGetResult",
       "timeout_ms": 30000
     },
@@ -22272,9 +21767,6 @@
       "kind": "query",
       "name": "schedule.list",
       "params": "ScheduleListParams",
-      "replaces": [
-        "schedule/list"
-      ],
       "result": "ScheduleListResult",
       "timeout_ms": 30000
     },
@@ -22284,9 +21776,6 @@
       "kind": "command",
       "name": "schedule.upsert",
       "params": "ScheduleUpsertParams",
-      "replaces": [
-        "schedule/upsert"
-      ],
       "result": "Schedule",
       "timeout_ms": 60000
     },
@@ -22296,9 +21785,6 @@
       "kind": "command",
       "name": "schedule.remove",
       "params": "ScheduleIdParams",
-      "replaces": [
-        "schedule/remove"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22308,9 +21794,6 @@
       "kind": "command",
       "name": "schedule.run_now",
       "params": "ScheduleIdParams",
-      "replaces": [
-        "schedule/run_now"
-      ],
       "result": "Run",
       "timeout_ms": 60000
     },
@@ -22320,9 +21803,6 @@
       "kind": "command",
       "name": "schedule.pause",
       "params": "SchedulePauseParams",
-      "replaces": [
-        "schedule/pause"
-      ],
       "result": "Schedule",
       "timeout_ms": 60000
     },
@@ -22332,9 +21812,6 @@
       "kind": "command",
       "name": "schedule.background.set",
       "params": "ScheduleBackgroundSetParams",
-      "replaces": [
-        "background/set_enabled"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22344,9 +21821,6 @@
       "kind": "query",
       "name": "run.list",
       "params": "RunListParams",
-      "replaces": [
-        "run/list"
-      ],
       "result": "RunListResult",
       "timeout_ms": 30000
     },
@@ -22356,9 +21830,6 @@
       "kind": "query",
       "name": "run.get",
       "params": "RunGetParams",
-      "replaces": [
-        "run/get"
-      ],
       "result": "RunGetResult",
       "timeout_ms": 30000
     },
@@ -22368,9 +21839,6 @@
       "kind": "command",
       "name": "run.cancel",
       "params": "RunGetParams",
-      "replaces": [
-        "run/cancel"
-      ],
       "result": "Run",
       "timeout_ms": 60000
     },
@@ -22380,9 +21848,6 @@
       "kind": "command",
       "name": "run.retry",
       "params": "RunGetParams",
-      "replaces": [
-        "run/retry"
-      ],
       "result": "Run",
       "timeout_ms": 60000
     },
@@ -22392,9 +21857,6 @@
       "kind": "query",
       "name": "trigger.list",
       "params": "TriggerListParams",
-      "replaces": [
-        "orch/trigger.list"
-      ],
       "result": "TriggerListResult",
       "timeout_ms": 30000
     },
@@ -22404,9 +21866,6 @@
       "kind": "command",
       "name": "trigger.upsert",
       "params": "TriggerUpsertParams",
-      "replaces": [
-        "orch/trigger.upsert"
-      ],
       "result": "Trigger",
       "timeout_ms": 60000
     },
@@ -22416,9 +21875,6 @@
       "kind": "command",
       "name": "trigger.remove",
       "params": "TriggerRemoveParams",
-      "replaces": [
-        "orch/trigger.remove"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22428,9 +21884,6 @@
       "kind": "command",
       "name": "trigger.poll",
       "params": "TriggerPollParams",
-      "replaces": [
-        "orch/trigger.poll"
-      ],
       "result": "TriggerPollResult",
       "timeout_ms": 60000
     },
@@ -22440,9 +21893,6 @@
       "kind": "query",
       "name": "attention.list",
       "params": "Empty",
-      "replaces": [
-        "orch/attention.list"
-      ],
       "result": "AttentionListResult",
       "timeout_ms": 30000
     },
@@ -22452,9 +21902,6 @@
       "kind": "command",
       "name": "attention.dismiss",
       "params": "AttentionDismissParams",
-      "replaces": [
-        "orch/attention.dismiss"
-      ],
       "result": "AttentionItem",
       "timeout_ms": 60000
     },
@@ -22464,9 +21911,6 @@
       "kind": "query",
       "name": "insight.list",
       "params": "InsightListParams",
-      "replaces": [
-        "look_around/list"
-      ],
       "result": "InsightListResult",
       "timeout_ms": 30000
     },
@@ -22477,9 +21921,6 @@
       "kind": "job",
       "name": "insight.run_now",
       "params": "Empty",
-      "replaces": [
-        "look_around/run_now"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -22489,9 +21930,6 @@
       "kind": "command",
       "name": "insight.dismiss",
       "params": "InsightDismissParams",
-      "replaces": [
-        "look_around/dismiss"
-      ],
       "result": "InsightReport",
       "timeout_ms": 60000
     },
@@ -22501,9 +21939,6 @@
       "kind": "query",
       "name": "skill.list",
       "params": "SkillListParams",
-      "replaces": [
-        "skills/list"
-      ],
       "result": "SkillListResult",
       "timeout_ms": 30000
     },
@@ -22514,9 +21949,6 @@
       "kind": "job",
       "name": "skill.install.start",
       "params": "SkillInstallStartParams",
-      "replaces": [
-        "skills/install"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -22526,9 +21958,6 @@
       "kind": "command",
       "name": "skill.install.confirm",
       "params": "SkillInstallConfirmParams",
-      "replaces": [
-        "skills/confirm_install"
-      ],
       "result": "Skill",
       "timeout_ms": 60000
     },
@@ -22538,9 +21967,6 @@
       "kind": "command",
       "name": "skill.upsert",
       "params": "SkillUpsertParams",
-      "replaces": [
-        "skills/upsert"
-      ],
       "result": "SkillVersion",
       "timeout_ms": 60000
     },
@@ -22550,9 +21976,6 @@
       "kind": "command",
       "name": "skill.remove",
       "params": "SkillRemoveParams",
-      "replaces": [
-        "skills/remove"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22562,9 +21985,6 @@
       "kind": "command",
       "name": "skill.enabled.set",
       "params": "SkillEnabledSetParams",
-      "replaces": [
-        "skills/set_enabled"
-      ],
       "result": "Skill",
       "timeout_ms": 60000
     },
@@ -22574,9 +21994,6 @@
       "kind": "query",
       "name": "skill.version.list",
       "params": "SkillVersionListParams",
-      "replaces": [
-        "skills/versions"
-      ],
       "result": "SkillVersionListResult",
       "timeout_ms": 30000
     },
@@ -22586,9 +22003,6 @@
       "kind": "command",
       "name": "skill.version.restore",
       "params": "SkillVersionRestoreParams",
-      "replaces": [
-        "skills/restore"
-      ],
       "result": "SkillVersion",
       "timeout_ms": 60000
     },
@@ -22598,9 +22012,6 @@
       "kind": "command",
       "name": "skill.binding.set",
       "params": "SkillBindingSetParams",
-      "replaces": [
-        "skills/set_binding"
-      ],
       "result": "SkillBinding",
       "timeout_ms": 60000
     },
@@ -22610,9 +22021,6 @@
       "kind": "query",
       "name": "mcp.list",
       "params": "Empty",
-      "replaces": [
-        "mcp/list"
-      ],
       "result": "McpListResult",
       "timeout_ms": 30000
     },
@@ -22622,9 +22030,6 @@
       "kind": "command",
       "name": "mcp.upsert",
       "params": "McpUpsertParams",
-      "replaces": [
-        "mcp/upsert"
-      ],
       "result": "McpServer",
       "timeout_ms": 60000
     },
@@ -22634,9 +22039,6 @@
       "kind": "command",
       "name": "mcp.remove",
       "params": "McpServerParams",
-      "replaces": [
-        "mcp/remove"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22646,9 +22048,6 @@
       "kind": "command",
       "name": "mcp.import",
       "params": "McpImportParams",
-      "replaces": [
-        "mcp/import"
-      ],
       "result": "McpImportResult",
       "timeout_ms": 60000
     },
@@ -22658,9 +22057,6 @@
       "kind": "command",
       "name": "mcp.login",
       "params": "McpServerParams",
-      "replaces": [
-        "mcp/login"
-      ],
       "result": "McpServer",
       "timeout_ms": 60000
     },
@@ -22670,9 +22066,6 @@
       "kind": "command",
       "name": "mcp.logout",
       "params": "McpServerParams",
-      "replaces": [
-        "mcp/logout"
-      ],
       "result": "McpServer",
       "timeout_ms": 60000
     },
@@ -22682,9 +22075,6 @@
       "kind": "command",
       "name": "mcp.restart",
       "params": "McpServerParams",
-      "replaces": [
-        "mcp/restart"
-      ],
       "result": "McpServer",
       "timeout_ms": 60000
     },
@@ -22694,9 +22084,6 @@
       "kind": "query",
       "name": "hook.list",
       "params": "HookListParams",
-      "replaces": [
-        "hooks/list"
-      ],
       "result": "HookListResult",
       "timeout_ms": 30000
     },
@@ -22706,9 +22093,6 @@
       "kind": "command",
       "name": "hook.approve",
       "params": "HookApproveParams",
-      "replaces": [
-        "hooks/approve"
-      ],
       "result": "Hook",
       "timeout_ms": 60000
     },
@@ -22718,9 +22102,6 @@
       "kind": "command",
       "name": "hook.enabled.set",
       "params": "HookEnabledSetParams",
-      "replaces": [
-        "hooks/set_enabled"
-      ],
       "result": "Hook",
       "timeout_ms": 60000
     },
@@ -22730,9 +22111,6 @@
       "kind": "query",
       "name": "agent.list",
       "params": "Empty",
-      "replaces": [
-        "agents/list"
-      ],
       "result": "AgentListResult",
       "timeout_ms": 30000
     },
@@ -22742,9 +22120,6 @@
       "kind": "query",
       "name": "agent.registry.list",
       "params": "AgentRegistryListParams",
-      "replaces": [
-        "acp/registry"
-      ],
       "result": "AgentRegistryListResult",
       "timeout_ms": 30000
     },
@@ -22754,9 +22129,6 @@
       "kind": "query",
       "name": "agent.external.list",
       "params": "Empty",
-      "replaces": [
-        "acp/agents/list"
-      ],
       "result": "AgentExternalListResult",
       "timeout_ms": 30000
     },
@@ -22766,9 +22138,6 @@
       "kind": "command",
       "name": "agent.external.probe",
       "params": "AgentExternalProbeParams",
-      "replaces": [
-        "acp/agents/probe"
-      ],
       "result": "AgentExternalProbeResult",
       "timeout_ms": 60000
     },
@@ -22778,9 +22147,6 @@
       "kind": "query",
       "name": "memory.list",
       "params": "MemoryListParams",
-      "replaces": [
-        "memory/list"
-      ],
       "result": "MemoryListResult",
       "timeout_ms": 30000
     },
@@ -22790,9 +22156,6 @@
       "kind": "command",
       "name": "memory.update",
       "params": "MemoryUpdateParams",
-      "replaces": [
-        "memory/update"
-      ],
       "result": "MemoryEntry",
       "timeout_ms": 60000
     },
@@ -22802,9 +22165,6 @@
       "kind": "command",
       "name": "memory.delete",
       "params": "MemoryDeleteParams",
-      "replaces": [
-        "memory/delete"
-      ],
       "result": "Empty",
       "timeout_ms": 60000
     },
@@ -22814,9 +22174,6 @@
       "kind": "command",
       "name": "memory.undo",
       "params": "MemoryUndoParams",
-      "replaces": [
-        "memory/undo"
-      ],
       "result": "MemoryUndoResult",
       "timeout_ms": 60000
     },
@@ -22827,9 +22184,6 @@
       "kind": "job",
       "name": "memory.upkeep.run",
       "params": "MemoryUpkeepRunParams",
-      "replaces": [
-        "memory/upkeep/run"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -22839,9 +22193,6 @@
       "kind": "query",
       "name": "memory.upkeep.list",
       "params": "MemoryUpkeepListParams",
-      "replaces": [
-        "memory/upkeep/list"
-      ],
       "result": "MemoryUpkeepListResult",
       "timeout_ms": 30000
     },
@@ -22851,9 +22202,6 @@
       "kind": "query",
       "name": "browser.status",
       "params": "Empty",
-      "replaces": [
-        "browser/status"
-      ],
       "result": "BrowserStatusResult",
       "timeout_ms": 30000
     },
@@ -22863,9 +22211,6 @@
       "kind": "command",
       "name": "browser.profile.open",
       "params": "Empty",
-      "replaces": [
-        "browser/open_profile"
-      ],
       "result": "BrowserStatusResult",
       "timeout_ms": 60000
     },
@@ -22875,9 +22220,6 @@
       "kind": "command",
       "name": "browser.takeover",
       "params": "BrowserRunParams",
-      "replaces": [
-        "browser/takeover"
-      ],
       "result": "BrowserRun",
       "timeout_ms": 60000
     },
@@ -22887,9 +22229,6 @@
       "kind": "command",
       "name": "browser.resume",
       "params": "BrowserRunParams",
-      "replaces": [
-        "browser/resume"
-      ],
       "result": "BrowserRun",
       "timeout_ms": 60000
     },
@@ -22899,9 +22238,6 @@
       "kind": "command",
       "name": "browser.stop",
       "params": "BrowserRunParams",
-      "replaces": [
-        "browser/stop"
-      ],
       "result": "BrowserRun",
       "timeout_ms": 60000
     },
@@ -22911,9 +22247,6 @@
       "kind": "query",
       "name": "code.graph.status",
       "params": "GraphWorkspaceParams",
-      "replaces": [
-        "codegraph/status"
-      ],
       "result": "GraphStatusResult",
       "timeout_ms": 30000
     },
@@ -22923,9 +22256,6 @@
       "kind": "query",
       "name": "code.graph.map",
       "params": "GraphMapParams",
-      "replaces": [
-        "codegraph/map"
-      ],
       "result": "GraphMapResult",
       "timeout_ms": 30000
     },
@@ -22935,9 +22265,6 @@
       "kind": "query",
       "name": "code.graph.search",
       "params": "GraphSearchParams",
-      "replaces": [
-        "codegraph/search"
-      ],
       "result": "GraphSearchResult",
       "timeout_ms": 30000
     },
@@ -22947,9 +22274,6 @@
       "kind": "query",
       "name": "code.graph.inspect",
       "params": "GraphInspectParams",
-      "replaces": [
-        "codegraph/inspect"
-      ],
       "result": "GraphInspectResult",
       "timeout_ms": 30000
     },
@@ -22959,9 +22283,6 @@
       "kind": "query",
       "name": "code.graph.neighbors",
       "params": "GraphNeighborsParams",
-      "replaces": [
-        "codegraph/neighbors"
-      ],
       "result": "GraphNeighborsResult",
       "timeout_ms": 30000
     },
@@ -22971,9 +22292,6 @@
       "kind": "query",
       "name": "code.graph.flow",
       "params": "GraphFlowParams",
-      "replaces": [
-        "codegraph/flow"
-      ],
       "result": "GraphFlowResult",
       "timeout_ms": 30000
     },
@@ -22983,9 +22301,6 @@
       "kind": "query",
       "name": "code.graph.impact",
       "params": "GraphImpactParams",
-      "replaces": [
-        "codegraph/impact"
-      ],
       "result": "GraphImpactResult",
       "timeout_ms": 30000
     },
@@ -22996,9 +22311,6 @@
       "kind": "job",
       "name": "code.graph.refresh",
       "params": "GraphWorkspaceParams",
-      "replaces": [
-        "codegraph/semantic_refresh"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     },
@@ -23008,9 +22320,6 @@
       "kind": "command",
       "name": "code.trace.control",
       "params": "TraceControlParams",
-      "replaces": [
-        "codegraph/trace_control"
-      ],
       "result": "TraceControlResult",
       "timeout_ms": 60000
     },
@@ -23020,9 +22329,6 @@
       "kind": "query",
       "name": "code.trace.list",
       "params": "Empty",
-      "replaces": [
-        "codegraph/trace_list"
-      ],
       "result": "TraceListResult",
       "timeout_ms": 30000
     },
@@ -23032,9 +22338,6 @@
       "kind": "query",
       "name": "code.trace.get",
       "params": "TraceGetParams",
-      "replaces": [
-        "codegraph/trace_get"
-      ],
       "result": "TraceGetResult",
       "timeout_ms": 30000
     },
@@ -23045,9 +22348,6 @@
       "kind": "job",
       "name": "code.lsp.install",
       "params": "LspInstallParams",
-      "replaces": [
-        "lsp/install"
-      ],
       "result": "JobAccepted",
       "timeout_ms": 30000
     }

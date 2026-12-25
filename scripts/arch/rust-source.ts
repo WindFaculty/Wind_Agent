@@ -80,12 +80,11 @@ function closeBrace(text: string, open: number): number {
 }
 
 /**
- * Xóa các mục `#[cfg(test)]`; trả thêm tên module test khai báo dạng `mod x;`.
+ * Xóa các mục `#[cfg(test)]`.
  * `parallel` là bản khác của cùng mã (cùng vị trí), được xóa ở đúng những chỗ đó.
  */
-export function stripTests(stripped: string, parallel = ""): { text: string; parallel: string; testModules: string[] } {
+export function stripTests(stripped: string, parallel = ""): { text: string; parallel: string } {
   let text = stripped;
-  const testModules: string[] = [];
   const attribute = /#\[cfg\((?:test|all\(test\b[^\]]*)\)?\)?\]/g;
   for (let m = attribute.exec(text); m; m = attribute.exec(text)) {
     let at = m.index + m[0].length;
@@ -95,8 +94,6 @@ export function stripTests(stripped: string, parallel = ""): { text: string; par
       at += skipped;
     }
     const item = text.slice(at);
-    const outOfLine = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/.exec(item);
-    if (outOfLine?.[1]) testModules.push(outOfLine[1]);
     const isUse = /^(?:pub(?:\([^)]*\))?\s+)?use\b/.test(item);
     const semicolon = text.indexOf(";", at);
     const brace = text.indexOf("{", at);
@@ -108,7 +105,7 @@ export function stripTests(stripped: string, parallel = ""): { text: string; par
     text = cut(text);
     parallel = cut(parallel);
   }
-  return { text, parallel, testModules };
+  return { text, parallel };
 }
 
 /** `src/a/b.rs` → `["a","b"]`; `lib.rs`, `main.rs`, `mod.rs` không thêm đoạn. */
@@ -116,6 +113,41 @@ export function modulePath(relative: string): string[] {
   const parts = relative.replace(/\.rs$/, "").split("/");
   if (["mod", "lib", "main"].includes(parts.at(-1) ?? "")) parts.pop();
   return parts;
+}
+
+/** Đi từ gốc thư viện và chương trình chính qua các khai báo module sản phẩm. */
+export async function productSources(read: (relative: string) => Promise<string | undefined>) {
+  const live = new Map<string, { text: string; parallel: string }>();
+  const visited = new Set<string>();
+  const pending = ["lib.rs", "main.rs"];
+  for (const relative of pending) {
+    if (visited.has(relative)) continue;
+    visited.add(relative);
+    const raw = await read(relative);
+    if (raw === undefined) continue;
+    const source = stripTests(stripRust(raw), stripRust(raw, true));
+    live.set(relative, source);
+    const directory = modulePath(relative);
+    // API v4 declares one Rust module for each entry in namespaces!.
+    for (const block of source.text.matchAll(/\bnamespaces!\s*\{([^{}]*)\}/g)) {
+      for (const entry of block[1]!.matchAll(/(?:^|;)\s*(\w+)\s*:/g)) {
+        const base = [...directory, entry[1]].join("/");
+        pending.push(`${base}.rs`, `${base}/mod.rs`);
+      }
+    }
+    const inline: { name: string; close: number }[] = [];
+    for (const mod of source.text.matchAll(/\bmod\s+(?:r#)?(\w+)\s*([;{])/g)) {
+      while (inline.length && inline.at(-1)!.close <= mod.index) inline.pop();
+      const name = mod[1]!;
+      if (mod[2] === "{") {
+        inline.push({ name, close: closeBrace(source.text, mod.index + mod[0].length - 1) });
+      } else {
+        const base = [...directory, ...inline.map((parent) => parent.name), name].join("/");
+        pending.push(`${base}.rs`, `${base}/mod.rs`);
+      }
+    }
+  }
+  return live;
 }
 
 /** Các đoạn đầu sau `crate::`, kể cả nhóm `crate::{a::b, c}`. */

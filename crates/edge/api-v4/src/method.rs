@@ -31,8 +31,6 @@ pub struct MethodSpec {
     pub group: Group,
     pub timeout_ms: u32,
     pub doc: &'static str,
-    /// Protocol v3 methods this one stands in for.
-    pub replaces: &'static [&'static str],
 }
 
 /// A method with its types. Implemented by [`methods!`](crate::methods).
@@ -137,11 +135,11 @@ impl Registry {
 /// methods! {
 ///     group A;
 ///     /// Lists sessions, newest first.
-///     query "session.list" SessionList(SessionListParams) -> SessionListResult, v3 ["session/list"];
+///     query "session.list" SessionList(SessionListParams) -> SessionListResult;
 ///     /// Pulls a local model; `Job.result` is the `ModelRefreshResult`.
-///     job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult, v3 ["models/refresh"];
+///     job "model.refresh" ModelRefresh(ModelRefreshParams) -> JobAccepted => ModelRefreshResult;
 ///     /// Slow command with its own time limit.
-///     command "git.push" GitPush(GitPushParams) -> GitPushResult, v3 ["git/push"], timeout_ms 300_000;
+///     command "git.push" GitPush(GitPushParams) -> GitPushResult, timeout_ms 300_000;
 /// }
 /// ```
 ///
@@ -153,8 +151,8 @@ macro_rules! methods {
         group $group:ident;
         $(
             $(#[doc = $doc:literal])+
-            $kind:ident $name:literal $type:ident($params:ty) -> $result:ty $(=> $job_result:ty)?,
-            v3 [$($v3:literal),*] $(, timeout_ms $timeout:literal)?;
+            $kind:ident $name:literal $type:ident($params:ty) -> $result:ty $(=> $job_result:ty)?
+            $(, timeout_ms $timeout:literal)?;
         )+
     ) => {
         $(
@@ -172,7 +170,6 @@ macro_rules! methods {
                     group: $crate::method::Group::$group,
                     timeout_ms: $crate::methods!(@timeout $kind $($timeout)?),
                     doc: concat!($($doc),+),
-                    replaces: &[$($v3),*],
                 };
             }
         )+

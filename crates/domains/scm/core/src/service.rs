@@ -1,8 +1,6 @@
 //! Host-side Git operations and AI-assisted Git features (TASK-ORCH-019).
 //!
-//! The pure helpers (`exec`, `template`, `prompt`, `ai`, `ci`) live here so
-//! unit tests need no host; `rpc/handlers/git.rs` maps them to protocol v3
-//! `git/*` methods.
+//! The API v4 host exposes these operations through its `git.*` methods.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

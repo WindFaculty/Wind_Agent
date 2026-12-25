@@ -21,16 +21,16 @@ fn boundaries_follow_repo_conventions() {
         ("apps/desktop/src/ipc/client.ts", TS, GraphBoundary::Ipc),
         ("apps/desktop/src/main.ts", TS, GraphBoundary::Ui),
         (
-            "apps/desktop/src/generated/protocol.ts",
+            "apps/desktop/src/generated/contract.ts",
             TS,
             GraphBoundary::Shared,
         ),
         (
-            "crates/protocol/src/v3/codegraph.rs",
+            "crates/example-contract/src/methods/codegraph.rs",
             RUST,
             GraphBoundary::Ipc,
         ),
-        ("crates/runtime-host/src/rpc/x.rs", RUST, GraphBoundary::Ipc),
+        ("crates/example-host/src/rpc/x.rs", RUST, GraphBoundary::Ipc),
         (
             "crates/codegraph/src/resolve.rs",
             RUST,
@@ -48,7 +48,7 @@ fn boundaries_follow_repo_conventions() {
     // protocol file declares an RPC channel constant -> IPC boundary from facts.
     if let Some(proto) = files
         .iter_mut()
-        .find(|f| f.path == "crates/protocol/src/v3/codegraph.rs")
+        .find(|f| f.path == "crates/example-contract/src/methods/codegraph.rs")
     {
         proto.channels = vec![channel(
             ChannelRole::Name,
@@ -61,7 +61,7 @@ fn boundaries_follow_repo_conventions() {
     // ... and only because something registers it.
     if let Some(handler) = files
         .iter_mut()
-        .find(|f| f.path == "crates/runtime-host/src/rpc/x.rs")
+        .find(|f| f.path == "crates/example-host/src/rpc/x.rs")
     {
         handler.channels = vec![channel(ChannelRole::Handler, "RPC_X", None, None, 1)];
     }
@@ -266,32 +266,36 @@ fn crate_identifier_maps_to_declared_workspace_dependency() {
     let mut main = file("apps/app/src/main.rs", RUST);
     main.symbols = vec![func("main")];
     main.imports = vec![import(
-        "windagent_protocol::v3::codegraph",
+        "example_contract::methods::codegraph",
         "helper",
         "helper",
     )];
     main.calls = vec![bare(Some(0), "helper", 5)];
-    let mut proto_lib = file("crates/protocol/src/lib.rs", RUST);
-    proto_lib.symbols = vec![func("v3")];
-    let mut proto = file("crates/protocol/src/v3/codegraph.rs", RUST);
+    let mut proto_lib = file("crates/example-contract/src/lib.rs", RUST);
+    proto_lib.symbols = vec![func("methods")];
+    let mut proto = file("crates/example-contract/src/methods/codegraph.rs", RUST);
     proto.symbols = vec![func("helper")];
     let manifests = manifests(&[
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"apps/app\", \"crates/protocol\"]\n[workspace.dependencies]\nwindagent-protocol = { path = \"crates/protocol\" }\n",
+            "[workspace]\nmembers = [\"apps/app\", \"crates/example-contract\"]\n[workspace.dependencies]\nexample-contract = { path = \"crates/example-contract\" }\n",
         ),
         (
             "apps/app/Cargo.toml",
-            "[package]\nname = \"app\"\n[dependencies]\nwindagent-protocol.workspace = true\n",
+            "[package]\nname = \"app\"\n[dependencies]\nexample-contract.workspace = true\n",
         ),
         (
-            "crates/protocol/Cargo.toml",
-            "[package]\nname = \"windagent-protocol\"\n",
+            "crates/example-contract/Cargo.toml",
+            "[package]\nname = \"example-contract\"\n",
         ),
     ]);
     let graph = build_with_manifests(vec![main, proto_lib, proto], &manifests);
     let main_node = node(&graph, "apps/app/src/main.rs", "main");
-    let helper = node(&graph, "crates/protocol/src/v3/codegraph.rs", "helper");
+    let helper = node(
+        &graph,
+        "crates/example-contract/src/methods/codegraph.rs",
+        "helper",
+    );
     assert_eq!(
         resolved_targets(&graph, main_node, "helper"),
         vec![(helper, GraphEdgeBasis::Import)]

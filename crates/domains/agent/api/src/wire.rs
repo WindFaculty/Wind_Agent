@@ -1,7 +1,4 @@
-//! Error codes of protocol v3 for the errors of the crates below.
-//!
-//! Those crates know nothing about the wire. The agent and the host turn their
-//! errors into codes here, and only here, until API v4 replaces this protocol.
+//! Maps domain and service errors to the codes shared by the agent and host.
 
 use windagent_gateway_api::CallFailure;
 use windagent_gateway_api::GatewayError;
@@ -9,7 +6,7 @@ use windagent_types::ErrorCode;
 use windagent_workspace_api::PathError;
 use windagent_workspace_api::{WorkspaceError, slash_path};
 
-/// The stable v3 code of an error.
+/// The shared code of an error.
 pub trait WireCode {
     fn error_code(&self) -> ErrorCode;
 }

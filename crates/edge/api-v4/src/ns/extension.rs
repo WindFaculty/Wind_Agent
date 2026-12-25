@@ -11,51 +11,51 @@ use crate::value::{
 crate::methods! {
     group C;
     /// Lists the skills visible in a workspace, in precedence order.
-    query "skill.list" SkillList(SkillListParams) -> SkillListResult, v3 ["skills/list"];
+    query "skill.list" SkillList(SkillListParams) -> SkillListResult;
     /// Downloads a skill into staging for review; `Job.result` is the `SkillInstallPreview`.
-    job "skill.install.start" SkillInstallStart(SkillInstallStartParams) -> JobAccepted => SkillInstallPreview, v3 ["skills/install"];
+    job "skill.install.start" SkillInstallStart(SkillInstallStartParams) -> JobAccepted => SkillInstallPreview;
     /// Installs the staged skill after review.
-    command "skill.install.confirm" SkillInstallConfirm(SkillInstallConfirmParams) -> Skill, v3 ["skills/confirm_install"];
+    command "skill.install.confirm" SkillInstallConfirm(SkillInstallConfirmParams) -> Skill;
     /// Creates or replaces an authored skill and returns its new version.
-    command "skill.upsert" SkillUpsert(SkillUpsertParams) -> SkillVersion, v3 ["skills/upsert"];
+    command "skill.upsert" SkillUpsert(SkillUpsertParams) -> SkillVersion;
     /// Deletes an authored or installed skill.
-    command "skill.remove" SkillRemove(SkillRemoveParams) -> Empty, v3 ["skills/remove"];
+    command "skill.remove" SkillRemove(SkillRemoveParams) -> Empty;
     /// Turns a skill on or off for one workspace, or for the whole profile.
-    command "skill.enabled.set" SkillEnabledSet(SkillEnabledSetParams) -> Skill, v3 ["skills/set_enabled"];
+    command "skill.enabled.set" SkillEnabledSet(SkillEnabledSetParams) -> Skill;
     /// Lists the saved versions of a skill, newest first.
-    query "skill.version.list" SkillVersionList(SkillVersionListParams) -> SkillVersionListResult, v3 ["skills/versions"];
+    query "skill.version.list" SkillVersionList(SkillVersionListParams) -> SkillVersionListResult;
     /// Restores an older version when the current head still matches `expected_version`.
-    command "skill.version.restore" SkillVersionRestore(SkillVersionRestoreParams) -> SkillVersion, v3 ["skills/restore"];
+    command "skill.version.restore" SkillVersionRestore(SkillVersionRestoreParams) -> SkillVersion;
     /// Binds a skill version to a company employee.
-    command "skill.binding.set" SkillBindingSet(SkillBindingSetParams) -> SkillBinding, v3 ["skills/set_binding"];
+    command "skill.binding.set" SkillBindingSet(SkillBindingSetParams) -> SkillBinding;
     /// Lists the configured MCP servers with their state.
-    query "mcp.list" McpList(Empty) -> McpListResult, v3 ["mcp/list"];
+    query "mcp.list" McpList(Empty) -> McpListResult;
     /// Adds or replaces an MCP server; `secrets` holds values, never returned.
-    command "mcp.upsert" McpUpsert(McpUpsertParams) -> McpServer, v3 ["mcp/upsert"];
+    command "mcp.upsert" McpUpsert(McpUpsertParams) -> McpServer;
     /// Removes an MCP server and its stored credentials.
-    command "mcp.remove" McpRemove(McpServerParams) -> Empty, v3 ["mcp/remove"];
+    command "mcp.remove" McpRemove(McpServerParams) -> Empty;
     /// Imports MCP servers from a JSON configuration.
-    command "mcp.import" McpImport(McpImportParams) -> McpImportResult, v3 ["mcp/import"];
+    command "mcp.import" McpImport(McpImportParams) -> McpImportResult;
     /// Starts the login flow of a server that needs authentication.
-    command "mcp.login" McpLogin(McpServerParams) -> McpServer, v3 ["mcp/login"];
+    command "mcp.login" McpLogin(McpServerParams) -> McpServer;
     /// Removes the stored login of a server.
-    command "mcp.logout" McpLogout(McpServerParams) -> McpServer, v3 ["mcp/logout"];
+    command "mcp.logout" McpLogout(McpServerParams) -> McpServer;
     /// Restarts an MCP server process.
-    command "mcp.restart" McpRestart(McpServerParams) -> McpServer, v3 ["mcp/restart"];
+    command "mcp.restart" McpRestart(McpServerParams) -> McpServer;
     /// Lists the hooks of a workspace and the profile.
-    query "hook.list" HookList(HookListParams) -> HookListResult, v3 ["hooks/list"];
+    query "hook.list" HookList(HookListParams) -> HookListResult;
     /// Approves the current contents of one hook.
-    command "hook.approve" HookApprove(HookApproveParams) -> Hook, v3 ["hooks/approve"];
+    command "hook.approve" HookApprove(HookApproveParams) -> Hook;
     /// Turns a hook on or off.
-    command "hook.enabled.set" HookEnabledSet(HookEnabledSetParams) -> Hook, v3 ["hooks/set_enabled"];
+    command "hook.enabled.set" HookEnabledSet(HookEnabledSetParams) -> Hook;
     /// Lists the external command-line agents found on the host.
-    query "agent.list" AgentList(Empty) -> AgentListResult, v3 ["agents/list"];
+    query "agent.list" AgentList(Empty) -> AgentListResult;
     /// Lists the agents of the ACP registry.
-    query "agent.registry.list" AgentRegistryList(AgentRegistryListParams) -> AgentRegistryListResult, v3 ["acp/registry"];
+    query "agent.registry.list" AgentRegistryList(AgentRegistryListParams) -> AgentRegistryListResult;
     /// Lists the external ACP agents that can run as workers.
-    query "agent.external.list" AgentExternalList(Empty) -> AgentExternalListResult, v3 ["acp/agents/list"];
+    query "agent.external.list" AgentExternalList(Empty) -> AgentExternalListResult;
     /// Probes one external agent to see whether it answers.
-    command "agent.external.probe" AgentExternalProbe(AgentExternalProbeParams) -> AgentExternalProbeResult, v3 ["acp/agents/probe"];
+    command "agent.external.probe" AgentExternalProbe(AgentExternalProbeParams) -> AgentExternalProbeResult;
 }
 
 crate::topics! {

@@ -10,33 +10,33 @@ use crate::value::{
 crate::methods! {
     group B;
     /// Reads the Git state of the workspace: branch, staged and unstaged files, conflicts and any paused operation.
-    query "git.status" GitStatus(GitStatusParams) -> GitStatusResult, v3 ["git/status"];
+    query "git.status" GitStatus(GitStatusParams) -> GitStatusResult;
     /// Commits the staged files with the given message and returns the hooks' output.
-    command "git.commit.create" GitCommitCreate(GitCommitCreateParams) -> GitCommitResult, v3 ["git/commit"];
+    command "git.commit.create" GitCommitCreate(GitCommitCreateParams) -> GitCommitResult;
     /// Pushes the current branch; `force_with_lease` needs `confirm` set by the user.
-    command "git.push" GitPush(GitPushParams) -> GitPushResult, v3 ["git/push"];
+    command "git.push" GitPush(GitPushParams) -> GitPushResult;
     /// Continues a paused merge, rebase, cherry-pick, revert or am.
-    command "git.continue" GitContinue(GitContinueParams) -> GitContinueResult, v3 ["git/continue"];
+    command "git.continue" GitContinue(GitContinueParams) -> GitContinueResult;
     /// Drafts a commit message from the staged changes with a model; nothing is committed.
-    command "git.commit.draft" GitCommitDraft(GitCommitDraftParams) -> GitCommitDraftResult, v3 ["git/generate_commit"];
+    command "git.commit.draft" GitCommitDraft(GitCommitDraftParams) -> GitCommitDraftResult;
     /// Drafts a pull request title and body from the branch changes with a model.
-    command "git.pr.draft" GitPrDraft(GitPrDraftParams) -> GitPrDraftResult, v3 ["git/generate_pr"];
+    command "git.pr.draft" GitPrDraft(GitPrDraftParams) -> GitPrDraftResult;
     /// Opens a session that fixes the last failed commit; the session carries the hook output.
-    command "git.fix.commit" GitFixCommit(GitFixParams) -> GitAiSessionResult, v3 ["git/fix_commit_failure"];
+    command "git.fix.commit" GitFixCommit(GitFixParams) -> GitAiSessionResult;
     /// Opens a session that resolves the conflicts of a paused merge or rebase.
-    command "git.fix.conflict" GitFixConflict(GitFixParams) -> GitAiSessionResult, v3 ["git/resolve_conflicts"];
+    command "git.fix.conflict" GitFixConflict(GitFixParams) -> GitAiSessionResult;
     /// Lists recent GitHub Actions runs of the current branch that failed.
-    query "git.ci.list" GitCiList(GitCiListParams) -> GitCiListResult, v3 ["git/ci_failures"];
+    query "git.ci.list" GitCiList(GitCiListParams) -> GitCiListResult;
     /// Reads the failed-step log of one CI run.
-    query "git.ci.log" GitCiLog(GitCiLogParams) -> GitCiLogResult, v3 ["git/ci_log"];
+    query "git.ci.log" GitCiLog(GitCiLogParams) -> GitCiLogResult;
     /// Starts an orchestration worker that fixes a failed CI run.
-    command "git.ci.fix" GitCiFix(GitCiFixParams) -> GitCiFixResult, v3 ["git/ci_fix_task"];
+    command "git.ci.fix" GitCiFix(GitCiFixParams) -> GitCiFixResult;
     /// Lists the registered worktrees with age, size, Git state and who uses them.
-    query "worktree.list" WorktreeList(WorktreeListParams) -> WorktreeListResult, v3 ["worktree/list"];
+    query "worktree.list" WorktreeList(WorktreeListParams) -> WorktreeListResult;
     /// Applies cleanup rules and lists which worktrees may be deleted; nothing is deleted.
-    query "worktree.cleanup.preview" WorktreeCleanupPreview(WorktreeCleanupPreviewParams) -> WorktreeCleanupPreviewResult, v3 ["worktree/cleanup_preview"];
+    query "worktree.cleanup.preview" WorktreeCleanupPreview(WorktreeCleanupPreviewParams) -> WorktreeCleanupPreviewResult;
     /// Deletes the given worktrees after checking again that each one is safe to delete.
-    command "worktree.cleanup.apply" WorktreeCleanupApply(WorktreeCleanupApplyParams) -> WorktreeCleanupApplyResult, v3 ["worktree/cleanup_apply"];
+    command "worktree.cleanup.apply" WorktreeCleanupApply(WorktreeCleanupApplyParams) -> WorktreeCleanupApplyResult;
 }
 
 #[dto]

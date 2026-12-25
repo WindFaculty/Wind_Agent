@@ -7,15 +7,15 @@ use crate::value::{BlobId, Empty, SafeU64, Watermark};
 crate::methods! {
     group A;
     /// First call on every connection. Tells which methods this host can serve.
-    query "system.handshake" SystemHandshake(HandshakeParams) -> HandshakeResult, v3 ["initialize"];
+    query "system.handshake" SystemHandshake(HandshakeParams) -> HandshakeResult;
     /// Cheap liveness check.
-    query "system.health" SystemHealth(Empty) -> Empty, v3 ["health"];
+    query "system.health" SystemHealth(Empty) -> Empty;
     /// State of the host and its services.
-    query "system.status" SystemStatus(Empty) -> SystemStatusResult, v3 ["host/status"];
+    query "system.status" SystemStatus(Empty) -> SystemStatusResult;
     /// Finishes running commits, then stops the host.
-    command "system.shutdown" SystemShutdown(Empty) -> Empty, v3 ["shutdown"];
+    command "system.shutdown" SystemShutdown(Empty) -> Empty;
     /// Reads part of a large content.
-    query "blob.read" BlobRead(BlobReadParams) -> BlobReadResult, v3 ["blob/read"];
+    query "blob.read" BlobRead(BlobReadParams) -> BlobReadResult;
 }
 
 crate::topics! {

@@ -97,7 +97,6 @@ string_id!(
     TraceId,
 );
 
-// Names of protocol v3; they go away with it.
 string_id!(
     ChangeSetId,
     ContentRef,

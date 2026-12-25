@@ -225,7 +225,7 @@ fn finish_reassignment_tx(
                     "worker {old_id} is no longer paused"
                 )));
             }
-            // v3 has no paused state: a paused worker goes straight to
+            // A paused worker goes straight to
             // stopped, without counting as a failure.
             let changed = tx.execute(
                 "UPDATE orch_workers SET state=?2, paused_ms=NULL, last_error=?3, \

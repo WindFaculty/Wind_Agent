@@ -71,7 +71,6 @@ allow = ["crates/*/*", "crates/*/*/*"]
 # Crate chưa chuyển sang cây mới. Danh sách phụ thuộc bị đóng băng và chỉ được
 # ngắn đi; crate mới không được phụ thuộc các crate này.
 [legacy]
-windagent-protocol = []
 windagent-runtime-host = [
   "windagent-host-base",
   "windagent-host-core",
@@ -82,17 +81,7 @@ windagent-runtime-host = [
   "windagent-host-v4",
   "windagent-api-v4",
   "windagent-rpc",
-  "windagent-agent",
   "windagent-code",
   "windagent-gateway",
   "windagent-platform",
-  "windagent-policy",
-  "windagent-protocol",
-  "windagent-orchestration",
-  "windagent-run",
-  "windagent-scm",
-  "windagent-session-store",
-  "windagent-assistant",
-  "windagent-company",
-  "windagent-workspace",
 ]

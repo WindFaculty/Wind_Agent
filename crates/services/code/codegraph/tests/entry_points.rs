@@ -25,7 +25,7 @@ fn via(point: &EntryPoint) -> Vec<&str> {
 /// `save` and `retry` reach `write` through helpers, `list` does not; a test
 /// and a startup function reach it too, and `register` only registers.
 fn host() -> Vec<FileFacts> {
-    let mut proto = file("crates/protocol/src/v3/x.rs", RUST);
+    let mut proto = file("crates/example-contract/src/methods/x.rs", RUST);
     proto.symbols = vec![symbol("X_SAVE", None, GraphSymbolKind::Constant)];
     proto.channels = vec![channel(
         ChannelRole::Name,

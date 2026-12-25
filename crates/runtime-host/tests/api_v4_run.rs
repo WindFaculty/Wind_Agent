@@ -150,7 +150,7 @@ fn schedules_and_runs_over_v4() {
         json!({ "topics": [{ "topic": "run", "since": empty["watermark"] }] }),
     );
 
-    // Create: every_ms becomes seconds in v3 and back, revision covers the view.
+    // Create: every_ms is stored as seconds and converted back, revision covers the view.
     let created = client.call(
         "schedule.upsert",
         json!({ "schedule": schedule_input(&workspace_id, "Quét hằng ngày") }),
@@ -387,7 +387,7 @@ fn triggers_attention_and_insights_over_v4() {
         data["trigger_id"] == webhook_id.as_str() && data["revision"] == first_revision
     });
 
-    // Poll of a webhook trigger reports an error status from v3.
+    // Poll of a webhook trigger reports an error status.
     let webhook_poll = client.call("trigger.poll", json!({ "trigger_id": webhook_id }));
     assert_eq!(webhook_poll["status"], "error", "{webhook_poll}");
 
