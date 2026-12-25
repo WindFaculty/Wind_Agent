@@ -1924,6 +1924,36 @@ impl VmManager {
         usages
     }
 
+    /// Có máy ảo nào của thư mục này đang chạy không. Rẻ hơn
+    /// [`Self::running_usages`]: chỉ xét máy có tiến trình đã lưu.
+    #[must_use]
+    pub fn any_running(&self) -> bool {
+        let Ok(entries) = std::fs::read_dir(&self.base) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            name.to_str().is_some_and(|session_id| {
+                crate::paths::valid_session_id(session_id) && self.is_running(session_id)
+            })
+        })
+    }
+
+    fn is_running(&self, session_id: &str) -> bool {
+        let Ok(paths) = self.paths(session_id) else {
+            return false;
+        };
+        if !paths.saved_vm_json().is_file() {
+            return false;
+        }
+        let Ok((_file, saved)) = load_saved_vm(&paths) else {
+            return false;
+        };
+        let spec = self.record(session_id).ok().flatten().map(|r| r.spec);
+        build_runtime(&self.root, &spec.unwrap_or_default(), false)
+            .is_ok_and(|runtime| vm::verify(&saved, &runtime.identity).is_ok())
+    }
+
     /// RAM đang cấp của phiên: tổng phần đã cắm nếu query được qua cổng
     /// quản lý OpenVMM, ngược lại là `memory_mib` trong bản ghi.
     fn allocated_memory_mib(&self, session_id: &str, spec: &VmSpec) -> u64 {
@@ -3101,7 +3131,7 @@ mod tests {
     #[test]
     fn dich_vu_nen_bao_loi_khi_phien_chua_co_vm() {
         let tmp = std::env::temp_dir().join(format!(
-            "windagent-vm-service-{}-{}",
+            "windagent-vm-core-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

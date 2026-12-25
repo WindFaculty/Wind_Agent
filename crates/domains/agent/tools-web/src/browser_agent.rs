@@ -267,6 +267,7 @@ enum StepActionResult {
     },
     RunStopped,
     Cancelled,
+    ServiceError(BrowserError),
 }
 
 async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolOutcome {
@@ -409,12 +410,19 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
     }
 
     let loop_budget = max_steps.saturating_sub(steps_done).max(1);
+    let mut active_run: Option<(String, CancellationToken)> = None;
     for _ in 0..loop_budget {
         if steps_done >= max_steps {
             break;
         }
         if ctx.cancel.is_cancelled() {
             return ToolOutcome::cancelled();
+        }
+        if active_run
+            .as_ref()
+            .is_some_and(|(_, token)| token.is_cancelled())
+        {
+            return ToolOutcome::error("Lượt chạy trình duyệt đã đóng.");
         }
         match manager
             .wait_if_paused_for_session(ctx.session.id(), &ctx.cancel)
@@ -445,6 +453,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         {
             Ok(snap) => snap,
             Err(BrowserError::Cancelled) => return ToolOutcome::cancelled(),
+            Err(error @ BrowserError::Service(_)) => return ToolOutcome::error(error.to_string()),
             Err(BrowserError::RunStopped(_)) => {
                 return finish_summary(
                     &format!(
@@ -482,7 +491,22 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         };
         last_url = snap.url.clone();
         last_title = snap.title.clone();
-        let run_cancel = manager.run_cancel_token(ctx.session.id()).await;
+        if active_run
+            .as_ref()
+            .is_some_and(|(id, _)| *id != snap.run_id)
+        {
+            return ToolOutcome::error("Phiên trình duyệt đã thay đổi giữa các bước.");
+        }
+        let run_cancel = match &active_run {
+            Some((_, token)) => Some(token.clone()),
+            None => {
+                let token = manager.run_cancel_token(ctx.session.id()).await;
+                if let Some(token) = &token {
+                    active_run = Some((snap.run_id.clone(), token.clone()));
+                }
+                token
+            }
+        };
 
         // 2. Ask the decision backend two choice questions: `action` and `target`.
         let mut target_criteria = filter_target_criteria(&snap.snapshot.entries, &goal, target_cap);
@@ -1033,6 +1057,12 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         };
 
         // 4. Act through the same code paths and policy checks as the F7a tools.
+        if run_cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return ToolOutcome::error("Lượt chạy trình duyệt đã đóng trước khi thực hiện bước.");
+        }
         let step_result = execute_browser_action(
             ctx,
             &*manager,
@@ -1046,6 +1076,7 @@ async fn run_browser_task(ctx: &ToolContext, params: BrowserTaskParams) -> ToolO
         steps_done += 1;
         match step_result {
             StepActionResult::Cancelled => return ToolOutcome::cancelled(),
+            StepActionResult::ServiceError(error) => return ToolOutcome::error(error.to_string()),
             StepActionResult::RunStopped => {
                 return finish_summary(
                     &format!(
@@ -1318,6 +1349,7 @@ async fn execute_browser_action(
                 },
                 Err(BrowserError::Cancelled) => StepActionResult::Cancelled,
                 Err(BrowserError::RunStopped(_)) => StepActionResult::RunStopped,
+                Err(error @ BrowserError::Service(_)) => StepActionResult::ServiceError(error),
                 Err(error) => StepActionResult::Failed {
                     url: fallback_url.to_string(),
                     reason: error.to_string(),
@@ -1335,6 +1367,7 @@ async fn execute_browser_action(
             },
             Err(BrowserError::Cancelled) => StepActionResult::Cancelled,
             Err(BrowserError::RunStopped(_)) => StepActionResult::RunStopped,
+            Err(error @ BrowserError::Service(_)) => StepActionResult::ServiceError(error),
             Err(error) => StepActionResult::Failed {
                 url: fallback_url.to_string(),
                 reason: error.to_string(),
@@ -1348,6 +1381,7 @@ async fn execute_browser_action(
             },
             Err(BrowserError::Cancelled) => StepActionResult::Cancelled,
             Err(BrowserError::RunStopped(_)) => StepActionResult::RunStopped,
+            Err(error @ BrowserError::Service(_)) => StepActionResult::ServiceError(error),
             Err(error) => StepActionResult::Failed {
                 url: fallback_url.to_string(),
                 reason: error.to_string(),
@@ -1403,6 +1437,10 @@ fn map_exec_outcome(
             error: BrowserError::RunStopped(_),
             ..
         } => StepActionResult::RunStopped,
+        BrowserExecOutcome::BrowserErr {
+            error: error @ BrowserError::Service(_),
+            ..
+        } => StepActionResult::ServiceError(error),
         BrowserExecOutcome::BrowserErr { origin, error } => StepActionResult::Failed {
             url: if origin.is_empty() {
                 fallback_url.to_string()

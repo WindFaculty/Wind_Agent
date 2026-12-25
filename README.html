@@ -278,11 +278,16 @@
                 <thead><tr><th scope="col">Đường dẫn</th><th scope="col">Nội dung</th></tr></thead>
                 <tbody>
                   <tr><th scope="row"><code>apps/desktop/</code></th><td>Giao diện React và Tauri shell (<code>src-tauri/</code>)</td></tr>
-                  <tr><th scope="row"><code>crates/protocol/</code></th><td>DTO, framing, redaction dùng chung giữa Desktop và runtime host</td></tr>
-                  <tr><th scope="row"><code>crates/runtime-host/</code></th><td>Tiến trình runtime: host, model, tool, memory, exec, Win32</td></tr>
+                  <tr><th scope="row"><code>crates/foundation/</code></th><td>Thư viện nền dùng chung: kiểu dữ liệu, đĩa, SQLite, lọc đỏ, audit, sự kiện, IPC, khung service, Win32 platform</td></tr>
+                  <tr><th scope="row"><code>crates/domains/</code></th><td>Các miền nghiệp vụ tách <code>api</code> và <code>core</code> (agent, workspace, policy, session, memory, extension, schedule, run, orchestration, assistant, company, note, notification, setting)</td></tr>
+                  <tr><th scope="row"><code>crates/services/</code></th><td>Các dịch vụ lõi và tiến trình tách riêng: gateway, code (codegraph/LSP), vm, desktop (browser/control)</td></tr>
+                  <tr><th scope="row"><code>crates/edge/</code></th><td>Hợp đồng và bộ máy RPC cho API v4 (<code>api-v4</code>, <code>rpc</code>)</td></tr>
+                  <tr><th scope="row"><code>crates/host/</code></th><td>Bảy crate xếp lớp của host: <code>base</code>, <code>sessions</code>, <code>machines</code>, <code>orchestration</code>, <code>schedules</code>, <code>core</code>, <code>v4</code></td></tr>
+                  <tr><th scope="row"><code>crates/apps/</code></th><td>Các tiến trình chạy phụ: <code>guestd</code>, <code>guest-runtime</code>, <code>context-lab</code></td></tr>
+                  <tr><th scope="row"><code>crates/protocol/</code>, <code>crates/runtime-host/</code></th><td>Cầu tương thích v2/v3 và binary <code>windagent-runtime-host</code> (đang thu gọn dần theo kế hoạch backend)</td></tr>
                   <tr><th scope="row"><code>tools/winddoc/</code></th><td>Bộ công cụ tài liệu: validate, sync, build, context, impact</td></tr>
                   <tr><th scope="row"><code>docs/</code></th><td>Tài liệu HTML chuẩn tắc; <code>docs/nav.json</code> là danh mục</td></tr>
-                  <tr><th scope="row"><code>scripts/</code>, <code>tests/</code></th><td>Script dev/smoke và test chính sách bảo mật</td></tr>
+                  <tr><th scope="row"><code>scripts/</code>, <code>tests/</code></th><td>Script dev/smoke, kiểm luật kiến trúc (<code>check-arch.ts</code>) và test chính sách bảo mật</td></tr>
                 </tbody>
               </table>
             </div>

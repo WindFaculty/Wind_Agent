@@ -16,6 +16,7 @@ mod gui;
 mod import;
 mod lifecycle;
 mod resources;
+mod stops;
 mod sync;
 mod terminal;
 
@@ -59,8 +60,9 @@ impl VmFolder for TestFolder {
         &self.root
     }
 
-    fn revision(&self) -> u64 {
-        self.commits().len() as u64
+    fn revision(&self) -> BoxFuture<'_, u64> {
+        let revision = self.commits().len() as u64;
+        Box::pin(async move { revision })
     }
 
     fn prepare(&self, path: &str, write: FolderWrite) -> Result<FolderChange, String> {

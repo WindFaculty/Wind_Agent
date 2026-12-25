@@ -95,7 +95,7 @@ pub async fn set_mode(
             return Err(refused(ORCHESTRATION_OFF));
         }
         let in_shared = state.vm_sessions.get(session_id).await.is_some();
-        let in_own = matches!(state.vm.manager().record(session_id.as_str()), Ok(Some(_)));
+        let in_own = state.vm.record(session_id.as_str()).is_some();
         if in_shared || in_own {
             return Err(refused(
                 "Chế độ Điều phối chỉ chạy trên host: không hỗ trợ phiên trong máy ảo.",
@@ -165,7 +165,7 @@ pub async fn delete(state: &Arc<HostState>, session_id: &SessionId) -> Result<()
         state.vm_sessions.close_session(session_id, true).await;
     } else {
         // The machine of the session goes with it; a failure is only logged.
-        state.vm.delete_session_vm(session_id.as_str()).await;
+        state.forget_own_machine(session_id).await;
     }
     actor.close().await;
     let access = state.index.access().await?;

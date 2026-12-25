@@ -8,6 +8,7 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::mpsc;
 use windagent_events::Events;
 use windagent_extension_api::McpStatusNotification;
+use windagent_host_machines::vm::session::VmSessionManager;
 use windagent_types::Event;
 
 use crate::state::HostState;
@@ -21,8 +22,23 @@ pub(super) async fn forward<E: Event>(events: Events, mut updates: mpsc::Unbound
 
 /// Lists the machines nobody owns, once. Removing them needs the user.
 pub(super) async fn report_orphan_machines(state: Arc<HostState>) {
+    // No process is started only to find that nothing can run here.
+    if state.vm_core.is_none() && state.vm.probe().reason().is_some() {
+        return;
+    }
     let live = state.live_session_ids().await;
-    state.vm.sweep_orphans_dry_run(&live).await;
+    let live = live.into_iter().map(Into::into).collect();
+    let shared = VmSessionManager::default_vm_name(&state.settings_snapshot());
+    match state.vm.own.orphans(live, shared, false).await {
+        Ok(found) if found.orphans.is_empty() => {}
+        Ok(found) => state.log.log(
+            "vm_orphans",
+            json!({ "orphans": found.orphans, "bytes": found.freed_bytes }),
+        ),
+        Err(error) => state
+            .log
+            .log("vm_orphans_failed", json!({ "error": error.message })),
+    }
 }
 
 /// PH22: host-owned coordinator sessions for company Runs.
@@ -92,8 +108,7 @@ pub(super) async fn tick(state: Arc<HostState>) {
 /// 20% of the disk is free. Never starts the machine (Q-G7-18).
 pub(super) async fn clean_agent_machine(state: Arc<HostState>) {
     let clock = windagent_clock::SystemClock::new();
-    let mut interval =
-        tokio::time::interval(windagent_vm_service::shared::AGENT_VM_CLEANUP_INTERVAL);
+    let mut interval = tokio::time::interval(windagent_host_machines::vm::cleanup::INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Bỏ nhịp đầu ngay lúc khởi động để tránh ảnh hưởng tốc độ mở app/test.
     interval.tick().await;

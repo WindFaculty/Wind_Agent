@@ -1,3 +1,4 @@
+use super::super::import::sync_note;
 use super::*;
 
 #[test]
@@ -91,7 +92,7 @@ async fn fast_path_skips_sync_when_guest_unchanged() {
 
     let decision = decide_sync(
         &SyncState {
-            host_rev: workspace.revision(),
+            host_rev: workspace.revision().await,
             execs: 0,
             last_full: Instant::now(),
             force_full: false,
@@ -117,7 +118,7 @@ async fn fast_path_skips_sync_when_guest_unchanged() {
         .await
         .expect("import paths");
     assert_eq!((report.copied, report.deleted), (0, 0));
-    assert!(report.sync_note().is_none(), "không đổi gì thì không note");
+    assert!(sync_note(&report).is_none(), "không đổi gì thì không note");
     assert_eq!(
         std::fs::read(ws.join("a.txt")).expect("read"),
         b"old",

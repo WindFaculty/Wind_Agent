@@ -76,10 +76,6 @@ pub const DISPLAY_TICKET_TTL: Duration = Duration::from_secs(30);
 /// Hạn guest gửi xong dòng preface xác thực sau khi nối TCP tới listener.
 pub const DISPLAY_GUEST_PREFACE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Lý do chặn `gui_act` khi người dùng giữ quyền điều khiển màn hình.
-pub const HUMAN_CONTROLS_REASON: &str =
-    "Người dùng đang giữ quyền điều khiển màn hình máy ảo; chờ họ trả quyền";
-
 /// Gateway của mạng guest nhìn từ trong máy ảo (nvx chuyển tới loopback host).
 const GUEST_GATEWAY_HOST: &str = "10.0.0.1";
 
@@ -119,12 +115,7 @@ pub struct DisplayStatus {
 }
 
 /// Bên đang giữ quyền điều khiển màn hình (input lease) của phiên.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum DisplayLeaseHolder {
-    #[default]
-    Agent,
-    Human,
-}
+pub use windagent_vm_api::VmDisplayLeaseHolder as DisplayLeaseHolder;
 
 const RFB_HANDSHAKE_BYTES: usize = 14;
 

@@ -160,6 +160,11 @@ impl Service {
         self.status.subscribe()
     }
 
+    /// Whether the current connection can still accept calls.
+    pub fn is_running(&self) -> bool {
+        self.running().is_some()
+    }
+
     /// Keeps the process running, unless it runs on demand: a crash is followed by
     /// a new start without waiting for a call.
     pub fn keep_running(self: &Arc<Self>) {
@@ -215,15 +220,26 @@ impl Service {
 
     /// The live connection; starts the process if there is none.
     async fn peer(self: &Arc<Self>) -> Result<Arc<Peer>, CallError> {
-        if let Some(peer) = self.running() {
-            return Ok(peer);
-        }
-        let mut trouble = self.turn.lock().await;
-        if let Some(peer) = self.running() {
-            return Ok(peer);
-        }
         if self.stopped.is_cancelled() {
             return Err(self.unavailable("it was stopped"));
+        }
+        if let Some(peer) = self.running() {
+            return Ok(peer);
+        }
+        // Startup owns the process even if the call that requested it is dropped.
+        let service = Arc::clone(self);
+        tokio::spawn(async move { service.start_peer().await })
+            .await
+            .map_err(|error| self.unavailable(&error.to_string()))?
+    }
+
+    async fn start_peer(self: &Arc<Self>) -> Result<Arc<Peer>, CallError> {
+        let mut trouble = self.turn.lock().await;
+        if self.stopped.is_cancelled() {
+            return Err(self.unavailable("it was stopped"));
+        }
+        if let Some(peer) = self.running() {
+            return Ok(peer);
         }
         // It ended a moment ago and `watch` has not come to it yet.
         let run = lock(&self.live).take();
@@ -417,6 +433,10 @@ impl Service {
     /// Ends the running process: asks first, kills what is left.
     async fn end(&self) {
         let run = lock(&self.live).take();
+        self.end_run(run).await;
+    }
+
+    async fn end_run(&self, run: Option<Run>) {
         if let Some(run) = run {
             let peer = &run.peer;
             let ended = tokio::time::timeout(STOP_LIMIT, async {
@@ -462,15 +482,17 @@ impl Service {
     /// Stops a process nobody needs. False when it was used meanwhile.
     async fn end_if_unused(&self, idle: Duration) -> bool {
         let _turn = self.turn.lock().await;
-        let run = lock(&self.live).take();
-        // A call that began before this line is counted by now; one that begins
-        // later finds no connection and waits for the turn.
-        let unused = self.unused_for() >= idle;
-        *lock(&self.live) = run;
-        if unused {
-            self.end().await;
-        }
-        unused
+        let run = {
+            let mut live = lock(&self.live);
+            // A call that began before this line is counted by now; one that
+            // begins later finds no connection and waits for the turn.
+            if self.unused_for() < idle {
+                return false;
+            }
+            live.take()
+        };
+        self.end_run(run).await;
+        true
     }
 }
 

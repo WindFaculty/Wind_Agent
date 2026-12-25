@@ -11,7 +11,7 @@ import { devTarget, makeWorkspace, spawnHost, stop, writeProfile } from "./open"
 const WAIT_MS = 20_000;
 
 /** Process ids of a program that the host started. */
-async function children(host: number, program: string): Promise<number[]> {
+export async function children(host: number, program: string): Promise<number[]> {
   const query = `Get-CimInstance Win32_Process -Filter "ParentProcessId = ${host} AND Name = '${program}.exe'" | ForEach-Object ProcessId`;
   const run = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query], {
     stdout: "pipe",
@@ -21,7 +21,7 @@ async function children(host: number, program: string): Promise<number[]> {
   return output.split(/\s+/).filter(Boolean).map(Number);
 }
 
-async function until<T>(what: string, look: () => Promise<T | undefined>): Promise<T> {
+export async function until<T>(what: string, look: () => Promise<T | undefined>): Promise<T> {
   const end = Date.now() + WAIT_MS;
   for (;;) {
     const found = await look();
@@ -52,6 +52,7 @@ function expectUnavailable(error: unknown): void {
 
 /** A service may die at any time: the host lives on and the service comes back. */
 export function serviceTests(binary: string): void {
+  desktopTest(binary);
   test(
     "giết service code lúc rảnh và lúc bận: host vẫn trả lời, đồ thị dựng lại",
     async () => {
@@ -197,4 +198,93 @@ export function serviceTests(binary: string): void {
     },
     90_000,
   );
+}
+
+/** No browser is opened here: a window would reach the person's screen. */
+function desktopTest(binary: string): void {
+  test(
+    "giết service desktop lúc rảnh và lúc bận: host vẫn trả lời, lần gọi sau chạy lại",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "wa-desktop-"));
+      const profile = join(root, "profile");
+      const service = "windagent-desktop-service";
+      try {
+        await writeProfile(profile, "http://127.0.0.1:1");
+        const host = spawnHost(binary, profile, ["--dev-api", "0"]);
+        try {
+          const api = createClient(devTransport(await devTarget(host)));
+          try {
+            await api.connect({ client: { name: "services", version: "1" } });
+            const state = async () =>
+              (await api.system.status({})).status.services.find((found) => found.name === "desktop")?.state;
+            // Stopped, as one started on demand is until it is needed.
+            expect(await state()).toBe("ready");
+            expect(await children(host.pid, service)).toHaveLength(0);
+            const first = await api.browser.status({});
+            const running = await children(host.pid, service);
+            expect(running).toHaveLength(1);
+
+            // Idle.
+            process.kill(running[0]!);
+            await api.system.health({});
+            const again = await until("service desktop chạy lại", async () => {
+              const status = await desktopStatus(api);
+              if (!status) return undefined;
+              expect(status.installed).toBe(first.installed);
+              const found = await children(host.pid, service);
+              return found.length === 1 && found[0] !== running[0] ? found[0] : undefined;
+            });
+
+            // Busy.
+            let asking = true;
+            let unavailable = 0;
+            const callers = Array.from({ length: 8 }, async () => {
+              while (asking) {
+                if (!(await desktopStatus(api))) unavailable += 1;
+              }
+            });
+            try {
+              await Bun.sleep(200);
+              process.kill(again);
+              for (let i = 0; i < 20; i += 1) {
+                const started = performance.now();
+                await api.system.health({});
+                expect(performance.now() - started).toBeLessThan(1_000);
+                await Bun.sleep(25);
+              }
+              await until("service desktop chạy lại", async () => {
+                const found = await children(host.pid, service);
+                return found.length === 1 && found[0] !== again ? true : undefined;
+              });
+              expect(unavailable).toBeGreaterThan(0);
+            } finally {
+              asking = false;
+              await Promise.all(callers);
+            }
+          } finally {
+            api.close();
+          }
+        } finally {
+          await stop(host);
+        }
+        await until("service dừng theo host", async () =>
+          (await children(host.pid, service)).length === 0 ? true : undefined,
+        );
+      } finally {
+        await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      }
+    },
+    90_000,
+  );
+}
+
+async function desktopStatus(api: Client) {
+  try {
+    return await api.browser.status({});
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    expect(error.code).toBe("service_unavailable");
+    expect(error.details?.service).toBe("desktop");
+    return undefined;
+  }
 }

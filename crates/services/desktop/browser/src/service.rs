@@ -25,8 +25,8 @@ impl BrowserManager {
 struct Shared(Arc<BrowserManager>);
 
 impl Browser for Shared {
-    fn status<'a>(&'a self) -> BoxFuture<'a, BrowserStatusResult> {
-        Box::pin(BrowserManager::status(&self.0))
+    fn status(&self) -> BoxFuture<'_, Result<BrowserStatusResult, BrowserError>> {
+        Box::pin(async move { Ok(self.0.status().await) })
     }
 
     fn open_profile<'a>(&'a self) -> BoxFuture<'a, Result<(), BrowserError>> {
@@ -255,6 +255,10 @@ impl Browser for Shared {
             retrigger,
             cancel,
         ))
+    }
+
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(BrowserManager::shutdown(&self.0))
     }
 
     fn open_research_tab(

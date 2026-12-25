@@ -54,7 +54,8 @@ pub fn new_token() -> Result<String, IpcError> {
 }
 
 /// Compares two tokens without data-dependent branches on their contents.
-pub(crate) fn token_matches(expected: &str, provided: &str) -> bool {
+#[must_use]
+pub fn token_matches(expected: &str, provided: &str) -> bool {
     let expected = expected.as_bytes();
     let provided = provided.as_bytes();
     if expected.len() != provided.len() {

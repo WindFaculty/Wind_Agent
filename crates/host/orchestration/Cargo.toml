@@ -15,7 +15,7 @@ windagent-audit.workspace = true
 windagent-clock.workspace = true
 windagent-company.workspace = true
 windagent-company-api = { path = "../../domains/company/api" }
-windagent-desktop-control.workspace = true
+windagent-desktop-api = { path = "../../services/desktop/api" }
 windagent-extension-api = { path = "../../domains/extension/api" }
 windagent-gateway-api = { path = "../../services/gateway/api" }
 windagent-host-base.workspace = true
@@ -57,6 +57,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+windagent-desktop-control.workspace = true
 windagent-testkit.workspace = true
 windagent-tools-web.workspace = true
 tempfile.workspace = true

@@ -60,8 +60,8 @@ use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
-use windagent_vm_service::guestd::ExecEvent;
-use windagent_vm_service::shared::AgentVmService;
+use windagent_vm_core::guestd::ExecEvent;
+use windagent_vm_core::shared::AgentVmService;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-mock";
@@ -608,7 +608,7 @@ async fn vm_session_proxy_tc_g7_010_va_011_va_export_changeset() {
     eprintln!("[E2E] create_session (boot+attach+upgrade+unpack+init) = {create_ms} ms");
 
     let status_before = state1
-        .vm
+        .vm_core()
         .agent_vm()
         .status(&vm_name)
         .await
@@ -708,7 +708,7 @@ async fn vm_session_proxy_tc_g7_010_va_011_va_export_changeset() {
         session_id.as_str()
     );
     let (code, stdout, stderr) = run_in_session(
-        state1.vm.agent_vm(),
+        state1.vm_core().agent_vm(),
         &vm_name,
         session_id.as_str(),
         &secret_check_cmd,
@@ -821,7 +821,7 @@ async fn vm_session_proxy_tc_g7_010_va_011_va_export_changeset() {
     );
 
     let status_after = state2
-        .vm
+        .vm_core()
         .agent_vm()
         .status(&vm_name)
         .await
@@ -896,7 +896,7 @@ async fn vm_session_proxy_tc_g7_010_va_011_va_export_changeset() {
     drop(proxy2);
     drop(actor2);
     state2
-        .vm
+        .vm_core()
         .agent_vm()
         .stop(&vm_name, false)
         .await

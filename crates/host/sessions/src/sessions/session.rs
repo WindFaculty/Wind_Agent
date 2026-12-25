@@ -688,7 +688,7 @@ async fn wire(
     session.set_skills_settings(settings.skills.clone());
     session.set_models(Arc::clone(&state.gateway) as _);
     session.set_browser_settings(settings.browser.clone());
-    session.set_browser(state.browser.shared());
+    session.set_browser(Arc::clone(&state.browser));
     session.set_web_search(Arc::clone(&state.web_search));
     session.set_lsp_service(state.code.clone());
     let browser_enabled = settings

@@ -8,14 +8,6 @@ pub(super) fn agent_spec_from_record(record: &VmSessionRecord) -> AgentVmSpec {
     }
 }
 
-pub fn agent_memory_capacity_mib(memory_mib: u64) -> u64 {
-    let capacity = default_memory_capacity_mib(memory_mib, host_total_memory_mib())
-        .max(memory_mib)
-        .div_ceil(128)
-        .saturating_mul(128);
-    capacity.min(262_144)
-}
-
 impl AgentVmService {
     /// Đóng toàn bộ listener phía host (guestd + cầu gateway) khi host thoát
     /// mà KHÔNG dừng tiến trình OpenVMM đang chạy (REQ-G7-011).

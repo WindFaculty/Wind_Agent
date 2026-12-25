@@ -19,10 +19,8 @@ use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use windagent_guestd_proto::SHARE_BINARY_REL;
 use windagent_vm::{ShareSpec, VmRoot, VmSpec};
-use windagent_vm_service::display::{
-    DISPLAY_SERVICE_NAME, DisplayLeaseHolder, display_guest_script,
-};
-use windagent_vm_service::service::VmService;
+use windagent_vm_core::display::{DISPLAY_SERVICE_NAME, DisplayLeaseHolder, display_guest_script};
+use windagent_vm_core::service::VmService;
 
 struct Guard {
     root: VmRoot,

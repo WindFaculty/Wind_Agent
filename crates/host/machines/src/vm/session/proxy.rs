@@ -295,11 +295,11 @@ impl VmSessionProxy {
     }
 
     /// Báo bên giữ quyền điều khiển màn hình cho guest-runtime (`gui/lease`).
-    pub async fn set_gui_lease(&self, holder: DisplayLeaseHolder) -> Result<(), String> {
+    pub async fn set_gui_lease(&self, holder: VmDisplayLeaseHolder) -> Result<(), String> {
         let client = self.active_rpc().await?;
         let holder = match holder {
-            DisplayLeaseHolder::Agent => GuestGuiLeaseHolder::Agent,
-            DisplayLeaseHolder::Human => GuestGuiLeaseHolder::Human,
+            VmDisplayLeaseHolder::Agent => GuestGuiLeaseHolder::Agent,
+            VmDisplayLeaseHolder::Human => GuestGuiLeaseHolder::Human,
         };
         let _res: GuestGuiLeaseResult = client
             .call(
@@ -854,26 +854,23 @@ impl VmSessionProxy {
     }
 }
 
-impl ScreenWaiter for VmSessionProxy {
-    fn screen_ready(
+impl VmSessionProxy {
+    /// Màn hình của phiên đã dựng xong: bật công cụ GUI cho agent.
+    pub(in crate::vm) async fn screen_ready(
         &self,
         display: String,
         socket: String,
-        holder: DisplayLeaseHolder,
-    ) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            let session_id = &self.session_id;
-            if let Err(error) = self.set_gui(true, Some(display), Some(socket)).await {
-                eprintln!(
-                    "windagent-runtime-host: báo bật công cụ GUI cho phiên {session_id} lỗi: {error}"
-                );
-                return;
-            }
-            if let Err(error) = self.set_gui_lease(holder).await {
-                eprintln!(
-                    "windagent-runtime-host: gửi lease GUI cho phiên {session_id} lỗi: {error}"
-                );
-            }
-        })
+        holder: VmDisplayLeaseHolder,
+    ) {
+        let session_id = &self.session_id;
+        if let Err(error) = self.set_gui(true, Some(display), Some(socket)).await {
+            eprintln!(
+                "windagent-runtime-host: báo bật công cụ GUI cho phiên {session_id} lỗi: {error}"
+            );
+            return;
+        }
+        if let Err(error) = self.set_gui_lease(holder).await {
+            eprintln!("windagent-runtime-host: gửi lease GUI cho phiên {session_id} lỗi: {error}");
+        }
     }
 }

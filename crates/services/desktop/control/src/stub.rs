@@ -47,15 +47,28 @@ pub fn read_ax(_window_id: &str, _max_elements: usize) -> Result<AxSnapshot, Str
     Err(UNSUPPORTED.to_string())
 }
 
-pub fn uia_invoke(_snapshot_id: &str, _index: u32) -> Result<String, String> {
+pub fn uia_invoke(
+    _snapshot_id: &str,
+    _index: u32,
+    _cancel: &tokio_util::sync::CancellationToken,
+) -> Result<String, String> {
     Err(UNSUPPORTED.to_string())
 }
 
-pub fn uia_set_value(_snapshot_id: &str, _index: u32, _text: &str) -> Result<String, String> {
+pub fn uia_set_value(
+    _snapshot_id: &str,
+    _index: u32,
+    _text: &str,
+    _cancel: &tokio_util::sync::CancellationToken,
+) -> Result<String, String> {
     Err(UNSUPPORTED.to_string())
 }
 
-pub fn uia_focus(_snapshot_id: &str, _index: u32) -> Result<String, String> {
+pub fn uia_focus(
+    _snapshot_id: &str,
+    _index: u32,
+    _cancel: &tokio_util::sync::CancellationToken,
+) -> Result<String, String> {
     Err(UNSUPPORTED.to_string())
 }
 
@@ -67,7 +80,13 @@ pub fn drive_move(_x: i32, _y: i32) -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
 
-pub fn drive_click(_x: i32, _y: i32, _button: MouseButton, _count: u32) -> Result<(), String> {
+pub fn drive_click(
+    _x: i32,
+    _y: i32,
+    _button: MouseButton,
+    _count: u32,
+    _cancel: &tokio_util::sync::CancellationToken,
+) -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
 
@@ -77,6 +96,7 @@ pub fn drive_drag(
     _x2: i32,
     _y2: i32,
     _button: MouseButton,
+    _cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
@@ -85,7 +105,10 @@ pub fn drive_scroll(_x: i32, _y: i32, _dx: i32, _dy: i32) -> Result<(), String> 
     Err(UNSUPPORTED.to_string())
 }
 
-pub fn drive_type_text(_text: &str) -> Result<(), String> {
+pub fn drive_type_text(
+    _text: &str,
+    _cancel: &tokio_util::sync::CancellationToken,
+) -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
 

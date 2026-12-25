@@ -206,8 +206,12 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         "boot-ok",
         "stdout lệnh boot"
     );
-    let status = state.vm.manager().status(&sid).expect("trạng thái VM");
-    let features = state.vm.session_features(&sid, &status);
+    let status = state
+        .vm_core()
+        .manager()
+        .status(&sid)
+        .expect("trạng thái VM");
+    let features = state.vm_core().session_features(&sid, &status);
     let guestd_feature = features
         .iter()
         .find(|feature| feature.name == VmFeatureName::Guestd)
@@ -263,7 +267,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         "A phải chờ sleep 3: {:?}",
         outcome_a.duration
     );
-    let paths = state.vm.manager().paths(&sid).expect("paths");
+    let paths = state.vm_core().manager().paths(&sid).expect("paths");
     let work = paths.work_dir();
     if !work.join("a.txt").exists() {
         let listing = vm
@@ -298,7 +302,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
     );
 
     // /tmp/work nhìn thấy chung giữa exec nvx và lệnh qua guestd.
-    let manager = Arc::clone(state.vm.manager());
+    let manager = Arc::clone(state.vm_core().manager());
     let sid_nvx = sid.clone();
     let nvx = tokio::task::spawn_blocking(move || {
         manager.exec(
@@ -328,7 +332,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
     let deadline = Instant::now() + Duration::from_secs(15);
     let exec_id = loop {
         if let Some(entry) = state
-            .vm
+            .vm_core()
             .list_execs(&sid)
             .into_iter()
             .find(|entry| entry.command.contains("sleep 30"))
@@ -343,7 +347,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
     };
     tokio::time::sleep(Duration::from_millis(500)).await;
     let cancelled = state
-        .vm
+        .vm_core()
         .cancel_exec(&sid, &exec_id)
         .await
         .expect("cancel_exec");
@@ -357,7 +361,7 @@ async fn vm_guestd_dong_thoi_sync_va_huy_lenh() {
         "kết quả phải đánh dấu người dùng hủy: {long_outcome:?}"
     );
 
-    state.vm.cleanup_session(&sid).await;
+    state.vm_core().cleanup_session(&sid).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -512,12 +516,12 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
     assert_eq!(boot.exit_code, Some(0), "lệnh boot lỗi: {boot:?}");
 
     let terminal_id = state
-        .vm
+        .vm_core()
         .terminal_open(&sid, 80, 24)
         .await
         .expect("mở terminal PTY trong guest");
     state
-        .vm
+        .vm_core()
         .terminal_write(&sid, &terminal_id, b"echo $((40+2))\n")
         .await
         .expect("ghi lệnh vào terminal");
@@ -526,7 +530,7 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
     let mut text = String::new();
     loop {
         let chunk = state
-            .vm
+            .vm_core()
             .terminal_read(&sid, &terminal_id, offset)
             .await
             .expect("đọc terminal");
@@ -546,9 +550,9 @@ async fn vm_guestd_terminal_pty_echo_tra_42() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     state
-        .vm
+        .vm_core()
         .terminal_close(&sid, &terminal_id)
         .await
         .expect("đóng terminal");
-    state.vm.cleanup_session(&sid).await;
+    state.vm_core().cleanup_session(&sid).await;
 }

@@ -331,7 +331,7 @@ fn browser_tools_only_reach_the_web_kind_with_the_browser_enabled() {
 #[test]
 fn desktop_tools_reach_only_untyped_and_desktop_workers() {
     let service: Arc<dyn DesktopService> = crate::desktop::worker::WorkerDesktop::new(Arc::new(
-        crate::desktop::worker::WindowsDesktop,
+        crate::desktop::worker::SharedDesktop(Arc::new(windagent_desktop_control::LocalDesktop)),
     ));
     for (kind, expected) in [
         (None, true),

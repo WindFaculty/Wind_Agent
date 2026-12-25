@@ -84,34 +84,8 @@ pub fn find_guest_runtime_binary(vm_root: &VmRoot) -> Result<PathBuf, String> {
 
 /// Bảo đảm binary `windagent-guest-runtime` trong `AgentVm` khớp mã băm SHA-256
 /// với bản đi kèm host; chỉ gọi `upgrade_binary` khi khác phiên bản.
-pub async fn ensure_guest_runtime_installed(
-    agent_vm: &AgentVmService,
-    vm_name: &str,
-) -> Result<String, String> {
-    let bin_path = find_guest_runtime_binary(agent_vm.vm_root())?;
-    let path_for_read = bin_path.clone();
-    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&path_for_read))
-        .await
-        .map_err(|error| format!("tác vụ đọc binary guest-runtime bị hủy: {error}"))?
-        .map_err(|error| {
-            format!(
-                "Không đọc được binary guest-runtime tại {}: {error}",
-                bin_path.display()
-            )
-        })?;
-    let sha = sha256_hex(&bytes);
-    let sha8 = sha.get(..8).unwrap_or("00000000");
-    let expected_target = format!("{GUEST_RUNTIME_BIN_NAME}.{sha8}");
-
-    if let Ok(Some(current)) = agent_vm
-        .installed_binary_target(vm_name, GUEST_RUNTIME_BIN_NAME)
-        .await
-        && current == expected_target
-    {
-        return Ok(GUEST_RUNTIME_BIN_GUEST_PATH.to_string());
-    }
-
-    agent_vm
-        .upgrade_binary(vm_name, GUEST_RUNTIME_BIN_NAME, &bin_path)
-        .await
+pub async fn ensure_guest_runtime_installed(vm: &Vm, vm_name: &str) -> Result<String, String> {
+    let program = find_guest_runtime_binary(vm.root())?;
+    let name = GUEST_RUNTIME_BIN_NAME.to_string();
+    vm.shared.install(vm_name.to_string(), name, program).await
 }

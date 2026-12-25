@@ -20,7 +20,9 @@ mod stub;
 #[cfg(not(windows))]
 pub use stub::*;
 
+use futures_util::future::BoxFuture;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
 pub use windagent_desktop_api::{
     ActivityKind, AxSnapshot, CaptureTarget, CapturedFrame, DesktopControl, DisplayInfo,
     ElementInfo, InputEvent, MouseButton, Rect, WindowInfo,
@@ -30,97 +32,213 @@ pub use windagent_desktop_api::{
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalDesktop;
 
+/// The calls of the system block: they run on a blocking thread.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("Lỗi điều khiển máy: {error}"))?
+}
+
+async fn cancellable<T: Send + 'static>(
+    work: impl FnOnce(CancellationToken) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let cancel = CancellationToken::new();
+    let _on_drop = cancel.clone().drop_guard();
+    blocking(move || {
+        check_cancelled(&cancel)?;
+        work(cancel)
+    })
+    .await
+}
+
+fn check_cancelled(cancel: &CancellationToken) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        Err("Đã hủy thao tác điều khiển máy.".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+macro_rules! blocking {
+    ($work:expr) => {
+        Box::pin(cancellable(move |_| $work))
+    };
+}
+
+/// For a call that says nothing when it fails.
+macro_rules! looked_up {
+    ($work:expr) => {
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || $work)
+                .await
+                .unwrap_or_default()
+        })
+    };
+}
+
 impl DesktopControl for LocalDesktop {
     fn prepare(&self) {
         init_process_dpi_awareness();
     }
 
-    fn capture(&self, target: &CaptureTarget, max_width: u32) -> Result<CapturedFrame, String> {
-        capture_frame(target, max_width)
+    fn capture<'a>(
+        &'a self,
+        target: &'a CaptureTarget,
+        max_width: u32,
+    ) -> BoxFuture<'a, Result<CapturedFrame, String>> {
+        let target = target.clone();
+        blocking!(capture_frame(&target, max_width))
     }
 
-    fn cursor(&self) -> Option<(i32, i32)> {
-        cursor_position()
+    fn cursor<'a>(&'a self) -> BoxFuture<'a, Option<(i32, i32)>> {
+        looked_up!(cursor_position())
     }
 
-    fn foreground_window(&self) -> Option<WindowInfo> {
-        foreground_window()
+    fn foreground_window<'a>(&'a self) -> BoxFuture<'a, Option<WindowInfo>> {
+        looked_up!(foreground_window())
     }
 
-    fn windows(&self) -> Vec<WindowInfo> {
-        list_windows_info()
+    fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>> {
+        looked_up!(list_windows_info())
     }
 
-    fn window(&self, window_id: &str) -> Result<WindowInfo, String> {
-        window_info(window_id)
+    fn window<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>> {
+        let window_id = window_id.to_string();
+        blocking!(window_info(&window_id))
     }
 
-    fn focus_window(&self, window_id: &str) -> Result<(), String> {
-        focus_window(window_id)
+    fn focus_window<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        let window_id = window_id.to_string();
+        blocking!(focus_window(&window_id))
     }
 
-    fn read_ax(&self, window_id: &str, max_elements: usize) -> Result<AxSnapshot, String> {
-        read_ax(window_id, max_elements)
+    fn process_path<'a>(&'a self, pid: u32) -> BoxFuture<'a, Option<String>> {
+        looked_up!(process_path(pid))
     }
 
-    fn invoke(&self, snapshot_id: &str, index: u32) -> Result<String, String> {
-        uia_invoke(snapshot_id, index)
+    fn hosted_pid<'a>(&'a self, hwnd: usize) -> BoxFuture<'a, Option<u32>> {
+        looked_up!(hosted_process_id(hwnd))
     }
 
-    fn set_value(&self, snapshot_id: &str, index: u32, text: &str) -> Result<String, String> {
-        uia_set_value(snapshot_id, index, text)
+    fn read_ax<'a>(
+        &'a self,
+        window_id: &'a str,
+        max_elements: usize,
+    ) -> BoxFuture<'a, Result<AxSnapshot, String>> {
+        let window_id = window_id.to_string();
+        blocking!({
+            init_process_dpi_awareness();
+            read_ax(&window_id, max_elements)
+        })
     }
 
-    fn focus_element(&self, snapshot_id: &str, index: u32) -> Result<String, String> {
-        uia_focus(snapshot_id, index)
+    fn invoke<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let snapshot_id = snapshot_id.to_string();
+        Box::pin(cancellable(move |cancel| {
+            uia_invoke(&snapshot_id, index, &cancel)
+        }))
     }
 
-    fn move_to(&self, x: i32, y: i32) -> Result<(), String> {
-        drive_move(x, y)
+    fn set_value<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let (snapshot_id, text) = (snapshot_id.to_string(), text.to_string());
+        Box::pin(cancellable(move |cancel| {
+            uia_set_value(&snapshot_id, index, &text, &cancel)
+        }))
     }
 
-    fn click(&self, x: i32, y: i32, button: MouseButton, count: u32) -> Result<(), String> {
-        drive_click(x, y, button, count)
+    fn focus_element<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        let snapshot_id = snapshot_id.to_string();
+        Box::pin(cancellable(move |cancel| {
+            uia_focus(&snapshot_id, index, &cancel)
+        }))
     }
 
-    fn drag(&self, from: (i32, i32), to: (i32, i32), button: MouseButton) -> Result<(), String> {
-        drive_drag(from.0, from.1, to.0, to.1, button)
+    fn move_to<'a>(&'a self, x: i32, y: i32) -> BoxFuture<'a, Result<(), String>> {
+        blocking!(drive_move(x, y))
     }
 
-    fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
-        drive_scroll(x, y, dx, dy)
+    fn click<'a>(
+        &'a self,
+        x: i32,
+        y: i32,
+        button: MouseButton,
+        count: u32,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(cancellable(move |cancel| {
+            drive_click(x, y, button, count, &cancel)
+        }))
     }
 
-    fn type_text(&self, text: &str) -> Result<(), String> {
-        drive_type_text(text)
+    fn drag<'a>(
+        &'a self,
+        from: (i32, i32),
+        to: (i32, i32),
+        button: MouseButton,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(cancellable(move |cancel| {
+            drive_drag(from.0, from.1, to.0, to.1, button, &cancel)
+        }))
     }
 
-    fn press(&self, chord: &str) -> Result<(), String> {
-        drive_press_chord(chord)
+    fn scroll<'a>(&'a self, x: i32, y: i32, dx: i32, dy: i32) -> BoxFuture<'a, Result<(), String>> {
+        blocking!(drive_scroll(x, y, dx, dy))
     }
 
-    fn key_down(&self, key: &str) -> Result<(), String> {
-        drive_key_down(key)
+    fn type_text<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        let text = text.to_string();
+        Box::pin(cancellable(move |cancel| drive_type_text(&text, &cancel)))
     }
 
-    fn key_up(&self, key: &str) -> Result<(), String> {
-        drive_key_up(key)
+    fn press<'a>(&'a self, chord: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        let chord = chord.to_string();
+        blocking!(drive_press_chord(&chord))
     }
 
-    fn mouse_down(&self, button: MouseButton) -> Result<(), String> {
-        drive_mouse_down(button)
+    fn key_down<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        let key = key.to_string();
+        blocking!(drive_key_down(&key))
     }
 
-    fn mouse_up(&self, button: MouseButton) -> Result<(), String> {
-        drive_mouse_up(button)
+    fn key_up<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        let key = key.to_string();
+        blocking!(drive_key_up(&key))
     }
 
-    fn open(&self, target: &str) -> Result<String, String> {
-        open_target(target)
+    fn mouse_down<'a>(&'a self, button: MouseButton) -> BoxFuture<'a, Result<(), String>> {
+        blocking!(drive_mouse_down(button))
     }
 
-    fn watch_input(&self, events: UnboundedSender<InputEvent>) -> Result<Box<dyn Send>, String> {
-        Ok(Box::new(start_input_monitor(events)?))
+    fn mouse_up<'a>(&'a self, button: MouseButton) -> BoxFuture<'a, Result<(), String>> {
+        blocking!(drive_mouse_up(button))
+    }
+
+    fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>> {
+        let target = target.to_string();
+        blocking!(open_target(&target))
+    }
+
+    fn watch_input<'a>(
+        &'a self,
+        events: UnboundedSender<InputEvent>,
+    ) -> BoxFuture<'a, Result<Box<dyn Send>, String>> {
+        Box::pin(async move {
+            cancellable(move |_| Ok(Box::new(start_input_monitor(events)?) as Box<dyn Send>)).await
+        })
     }
 }
 
@@ -139,13 +257,5 @@ impl InputMonitor {
         self.inner.stop();
         #[cfg(not(windows))]
         let _ = &mut self._private;
-        std::mem::forget(self);
-    }
-}
-
-impl Drop for InputMonitor {
-    fn drop(&mut self) {
-        #[cfg(windows)]
-        self.inner.stop();
     }
 }

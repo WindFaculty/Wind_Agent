@@ -50,9 +50,9 @@ use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
-use windagent_vm_service::display::{DisplayLeaseHolder, display_guest_script_shared};
-use windagent_vm_service::guestd::ExecEvent;
-use windagent_vm_service::shared::AgentVmService;
+use windagent_vm_core::display::{DisplayLeaseHolder, display_guest_script_shared};
+use windagent_vm_core::guestd::ExecEvent;
+use windagent_vm_core::shared::AgentVmService;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-gui";
@@ -345,10 +345,10 @@ async fn wait_gui_ready(service: &Arc<AgentVmService>, vm: &str, sid: &str, time
     let deadline = Instant::now() + timeout_dur;
     loop {
         let state = service.gui_session_state(sid);
-        if state == windagent_vm_service::gui::GuiSessionState::Ready {
+        if state == windagent_vm_core::gui::GuiSessionState::Ready {
             return;
         }
-        if let windagent_vm_service::gui::GuiSessionState::Failed { message } = &state {
+        if let windagent_vm_core::gui::GuiSessionState::Failed { message } = &state {
             let (_, _, log) = run_in_session(
                 service,
                 vm,
@@ -601,7 +601,7 @@ async fn vm_session_gui_p9a_hai_man_hinh_lease_va_tat_phien_khong_anh_huong() {
         .await
         .expect("create session B");
 
-    let agent_vm = Arc::clone(state.vm.agent_vm());
+    let agent_vm = Arc::clone(state.vm_core().agent_vm());
     let boot_id_before = agent_vm
         .status(&vm_name)
         .await
@@ -639,7 +639,7 @@ async fn vm_session_gui_p9a_hai_man_hinh_lease_va_tat_phien_khong_anh_huong() {
     let template = agent_vm.shared_gui_template(&vm_name, false).await;
     assert_eq!(
         template.state,
-        windagent_vm_service::service::GuiTemplateState::Ready,
+        windagent_vm_core::service::GuiTemplateState::Ready,
         "vm/gui_template phải báo Ready cho máy ảo dùng chung sau khi cài GUI"
     );
     eprintln!("[E2E] cả hai phiên GUI đã Ready");

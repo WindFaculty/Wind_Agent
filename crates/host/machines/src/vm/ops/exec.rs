@@ -13,18 +13,19 @@ use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_session_store::read_log;
 use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
 use windagent_vm_api::{
-    VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult, VmExecForgetParams,
-    VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult, VmExecOutputParams,
-    VmExecOutputResult, VmExecState, VmExecStdinParams, VmExecStdinResult, VmProcess,
+    TerminalSize, VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult,
+    VmExecForgetParams, VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult,
+    VmExecOutputParams, VmExecOutputResult, VmExecState, VmExecStdinParams, VmExecStdinResult,
     VmProcessesParams, VmProcessesResult, VmTerminalCloseParams, VmTerminalCloseResult,
     VmTerminalOpenParams, VmTerminalOpenResult, VmTerminalReadParams, VmTerminalReadResult,
     VmTerminalResizeParams, VmTerminalResizeResult, VmTerminalWriteParams, VmTerminalWriteResult,
 };
 
+use super::logged;
 use crate::vm::Machines;
+use crate::vm::session::shared_vm_name_for_session;
 use windagent_host_sessions::sessions::SessionActor;
-use windagent_text::{decode_base64, encode_base64};
-use windagent_vm_service::service::VmOperationError;
+use windagent_text::decode_base64;
 
 /// Mặc định / tối đa của đuôi console (`vm/console`).
 const CONSOLE_DEFAULT_BYTES: u64 = 64 * 1024;
@@ -49,15 +50,6 @@ async fn vm_owner(state: &Arc<Machines>, actor: &SessionActor) -> Result<Session
         current = state.open_session(&parent).await?;
     }
     Ok(owner)
-}
-
-fn vm_error(error: windagent_vm::VmError) -> ErrorCode {
-    eprintln!("windagent-runtime-host: thao tác VM lỗi: {error}");
-    match error {
-        windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
-        windagent_vm::VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
-        _ => ErrorCode::Internal,
-    }
 }
 
 fn now_epoch_ms() -> u64 {
@@ -239,10 +231,7 @@ pub async fn exec_list(
 ) -> Result<VmExecListResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm::session::shared_vm_name_for_session(state, &owner)
-        .await
-        .is_some()
-    {
+    if shared_vm_name_for_session(state, &owner).await.is_some() {
         let Some(log_path) = owner_log_path(state, &actor, &owner) else {
             return Ok(VmExecListResult { execs: Vec::new() });
         };
@@ -256,7 +245,7 @@ pub async fn exec_list(
         .map_err(|_| ErrorCode::Internal)?;
         return Ok(VmExecListResult { execs });
     }
-    let execs = state.vm.list_execs_all(owner.as_str()).await;
+    let execs = state.vm.own.execs(owner).await?;
     Ok(VmExecListResult { execs })
 }
 
@@ -266,20 +255,14 @@ pub async fn exec_cancel(
 ) -> Result<VmExecCancelResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm::session::shared_vm_name_for_session(state, &owner)
-        .await
-        .is_some()
-    {
+    if shared_vm_name_for_session(state, &owner).await.is_some() {
         if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
             return Err(ErrorCode::NotFound.into());
         }
         // Guest-runtime chưa có RPC hủy riêng một tool; hủy cả lượt qua `session/cancel`.
         return Ok(VmExecCancelResult { cancelled: false });
     }
-    let cancelled = state
-        .vm
-        .cancel_exec(owner.as_str(), &params.exec_id)
-        .await?;
+    let cancelled = state.vm.own.exec_cancel(owner, params.exec_id).await?;
     Ok(VmExecCancelResult { cancelled })
 }
 
@@ -289,10 +272,7 @@ pub async fn exec_stdin(
 ) -> Result<VmExecStdinResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm::session::shared_vm_name_for_session(state, &owner)
-        .await
-        .is_some()
-    {
+    if shared_vm_name_for_session(state, &owner).await.is_some() {
         if !shared_exec_known(state, &actor, &owner, &params.exec_id).await? {
             return Err(ErrorCode::NotFound.into());
         }
@@ -301,36 +281,31 @@ pub async fn exec_stdin(
             stdin_open: false,
         });
     }
-    let (accepted_bytes, stdin_open) = state
+    let session_id = owner;
+    state
         .vm
-        .exec_stdin(owner.as_str(), &params.exec_id, params.data, params.close)
-        .await?;
-    Ok(VmExecStdinResult {
-        accepted_bytes: SafeU64::saturating(accepted_bytes),
-        stdin_open,
-    })
+        .own
+        .exec_stdin(VmExecStdinParams {
+            session_id,
+            ..params
+        })
+        .await
 }
 
-fn vm_operation_rpc_error(error: VmOperationError) -> Failure {
-    eprintln!(
-        "windagent-runtime-host: thao tác lệnh/terminal VM lỗi ({}): {}",
-        error.code.as_str(),
-        error.message
-    );
-    Failure::new(error.code, error.message)
-}
-
-fn invalid_dimension(value: SafeU64) -> Option<u16> {
+fn dimension(value: SafeU64) -> Option<u16> {
     u16::try_from(value.get())
         .ok()
         .filter(|dimension| *dimension > 0)
 }
 
-fn dimension_error() -> Failure {
-    vm_operation_rpc_error(VmOperationError::new(
-        ErrorCode::InvalidParams,
-        "Kích thước terminal không hợp lệ.",
-    ))
+fn terminal_size(cols: SafeU64, rows: SafeU64) -> Result<TerminalSize, Failure> {
+    match (dimension(cols), dimension(rows)) {
+        (Some(cols), Some(rows)) => Ok(TerminalSize { cols, rows }),
+        _ => Err(Failure::new(
+            ErrorCode::InvalidParams,
+            "Kích thước terminal không hợp lệ.",
+        )),
+    }
 }
 
 pub async fn exec_output(
@@ -343,27 +318,21 @@ pub async fn exec_output(
         .max_bytes
         .map(|value| value.get())
         .unwrap_or(EXEC_OUTPUT_DEFAULT_BYTES)
-        .min(EXEC_OUTPUT_MAX_BYTES) as usize;
-    if crate::vm::session::shared_vm_name_for_session(state, &owner)
-        .await
-        .is_some()
-    {
+        .min(EXEC_OUTPUT_MAX_BYTES);
+    if shared_vm_name_for_session(state, &owner).await.is_some() {
         let Some(log_path) = owner_log_path(state, &actor, &owner) else {
             return Err(Failure::from(ErrorCode::NotFound));
         };
-        let exec_id = params.exec_id.clone();
-        let result =
-            tokio::task::spawn_blocking(move || shared_exec_output(&log_path, &exec_id, max_bytes))
-                .await
-                .map_err(|_| Failure::from(ErrorCode::Internal))??;
+        let exec_id = params.exec_id;
+        let result = tokio::task::spawn_blocking(move || {
+            shared_exec_output(&log_path, &exec_id, max_bytes as usize)
+        })
+        .await
+        .map_err(|_| Failure::from(ErrorCode::Internal))??;
         return Ok(result);
     }
-    let result = state
-        .vm
-        .exec_output(owner.as_str(), &params.exec_id, max_bytes)
-        .await
-        .map_err(vm_operation_rpc_error)?;
-    Ok(result)
+    let output = state.vm.own.exec_output(owner, params.exec_id, max_bytes);
+    output.await
 }
 
 pub async fn exec_forget(
@@ -372,20 +341,13 @@ pub async fn exec_forget(
 ) -> Result<VmExecForgetResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    if crate::vm::session::shared_vm_name_for_session(state, &owner)
-        .await
-        .is_some()
-    {
+    if shared_vm_name_for_session(state, &owner).await.is_some() {
         let forgotten = shared_exec_known(state, &actor, &owner, &params.exec_id).await?;
         // Sổ lệnh của phiên dùng chung là nhật ký event của host: bỏ chỉ là
         // thao tác hiển thị phía UI, không có ledger guest để xóa.
         return Ok(VmExecForgetResult { forgotten });
     }
-    let forgotten = state
-        .vm
-        .exec_forget(owner.as_str(), &params.exec_id)
-        .await
-        .map_err(vm_operation_rpc_error)?;
+    let forgotten = state.vm.own.exec_forget(owner, params.exec_id).await?;
     Ok(VmExecForgetResult { forgotten })
 }
 
@@ -393,25 +355,11 @@ pub async fn terminal_open(
     state: &Arc<Machines>,
     params: VmTerminalOpenParams,
 ) -> Result<VmTerminalOpenResult, Failure> {
-    let cols = invalid_dimension(params.cols).ok_or_else(dimension_error)?;
-    let rows = invalid_dimension(params.rows).ok_or_else(dimension_error)?;
+    let size = terminal_size(params.cols, params.rows)?;
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    let terminal_id = if let Some(vm_name) =
-        crate::vm::session::shared_vm_name_for_session(state, &owner).await
-    {
-        state
-            .vm
-            .shared_terminal_open(&vm_name, owner.as_str(), cols, rows)
-            .await
-            .map_err(vm_operation_rpc_error)?
-    } else {
-        state
-            .vm
-            .terminal_open(owner.as_str(), cols, rows)
-            .await
-            .map_err(vm_operation_rpc_error)?
-    };
+    let shared = shared_vm_name_for_session(state, &owner).await;
+    let terminal_id = state.vm.terminals.open(owner, shared, size).await?;
     Ok(VmTerminalOpenResult { terminal_id })
 }
 
@@ -421,17 +369,10 @@ pub async fn terminal_read(
 ) -> Result<VmTerminalReadResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    let chunk = state
-        .vm
-        .terminal_read(owner.as_str(), &params.terminal_id, params.offset.get())
+    let terminals = &state.vm.terminals;
+    terminals
+        .read(owner, params.terminal_id, params.offset.get())
         .await
-        .map_err(vm_operation_rpc_error)?;
-    Ok(VmTerminalReadResult {
-        data_base64: encode_base64(&chunk.data),
-        next_offset: SafeU64::saturating(chunk.next_offset),
-        exited: chunk.exited,
-        exit_code: chunk.exit_code,
-    })
 }
 
 pub async fn terminal_write(
@@ -439,39 +380,33 @@ pub async fn terminal_write(
     params: VmTerminalWriteParams,
 ) -> Result<VmTerminalWriteResult, Failure> {
     let data = decode_base64(&params.data_base64).map_err(|_| {
-        vm_operation_rpc_error(VmOperationError::new(
+        Failure::new(
             ErrorCode::InvalidParams,
             "Dữ liệu terminal không phải base64 hợp lệ.",
-        ))
+        )
     })?;
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    state
-        .vm
-        .terminal_write(owner.as_str(), &params.terminal_id, &data)
-        .await
-        .map_err(vm_operation_rpc_error)?;
-    Ok(VmTerminalWriteResult {
-        accepted_bytes: SafeU64::saturating(data.len() as u64),
-    })
+    let accepted_bytes = SafeU64::saturating(data.len() as u64);
+    let terminals = &state.vm.terminals;
+    terminals
+        .write(owner, params.terminal_id, data.into())
+        .await?;
+    Ok(VmTerminalWriteResult { accepted_bytes })
 }
 
 pub async fn terminal_resize(
     state: &Arc<Machines>,
     params: VmTerminalResizeParams,
 ) -> Result<VmTerminalResizeResult, Failure> {
-    let cols = invalid_dimension(params.cols).ok_or_else(dimension_error)?;
-    let rows = invalid_dimension(params.rows).ok_or_else(dimension_error)?;
+    let size = terminal_size(params.cols, params.rows)?;
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    state
-        .vm
-        .terminal_resize(owner.as_str(), &params.terminal_id, cols, rows)
-        .await
-        .map_err(vm_operation_rpc_error)?;
+    let terminals = &state.vm.terminals;
+    terminals.resize(owner, params.terminal_id, size).await?;
     Ok(VmTerminalResizeResult {
-        cols: SafeU64::new(u64::from(cols)),
-        rows: SafeU64::new(u64::from(rows)),
+        cols: params.cols,
+        rows: params.rows,
     })
 }
 
@@ -481,14 +416,10 @@ pub async fn terminal_close(
 ) -> Result<VmTerminalCloseResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
-    state
-        .vm
-        .terminal_close(owner.as_str(), &params.terminal_id)
-        .await
-        .map_err(vm_operation_rpc_error)?;
-    Ok(VmTerminalCloseResult {
-        terminal_id: params.terminal_id,
-    })
+    let terminal_id = params.terminal_id;
+    let terminals = &state.vm.terminals;
+    terminals.close(owner, terminal_id.clone()).await?;
+    Ok(VmTerminalCloseResult { terminal_id })
 }
 
 pub async fn processes(
@@ -498,52 +429,18 @@ pub async fn processes(
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     let sampled_ms = now_epoch_ms();
-    if let Some(vm_name) = crate::vm::session::shared_vm_name_for_session(state, &owner).await {
-        let processes = state
-            .vm
-            .agent_vm()
-            .probe_session_processes(&vm_name, owner.as_str())
-            .await
-            .map_err(|error| {
-                eprintln!(
-                    "windagent-runtime-host: đọc tiến trình phiên {owner} trong {vm_name} lỗi: {error}"
-                );
-                ErrorCode::Internal
-            })?;
-        return Ok(VmProcessesResult {
-            processes,
-            sampled_ms: SafeU64::saturating(sampled_ms),
-            busy: false,
-        });
-    }
-    let Some(rows) = state
-        .vm
-        .probe_processes(owner.as_str())
-        .await
-        .map_err(vm_error)?
-    else {
-        return Ok(VmProcessesResult {
-            processes: Vec::new(),
-            sampled_ms: SafeU64::saturating(sampled_ms),
-            busy: true,
-        });
+    let processes = match shared_vm_name_for_session(state, &owner).await {
+        Some(vm_name) => {
+            let what = format!("đọc tiến trình phiên {owner} trong {vm_name}");
+            let running = state.vm.shared.session_processes(vm_name, owner).await;
+            Some(running.map_err(logged(what))?)
+        }
+        None => state.vm.own.processes(owner).await?,
     };
-    let processes = rows
-        .into_iter()
-        .map(|row| VmProcess {
-            pid: SafeU64::saturating(u64::from(row.pid)),
-            ppid: row.ppid.map(|value| SafeU64::saturating(u64::from(value))),
-            user: row.user,
-            cpu_percent_x100: row.cpu_percent_x100.map(SafeU64::saturating),
-            rss_bytes: row.rss_bytes.map(SafeU64::saturating),
-            elapsed_s: row.elapsed_s.map(SafeU64::saturating),
-            command: row.command,
-        })
-        .collect();
     Ok(VmProcessesResult {
-        processes,
+        busy: processes.is_none(),
+        processes: processes.unwrap_or_default(),
         sampled_ms: SafeU64::saturating(sampled_ms),
-        busy: false,
     })
 }
 
@@ -557,40 +454,27 @@ pub async fn console(
         .max_bytes
         .map(|value| value.get())
         .unwrap_or(CONSOLE_DEFAULT_BYTES)
-        .min(CONSOLE_MAX_BYTES) as usize;
-    if let Some(vm_name) = crate::vm::session::shared_vm_name_for_session(state, &owner).await {
-        let (text, truncated) = state
-            .vm
-            .agent_vm()
-            .console_tail(&vm_name, max_bytes)
-            .await
-            .map_err(|error| {
-                eprintln!(
-                    "windagent-runtime-host: đọc console máy ảo dùng chung {vm_name} lỗi: {error}"
-                );
-                ErrorCode::Internal
-            })?;
-        return Ok(VmConsoleResult { text, truncated });
+        .min(CONSOLE_MAX_BYTES);
+    match shared_vm_name_for_session(state, &owner).await {
+        Some(vm_name) => {
+            let what = format!("đọc console máy ảo dùng chung {vm_name}");
+            let tail = state.vm.shared.console(vm_name, max_bytes).await;
+            tail.map_err(logged(what))
+        }
+        None => state.vm.own.console(owner, max_bytes).await,
     }
-    let mgr = Arc::clone(state.vm.manager());
-    let sid = owner.as_str().to_string();
-    let (text, truncated) = tokio::task::spawn_blocking(move || mgr.console_tail(&sid, max_bytes))
-        .await
-        .map_err(|_| ErrorCode::Internal)?
-        .map_err(vm_error)?;
-    Ok(VmConsoleResult { text, truncated })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::invalid_dimension;
+    use super::dimension;
     use windagent_types::SafeU64;
 
     #[test]
     fn kich_thuoc_terminal_chi_nhan_1_den_u16_max() {
-        assert_eq!(invalid_dimension(SafeU64::new(1)), Some(1));
-        assert_eq!(invalid_dimension(SafeU64::new(80)), Some(80));
-        assert_eq!(invalid_dimension(SafeU64::new(0)), None);
-        assert_eq!(invalid_dimension(SafeU64::new(70_000)), None);
+        assert_eq!(dimension(SafeU64::new(1)), Some(1));
+        assert_eq!(dimension(SafeU64::new(80)), Some(80));
+        assert_eq!(dimension(SafeU64::new(0)), None);
+        assert_eq!(dimension(SafeU64::new(70_000)), None);
     }
 }

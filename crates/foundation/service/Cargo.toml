@@ -10,4 +10,5 @@ description = "Declares the contract of a service once: its trait, a client for 
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+windagent-text.workspace = true
 windagent-types.workspace = true

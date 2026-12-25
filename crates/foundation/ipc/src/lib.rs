@@ -31,7 +31,7 @@ pub use bootstrap::{Bootstrap, MAX_BOOTSTRAP_LINE_BYTES};
 pub use connection::{Connection, Incoming, Notification, RequestContext};
 pub use error::{IpcError, Result, RpcError};
 pub use frame::{MAX_FRAME_BYTES, decode_frame, encode_frame, read_frame, write_frame};
-pub use handshake::{MAX_HANDSHAKE_BYTES, new_token};
+pub use handshake::{MAX_HANDSHAKE_BYTES, new_token, token_matches};
 pub use message::{CANCEL_METHOD, JSONRPC_VERSION, Message, RequestId};
 #[cfg(windows)]
 pub use pipe::{PipeClient, PipeListener};

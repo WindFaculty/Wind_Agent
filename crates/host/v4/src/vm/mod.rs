@@ -31,12 +31,12 @@ use windagent_vm_activity::{
 use windagent_vm_metrics::{Recorder, RecorderOptions, Sample};
 
 use super::{Bridge, Result, error, notification};
+use windagent_host_core::state::HostState;
 use windagent_host_machines::vm::ops as vm_ops;
+use windagent_service_process::ServiceState;
 
 pub(super) use self::convert::not_session;
-use self::store::{
-    HostSource, Machines, SessionSource, SharedSource, StandaloneSource, now, standalone_key,
-};
+use self::store::{HostSource, Machines, OwnSource, SharedSource, now, standalone_key};
 
 /// Dữ liệu của namespace máy ảo trong một tiến trình host.
 pub struct Vm {
@@ -147,14 +147,7 @@ impl Vm {
         let kind = if let Some(machine) = self.machines.find(vm_id) {
             Some(Measure::Standalone(machine))
         } else if bridge.state.session(&vm_id.to_owned().into()).is_some()
-            || bridge
-                .state
-                .vm
-                .manager()
-                .record(vm_id)
-                .ok()
-                .flatten()
-                .is_some()
+            || bridge.state.vm.record(vm_id).is_some()
         {
             Some(Measure::Session)
         } else if shared::is_machine_name(&bridge.state, vm_id) {
@@ -169,18 +162,16 @@ impl Vm {
             match kind {
                 Measure::Standalone(machine) => self.metrics.add(
                     vm_id,
-                    StandaloneSource {
-                        manager: Arc::clone(bridge.state.vm.manager()),
-                        key: standalone_key(&machine.name),
-                        name: machine.name.clone(),
-                        machines: Arc::clone(&self.machines),
+                    OwnSource {
+                        state: Arc::clone(&bridge.state),
+                        machine: standalone_key(&machine.name),
                     },
                 ),
                 Measure::Session => self.metrics.add(
                     vm_id,
-                    SessionSource {
+                    OwnSource {
                         state: Arc::clone(&bridge.state),
-                        session_id: vm_id.to_owned(),
+                        machine: vm_id.into(),
                     },
                 ),
                 Measure::Shared => self.metrics.add(
@@ -615,6 +606,9 @@ async fn watch(bridge: Arc<Bridge>) {
             () = bridge.stop.cancelled() => break,
             _ = ticks.tick() => {}
         }
+        if !service_answers(&bridge.state) {
+            continue;
+        }
         round = round.wrapping_add(1);
         watch_machines(&bridge).await;
         watch_execs(&bridge).await;
@@ -622,6 +616,16 @@ async fn watch(bridge: Arc<Bridge>) {
             watch_shared(&bridge).await;
         }
     }
+}
+
+/// Theo dõi thì không tự khởi động dịch vụ, và lúc nó đang chạy lại thì không
+/// tưởng nhầm là máy đã tắt.
+fn service_answers(state: &HostState) -> bool {
+    let services = state.services.iter();
+    services
+        .map(|service| service.status().borrow().clone())
+        .find(|status| status.name == "vm")
+        .is_none_or(|status| status.state == ServiceState::Running)
 }
 
 /// Phiên đang mở có máy ảo riêng trong bộ nhớ; không chạm đĩa.
@@ -683,6 +687,7 @@ async fn watch_machines(bridge: &Bridge) {
         .map(|machine| machine.name)
         .collect();
     ids.extend(watch_session_ids(bridge));
+    let own = &bridge.state.vm.own;
     for id in ids {
         if bridge.vm.is_busy(&id) {
             continue;
@@ -691,14 +696,16 @@ async fn watch_machines(bridge: &Bridge) {
             continue;
         };
         if status.state == q::VmState::Running {
-            bridge.state.vm.clear_intentional_stop(&id);
+            let _ = own.clear_intentional_stop(id.as_str().into()).await;
         }
         if let Some(previous) = bridge.vm.publish_changed_status(bridge, &status)
             && let Some(old) = previous
             && unexpected_stop(
                 old.state,
                 status.state,
-                bridge.state.vm.take_intentional_stop(&id),
+                own.take_intentional_stop(id.as_str().into())
+                    .await
+                    .unwrap_or(true),
             )
         {
             machine_failed(bridge, &status, "Máy ảo đã tắt đột ngột.");
@@ -723,15 +730,16 @@ async fn watch_shared(bridge: &Bridge) {
         Err(_) => return,
     };
     let status = convert::shared(status);
+    let shared = &bridge.state.vm.shared;
     if status.state == q::VmState::Running {
-        bridge.state.vm.agent_vm().clear_intentional_stop(&name);
+        let _ = shared.clear_intentional_stop(name.clone()).await;
     }
     if let Some(previous) = bridge.vm.publish_changed_shared(bridge, &status)
         && let Some(old) = previous
         && unexpected_stop(
             old.state,
             status.state,
-            bridge.state.vm.agent_vm().take_intentional_stop(&name),
+            shared.take_intentional_stop(name).await.unwrap_or(true),
         )
     {
         machine_failed(
@@ -767,7 +775,9 @@ async fn watch_execs(bridge: &Bridge) {
         if bridge.vm.is_busy(&id) {
             continue;
         }
-        let execs = bridge.state.vm.list_execs_all(&id).await;
+        let Ok(execs) = bridge.state.vm.own.execs(id.as_str().into()).await else {
+            continue;
+        };
         let mut current = HashMap::new();
         for exec in execs.into_iter().filter(typed_by_agent) {
             let info = convert::exec(&id, exec);
@@ -1121,23 +1131,5 @@ mod tests {
             let _ = thread.join();
         }
         assert!(ratio > 0.0 && ratio <= 1.0, "host cpu_ratio {ratio}");
-    }
-
-    #[test]
-    fn machine_stops_from_inside_the_host_are_remembered() {
-        let tmp = tempfile::tempdir().expect("temp");
-        let root = windagent_vm::VmRoot::new(tmp.path().join("vm-data"));
-        let service = windagent_vm_service::service::VmService::new(root.clone());
-        service.note_intentional_stop("s1");
-        assert!(!service.take_intentional_stop("other"));
-        assert!(service.take_intentional_stop("s1"));
-        assert!(!service.take_intentional_stop("s1"));
-        service.note_intentional_stop("s2");
-        service.clear_intentional_stop("s2");
-        assert!(!service.take_intentional_stop("s2"));
-        let agent = windagent_vm_service::shared::AgentVmService::new(root);
-        agent.note_intentional_stop("shared");
-        assert!(agent.take_intentional_stop("shared"));
-        assert!(!agent.take_intentional_stop("shared"));
     }
 }

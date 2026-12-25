@@ -1,56 +1,6 @@
 use super::*;
 
 impl VmService {
-    /// Quét máy ảo mồ côi một lần khi host khởi động: chỉ liệt kê (dry-run),
-    /// không xóa gì tự động; ghi log tóm tắt.
-    pub async fn sweep_orphans_dry_run(
-        self: &Arc<Self>,
-        live_session_ids: &std::collections::HashSet<String>,
-    ) {
-        let manager = Arc::clone(&self.manager);
-        let live = live_session_ids.clone();
-        let result =
-            tokio::task::spawn_blocking(move || manager.find_orphans(&live, &[], false)).await;
-        match result {
-            Ok(Ok(orphans)) if orphans.is_empty() => {
-                eprintln!(
-                    "windagent-runtime-host: quét máy ảo mồ côi khi khởi động (dry-run): không có mục nào"
-                );
-            }
-            Ok(Ok(orphans)) => {
-                let bytes: u64 = orphans.iter().filter_map(|orphan| orphan.bytes).sum();
-                let summary = orphans
-                    .iter()
-                    .map(|orphan| {
-                        let label = orphan
-                            .session_id
-                            .clone()
-                            .unwrap_or_else(|| match orphan.pid {
-                                Some(pid) => format!("pid {pid}"),
-                                None => "mục".to_string(),
-                            });
-                        format!("{:?} {} ({})", orphan.kind, label, orphan.reason)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                eprintln!(
-                    "windagent-runtime-host: quét máy ảo mồ côi khi khởi động (dry-run): {} mục, ~{} MiB — {}",
-                    orphans.len(),
-                    bytes >> 20,
-                    summary
-                );
-            }
-            Ok(Err(error)) => {
-                eprintln!("windagent-runtime-host: quét máy ảo mồ côi khi khởi động lỗi: {error}");
-            }
-            Err(error) => {
-                eprintln!(
-                    "windagent-runtime-host: tác vụ quét máy ảo mồ côi khi khởi động bị hủy: {error}"
-                );
-            }
-        }
-    }
-
     /// Danh sách tiến trình trong guest cho `vm/processes`. Guest chỉ chạy
     /// một execution một lúc và mở phiên điều khiển thứ hai có thể kết thúc
     /// lệnh đang chạy (nvx `4.4.3 Session Semantics`), nên chỉ probe khi lấy
@@ -113,7 +63,7 @@ impl VmService {
         session: &dyn VmSession,
         defaults: Option<&VmSettings>,
         session_vm: Option<&VmSettings>,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<AttachedMachine, ErrorCode> {
         match self.manager.probe() {
             windagent_vm::runtime::ProbeResult::Available => {}
             windagent_vm::runtime::ProbeResult::Unavailable(reason) => {
@@ -182,23 +132,46 @@ impl VmService {
                 return Err(ErrorCode::Internal);
             }
         }
-        session.set_commands(Some(Arc::new(SessionCommands {
-            service: Arc::clone(self),
+        let commands = Arc::new(SessionCommands {
             session_id: session_id.as_str().to_string(),
             folder: session.folder(),
             spec: spec.clone(),
-        })));
+        });
+        self.commands()
+            .insert(session_id.as_str().to_string(), commands);
         self.attached_specs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session_id.as_str().to_string(), spec.clone());
-        session.set_gui_enabled(spec.gui);
         self.write_gateway_file(&session_id).await;
         if let Some(limit_mib) = spec.work_quota_mib {
             self.start_quota_watch(session_id.as_str(), limit_mib, session.when_stopped())
                 .await;
         }
-        Ok(())
+        Ok(AttachedMachine { gui: spec.gui })
+    }
+
+    /// Runs a command of the session `machine` belongs to in that machine.
+    pub async fn run_command(
+        self: &Arc<Self>,
+        machine: &str,
+        request: CommandRequest,
+        cancel: CancellationToken,
+    ) -> Result<CommandOutcome, String> {
+        match self.session_commands(machine) {
+            Some(commands) => commands.run(self, request, cancel).await,
+            None => Err("Phiên này không còn máy ảo.".to_string()),
+        }
+    }
+
+    pub(super) fn session_commands(&self, session_id: &str) -> Option<Arc<SessionCommands>> {
+        self.commands().get(session_id).cloned()
+    }
+
+    fn commands(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<SessionCommands>>> {
+        self.commands
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Ghi nhận một lệnh dừng máy ảo có chủ đích; bộ theo dõi sự kiện sẽ bỏ
@@ -233,12 +206,12 @@ impl VmService {
     /// Khởi động (hoặc gắn lại) máy ảo riêng của một phiên cho `vm.start`.
     pub async fn start_session_machine(
         self: &Arc<Self>,
-        session: &dyn VmSession,
+        session_id: &str,
     ) -> Result<(), ErrorCode> {
-        let sid = session.id().as_str().to_string();
-        if !session.has_commands() {
+        let sid = session_id.to_string();
+        let Some(commands) = self.session_commands(&sid) else {
             return Err(ErrorCode::InvalidParams);
-        }
+        };
         let spec = self
             .attached_specs
             .lock()
@@ -249,10 +222,9 @@ impl VmService {
         let Some(spec) = spec else {
             return Err(ErrorCode::InvalidParams);
         };
-        let folder = session.folder();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
-        self.ensure_running(&sid, folder.root(), &spec)
+        self.ensure_running(&sid, commands.folder.root(), &spec)
             .await
             .map_err(|reason| {
                 eprintln!("windagent-runtime-host: khởi động máy ảo phiên {sid} lỗi: {reason}");
@@ -269,7 +241,7 @@ impl VmService {
         self: &Arc<Self>,
         session: &dyn VmSession,
         defaults: Option<&VmSettings>,
-    ) {
+    ) -> Option<AttachedMachine> {
         let sid = session.id().as_str().to_string();
         let has_record = tokio::task::spawn_blocking({
             let manager = Arc::clone(&self.manager);
@@ -278,17 +250,45 @@ impl VmService {
         .await
         .unwrap_or(false);
         if !has_record {
-            return;
+            return None;
         }
-        if let Err(code) = self.attach_session(session, defaults, None).await {
-            eprintln!(
-                "windagent-runtime-host: gắn lại VM cho phiên {} lỗi ({code:?}); phiên chạy chế độ host",
-                session.id().as_str()
-            );
-            session.set_commands(None);
-            session.set_gui_enabled(false);
-        } else {
-            self.start_autoscale_watch(session.id().as_str()).await;
+        // The service outlived the host: what the running machine is bound to
+        // stays as it is.
+        if let Some(commands) = self.session_commands(session.id().as_str()) {
+            self.renew_gateway(session).await;
+            return Some(AttachedMachine {
+                gui: commands.spec.gui,
+            });
+        }
+        match self.attach_session(session, defaults, None).await {
+            Ok(attached) => {
+                self.start_autoscale_watch(session.id().as_str()).await;
+                Some(attached)
+            }
+            Err(code) => {
+                eprintln!(
+                    "windagent-runtime-host: gắn lại VM cho phiên {} lỗi ({code:?}); phiên chạy chế độ host",
+                    session.id().as_str()
+                );
+                self.commands().remove(session.id().as_str());
+                None
+            }
+        }
+    }
+
+    /// For a host that is new to this machine: doors of the last one are closed.
+    async fn renew_gateway(&self, session: &dyn VmSession) {
+        let id = session.id();
+        // Revisions of the folder start again with each host.
+        self.sync_states.lock().await.remove(id.as_str());
+        match session.open_gateway().await {
+            Ok(door) => {
+                self.store_lease(id.as_str(), door).await;
+                self.write_gateway_file(&id).await;
+            }
+            Err(error) => {
+                eprintln!("windagent-vm-service: no gateway for the machine of {id}: {error}");
+            }
         }
     }
 
@@ -425,6 +425,7 @@ impl VmService {
         self.exec_locks.lock().await.remove(session_id);
         self.sync_logs.clear(session_id);
         self.sync_states.lock().await.remove(session_id);
+        self.commands().remove(session_id);
         if let Some(lease) = self.leases.lock().await.remove(session_id) {
             lease.close().await;
         }

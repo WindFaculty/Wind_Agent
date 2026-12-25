@@ -3,6 +3,7 @@
 use std::sync::Once;
 use std::time::Duration;
 
+use tokio_util::sync::CancellationToken;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -170,9 +171,16 @@ pub fn drive_move(x: i32, y: i32) -> Result<(), String> {
     send_inputs(&[move_input(x, y)])
 }
 
-pub fn drive_click(x: i32, y: i32, button: MouseButton, count: u32) -> Result<(), String> {
+pub fn drive_click(
+    x: i32,
+    y: i32,
+    button: MouseButton,
+    count: u32,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
     send_inputs(&[move_input(x, y)])?;
     for _ in 0..count.max(1) {
+        crate::check_cancelled(cancel)?;
         let batch = [
             move_input(x, y),
             mouse_input(0, 0, 0, button_flags(button, true)),
@@ -185,18 +193,33 @@ pub fn drive_click(x: i32, y: i32, button: MouseButton, count: u32) -> Result<()
     Ok(())
 }
 
-pub fn drive_drag(x1: i32, y1: i32, x2: i32, y2: i32, button: MouseButton) -> Result<(), String> {
-    send_inputs(&[move_input(x1, y1)])?;
-    send_inputs(&[mouse_input(0, 0, 0, button_flags(button, true))])?;
-    const STEPS: i32 = 12;
-    for step in 1..=STEPS {
-        let t = f64::from(step) / f64::from(STEPS);
-        let x = x1 + ((x2 - x1) as f64 * t).round() as i32;
-        let y = y1 + ((y2 - y1) as f64 * t).round() as i32;
-        send_inputs(&[move_input(x, y)])?;
-        std::thread::sleep(Duration::from_millis(12));
-    }
-    send_inputs(&[mouse_input(0, 0, 0, button_flags(button, false))])
+pub fn drive_drag(
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+    button: MouseButton,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    crate::check_cancelled(cancel)?;
+    send_inputs(&[
+        move_input(x1, y1),
+        mouse_input(0, 0, 0, button_flags(button, true)),
+    ])?;
+    let moved = (|| {
+        const STEPS: i32 = 12;
+        for step in 1..=STEPS {
+            crate::check_cancelled(cancel)?;
+            let t = f64::from(step) / f64::from(STEPS);
+            let x = x1 + ((x2 - x1) as f64 * t).round() as i32;
+            let y = y1 + ((y2 - y1) as f64 * t).round() as i32;
+            send_inputs(&[move_input(x, y)])?;
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        Ok(())
+    })();
+    let released = send_inputs(&[mouse_input(0, 0, 0, button_flags(button, false))]);
+    moved.and(released)
 }
 
 pub fn drive_scroll(x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
@@ -226,7 +249,7 @@ pub fn drive_scroll(x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn drive_type_text(text: &str) -> Result<(), String> {
+pub fn drive_type_text(text: &str, cancel: &CancellationToken) -> Result<(), String> {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let units: Vec<u16> = normalized.encode_utf16().collect();
     let mut batch: Vec<INPUT> = Vec::with_capacity(32);
@@ -246,6 +269,7 @@ pub fn drive_type_text(text: &str) -> Result<(), String> {
             ));
         }
         if batch.len() >= 32 || index + 1 == units.len() {
+            crate::check_cancelled(cancel)?;
             send_inputs(&batch)?;
             batch.clear();
             std::thread::sleep(Duration::from_millis(8));

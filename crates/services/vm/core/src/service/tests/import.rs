@@ -1,3 +1,4 @@
+use super::super::import::sync_note;
 use super::*;
 
 #[tokio::test]
@@ -32,7 +33,7 @@ async fn nhap_sau_exec_giu_khoa_va_ghi_nhan_xung_dot() {
     .expect("không khóa hai lần")
     .expect("import");
     assert_eq!((report.copied, report.deleted), (2, 1));
-    assert!(report.sync_note().expect("note").contains("both"));
+    assert!(sync_note(&report).expect("note").contains("both"));
     assert_eq!(service.manager.manifest_conflicts("s1"), ["both"]);
     assert_eq!(std::fs::read(ws.join("both")).expect("read"), b"host");
     assert_eq!(std::fs::read(ws.join("edit")).expect("read"), b"guest");

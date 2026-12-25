@@ -4,14 +4,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use windagent_agent_context::plan::write_atomic;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::SafeU64;
+use windagent_types::SessionId;
 use windagent_vm::winproc;
-use windagent_vm::{VmManager, VmSpec, VmState};
+use windagent_vm_api::{MachineSample, MachineSpec, VmNetworkPreset};
 use windagent_vm_metrics::{Reading, Source};
 
 use windagent_host_base::base::Base;
@@ -163,28 +163,22 @@ impl Machines {
 }
 
 /// Tên thư mục an toàn trong `VmRoot` cho một máy đứng riêng.
-pub fn standalone_key(name: &str) -> String {
+pub fn standalone_key(name: &str) -> SessionId {
     let digest = Sha256::digest(name.as_bytes());
     let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-    format!("vm-{hex}")
+    format!("vm-{hex}").into()
 }
 
-pub fn spec_of(machine: &StandaloneMachine) -> VmSpec {
-    VmSpec {
+pub fn spec_of(machine: &StandaloneMachine) -> MachineSpec {
+    MachineSpec {
         processors: machine.vcpus.max(1),
         memory_mib: machine.memory_mib.max(1),
-        scratch_gib: u64::from(machine.disk_gib.max(1)),
-        network: network_of(&machine.network),
-        gui: false,
-        ..VmSpec::default()
-    }
-}
-
-pub fn network_of(value: &str) -> windagent_vm::VmNetworkPreset {
-    match value {
-        "proxy_only" => windagent_vm::VmNetworkPreset::ProxyOnly,
-        "offline" => windagent_vm::VmNetworkPreset::Offline,
-        _ => windagent_vm::VmNetworkPreset::Default,
+        disk_gib: u64::from(machine.disk_gib.max(1)),
+        network: match machine.network.as_str() {
+            "proxy_only" => VmNetworkPreset::ProxyOnly,
+            "offline" => VmNetworkPreset::Offline,
+            _ => VmNetworkPreset::Default,
+        },
     }
 }
 
@@ -220,90 +214,29 @@ impl Source for HostSource {
     }
 }
 
-/// Đo máy ảo của một phiên qua tiến trình OpenVMM.
-pub struct SessionSource {
+fn reading(sample: MachineSample) -> Reading {
+    Reading {
+        cpu_time: sample.cpu_time,
+        processors: sample.processors,
+        memory_used_bytes: sample.memory_used_bytes,
+        memory_total_bytes: Some(sample.memory_total_bytes),
+        network_received_bytes: None,
+        network_sent_bytes: None,
+        disk_used_bytes: sample.disk_used_bytes,
+        disk_total_bytes: sample.disk_total_bytes,
+    }
+}
+
+/// Đo máy ảo của một phiên hoặc một máy đứng riêng.
+pub struct OwnSource {
     pub state: Arc<HostState>,
-    pub session_id: String,
+    pub machine: SessionId,
 }
 
-impl Source for SessionSource {
+impl Source for OwnSource {
     async fn read(&self) -> Option<Reading> {
-        let state = Arc::clone(&self.state);
-        let id = self.session_id.clone();
-        tokio::task::spawn_blocking(move || {
-            let manager = state.vm.manager();
-            let record = manager.record(&id).ok().flatten();
-            let spec = record.map(|record| record.spec).unwrap_or_default();
-            let status = manager.status(&id).ok()?;
-            if status.state != VmState::Running {
-                return None;
-            }
-            let sample = status
-                .pid
-                .and_then(winproc::ProcHandle::open)
-                .and_then(|handle| handle.sample());
-            Some(Reading {
-                cpu_time: sample.map(|s| Duration::from_nanos(s.cpu_100ns.saturating_mul(100))),
-                processors: spec.processors.max(1),
-                memory_used_bytes: status.ram_bytes.or_else(|| sample.map(|s| s.ws_bytes)),
-                memory_total_bytes: Some(spec.memory_mib.max(1) * MIB),
-                network_received_bytes: None,
-                network_sent_bytes: None,
-                disk_used_bytes: status.scratch_used_bytes,
-                disk_total_bytes: Some(manager.disk_total_bytes(&id, &spec)),
-            })
-        })
-        .await
-        .ok()
-        .flatten()
-    }
-}
-
-/// Đo một máy đứng riêng; đặc tả được tra lại mỗi lần đo vì máy có thể
-/// vừa được đổi RAM/nhân.
-pub struct StandaloneSource {
-    pub manager: Arc<VmManager>,
-    pub key: String,
-    pub name: String,
-    pub machines: Arc<Machines>,
-}
-
-impl StandaloneSource {
-    fn current_spec(&self) -> VmSpec {
-        self.machines
-            .find(&self.name)
-            .map_or_else(VmSpec::default, |machine| spec_of(&machine))
-    }
-}
-
-impl Source for StandaloneSource {
-    async fn read(&self) -> Option<Reading> {
-        let manager = Arc::clone(&self.manager);
-        let key = self.key.clone();
-        let spec = self.current_spec();
-        tokio::task::spawn_blocking(move || {
-            let status = manager.status(&key).ok()?;
-            if status.state != VmState::Running {
-                return None;
-            }
-            let sample = status
-                .pid
-                .and_then(winproc::ProcHandle::open)
-                .and_then(|handle| handle.sample());
-            Some(Reading {
-                cpu_time: sample.map(|s| Duration::from_nanos(s.cpu_100ns.saturating_mul(100))),
-                processors: spec.processors.max(1),
-                memory_used_bytes: status.ram_bytes.or_else(|| sample.map(|s| s.ws_bytes)),
-                memory_total_bytes: Some(spec.memory_mib.max(1) * MIB),
-                network_received_bytes: None,
-                network_sent_bytes: None,
-                disk_used_bytes: status.scratch_used_bytes,
-                disk_total_bytes: Some(manager.disk_total_bytes(&key, &spec)),
-            })
-        })
-        .await
-        .ok()
-        .flatten()
+        let sample = self.state.vm.own.sample(self.machine.clone()).await;
+        sample.ok().flatten().map(reading)
     }
 }
 
@@ -315,34 +248,8 @@ pub struct SharedSource {
 
 impl Source for SharedSource {
     async fn read(&self) -> Option<Reading> {
-        let status = self.state.vm.agent_vm().status(&self.name).await.ok()?;
-        if status.state != VmState::Running {
-            return None;
-        }
-        let sample = status
-            .pid
-            .and_then(winproc::ProcHandle::open)
-            .and_then(|handle| handle.sample());
-        let total = status.memory_mib.max(1) * MIB;
-        let used = match (status.mem_total_mib, status.mem_available_mib) {
-            (Some(total_mib), Some(avail_mib)) => {
-                Some(total_mib.saturating_sub(avail_mib).saturating_mul(MIB))
-            }
-            _ => sample.map(|s| s.ws_bytes),
-        };
-        Some(Reading {
-            cpu_time: sample.map(|s| Duration::from_nanos(s.cpu_100ns.saturating_mul(100))),
-            processors: status.processors.max(1),
-            memory_used_bytes: used,
-            memory_total_bytes: Some(total),
-            network_received_bytes: None,
-            network_sent_bytes: None,
-            disk_used_bytes: status
-                .disk
-                .as_ref()
-                .map(|disk| disk.total_bytes.saturating_sub(disk.free_bytes)),
-            disk_total_bytes: status.disk.map(|disk| disk.total_bytes),
-        })
+        let sample = self.state.vm.shared.sample(self.name.clone()).await;
+        sample.ok().flatten().map(reading)
     }
 }
 
@@ -397,7 +304,6 @@ mod tests {
     use std::sync::{Arc, Barrier};
 
     use super::*;
-    use windagent_vm::VmRoot;
 
     fn machine(name: &str, memory_mib: u64) -> StandaloneMachine {
         StandaloneMachine {
@@ -479,25 +385,5 @@ mod tests {
             machines.all().iter().filter(|m| m.name == "race").count(),
             1
         );
-    }
-
-    #[test]
-    fn standalone_source_reads_the_current_spec() {
-        let tmp = tempfile::tempdir().expect("temp");
-        let machines = Arc::new(Machines::open(tmp.path()));
-        machines
-            .create(machine("vm-a", 1024), || false)
-            .expect("create");
-        let source = StandaloneSource {
-            manager: Arc::new(VmManager::new(VmRoot::new(tmp.path().join("data")))),
-            key: standalone_key("vm-a"),
-            name: "vm-a".to_owned(),
-            machines: Arc::clone(&machines),
-        };
-        assert_eq!(source.current_spec().memory_mib, 1024);
-        let mut updated = machines.find("vm-a").expect("found");
-        updated.memory_mib = 2048;
-        machines.upsert(updated).expect("update");
-        assert_eq!(source.current_spec().memory_mib, 2048);
     }
 }

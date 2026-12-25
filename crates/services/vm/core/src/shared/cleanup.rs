@@ -89,31 +89,6 @@ pub(super) fn parse_session_mtimes(text: &str) -> HashMap<String, i64> {
     map
 }
 
-/// Trạng thái ChangeSet của một phiên để quyết định giữ hay dọn `/agents/<sid>` (Q-G7-18).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SessionChangeSetState {
-    /// Phiên không sinh ChangeSet nào.
-    None,
-    /// Còn ít nhất một ChangeSet chờ duyệt (`unreviewed`, `partial`, `conflict`):
-    /// KHÔNG BAO GIỜ được xóa thư mục phiên.
-    PendingReview,
-    /// Mọi ChangeSet đã được áp dụng (`kept`) hoặc bỏ (`reverted`) tại mốc `settled_at_ms`.
-    Settled { settled_at_ms: i64 },
-}
-
-/// Thông tin một ứng viên `/agents/<sid>` cho lượt quét dọn Q-G7-18.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CleanupCandidate {
-    pub session_id: String,
-    /// `true` nếu phiên đang chạy (proxy đang mở hoặc có lượt chạy).
-    pub running: bool,
-    /// Mốc thời gian phiên kết thúc/cập nhật cuối (epoch ms).
-    pub finished_at_ms: Option<i64>,
-    pub changeset: SessionChangeSetState,
-    /// Dung lượng chiếm bởi `/agents/<sid>` (byte).
-    pub used_bytes: u64,
-}
-
 /// Kế hoạch dọn một lượt quét Q-G7-18.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CleanupPlan {

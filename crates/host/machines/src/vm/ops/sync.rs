@@ -4,12 +4,15 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use windagent_types::{ErrorCode, Failure, SafeU64};
+use windagent_types::{Failure, SafeU64};
 use windagent_vm_api::{
     VmChangesParams, VmChangesResult, VmDiffParams, VmDiffResult, VmSyncLogParams, VmSyncLogResult,
 };
 
+use super::logged;
 use crate::vm::Machines;
+use crate::vm::host::session_folder;
+use crate::vm::session::shared_vm_name;
 
 pub async fn changes(
     state: &Arc<Machines>,
@@ -17,18 +20,12 @@ pub async fn changes(
 ) -> Result<VmChangesResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
     let started = Instant::now();
-    if crate::vm::session::shared_vm_name(state, &actor)
-        .await
-        .is_some()
-    {
+    if shared_vm_name(state, &actor).await.is_some() {
         let files = match state.vm_sessions.get(&params.session_id).await {
-            Some(proxy) => proxy.preview_changes().await.map_err(|error| {
-                eprintln!(
-                    "windagent-runtime-host: liệt kê thay đổi phiên dùng chung {} lỗi: {error}",
-                    params.session_id
-                );
-                ErrorCode::Internal
-            })?,
+            Some(proxy) => proxy.preview_changes().await.map_err(logged(format!(
+                "liệt kê thay đổi phiên dùng chung {}",
+                params.session_id
+            )))?,
             None => Vec::new(),
         };
         let computed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -37,20 +34,12 @@ pub async fn changes(
             computed_ms: SafeU64::saturating(computed_ms),
         });
     }
-    let ws = state
-        .workspace(&actor.workspace_id)
-        .ok_or(ErrorCode::NotFound)?;
     let files = state
         .vm
-        .changes_preview(
-            params.session_id.as_str(),
-            &crate::vm::folder::folder(&ws.workspace),
-        )
+        .own
+        .changes(session_folder(&actor))
         .await
-        .map_err(|e| {
-            eprintln!("windagent-runtime-host: liệt kê thay đổi máy ảo lỗi: {e}");
-            ErrorCode::Internal
-        })?;
+        .map_err(logged("liệt kê thay đổi máy ảo"))?;
     let computed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     Ok(VmChangesResult {
         files,
@@ -60,30 +49,14 @@ pub async fn changes(
 
 pub async fn diff(state: &Arc<Machines>, params: VmDiffParams) -> Result<VmDiffResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
-    let ws = state
-        .workspace(&actor.workspace_id)
-        .ok_or(ErrorCode::NotFound)?;
-    if let Some(vm_name) = crate::vm::session::shared_vm_name(state, &actor).await {
-        let result = state
-            .vm
-            .shared_diff_files(
-                &vm_name,
-                params.session_id.as_str(),
-                ws.workspace.root(),
-                &params.path,
-            )
-            .await?;
-        return Ok(result);
+    let folder = session_folder(&actor);
+    match shared_vm_name(state, &actor).await {
+        Some(vm_name) => {
+            let shared = &state.vm.shared;
+            shared.session_diff(vm_name, folder, params.path).await
+        }
+        None => state.vm.own.diff(folder, params.path).await,
     }
-    let result = state
-        .vm
-        .diff_files(
-            params.session_id.as_str(),
-            ws.workspace.root(),
-            &params.path,
-        )
-        .await?;
-    Ok(result)
 }
 
 pub async fn sync_log(
@@ -94,6 +67,6 @@ pub async fn sync_log(
     let limit = params.limit.map(|v| v.get()).unwrap_or(100);
     // Phiên dùng chung không có đồng bộ từng lệnh: nhật ký rỗng, thay đổi lấy
     // trực tiếp từ `changes/export` của guest (`vm/changes`).
-    let entries = state.vm.sync_log(params.session_id.as_str(), limit);
+    let entries = state.vm.own.sync_log(params.session_id, limit).await?;
     Ok(VmSyncLogResult { entries })
 }

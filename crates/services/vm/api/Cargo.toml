@@ -8,4 +8,5 @@ publish.workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
+windagent-service = { path = "../../../foundation/service" }
 windagent-types = { path = "../../../foundation/types" }

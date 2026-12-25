@@ -3,147 +3,135 @@ use super::*;
 /// Runs the commands of one session in its machine: boot/gắn lại lười qua dịch vụ rồi chạy
 /// lệnh bằng `windagent-vm` trong guest.
 pub(super) struct SessionCommands {
-    pub(super) service: Arc<VmService>,
     pub(super) session_id: String,
     pub(super) folder: Arc<dyn VmFolder>,
     /// Đặc tả lúc gắn (dùng khi chưa có bản ghi vm.json nào).
     pub(super) spec: VmSpec,
 }
 
-impl MachineCommands for SessionCommands {
-    fn run(
+impl SessionCommands {
+    pub(super) async fn run(
         &self,
+        service: &Arc<VmService>,
         request: CommandRequest,
         cancel: CancellationToken,
-    ) -> BoxFuture<'_, Result<CommandOutcome, String>> {
-        Box::pin(async move {
-            // M3: VM bị kill do quota → báo rõ nguyên nhân, không tự boot lại.
-            if let Some(notice) = self.service.notice(&self.session_id).await {
-                return Err(notice);
-            }
-            // R2-3: khóa theo VM bao trọn ensure → sync_before → exec →
-            // sync_after. Sub-agent dùng chung VmExec này nên các exec song
-            // song (tối đa 3) được tuần tự hóa — đồng bộ của B không xóa tệp
-            // A vừa tạo trong /tmp/work. Hệ quả: lệnh trong một VM chạy tuần tự.
-            let lock = self.service.vm_lock(&self.session_id).await;
-            let _guard = lock.lock().await;
-            self.service
-                .ensure_running(&self.session_id, self.folder.root(), &self.spec)
-                .await?;
-            self.service.start_autoscale_watch(&self.session_id).await;
-            // Nhập sau exec gắn changeset vào đúng lượt và lệnh gọi công cụ.
-            let origin = CallOrigin {
-                turn_id: request.turn_id.clone(),
-                tool_call_id: request.tool_call_id.clone(),
-            };
-            if self.service.guestd_connected(&self.session_id) {
-                return self.exec_guestd_path(request, cancel, origin, _guard).await;
-            }
-            // Fast path (P3.1): chỉ đồng bộ hai chiều quanh exec khi host
-            // đã đổi (revision lệch mốc đã khớp), quyết định bắt buộc toàn
-            // phần, hoặc chưa từng khớp. Lệnh không đổi gì trên host và
-            // guest chạy đúng một exec kèm scan envelope; lệch revision
-            // vẫn đẩy đầy đủ như H2.
-            let cfg = SyncConfig::from_env();
-            let mut sync = self.service.sync_state_snapshot(&self.session_id).await;
-            let host_rev_at_start = self.folder.revision();
-            let has_conflicts = if cfg.fast_path {
-                let manager = Arc::clone(&self.service.manager);
-                let sid = self.session_id.clone();
-                tokio::task::spawn_blocking(move || manager.manifest_conflicts(&sid))
-                    .await
-                    .map(|conflicts| !conflicts.is_empty())
-                    .unwrap_or(true)
-            } else {
-                false
-            };
-            let decision = decide_sync(&sync, Instant::now(), &cfg, false, has_conflicts);
-            let push = needs_push(&sync, host_rev_at_start, decision)
-                || !cfg.fast_path
-                || decision == SyncDecision::Full;
-            if push {
-                self.service
-                    .sync_before_exec(&self.session_id, self.folder.root())
-                    .await?;
-                sync.host_rev = self.folder.revision();
-                sync.execs = 0;
-                sync.last_full = Instant::now();
-                sync.force_full = false;
-                self.service.store_sync_state(&self.session_id, sync).await;
-            }
-            // Chỉ quét khi không vừa đẩy (listing trong guest chưa gồm các
-            // tệp vừa đẩy) và quyết định là Fast.
-            let scan_id = if cfg.fast_path && decision == SyncDecision::Fast && !push {
-                Some(self.service.next_scan_id())
-            } else {
-                None
-            };
-            let job = LegacyExecJob {
-                service: Arc::clone(&self.service),
-                manager: Arc::clone(&self.service.manager),
-                owner_session_id: self.session_id.clone(),
-                caller_session_id: request.session_id,
-                tool_call_id: Some(request.tool_call_id),
-                progress: request.progress,
-                sid: self.session_id.clone(),
-                cwd_guest: self.guest_cwd(&request.cwd_host),
-                command: request.command,
-                timeout: request.timeout,
-                cancel,
-                scan_for_exec: scan_id.clone(),
-            };
-            let result = tokio::task::spawn_blocking(move || run_legacy_exec_blocking(job))
-                .await
-                .map_err(|e| format!("tác vụ exec VM bị hủy: {e}"))
-                .and_then(|r| r);
-            let bad_outcome = match &result {
-                Ok(outcome) => outcome.timed_out || outcome.cancelled || outcome.rejected,
-                Err(_) => true,
-            };
-            // Nhập sau exec: đường nhanh chỉ khi scan complete; timeout/
-            // hủy/bị từ chối/lỗi exec hoặc thiếu danh sách đều về đường
-            // toàn phần ngay trong exec này (không chờ lượt sau).
-            let sync_note = self
-                .legacy_post_exec(&origin, scan_id, bad_outcome, &mut sync)
+    ) -> Result<CommandOutcome, String> {
+        // M3: VM bị kill do quota → báo rõ nguyên nhân, không tự boot lại.
+        if let Some(notice) = service.notice(&self.session_id).await {
+            return Err(notice);
+        }
+        // R2-3: khóa theo VM bao trọn ensure → sync_before → exec →
+        // sync_after. Sub-agent dùng chung VmExec này nên các exec song
+        // song (tối đa 3) được tuần tự hóa — đồng bộ của B không xóa tệp
+        // A vừa tạo trong /tmp/work. Hệ quả: lệnh trong một VM chạy tuần tự.
+        let lock = service.vm_lock(&self.session_id).await;
+        let _guard = lock.lock().await;
+        service
+            .ensure_running(&self.session_id, self.folder.root(), &self.spec)
+            .await?;
+        service.start_autoscale_watch(&self.session_id).await;
+        // Nhập sau exec gắn changeset vào đúng lượt và lệnh gọi công cụ.
+        let origin = CallOrigin {
+            turn_id: request.turn_id.clone(),
+            tool_call_id: request.tool_call_id.clone(),
+        };
+        if service.guestd_connected(&self.session_id) {
+            return self
+                .exec_guestd_path(service, request, cancel, origin, _guard)
                 .await;
-            let outcome = result.map_err(|error| match &sync_note {
-                Some(note) => format!("{error}\n{note}"),
-                None => error,
-            })?;
-            Ok(CommandOutcome {
-                sync_note,
-                exit_code: outcome.exit_code,
-                stdout: outcome.stdout,
-                stderr: outcome.stderr,
-                truncated: outcome.truncated,
-                timed_out: outcome.timed_out,
-                cancelled: outcome.cancelled,
-                user_cancelled: outcome.user_cancelled,
-                rejected: outcome.rejected,
-                duration: outcome.duration,
-            })
+        }
+        // Fast path (P3.1): chỉ đồng bộ hai chiều quanh exec khi host
+        // đã đổi (revision lệch mốc đã khớp), quyết định bắt buộc toàn
+        // phần, hoặc chưa từng khớp. Lệnh không đổi gì trên host và
+        // guest chạy đúng một exec kèm scan envelope; lệch revision
+        // vẫn đẩy đầy đủ như H2.
+        let cfg = SyncConfig::from_env();
+        let mut sync = service.sync_state_snapshot(&self.session_id).await;
+        let host_rev_at_start = self.folder.revision().await;
+        let has_conflicts = if cfg.fast_path {
+            let manager = Arc::clone(&service.manager);
+            let sid = self.session_id.clone();
+            tokio::task::spawn_blocking(move || manager.manifest_conflicts(&sid))
+                .await
+                .map(|conflicts| !conflicts.is_empty())
+                .unwrap_or(true)
+        } else {
+            false
+        };
+        let decision = decide_sync(&sync, Instant::now(), &cfg, false, has_conflicts);
+        let push = needs_push(&sync, host_rev_at_start, decision)
+            || !cfg.fast_path
+            || decision == SyncDecision::Full;
+        if push {
+            service
+                .sync_before_exec(&self.session_id, self.folder.root())
+                .await?;
+            sync.host_rev = self.folder.revision().await;
+            sync.execs = 0;
+            sync.last_full = Instant::now();
+            sync.force_full = false;
+            service.store_sync_state(&self.session_id, sync).await;
+        }
+        // Chỉ quét khi không vừa đẩy (listing trong guest chưa gồm các
+        // tệp vừa đẩy) và quyết định là Fast.
+        let scan_id = if cfg.fast_path && decision == SyncDecision::Fast && !push {
+            Some(service.next_scan_id())
+        } else {
+            None
+        };
+        let job = LegacyExecJob {
+            service: Arc::clone(service),
+            manager: Arc::clone(&service.manager),
+            owner_session_id: self.session_id.clone(),
+            caller_session_id: request.session_id,
+            tool_call_id: Some(request.tool_call_id),
+            progress: request.progress,
+            sid: self.session_id.clone(),
+            cwd_guest: self.guest_cwd(&request.cwd_host),
+            command: request.command,
+            timeout: request.timeout,
+            cancel,
+            scan_for_exec: scan_id.clone(),
+        };
+        let result = tokio::task::spawn_blocking(move || run_legacy_exec_blocking(job))
+            .await
+            .map_err(|e| format!("tác vụ exec VM bị hủy: {e}"))
+            .and_then(|r| r);
+        let bad_outcome = match &result {
+            Ok(outcome) => outcome.timed_out || outcome.cancelled || outcome.rejected,
+            Err(_) => true,
+        };
+        // Nhập sau exec: đường nhanh chỉ khi scan complete; timeout/
+        // hủy/bị từ chối/lỗi exec hoặc thiếu danh sách đều về đường
+        // toàn phần ngay trong exec này (không chờ lượt sau).
+        let sync_note = self
+            .legacy_post_exec(service, &origin, scan_id, bad_outcome, &mut sync)
+            .await;
+        let outcome = result.map_err(|error| match &sync_note {
+            Some(note) => format!("{error}\n{note}"),
+            None => error,
+        })?;
+        Ok(CommandOutcome {
+            sync_note,
+            exit_code: outcome.exit_code,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+            truncated: outcome.truncated,
+            timed_out: outcome.timed_out,
+            cancelled: outcome.cancelled,
+            user_cancelled: outcome.user_cancelled,
+            rejected: outcome.rejected,
+            duration: outcome.duration,
         })
     }
 
     fn guest_cwd(&self, cwd_host: &Path) -> String {
-        match cwd_host.strip_prefix(self.folder.display_root()) {
-            Ok(rel) if rel.as_os_str().is_empty() => "/tmp/work".to_string(),
-            Ok(rel) => {
-                let joined = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                format!("/tmp/work/{joined}")
-            }
-            Err(_) => "/tmp/work".to_string(),
-        }
+        windagent_vm_api::guest_cwd(self.folder.display_root(), cwd_host)
     }
-}
 
-impl SessionCommands {
     async fn exec_guestd_path<'s, 'g>(
         &'s self,
+        service: &Arc<VmService>,
         request: CommandRequest,
         cancel: CancellationToken,
         origin: CallOrigin,
@@ -152,13 +140,12 @@ impl SessionCommands {
         // H2: đồng bộ hai chiều quanh MỖI exec để guest thấy sửa đổi
         // mới nhất từ công cụ tệp; guestd đồng bộ tăng dần nên không
         // cần fast path của nvx exec.
-        self.service
+        service
             .sync_before_exec(&self.session_id, self.folder.root())
             .await?;
         // Khóa VM chỉ quanh đồng bộ; exec guestd chạy nhiều lệnh
         // đồng thời được trên cùng phiên.
         drop(guard);
-        let service = Arc::clone(&self.service);
         let caller_session_id = request.session_id;
         let tool_call_id = request.tool_call_id;
         let call_id = tool_call_id.as_str().to_string();
@@ -176,7 +163,7 @@ impl SessionCommands {
             // GUI theo bản ghi VM (đúng cả sau khi host khởi động lại);
             // chưa có bản ghi thì theo đặc tả lúc gắn.
             env: guestd_spawn_env(
-                self.service
+                service
                     .manager
                     .record(&self.session_id)
                     .ok()
@@ -233,6 +220,7 @@ impl SessionCommands {
 
     async fn legacy_post_exec(
         &self,
+        service: &VmService,
         origin: &CallOrigin,
         scan_id: Option<String>,
         bad_outcome: bool,
@@ -242,16 +230,16 @@ impl SessionCommands {
         let import_started = Instant::now();
         let imported = if bad_outcome {
             did_full_post = true;
-            match self.service.sync_after_exec(&self.session_id).await {
+            match service.sync_after_exec(&self.session_id).await {
                 Ok(()) => {
-                    self.service
+                    service
                         .import_locked(&self.session_id, &self.folder, Some(origin))
                         .await
                 }
                 Err(error) => Err(error),
             }
         } else if let Some(scan_id) = scan_id.clone() {
-            let manager = Arc::clone(&self.service.manager);
+            let manager = Arc::clone(&service.manager);
             let sid = self.session_id.clone();
             let changes = tokio::task::spawn_blocking(move || {
                 let paths = manager.paths(&sid).ok()?;
@@ -271,15 +259,15 @@ impl SessionCommands {
                     reasons: Default::default(),
                 }),
                 Some(changes) if changes.complete => {
-                    self.service
+                    service
                         .import_locked_paths(&self.session_id, &self.folder, Some(origin), &changes)
                         .await
                 }
                 _ => {
                     did_full_post = true;
-                    match self.service.sync_after_exec(&self.session_id).await {
+                    match service.sync_after_exec(&self.session_id).await {
                         Ok(()) => {
-                            self.service
+                            service
                                 .import_locked(&self.session_id, &self.folder, Some(origin))
                                 .await
                         }
@@ -289,16 +277,16 @@ impl SessionCommands {
             }
         } else {
             did_full_post = true;
-            match self.service.sync_after_exec(&self.session_id).await {
+            match service.sync_after_exec(&self.session_id).await {
                 Ok(()) => {
-                    self.service
+                    service
                         .import_locked(&self.session_id, &self.folder, Some(origin))
                         .await
                 }
                 Err(error) => Err(error),
             }
         };
-        self.service.record_import(
+        service.record_import(
             &self.session_id,
             VmSyncTrigger::Exec,
             &imported,
@@ -316,7 +304,7 @@ impl SessionCommands {
                     sync.execs = sync.execs.saturating_add(1);
                 }
                 sync.force_full = !report.conflicts.is_empty();
-                sync.host_rev = self.folder.revision();
+                sync.host_rev = self.folder.revision().await;
             }
             Err(_) => {
                 sync.force_full = true;
@@ -325,7 +313,7 @@ impl SessionCommands {
         if bad_outcome {
             sync.force_full = true;
         }
-        self.service.store_sync_state(&self.session_id, *sync).await;
+        service.store_sync_state(&self.session_id, *sync).await;
         import_sync_note(imported)
     }
 }

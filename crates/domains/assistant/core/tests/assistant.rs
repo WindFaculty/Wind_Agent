@@ -126,103 +126,138 @@ fn notepad() -> WindowInfo {
 impl DesktopControl for Desktop {
     fn prepare(&self) {}
 
-    fn capture(&self, _: &CaptureTarget, _: u32) -> Result<CapturedFrame, String> {
-        Ok(CapturedFrame {
-            width: 64,
-            height: 48,
-            origin_x: 0,
-            origin_y: 0,
-            source_width: 64,
-            source_height: 48,
-            rgb: vec![200; 64 * 48 * 3],
-            source_title: "Màn hình".to_string(),
-            captured_ms: 1,
+    fn process_path<'a>(&'a self, _: u32) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async { None })
+    }
+
+    fn hosted_pid<'a>(&'a self, _: usize) -> BoxFuture<'a, Option<u32>> {
+        Box::pin(async { None })
+    }
+
+    fn capture<'a>(
+        &'a self,
+        _: &'a CaptureTarget,
+        _: u32,
+    ) -> BoxFuture<'a, Result<CapturedFrame, String>> {
+        Box::pin(async move {
+            Ok(CapturedFrame {
+                width: 64,
+                height: 48,
+                origin_x: 0,
+                origin_y: 0,
+                source_width: 64,
+                source_height: 48,
+                rgb: vec![200; 64 * 48 * 3],
+                source_title: "Màn hình".to_string(),
+                captured_ms: 1,
+            })
         })
     }
 
-    fn cursor(&self) -> Option<(i32, i32)> {
-        Some((1, 1))
+    fn cursor<'a>(&'a self) -> BoxFuture<'a, Option<(i32, i32)>> {
+        Box::pin(async move { Some((1, 1)) })
     }
 
-    fn foreground_window(&self) -> Option<WindowInfo> {
-        Some(notepad())
+    fn foreground_window<'a>(&'a self) -> BoxFuture<'a, Option<WindowInfo>> {
+        Box::pin(async move { Some(notepad()) })
     }
 
-    fn windows(&self) -> Vec<WindowInfo> {
-        vec![notepad()]
+    fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>> {
+        Box::pin(async move { vec![notepad()] })
     }
 
-    fn window(&self, _: &str) -> Result<WindowInfo, String> {
-        Ok(notepad())
+    fn window<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>> {
+        Box::pin(async move { Ok(notepad()) })
     }
 
-    fn focus_window(&self, _: &str) -> Result<(), String> {
-        Ok(())
+    fn focus_window<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { Ok(()) })
     }
 
-    fn read_ax(&self, _: &str, _: usize) -> Result<AxSnapshot, String> {
-        Err("không đọc được".to_string())
+    fn read_ax<'a>(&'a self, _: &'a str, _: usize) -> BoxFuture<'a, Result<AxSnapshot, String>> {
+        Box::pin(async move { Err("không đọc được".to_string()) })
     }
 
-    fn invoke(&self, _: &str, _: u32) -> Result<String, String> {
-        unreachable!()
+    fn invoke<'a>(&'a self, _: &'a str, _: u32) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move { unreachable!() })
     }
 
-    fn set_value(&self, _: &str, _: u32, _: &str) -> Result<String, String> {
-        unreachable!()
+    fn set_value<'a>(
+        &'a self,
+        _: &'a str,
+        _: u32,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move { unreachable!() })
     }
 
-    fn focus_element(&self, _: &str, _: u32) -> Result<String, String> {
-        unreachable!()
+    fn focus_element<'a>(&'a self, _: &'a str, _: u32) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move { unreachable!() })
     }
 
-    fn move_to(&self, x: i32, y: i32) -> Result<(), String> {
-        self.note(format!("move {x} {y}"))
+    fn move_to<'a>(&'a self, x: i32, y: i32) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("move {x} {y}")) })
     }
 
-    fn click(&self, x: i32, y: i32, _: MouseButton, count: u32) -> Result<(), String> {
-        self.note(format!("click {x} {y} x{count}"))
+    fn click<'a>(
+        &'a self,
+        x: i32,
+        y: i32,
+        _: MouseButton,
+        count: u32,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("click {x} {y} x{count}")) })
     }
 
-    fn drag(&self, _: (i32, i32), _: (i32, i32), _: MouseButton) -> Result<(), String> {
-        self.note("drag".to_string())
+    fn drag<'a>(
+        &'a self,
+        _: (i32, i32),
+        _: (i32, i32),
+        _: MouseButton,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note("drag".to_string()) })
     }
 
-    fn scroll(&self, _: i32, _: i32, _: i32, _: i32) -> Result<(), String> {
-        self.note("scroll".to_string())
+    fn scroll<'a>(&'a self, _: i32, _: i32, _: i32, _: i32) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note("scroll".to_string()) })
     }
 
-    fn type_text(&self, text: &str) -> Result<(), String> {
-        self.note(format!("type {text}"))
+    fn type_text<'a>(&'a self, text: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("type {text}")) })
     }
 
-    fn press(&self, chord: &str) -> Result<(), String> {
-        self.note(format!("press {chord}"))
+    fn press<'a>(&'a self, chord: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("press {chord}")) })
     }
 
-    fn key_down(&self, key: &str) -> Result<(), String> {
-        self.note(format!("down {key}"))
+    fn key_down<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("down {key}")) })
     }
 
-    fn key_up(&self, key: &str) -> Result<(), String> {
-        self.note(format!("up {key}"))
+    fn key_up<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note(format!("up {key}")) })
     }
 
-    fn mouse_down(&self, _: MouseButton) -> Result<(), String> {
-        self.note("mouse down".to_string())
+    fn mouse_down<'a>(&'a self, _: MouseButton) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note("mouse down".to_string()) })
     }
 
-    fn mouse_up(&self, _: MouseButton) -> Result<(), String> {
-        self.note("mouse up".to_string())
+    fn mouse_up<'a>(&'a self, _: MouseButton) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.note("mouse up".to_string()) })
     }
 
-    fn open(&self, target: &str) -> Result<String, String> {
-        self.note(format!("open {target}"))?;
-        Ok(target.to_string())
+    fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            self.note(format!("open {target}"))?;
+            Ok(target.to_string())
+        })
     }
 
-    fn watch_input(&self, _: mpsc::UnboundedSender<InputEvent>) -> Result<Box<dyn Send>, String> {
-        Ok(Box::new(()))
+    fn watch_input<'a>(
+        &'a self,
+        events: mpsc::UnboundedSender<InputEvent>,
+    ) -> BoxFuture<'a, Result<Box<dyn Send>, String>> {
+        Box::pin(async move { Ok(Box::new(events) as Box<dyn Send>) })
     }
 }
 

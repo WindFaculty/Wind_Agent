@@ -235,14 +235,7 @@ fn session_machine(bridge: &Bridge, vm_id: &str) -> Result<()> {
         ));
     }
     if bridge.state.session(&vm_id.to_owned().into()).is_none()
-        && bridge
-            .state
-            .vm
-            .manager()
-            .record(vm_id)
-            .ok()
-            .flatten()
-            .is_none()
+        && bridge.state.vm.record(vm_id).is_none()
     {
         return Err(error::from_code(windagent_types::ErrorCode::NotFound));
     }

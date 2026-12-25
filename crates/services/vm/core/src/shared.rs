@@ -29,6 +29,7 @@ use windagent_vm::{
     AGENT_VM_DEFAULT_NAME, AgentVmSpec, ShareSpec, VmManager, VmRoot, VmSessionRecord, VmState,
 };
 use windagent_vm_api::{AgentVmSettings, VmProcess, VmSessionResourceUsage};
+pub use windagent_vm_api::{CleanupCandidate, SessionChangeSetState};
 
 use crate::autoscale::AgentVmAutoscaleSnapshot;
 use crate::display::{DisplayHub, DisplayInlet};
@@ -39,9 +40,9 @@ use crate::guestd::install::{
 };
 use crate::guestd::{ExecEvent, ExecHandle, GuestdHub};
 use crate::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
-use crate::memory::{default_memory_capacity_mib, host_total_memory_mib};
 use crate::ports::ScreenWaiter;
 use futures_util::future::BoxFuture;
+use windagent_vm::memory::agent_memory_capacity_mib;
 
 mod cleanup;
 mod display;
@@ -55,13 +56,11 @@ mod services;
 mod tests;
 
 pub use self::cleanup::{
-    CleanupBackend, CleanupCandidate, CleanupPlan, SessionChangeSetState, plan_session_cleanup,
-    run_scheduled_cleanup_pass,
+    CleanupBackend, CleanupPlan, plan_session_cleanup, run_scheduled_cleanup_pass,
 };
 use self::cleanup::{admission_refusal, parse_disk_usage_output, parse_meminfo_field};
 use self::display::GuiDisplayRegistry;
 use self::gateway::GatewayBridge;
-pub use self::lifecycle::agent_memory_capacity_mib;
 use self::scripts::{
     attach_session_script, build_upgrade_script, detach_session_script, disk_usage_script,
     kill_session_script, orphan_dirs_script, parse_cgroup_processes, parse_session_usage,
@@ -98,9 +97,6 @@ pub const AGENT_VM_RETENTION_AFTER_SETTLED_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// Q-G7-18: dọn sớm hơn khi dung lượng trống trên đĩa máy ảo dưới 20%.
 pub const AGENT_VM_CLEANUP_LOW_DISK_FREE_PERCENT: u64 = 20;
-
-/// Chu kỳ chạy lịch dọn thư mục phiên trong máy ảo dùng chung (15 phút).
-pub const AGENT_VM_CLEANUP_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Trạng thái build template nền "agent base".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +181,28 @@ impl Default for AgentVmRuntimeConfig {
     }
 }
 
+/// The size and the limits that the settings ask for.
+fn configuration(settings: Option<&AgentVmSettings>) -> (AgentVmSpec, AgentVmRuntimeConfig) {
+    let default_spec = settings
+        .map(|settings| AgentVmSpec {
+            processors: u32::try_from(settings.processors.get()).unwrap_or(2),
+            memory_mib: settings.memory_mib.get(),
+            disk_gib: settings.disk_gib.get(),
+        })
+        .unwrap_or_default();
+    let runtime_config = settings
+        .map(|settings| AgentVmRuntimeConfig {
+            autoscale_cpu: settings.autoscale_cpu,
+            autoscale_memory: settings.autoscale_memory,
+            max_vcpu: settings
+                .max_vcpu
+                .map(|value| u32::try_from(value.get()).unwrap_or(u32::MAX)),
+            max_memory_mib: settings.max_memory_mib.map(|value| value.get()),
+        })
+        .unwrap_or_default();
+    (default_spec, runtime_config)
+}
+
 /// Một thư mục phiên trong `/agents/<sid>` không còn phiên host tương ứng.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedOrphan {
@@ -263,6 +281,11 @@ impl AgentVmService {
             .unwrap_or(0)
     }
 
+    #[must_use]
+    pub fn any_running(&self) -> bool {
+        self.manager.any_running()
+    }
+
     pub fn note_intentional_stop(&self, name: &str) {
         self.intentional_stops
             .lock()
@@ -298,23 +321,7 @@ impl AgentVmService {
     /// 4096 MiB, 32 GiB nếu vắng).
     #[must_use]
     pub fn from_settings(root: &VmRoot, settings: Option<&AgentVmSettings>) -> Self {
-        let default_spec = settings
-            .map(|settings| AgentVmSpec {
-                processors: u32::try_from(settings.processors.get()).unwrap_or(2),
-                memory_mib: settings.memory_mib.get(),
-                disk_gib: settings.disk_gib.get(),
-            })
-            .unwrap_or_default();
-        let runtime_config = settings
-            .map(|settings| AgentVmRuntimeConfig {
-                autoscale_cpu: settings.autoscale_cpu,
-                autoscale_memory: settings.autoscale_memory,
-                max_vcpu: settings
-                    .max_vcpu
-                    .map(|value| u32::try_from(value.get()).unwrap_or(u32::MAX)),
-                max_memory_mib: settings.max_memory_mib.map(|value| value.get()),
-            })
-            .unwrap_or_default();
+        let (default_spec, runtime_config) = configuration(settings);
         let initial_template = if windagent_vm::agent_template::template_ready(root) {
             AgentTemplateState::Ready
         } else {
@@ -339,6 +346,19 @@ impl AgentVmService {
             gui_install_lock: tokio::sync::Mutex::new(()),
             intentional_stops: StdMutex::new(HashMap::new()),
         }
+    }
+
+    /// Settings for machines that start from now on.
+    pub fn configure(&self, settings: Option<&AgentVmSettings>) {
+        let (spec, config) = configuration(settings);
+        *self
+            .default_spec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = spec;
+        *self
+            .runtime_config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
     }
 
     /// Cờ tự co giãn CPU/RAM hiện hành (mặc định bật như đường cũ).

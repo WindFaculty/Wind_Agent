@@ -6,6 +6,7 @@ use std::sync::Arc;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{SafeU64, SessionId};
 use windagent_rpc::Router;
+use windagent_vm_api::{VmGuiTemplateState, shared_machine_name};
 
 use super::super::{Bridge, Result, error};
 use super::convert;
@@ -21,7 +22,7 @@ pub fn name(bridge: &Bridge) -> String {
         .agent_vm
         .as_ref()
         .and_then(|cfg| cfg.vm_name.as_deref());
-    windagent_vm_service::shared::AgentVmService::resolve_name(configured)
+    shared_machine_name(configured)
 }
 
 pub fn is_machine_name(state: &Base, vm_id: &str) -> bool {
@@ -30,7 +31,7 @@ pub fn is_machine_name(state: &Base, vm_id: &str) -> bool {
         .agent_vm
         .as_ref()
         .and_then(|cfg| cfg.vm_name.as_deref());
-    windagent_vm_service::shared::AgentVmService::resolve_name(configured) == vm_id
+    shared_machine_name(configured) == vm_id
 }
 
 /// Máy dùng chung như một máy trong `vm.list`.
@@ -139,8 +140,12 @@ fn changed(
 
 pub(super) async fn resources(bridge: &Bridge, name: &str) -> Result<q::VmResources> {
     let vm = read(bridge, name).await?;
-    let (autoscale_cpu, autoscale_memory) = bridge.state.vm.agent_vm().autoscale_flags();
-    let capacity = windagent_vm_service::shared::agent_memory_capacity_mib(vm.memory_mib.get());
+    let settings = bridge
+        .state
+        .settings_snapshot()
+        .agent_vm
+        .unwrap_or_default();
+    let capacity = windagent_vm::memory::agent_memory_capacity_mib(vm.memory_mib.get());
     Ok(q::VmResources {
         vm_id: vm.name.as_str().into(),
         running: vm.state == q::VmState::Running,
@@ -151,8 +156,8 @@ pub(super) async fn resources(bridge: &Bridge, name: &str) -> Result<q::VmResour
         mem_target_mib: vm.mem_total_mib.unwrap_or(vm.memory_mib),
         mem_min_mib: vm.memory_mib,
         mem_capacity_mib: SafeU64::saturating(capacity),
-        autoscale_cpu,
-        autoscale_memory,
+        autoscale_cpu: settings.autoscale_cpu,
+        autoscale_memory: settings.autoscale_memory,
         disk_total_bytes: vm.disk_total_bytes,
         disk_free_bytes: vm.disk_free_bytes,
         session_usage: None,
@@ -189,28 +194,27 @@ pub(super) async fn screen_owner(
 /// Màn hình cần gói giao diện đã cài trong máy. Chưa có thì bắt đầu cài và nói
 /// ngay, thay vì để người xem chờ một màn hình trống.
 pub(super) async fn require_desktop(bridge: &Bridge, name: &str) -> Result<()> {
-    use windagent_vm_service::service::GuiTemplateState;
     if read(bridge, name).await?.state != q::VmState::Running {
         return Err(invalid_state("Máy ảo dùng chung đang tắt.", "stopped"));
     }
-    let agent_vm = bridge.state.vm.agent_vm();
-    match agent_vm.shared_gui_template(name, false).await.state {
-        GuiTemplateState::Ready => Ok(()),
-        GuiTemplateState::Building { .. } => Err(invalid_state(INSTALLING, "building")),
-        GuiTemplateState::Missing => {
-            agent_vm.shared_gui_template(name, true).await;
-            Err(invalid_state(INSTALLING, "building"))
-        }
-        GuiTemplateState::Failed { message } => {
-            agent_vm.shared_gui_template(name, true).await;
-            Err(invalid_state(
-                &format!(
-                    "Lần cài màn hình trước bị lỗi: {message}. Đang cài lại; hãy mở lại sau vài phút."
-                ),
-                "building",
-            ))
-        }
-    }
+    let shared = &bridge.state.vm.shared;
+    let template = shared.gui_template(name.to_owned(), false).await;
+    let template = template.map_err(error::from_failure)?;
+    let refusal = match template.state {
+        VmGuiTemplateState::Ready => return Ok(()),
+        VmGuiTemplateState::Building => return Err(invalid_state(INSTALLING, "building")),
+        VmGuiTemplateState::Missing => invalid_state(INSTALLING, "building"),
+        VmGuiTemplateState::Failed => invalid_state(
+            &format!(
+                "Lần cài màn hình trước bị lỗi: {}. Đang cài lại; hãy mở lại sau vài phút.",
+                template.message.unwrap_or_default()
+            ),
+            "building",
+        ),
+    };
+    let building = shared.gui_template(name.to_owned(), true).await;
+    building.map_err(error::from_failure)?;
+    Err(refusal)
 }
 
 const INSTALLING: &str =
@@ -218,8 +222,7 @@ const INSTALLING: &str =
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<q::VmSharedStatus, _, _>(|bridge, params| async move {
-        let name =
-            windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
+        let name = shared_machine_name(params.name.as_deref());
         let watermark = bridge.hub.watermark::<q::VmTopic>(Some(&name));
         let result: windagent_vm_api::AgentVmStatusResult = vm_ops::shared::status(
             &bridge.state,
@@ -232,8 +235,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(q::SharedVmStatusResult { vm, watermark })
     });
     router.handle::<q::VmSharedStart, _, _>(|bridge, params| async move {
-        let name =
-            windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
+        let name = shared_machine_name(params.name.as_deref());
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedStart, _, _>(
             "Khởi động máy ảo dùng chung",
@@ -256,8 +258,7 @@ pub fn register(router: &mut Router<Bridge>) {
         ))
     });
     router.handle::<q::VmSharedStop, _, _>(|bridge, params| async move {
-        let name =
-            windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
+        let name = shared_machine_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
         let result: windagent_vm_api::AgentVmStatusResult = vm_ops::shared::stop(
             &bridge.state,
@@ -273,8 +274,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(vm)
     });
     router.handle::<q::VmSharedResourceSet, _, _>(|bridge, params| async move {
-        let name =
-            windagent_vm_service::shared::AgentVmService::resolve_name(params.name.as_deref());
+        let name = shared_machine_name(params.name.as_deref());
         let _busy = bridge.vm.begin(&name);
         let result: windagent_vm_api::AgentVmStatusResult = vm_ops::shared::set_resources(
             &bridge.state,
@@ -297,8 +297,7 @@ pub fn register(router: &mut Router<Bridge>) {
         Ok(bridge.jobs.start::<q::VmSharedDiskResize, _, _>(
             "Nới đĩa máy ảo dùng chung",
             move |_handle| async move {
-                let resolved =
-                    windagent_vm_service::shared::AgentVmService::resolve_name(name.as_deref());
+                let resolved = shared_machine_name(name.as_deref());
                 let _busy = worker.vm.begin(&resolved);
                 let _: windagent_vm_api::AgentVmStatusResult = vm_ops::shared::resize_disk(
                     &worker.state,

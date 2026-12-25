@@ -20,13 +20,13 @@ pub struct HeldState {
 }
 
 impl HeldState {
-    pub fn release_all(&mut self, desktop: &dyn DesktopControl) {
-        for key in self.keys.drain(..) {
-            let _ = desktop.key_up(&key);
-        }
-        for button in self.mouse.drain(..) {
-            let _ = desktop.mouse_up(button);
-        }
+    pub async fn release_all(&mut self, desktop: &dyn DesktopControl) {
+        desktop
+            .release_inputs(
+                std::mem::take(&mut self.keys),
+                std::mem::take(&mut self.mouse),
+            )
+            .await;
     }
 }
 
@@ -152,7 +152,7 @@ async fn execute_inner(
                 background_unsupported("move")?;
             }
             let (sx, sy) = to_screen(*x, *y);
-            desktop.move_to(sx, sy)?;
+            desktop.move_to(sx, sy).await?;
             Ok(ExecOutcome::ok(
                 format!("Đã di chuyển con trỏ tới {sx},{sy}."),
                 format!("move {x} {y} -> màn hình {sx},{sy}"),
@@ -175,7 +175,7 @@ async fn execute_inner(
                         );
                     };
                     let snapshot = ctx.snapshot.expect("snapshot exists when element found");
-                    desktop.invoke(&snapshot.snapshot_id, target.index)?;
+                    desktop.invoke(&snapshot.snapshot_id, target.index).await?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!(
@@ -187,7 +187,7 @@ async fn execute_inner(
                 }
                 AssistantMode::Drive => {
                     let total = (*count).clamp(1, 5);
-                    desktop.click(sx, sy, *button, total)?;
+                    desktop.click(sx, sy, *button, total).await?;
                     Ok(ExecOutcome::ok(
                         format!("Đã click {button:?} tại {sx},{sy} ×{total}."),
                         format!("click {x} {y} {button:?} x{total}"),
@@ -208,7 +208,7 @@ async fn execute_inner(
                         );
                     };
                     let snapshot = ctx.snapshot.expect("snapshot exists when element found");
-                    desktop.invoke(&snapshot.snapshot_id, target.index)?;
+                    desktop.invoke(&snapshot.snapshot_id, target.index).await?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!("double -> invoke nền #{}, {}", target.index, target.name),
@@ -216,7 +216,7 @@ async fn execute_inner(
                     ))
                 }
                 AssistantMode::Drive => {
-                    desktop.click(sx, sy, MouseButton::Left, 2)?;
+                    desktop.click(sx, sy, MouseButton::Left, 2).await?;
                     Ok(ExecOutcome::ok(
                         format!("Đã double click tại {sx},{sy}."),
                         format!("double {x} {y}"),
@@ -232,7 +232,9 @@ async fn execute_inner(
             }
             let (sx1, sy1) = to_screen(*x1, *y1);
             let (sx2, sy2) = to_screen(*x2, *y2);
-            desktop.drag((sx1, sy1), (sx2, sy2), MouseButton::Left)?;
+            desktop
+                .drag((sx1, sy1), (sx2, sy2), MouseButton::Left)
+                .await?;
             Ok(ExecOutcome::ok(
                 format!("Đã kéo từ {sx1},{sy1} tới {sx2},{sy2}."),
                 format!("drag {x1} {y1} -> {x2} {y2}"),
@@ -244,7 +246,7 @@ async fn execute_inner(
                 background_unsupported("scroll")?;
             }
             let (sx, sy) = to_screen(*x, *y);
-            desktop.scroll(sx, sy, *dx, *dy)?;
+            desktop.scroll(sx, sy, *dx, *dy).await?;
             Ok(ExecOutcome::ok(
                 format!("Đã cuộn ({dx},{dy}) tại {sx},{sy}."),
                 format!("scroll {x} {y} {dx} {dy}"),
@@ -255,7 +257,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("type")?;
             }
-            desktop.type_text(text)?;
+            desktop.type_text(text).await?;
             Ok(ExecOutcome::ok(
                 format!("Đã gõ {} ký tự.", text.chars().count()),
                 format!("type \"{}\"", clip_chars(text, 60)),
@@ -266,7 +268,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("press")?;
             }
-            desktop.press(chord)?;
+            desktop.press(chord).await?;
             Ok(ExecOutcome::ok(
                 format!("Đã nhấn {chord}."),
                 format!("press {chord}"),
@@ -277,10 +279,10 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("hold")?;
             }
-            desktop.key_down(key)?;
             if !held.keys.iter().any(|item| item.eq_ignore_ascii_case(key)) {
                 held.keys.push(key.to_ascii_lowercase());
             }
+            desktop.key_down(key).await?;
             Ok(ExecOutcome::ok(
                 format!("Đang giữ phím {key}."),
                 format!("hold {key}"),
@@ -291,7 +293,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("release")?;
             }
-            desktop.key_up(key)?;
+            desktop.key_up(key).await?;
             held.keys.retain(|item| !item.eq_ignore_ascii_case(key));
             Ok(ExecOutcome::ok(
                 format!("Đã nhả phím {key}."),
@@ -303,10 +305,10 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("hold mouse")?;
             }
-            desktop.mouse_down(*button)?;
             if !held.mouse.contains(button) {
                 held.mouse.push(*button);
             }
+            desktop.mouse_down(*button).await?;
             Ok(ExecOutcome::ok(
                 format!("Đang giữ chuột {button:?}."),
                 format!("hold mouse {button:?}"),
@@ -317,7 +319,7 @@ async fn execute_inner(
             if ctx.mode != AssistantMode::Drive {
                 background_unsupported("release mouse")?;
             }
-            desktop.mouse_up(*button)?;
+            desktop.mouse_up(*button).await?;
             held.mouse.retain(|item| item != button);
             Ok(ExecOutcome::ok(
                 format!("Đã nhả chuột {button:?}."),
@@ -423,7 +425,7 @@ async fn execute_inner(
             if ctx.mode == AssistantMode::Guide {
                 return Err("Chế độ Hướng dẫn không mở ứng dụng.".to_string());
             }
-            let summary = desktop.open(target)?;
+            let summary = desktop.open(target).await?;
             Ok(ExecOutcome::ok(
                 summary.clone(),
                 format!("open \"{target}\": {summary}"),
@@ -462,10 +464,10 @@ async fn execute_inner(
                 .snapshot
                 .ok_or_else(|| "Chưa có bảng phần tử accessibility.".to_string())?;
             let target = element(ctx.snapshot, *index)?;
-            if let Err(error) = desktop.focus_element(&snapshot.snapshot_id, *index) {
+            if let Err(error) = desktop.focus_element(&snapshot.snapshot_id, *index).await {
                 if ctx.mode == AssistantMode::Drive {
                     let (cx, cy) = element_center(target);
-                    desktop.click(cx, cy, MouseButton::Left, 1)?;
+                    desktop.click(cx, cy, MouseButton::Left, 1).await?;
                 } else {
                     return Err(error);
                 }
@@ -487,7 +489,7 @@ async fn execute_inner(
                         ));
                     }
                     let snapshot = ctx.snapshot.expect("snapshot exists");
-                    desktop.invoke(&snapshot.snapshot_id, *index)?;
+                    desktop.invoke(&snapshot.snapshot_id, *index).await?;
                     Ok(ExecOutcome::ok(
                         format!("Đã invoke nền #{} \"{}\".", target.index, target.name),
                         format!("press #{} -> invoke nền", target.index),
@@ -496,7 +498,7 @@ async fn execute_inner(
                 }
                 AssistantMode::Drive => {
                     let (cx, cy) = element_center(target);
-                    desktop.click(cx, cy, MouseButton::Left, 1)?;
+                    desktop.click(cx, cy, MouseButton::Left, 1).await?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã click #{} \"{}\" tại {cx},{cy}.",
@@ -520,7 +522,9 @@ async fn execute_inner(
                         ));
                     }
                     let snapshot = ctx.snapshot.expect("snapshot exists");
-                    desktop.set_value(&snapshot.snapshot_id, *index, text)?;
+                    desktop
+                        .set_value(&snapshot.snapshot_id, *index, text)
+                        .await?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã nhập nền {} ký tự vào #{} \"{}\".",
@@ -536,12 +540,13 @@ async fn execute_inner(
                     let snapshot = ctx.snapshot.expect("snapshot exists");
                     if desktop
                         .focus_element(&snapshot.snapshot_id, *index)
+                        .await
                         .is_err()
                     {
                         let (cx, cy) = element_center(target);
-                        desktop.click(cx, cy, MouseButton::Left, 1)?;
+                        desktop.click(cx, cy, MouseButton::Left, 1).await?;
                     }
-                    desktop.type_text(text)?;
+                    desktop.type_text(text).await?;
                     Ok(ExecOutcome::ok(
                         format!(
                             "Đã gõ {} ký tự vào #{} \"{}\".",

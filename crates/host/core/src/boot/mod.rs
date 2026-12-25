@@ -33,7 +33,9 @@ use windagent_host_base::models::{Models, gateway_settings, test_credentials_ena
 use windagent_host_base::settings_check::validate_settings;
 use windagent_host_machines::ports::memory::MemoryPort;
 use windagent_host_machines::vm::Machines;
-use windagent_host_orchestration::desktop::worker::{WindowsDesktop, WorkerDesktop};
+use windagent_host_machines::vm::host::VmHostSide;
+use windagent_host_machines::vm::session::VmSessionManager;
+use windagent_host_orchestration::desktop::worker::{SharedDesktop, WorkerDesktop};
 use windagent_host_orchestration::orchestration::Orchestrator;
 use windagent_host_orchestration::ports::assistant::AssistantPort;
 use windagent_host_orchestration::runs::Runs;
@@ -46,7 +48,7 @@ use windagent_platform::supervisor::ProcessSupervisor;
 
 struct BrowserQueue(mpsc::UnboundedSender<BrowserUpdate>);
 
-impl windagent_browser::BrowserUpdateSink for BrowserQueue {
+impl windagent_desktop_api::BrowserUpdateSink for BrowserQueue {
     fn send(&self, update: BrowserUpdate) {
         let _ = self.0.send(update);
     }
@@ -64,19 +66,6 @@ impl HostState {
         let shutdown = base.shutdown.clone();
 
         let test_credentials = test_credentials_enabled();
-        let (browser_tx, browser_updates) = mpsc::unbounded_channel();
-        let browser_profile =
-            windagent_platform::fs::strip_verbatim(&profile_root.browser_profile_dir());
-        let browser = windagent_browser::BrowserManager::new(
-            windagent_browser::LaunchOptions::persistent(browser_profile),
-        );
-        browser.set_sink(Arc::new(BrowserQueue(browser_tx)));
-        browser.set_frame_store(windagent_browser::StoreFrameStore::new(
-            base.objects.clone(),
-        ));
-        let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
-            windagent_host_sessions::ports::web_search::BrowserSearch::new(Arc::clone(&browser)),
-        );
         let mcp_credentials: Arc<dyn windagent_extension::mcp::credentials::McpCredentialStore> =
             if test_credentials {
                 Arc::new(windagent_extension::mcp::credentials::MemoryMcpCredentialStore::new())
@@ -96,6 +85,13 @@ impl HostState {
             supervisor: &supervisor,
             processes: Vec::new(),
         };
+        let (browser_tx, browser_updates) = mpsc::unbounded_channel();
+        let desktop = services.desktop(Arc::new(BrowserQueue(browser_tx)));
+        let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
+            windagent_host_sessions::ports::web_search::BrowserSearch::new(Arc::clone(
+                &desktop.browser,
+            )),
+        );
         let (usage_tx, usage_events) = mpsc::unbounded_channel();
         let port = services.gateway(
             Arc::new(gateway::GatewayCallbacks::new(
@@ -115,11 +111,6 @@ impl HostState {
         let registry = Arc::new(WorkspaceRegistry::with_audit(
             profile_root.clone(),
             Arc::clone(&audit),
-        ));
-        let vm_service = Arc::new(windagent_vm_service::service::VmService::from_settings(
-            settings.vm.as_ref(),
-            settings.agent_vm.as_ref(),
-            profile_root.root(),
         ));
         let checkpoints = Arc::new(windagent_checkpoint::CheckpointManager::new(
             profile_root.clone(),
@@ -169,6 +160,9 @@ impl HostState {
         let git = windagent_scm::Scm::open(Arc::clone(&models));
         let (lsp, lsp_updates) = mpsc::unbounded_channel();
         let (graph, graph_changes) = mpsc::unbounded_channel();
+        let vm_sessions = Arc::new(VmSessionManager::new());
+        let vm_host = VmHostSide::new(Arc::clone(&vm_sessions));
+        let (vm, vm_core) = services.vm(Arc::clone(&vm_host), &settings);
         let code = services.code(
             CodeFiles::new(
                 Arc::clone(&registry),
@@ -198,7 +192,7 @@ impl HostState {
             workspaces: RwLock::new(HashMap::new()),
             sessions: RwLock::new(HashMap::new()),
             subagent_lock: tokio::sync::Mutex::new(()),
-            browser,
+            browser: desktop.browser,
             code,
             checkpoints,
             git,
@@ -208,11 +202,12 @@ impl HostState {
             startup: Default::default(),
         });
         extension_port.attach(&sessions);
+        vm_host.attach(&sessions);
         let machines = Arc::new(Machines {
             layer: sessions,
             vm_activities,
-            vm: vm_service,
-            vm_sessions: Arc::new(windagent_host_machines::vm::session::VmSessionManager::new()),
+            vm,
+            vm_sessions,
         });
         let runs = Arc::new(Runs {
             layer: machines,
@@ -233,7 +228,9 @@ impl HostState {
                 windagent_host_orchestration::orchestration::tokens::OrchTokens::new(),
             ),
             orch_bridge: tokio::sync::OnceCell::new(),
-            worker_desktop: WorkerDesktop::new(Arc::new(WindowsDesktop)),
+            worker_desktop: WorkerDesktop::new(Arc::new(SharedDesktop(Arc::clone(
+                &desktop.control,
+            )))),
             acp: Arc::new(windagent_host_base::acp::AcpService::new(
                 profile_root.clone(),
             )),
@@ -274,7 +271,7 @@ impl HostState {
             log: Arc::clone(&schedules.log),
             shutdown: schedules.shutdown.clone(),
             models: Arc::clone(&schedules.gateway) as _,
-            desktop: Arc::new(windagent_desktop_control::LocalDesktop),
+            desktop: desktop.control,
             host: Arc::new(AssistantPort(Arc::downgrade(&schedules.layer))),
         });
         let state = Arc::new(Self {
@@ -283,6 +280,7 @@ impl HostState {
             maintenance: Arc::new(windagent_host_machines::maintenance::MaintenanceService::new()),
             recovery: RwLock::new(RecoveryView::default()),
             assistant: Arc::new(assistant),
+            vm_core,
             services,
         });
 

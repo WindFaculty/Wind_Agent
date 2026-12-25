@@ -3,6 +3,7 @@ import { describe, test } from "bun:test";
 
 import { oldDataTest } from "./host/old-data";
 import { openHost, unusable } from "./host/open";
+import { machineServiceTest } from "./host/machines";
 import { serviceTests } from "./host/services";
 import { contractSuite } from "./suite";
 
@@ -16,6 +17,9 @@ if (reason) {
   describe("hợp đồng v4: host thật", () => test.skip("không chạy được", () => undefined));
 } else {
   describe("dữ liệu v4", () => oldDataTest(binary));
-  describe("service riêng", () => serviceTests(binary));
+  describe("service riêng", () => {
+    serviceTests(binary);
+    machineServiceTest(binary);
+  });
   await contractSuite("host thật", openHost(binary));
 }

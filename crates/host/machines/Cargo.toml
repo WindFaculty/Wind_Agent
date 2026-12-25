@@ -36,7 +36,6 @@ windagent-types.workspace = true
 windagent-vm.workspace = true
 windagent-vm-activity.workspace = true
 windagent-vm-api = { path = "../../services/vm/api" }
-windagent-vm-service.workspace = true
 windagent-workspace.workspace = true
 windagent-workspace-api = { path = "../../domains/workspace/api" }
 futures-util.workspace = true

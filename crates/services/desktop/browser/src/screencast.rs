@@ -12,6 +12,7 @@ use chromiumoxide::cdp::browser_protocol::page::{
 };
 use chromiumoxide::page::Page;
 use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use windagent_desktop_api::{BrowserRunState, BrowserUpdate};
@@ -19,6 +20,7 @@ use windagent_disk::{ObjectStore, Sha256Hex};
 use windagent_types::ContentRef;
 
 use crate::update::BrowserUpdateSink;
+pub use windagent_desktop_api::FrameStore;
 
 /// Minimal view of a browser run needed by live screencast capture.
 pub(crate) trait ScreencastRun: Send + Sync {
@@ -44,14 +46,6 @@ pub const MAX_FRAMES_PER_RUN: usize = 4;
 /// Short TTL for live screencast frames in the blob store.
 pub const FRAME_TTL: Duration = Duration::from_secs(30);
 
-/// Blob store interface for ephemeral screencast frames.
-pub trait FrameStore: Send + Sync {
-    /// Stores raw JPEG bytes and returns their [`ContentRef`], or `Ok(None)` when disabled.
-    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String>;
-    /// Removes an evicted or expired frame from the blob store.
-    fn remove_frame(&self, content_ref: &ContentRef);
-}
-
 /// Keeps frames as objects of the profile.
 pub struct StoreFrameStore {
     objects: ObjectStore,
@@ -65,11 +59,22 @@ impl StoreFrameStore {
 }
 
 impl FrameStore for StoreFrameStore {
-    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String> {
-        self.objects
-            .put_bytes(bytes)
-            .map(|hash| Some(ContentRef::new(hash.as_str())))
-            .map_err(|error| error.to_string())
+    fn put_frame<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<Option<ContentRef>, String>> {
+        let objects = self.objects.clone();
+        let bytes = bytes.to_vec();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                objects
+                    .put_bytes(&bytes)
+                    .map(|hash| Some(ContentRef::new(hash.as_str())))
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| error.to_string())?
+        })
     }
 
     fn remove_frame(&self, content_ref: &ContentRef) {
@@ -83,8 +88,11 @@ impl FrameStore for StoreFrameStore {
 pub struct NoopFrameStore;
 
 impl FrameStore for NoopFrameStore {
-    fn put_frame(&self, _bytes: &[u8]) -> Result<Option<ContentRef>, String> {
-        Ok(None)
+    fn put_frame<'a>(
+        &'a self,
+        _bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<Option<ContentRef>, String>> {
+        Box::pin(async { Ok(None) })
     }
 
     fn remove_frame(&self, _content_ref: &ContentRef) {}
@@ -123,12 +131,17 @@ impl MemoryFrameStore {
 }
 
 impl FrameStore for MemoryFrameStore {
-    fn put_frame(&self, bytes: &[u8]) -> Result<Option<ContentRef>, String> {
-        let hash = fnv1a_64_hex(bytes);
-        if let Ok(mut guard) = self.blobs.lock() {
-            guard.insert(hash.clone(), bytes.to_vec());
-        }
-        Ok(Some(ContentRef::new(hash)))
+    fn put_frame<'a>(
+        &'a self,
+        bytes: &'a [u8],
+    ) -> BoxFuture<'a, Result<Option<ContentRef>, String>> {
+        Box::pin(async move {
+            let hash = fnv1a_64_hex(bytes);
+            if let Ok(mut guard) = self.blobs.lock() {
+                guard.insert(hash.clone(), bytes.to_vec());
+            }
+            Ok(Some(ContentRef::new(hash)))
+        })
     }
 
     fn remove_frame(&self, content_ref: &ContentRef) {
@@ -273,7 +286,7 @@ pub(crate) async fn start_screencast(
                 .lock()
                 .map(|guard| Arc::clone(&*guard))
                 .unwrap_or_else(|_| Arc::new(NoopFrameStore));
-            let Ok(Some(content_ref)) = store.put_frame(&jpeg_bytes) else {
+            let Ok(Some(content_ref)) = store.put_frame(&jpeg_bytes).await else {
                 continue;
             };
 
@@ -281,10 +294,9 @@ pub(crate) async fn start_screencast(
             remove_unreferenced(&store, &all_runs, evicted);
 
             last_emit = Some(now);
-            let Some(update) = run.frame_update(content_ref) else {
-                continue;
-            };
-            if let Ok(sink) = sink_slot.lock() {
+            if let Ok(sink) = sink_slot.lock()
+                && let Some(update) = run.frame_update(content_ref)
+            {
                 sink.send(update);
             }
         }

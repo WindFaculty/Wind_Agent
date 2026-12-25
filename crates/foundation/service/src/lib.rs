@@ -9,9 +9,11 @@
 //!
 //! `windagent-service-process` carries the calls and looks after the process.
 
+pub mod bytes;
 mod contract;
 mod fault;
 
+pub use bytes::Bytes;
 pub use contract::{Caller, Handler, Handlers};
 pub use fault::{CallError, Failure};
 
