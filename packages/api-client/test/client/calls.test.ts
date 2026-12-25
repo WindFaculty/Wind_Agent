@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 
 import { ApiError, createClient, isApiError, type ClientStatus } from "../../src";
 import { FakeTransport, HOST, setup, tick, until } from "./fake";
@@ -156,6 +156,22 @@ describe("connection", () => {
     expect(isApiError(await answer, "version_mismatch")).toBe(true);
     expect(api.status).toBe("closed");
     expect(host.closed).toBe(true);
+  });
+
+  test("a host that never answers the handshake ends the connection", async () => {
+    jest.useFakeTimers();
+    try {
+      const transport = new FakeTransport();
+      const api = createClient(transport);
+      const answer = api.connect({ client }).catch((error: unknown) => error);
+      const host = await transport.at(0);
+      await host.next("system.handshake");
+      jest.advanceTimersByTime(60_000);
+      expect(isApiError(await answer, "timeout")).toBe(true);
+      expect(host.closed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a failed first connect can be tried again", async () => {
