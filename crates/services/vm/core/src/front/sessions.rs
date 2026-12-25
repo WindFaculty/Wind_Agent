@@ -84,7 +84,13 @@ pub async fn kill(
     let agent_vm = state.agent_vm();
     agent_vm.kill_session(vm_name, session_id.as_str()).await?;
     state.close_all_terminals(session_id.as_str()).await;
-    Ok(protocol_state(agent_vm.status(vm_name).await?.state))
+    Ok(protocol_state(
+        agent_vm
+            .status(vm_name)
+            .await
+            .map_err(|error| error.to_string())?
+            .state,
+    ))
 }
 
 /// Tài nguyên máy ảo dùng chung cho `vm/resources` (G7 P9b): vCPU online/

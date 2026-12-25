@@ -659,6 +659,16 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
         Ok(())
     }
 
+    pub(super) async fn run_guest_command_checked(
+        &self,
+        vm: &str,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<GuestCommandOutput, Failure> {
+        self.run_guest_command_capped_checked(vm, command, timeout, 64 * 1024)
+            .await
+    }
+
     pub(super) async fn run_guest_command(
         &self,
         vm: &str,
@@ -676,6 +686,18 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
         timeout: Duration,
         stdout_cap: usize,
     ) -> Result<GuestCommandOutput, String> {
+        self.run_guest_command_capped_checked(vm, command, timeout, stdout_cap)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) async fn run_guest_command_capped_checked(
+        &self,
+        vm: &str,
+        command: &str,
+        timeout: Duration,
+        stdout_cap: usize,
+    ) -> Result<GuestCommandOutput, Failure> {
         let request = SpawnRequest {
             request_id: new_guestd_request_id(),
             command: command.to_string(),
@@ -690,7 +712,7 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
             .guestd
             .spawn(vm, request)
             .await
-            .map_err(guestd_spawn_error)?;
+            .map_err(guestd_spawn_failure)?;
         let collect = async {
             let mut stdout = Vec::new();
             let mut stderr = Vec::new();
@@ -708,13 +730,19 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
                         });
                     }
                     Some(ExecEvent::Lost { reason }) => {
-                        return Err(format!(
-                            "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}: {reason}"
+                        return Err(Failure::new(
+                            ErrorCode::Internal,
+                            format!(
+                                "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}: {reason}"
+                            ),
                         ));
                     }
                     None => {
-                        return Err(format!(
-                            "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}"
+                        return Err(Failure::new(
+                            ErrorCode::Internal,
+                            format!(
+                                "Mất kết nối daemon guest khi chạy lệnh trong máy ảo dùng chung {vm}"
+                            ),
                         ));
                     }
                 }
@@ -723,9 +751,12 @@ base64 \"$f\" 2>/dev/null | tr -d '\\n'
         tokio::time::timeout(timeout + Duration::from_secs(5), collect)
             .await
             .map_err(|_| {
-                format!(
-                    "Lệnh trong máy ảo dùng chung {vm} quá hạn {} giây",
-                    timeout.as_secs()
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!(
+                        "Lệnh trong máy ảo dùng chung {vm} quá hạn {} giây",
+                        timeout.as_secs()
+                    ),
                 )
             })?
     }

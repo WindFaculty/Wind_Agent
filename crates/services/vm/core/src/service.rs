@@ -25,7 +25,7 @@ use windagent_guestd_proto::{
     SyncCopyResult,
 };
 use windagent_text::sha256_hex;
-use windagent_types::{ErrorCode, SafeU64, SessionId, ToolCallId};
+use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
 use windagent_vm::gui_template::{
     CUA_DRIVER_ASSET, CUA_DRIVER_SHA256, CUA_DRIVER_URL, GuiTemplateManifest, TEMPLATE_VERSION,
     read_manifest, template_path, template_ready,

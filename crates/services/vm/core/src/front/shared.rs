@@ -17,19 +17,6 @@ use crate::shared::{
     plan_session_cleanup,
 };
 
-fn rpc_error(message: String) -> Failure {
-    let code = if message.contains("không hợp lệ")
-        || message.starts_with("Không đủ")
-        || message.contains("chỉ nới được")
-        || message.contains("không thu nhỏ")
-    {
-        ErrorCode::InvalidParams
-    } else {
-        ErrorCode::Internal
-    };
-    Failure::new(code, message)
-}
-
 fn map_template_state(state: &AgentTemplateState) -> AgentVmTemplateState {
     match state {
         AgentTemplateState::Missing => AgentVmTemplateState::Missing,
@@ -92,7 +79,7 @@ fn template_result(info: AgentTemplateInfo) -> AgentVmTemplateResult {
 }
 
 pub async fn status(state: &Arc<VmService>, name: &str) -> Result<AgentVmStatusResult, Failure> {
-    let status = state.agent_vm().status(name).await.map_err(rpc_error)?;
+    let status = state.agent_vm().status(name).await?;
     Ok(status_result(status))
 }
 
@@ -110,8 +97,7 @@ pub async fn start(
     let status = state
         .agent_vm()
         .ensure_running_with_spec(name, spec)
-        .await
-        .map_err(rpc_error)?;
+        .await?;
     state.start_agent_vm_autoscale(name).await;
     Ok(status_result(status))
 }
@@ -122,11 +108,7 @@ pub async fn stop(
     force: bool,
 ) -> Result<AgentVmStatusResult, Failure> {
     state.stop_agent_vm_autoscale(name).await;
-    let status = state
-        .agent_vm()
-        .stop(name, force)
-        .await
-        .map_err(rpc_error)?;
+    let status = state.agent_vm().stop(name, force).await?;
     Ok(status_result(status))
 }
 
@@ -145,8 +127,7 @@ pub async fn set_resources(
     let status = state
         .agent_vm()
         .set_resources(&name, processors, params.memory_mib.map(SafeU64::get))
-        .await
-        .map_err(rpc_error)?;
+        .await?;
     Ok(status_result(status))
 }
 
@@ -155,16 +136,16 @@ pub async fn resize_disk(
     name: &str,
     disk_gib: u64,
 ) -> Result<AgentVmStatusResult, Failure> {
-    let status = state
-        .agent_vm()
-        .resize_disk(name, disk_gib)
-        .await
-        .map_err(rpc_error)?;
+    let status = state.agent_vm().resize_disk(name, disk_gib).await?;
     Ok(status_result(status))
 }
 
 pub async fn build_template(state: &VmService) -> AgentVmTemplateResult {
     template_result(state.agent_vm().build_template().await)
+}
+
+pub fn template_status(state: &VmService) -> AgentVmTemplateResult {
+    template_result(state.agent_vm().template_info())
 }
 
 pub async fn cleanup(
@@ -173,14 +154,19 @@ pub async fn cleanup(
     older_than_s: Option<u64>,
 ) -> Result<u64, Failure> {
     let age = Duration::from_secs(older_than_s.unwrap_or(AGENT_VM_CLEANUP_DEFAULT_SECS));
-    let removed = state.agent_vm().cleanup_finished(name, age).await;
-    removed.map_err(rpc_error)
+    state.agent_vm().cleanup_finished(name, age).await
 }
 
 /// Folders in a running machine; `None` when it does not run.
 pub async fn folders(state: &VmService, vm: &str) -> Result<Option<Vec<GuestFolder>>, String> {
     let agent_vm = state.agent_vm();
-    if agent_vm.status(vm).await?.state != VmState::Running {
+    if agent_vm
+        .status(vm)
+        .await
+        .map_err(|error| error.to_string())?
+        .state
+        != VmState::Running
+    {
         return Ok(None);
     }
     let disk = agent_vm.disk_usage(vm).await?;
@@ -219,7 +205,11 @@ pub async fn cleanup_folders(
 /// `None` while the machine does not run.
 pub async fn sample(state: &VmService, vm: &str) -> Result<Option<MachineSample>, String> {
     const MIB: u64 = 1 << 20;
-    let status = state.agent_vm().status(vm).await?;
+    let status = state
+        .agent_vm()
+        .status(vm)
+        .await
+        .map_err(|error| error.to_string())?;
     if status.state != VmState::Running {
         return Ok(None);
     }

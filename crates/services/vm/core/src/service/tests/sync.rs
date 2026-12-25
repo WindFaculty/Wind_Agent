@@ -231,12 +231,21 @@ async fn cac_diem_dong_bo_deu_ghi_nhat_ky_khong_can_whp() {
             .await
             .expect("giữ bản host không cần VM")
     );
-    assert!(
-        service
-            .resolve_conflict("s1", &folder_of(&workspace), "../evil", true)
-            .await
-            .is_err()
-    );
+    let bad_path = service
+        .resolve_conflict("s1", &folder_of(&workspace), "../evil", true)
+        .await
+        .expect_err("đường dẫn traversal phải bị từ chối");
+    assert_eq!(bad_path.code, ErrorCode::InvalidParams);
+    let no_vm_guest = service
+        .resolve_conflict("no-vm", &folder_of(&workspace), "a.rs", true)
+        .await
+        .expect_err("phiên không có VM (keep guest)");
+    assert_eq!(no_vm_guest.code, ErrorCode::NotFound);
+    let no_vm_host = service
+        .resolve_conflict("no-vm", &folder_of(&workspace), "a.rs", false)
+        .await
+        .expect_err("phiên không có VM (keep host)");
+    assert_eq!(no_vm_host.code, ErrorCode::NotFound);
 
     let entries = service.sync_log("s1", 100);
     assert_eq!(entries.len(), 8, "{entries:?}");

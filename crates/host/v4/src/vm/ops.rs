@@ -104,7 +104,7 @@ pub fn register(router: &mut Router<Bridge>) {
     });
     router.handle::<q::VmExecForget, _, _>(|bridge, params| async move {
         session_machine(&bridge, &params.vm_id.0)?;
-        vm_ops::exec::exec_forget(
+        let result = vm_ops::exec::exec_forget(
             &bridge.state,
             windagent_vm_api::VmExecForgetParams {
                 session_id: params.vm_id.as_str().into(),
@@ -113,6 +113,9 @@ pub fn register(router: &mut Router<Bridge>) {
         )
         .await
         .map_err(error::from_failure)?;
+        if !result.forgotten {
+            return Err(error::from_code(windagent_types::ErrorCode::NotFound));
+        }
         Ok(Empty {})
     });
     register_terminals(router);

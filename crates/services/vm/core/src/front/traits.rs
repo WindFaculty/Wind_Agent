@@ -154,7 +154,7 @@ impl OwnMachines for Front {
         session: SessionFolder,
         path: String,
         keep_guest: bool,
-    ) -> Reply<'_, bool, String> {
+    ) -> Reply<'_, bool> {
         Box::pin(async move {
             let id = session.session_id.clone();
             let folder = folder(&self.host, session);
@@ -294,7 +294,11 @@ impl SharedMachines for Front {
 
     fn ensure_running(&self, vm: String) -> Reply<'_, (), String> {
         Box::pin(async move {
-            self.service.agent_vm().ensure_running(&vm).await?;
+            self.service
+                .agent_vm()
+                .ensure_running(&vm)
+                .await
+                .map_err(|error| error.to_string())?;
             self.service.start_agent_vm_autoscale(&vm).await;
             Ok(())
         })
@@ -318,6 +322,11 @@ impl SharedMachines for Front {
 
     fn build_template(&self) -> Reply<'_, AgentVmTemplateResult> {
         Box::pin(async move { Ok(shared::build_template(&self.service).await) })
+    }
+
+    fn template_status(&self) -> Reply<'_, AgentVmTemplateResult> {
+        let info = shared::template_status(&self.service);
+        Box::pin(async move { Ok(info) })
     }
 
     fn gui_template(&self, vm: String, build: bool) -> Reply<'_, VmGuiTemplateResult> {

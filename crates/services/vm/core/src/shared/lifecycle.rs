@@ -33,18 +33,27 @@ impl AgentVmService {
         drop(inlets);
     }
 
-    pub(super) async fn status_unlocked(&self, name: &str) -> Result<AgentVmStatus, String> {
+    pub(super) async fn status_unlocked(&self, name: &str) -> Result<AgentVmStatus, Failure> {
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let (status, record) = tokio::task::spawn_blocking(
-            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
-                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
-                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), Failure> {
+                let status = manager
+                    .status(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
+                let record = manager
+                    .record(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
                 Ok((status, record))
             },
         )
         .await
-        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        .map_err(|e| {
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"),
+            )
+        })??;
         let spec = record
             .as_ref()
             .map(agent_spec_from_record)
@@ -95,7 +104,7 @@ impl AgentVmService {
 
     /// Boot hoặc gắn lại AgentVm `name` (mặc định dùng spec trong
     /// `HostSettings.agent_vm` nếu chưa có bản ghi).
-    pub async fn ensure_running(&self, name: &str) -> Result<AgentVmStatus, String> {
+    pub async fn ensure_running(&self, name: &str) -> Result<AgentVmStatus, Failure> {
         self.ensure_running_inner(name, None).await
     }
 
@@ -106,7 +115,7 @@ impl AgentVmService {
         &self,
         name: &str,
         spec: AgentVmSpec,
-    ) -> Result<AgentVmStatus, String> {
+    ) -> Result<AgentVmStatus, Failure> {
         self.ensure_running_inner(name, Some(spec)).await
     }
 
@@ -114,18 +123,26 @@ impl AgentVmService {
         &self,
         name: &str,
         explicit_spec: Option<AgentVmSpec>,
-    ) -> Result<AgentVmStatus, String> {
-        validate_vm_name(name)?;
+    ) -> Result<AgentVmStatus, Failure> {
+        validate_vm_name(name)
+            .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
         let lock = self.vm_lock(name);
         let _guard = lock.lock().await;
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let status = tokio::task::spawn_blocking(move || manager.status(&vm_name))
             .await
-            .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| vm_failure(&e, e.to_string()))?;
         if status.state == VmState::Running {
-            self.ensure_guestd_reattach(name).await?;
+            self.ensure_guestd_reattach(name)
+                .await
+                .map_err(|message| Failure::new(ErrorCode::Internal, message))?;
         } else {
             self.boot_vm(name, explicit_spec).await?;
         }
@@ -136,20 +153,29 @@ impl AgentVmService {
         &self,
         name: &str,
         explicit_spec: Option<AgentVmSpec>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let record = tokio::task::spawn_blocking(move || manager.record(&vm_name))
             .await
-            .map_err(|e| format!("tác vụ đọc bản ghi máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ đọc bản ghi máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| vm_failure(&e, e.to_string()))?;
         let spec = match record.as_ref() {
             Some(record) => agent_spec_from_record(record),
             None => explicit_spec.unwrap_or_else(|| self.configured_spec()),
         };
         let preferred_screen = record.as_ref().and_then(|record| record.spec.screen_port);
-        spec.validate()
-            .map_err(|error| format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"))?;
+        spec.validate().map_err(|error| {
+            Failure::new(
+                ErrorCode::InvalidParams,
+                format!("cấu hình máy ảo dùng chung {name} không hợp lệ: {error}"),
+            )
+        })?;
         // Trần vCPU có thể cắm nóng (`agent_vm.max_vcpu`): boot đủ possible,
         // chỉ online số vCPU cấu hình để autoscale còn chỗ tăng không boot lại.
         let possible = self.effective_max_vcpu(spec.processors);
@@ -160,7 +186,10 @@ impl AgentVmService {
                 disk_gib: spec.disk_gib,
             };
             candidate.validate().map_err(|error| {
-                format!("cấu hình vCPU tối đa máy ảo dùng chung {name} không hợp lệ: {error}")
+                Failure::new(
+                    ErrorCode::InvalidParams,
+                    format!("cấu hình vCPU tối đa máy ảo dùng chung {name} không hợp lệ: {error}"),
+                )
             })?;
         }
         let recorded_online = record
@@ -175,11 +204,21 @@ impl AgentVmService {
         self.clear_disk_cache(name);
         self.forget_screens(name);
         let binding = self.guestd.bind_session(name).await.map_err(|error| {
-            format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}")
+            Failure::new(
+                ErrorCode::Internal,
+                format!("Không cấp được cổng daemon guest cho máy ảo {name}: {error}"),
+            )
         })?;
-        let gateway_bridge = self.ensure_gateway_bridge(name, None).await?;
-        let display_inlet = self.ensure_display_inlet(name, preferred_screen).await?;
-        write_guestd_token(&self.manager, name, &binding.token)?;
+        let gateway_bridge = self
+            .ensure_gateway_bridge(name, None)
+            .await
+            .map_err(|message| Failure::new(ErrorCode::Internal, message))?;
+        let display_inlet = self
+            .ensure_display_inlet(name, preferred_screen)
+            .await
+            .map_err(|message| Failure::new(ErrorCode::Internal, message))?;
+        write_guestd_token(&self.manager, name, &binding.token)
+            .map_err(|message| Failure::new(ErrorCode::Internal, message))?;
         let mut vm_spec = spec.vm_spec();
         vm_spec.processors = possible;
         vm_spec.online_processors = (desired_online < possible).then_some(desired_online);
@@ -188,15 +227,25 @@ impl AgentVmService {
         vm_spec.gateway_port = Some(gateway_bridge.port());
         vm_spec.screen_port = Some(display_inlet.port());
         vm_spec.scratch_template = windagent_vm::agent_template::template_for(&self.root);
-        let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
+        let paths = self
+            .manager
+            .paths(name)
+            .map_err(|e| vm_failure(&e, e.to_string()))?;
         let shares = vec![ShareSpec::new(paths.work_dir(), GUEST_WORK_TARGET)];
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let boot_spec = vm_spec.clone();
         tokio::task::spawn_blocking(move || manager.ensure_vm(&vm_name, &boot_spec, &shares))
             .await
-            .map_err(|e| format!("tác vụ boot máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| format!("Không boot được máy ảo dùng chung {name}: {e}"))?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ boot máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| {
+                vm_failure(&e, format!("Không boot được máy ảo dùng chung {name}: {e}"))
+            })?;
 
         // Chỉ binary guestd nằm trong share `.windagent/bin` (như G6); host
         // không đọc nội dung nào khác guest ghi vào `work\`.
@@ -209,10 +258,18 @@ impl AgentVmService {
             install_guestd_binary(&paths.work_dir(), &source)
         })
         .await
-        .map_err(|e| format!("tác vụ chép binary guestd bị hủy: {e}"))?;
+        .map_err(|e| {
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ chép binary guestd bị hủy: {e}"),
+            )
+        })?;
         if let Err(error) = installed {
-            return Err(format!(
-                "Không chép được binary windagent-guestd vào máy ảo dùng chung {name}: {error}"
+            return Err(Failure::new(
+                ErrorCode::Internal,
+                format!(
+                    "Không chép được binary windagent-guestd vào máy ảo dùng chung {name}: {error}"
+                ),
             ));
         }
 
@@ -223,17 +280,28 @@ impl AgentVmService {
             manager.start_service(&vm_name, GUESTD_SERVICE_NAME, &script)
         })
         .await
-        .map_err(|e| format!("tác vụ khởi động dịch vụ guestd bị hủy: {e}"))?
         .map_err(|e| {
-            format!("Không khởi động được dịch vụ guestd cho máy ảo dùng chung {name}: {e}")
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ khởi động dịch vụ guestd bị hủy: {e}"),
+            )
+        })?
+        .map_err(|e| {
+            vm_failure(
+                &e,
+                format!("Không khởi động được dịch vụ guestd cho máy ảo dùng chung {name}: {e}"),
+            )
         })?;
         self.guestd
             .wait_connected(name, GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT))
             .await
             .map_err(|error| {
-                format!(
-                    "Daemon guest cho máy ảo dùng chung {name} chưa nối về host trong {} giây: {error}",
-                    GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT).as_secs()
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!(
+                        "Daemon guest cho máy ảo dùng chung {name} chưa nối về host trong {} giây: {error}",
+                        GUESTD_CONNECT_TIMEOUT.max(AGENT_GUESTD_WAIT).as_secs()
+                    ),
                 )
             })?;
         Ok(())
@@ -339,16 +407,22 @@ impl AgentVmService {
     }
 
     /// Dừng máy ảo dùng chung (êm hoặc kill cứng). Không xóa dữ liệu đĩa.
-    pub async fn stop(&self, name: &str, force: bool) -> Result<AgentVmStatus, String> {
-        validate_vm_name(name)?;
+    pub async fn stop(&self, name: &str, force: bool) -> Result<AgentVmStatus, Failure> {
+        validate_vm_name(name)
+            .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
         let lock = self.vm_lock(name);
         let _guard = lock.lock().await;
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let running = tokio::task::spawn_blocking(move || manager.status(&vm_name))
             .await
-            .map_err(|e| format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ kiểm tra máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| vm_failure(&e, e.to_string()))?;
         if running.state == VmState::Running {
             self.note_intentional_stop(name);
             let manager = Arc::clone(&self.manager);
@@ -361,8 +435,15 @@ impl AgentVmService {
                 }
             })
             .await
-            .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| format!("Không dừng được máy ảo dùng chung {name}: {e}"))?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| {
+                vm_failure(&e, format!("Không dừng được máy ảo dùng chung {name}: {e}"))
+            })?;
         }
         self.guestd.unregister_session(name).await;
         self.drop_gateway_bridge(name);
@@ -375,11 +456,13 @@ impl AgentVmService {
     /// Nới tệp đĩa cố định của AgentVm (dừng máy ảo → nới tệp → boot lại
     /// nếu trước đó đang chạy). `nvx-init` tự nới filesystem ext4 tới hết tệp
     /// scratch lúc boot nên không cần `resize2fs` trong guest.
-    pub async fn resize_disk(&self, name: &str, disk_gib: u64) -> Result<AgentVmStatus, String> {
-        validate_vm_name(name)?;
+    pub async fn resize_disk(&self, name: &str, disk_gib: u64) -> Result<AgentVmStatus, Failure> {
+        validate_vm_name(name)
+            .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
         if disk_gib == 0 || disk_gib > 1024 {
-            return Err(format!(
-                "kích thước đĩa không hợp lệ: {disk_gib} GiB (chỉ nhận 1..=1024)"
+            return Err(Failure::new(
+                ErrorCode::InvalidParams,
+                format!("kích thước đĩa không hợp lệ: {disk_gib} GiB (chỉ nhận 1..=1024)"),
             ));
         }
         let lock = self.vm_lock(name);
@@ -387,31 +470,52 @@ impl AgentVmService {
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let (status, record) = tokio::task::spawn_blocking(
-            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
-                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
-                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), Failure> {
+                let status = manager
+                    .status(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
+                let record = manager
+                    .record(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
                 Ok((status, record))
             },
         )
         .await
-        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        .map_err(|e| {
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"),
+            )
+        })??;
         let record = record.ok_or_else(|| {
-            format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi dung lượng đĩa")
+            Failure::new(
+                ErrorCode::NotFound,
+                format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi dung lượng đĩa"),
+            )
         })?;
         let current = record.spec.scratch_gib;
         if disk_gib < current {
-            return Err(format!(
-                "Không thu nhỏ được đĩa máy ảo dùng chung {name}: hiện {current} GiB, yêu cầu {disk_gib} GiB (chỉ nới được)"
+            return Err(Failure::new(
+                ErrorCode::InvalidParams,
+                format!(
+                    "Không thu nhỏ được đĩa máy ảo dùng chung {name}: hiện {current} GiB, yêu cầu {disk_gib} GiB (chỉ nới được)"
+                ),
             ));
         }
         if disk_gib == current {
             return self.status_unlocked(name).await;
         }
-        let paths = self.manager.paths(name).map_err(|e| e.to_string())?;
+        let paths = self
+            .manager
+            .paths(name)
+            .map_err(|e| vm_failure(&e, e.to_string()))?;
         if !paths.scratch_img().is_file() {
-            return Err(format!(
-                "Không tìm thấy tệp đĩa {} của máy ảo dùng chung {name}",
-                paths.scratch_img().display()
+            return Err(Failure::new(
+                ErrorCode::NotFound,
+                format!(
+                    "Không tìm thấy tệp đĩa {} của máy ảo dùng chung {name}",
+                    paths.scratch_img().display()
+                ),
             ));
         }
         let was_running = status.state == VmState::Running;
@@ -421,26 +525,39 @@ impl AgentVmService {
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
                 .await
-                .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
                 .map_err(|e| {
-                    format!("Không dừng được máy ảo dùng chung {name} trước khi nới đĩa: {e}")
+                    Failure::new(
+                        ErrorCode::Internal,
+                        format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"),
+                    )
+                })?
+                .map_err(|e| {
+                    vm_failure(
+                        &e,
+                        format!("Không dừng được máy ảo dùng chung {name} trước khi nới đĩa: {e}"),
+                    )
                 })?;
             self.guestd.unregister_session(name).await;
             remove_guestd_token(&self.manager, name);
         }
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
-        tokio::task::spawn_blocking(move || -> Result<(), String> {
+        tokio::task::spawn_blocking(move || -> Result<(), Failure> {
             manager
                 .grow_scratch(&vm_name, disk_gib)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| vm_failure(&e, e.to_string()))?;
             manager
                 .set_scratch_gib(&vm_name, disk_gib)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| vm_failure(&e, e.to_string()))?;
             Ok(())
         })
         .await
-        .map_err(|e| format!("tác vụ nới đĩa máy ảo dùng chung bị hủy: {e}"))??;
+        .map_err(|e| {
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ nới đĩa máy ảo dùng chung bị hủy: {e}"),
+            )
+        })??;
         self.clear_disk_cache(name);
         if was_running {
             self.boot_vm(name, None).await?;

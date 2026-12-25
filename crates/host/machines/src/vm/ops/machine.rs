@@ -263,13 +263,29 @@ pub async fn resolve_conflict(
     params: VmResolveConflictParams,
 ) -> Result<VmResolveConflictResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
+    if shared_vm_name(state, &actor).await.is_some() {
+        return Err(Failure::new(
+            ErrorCode::LifecycleConflict,
+            "Phiên này chạy trong máy ảo dùng chung nên không có xung đột để giải quyết.",
+        ));
+    }
     let keep_guest = params.keep == VmConflictChoice::Guest;
     let resolved = state
         .vm
         .own
         .resolve_conflict(session_folder(&actor), params.path.clone(), keep_guest)
         .await
-        .map_err(logged("giải quyết xung đột VM"))?;
+        .map_err(|error| {
+            if error.code == ErrorCode::Internal {
+                eprintln!(
+                    "windagent-runtime-host: giải quyết xung đột VM lỗi: {}",
+                    error.message
+                );
+                ErrorCode::Internal.into()
+            } else {
+                error
+            }
+        })?;
     Ok(VmResolveConflictResult {
         session_id: params.session_id,
         path: params.path,

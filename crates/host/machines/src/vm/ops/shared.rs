@@ -69,6 +69,10 @@ pub async fn build_template(
     state.vm.shared.build_template().await
 }
 
+pub async fn template_status(state: &Arc<Machines>) -> Result<AgentVmTemplateResult, Failure> {
+    state.vm.shared.template_status().await
+}
+
 pub async fn cleanup(
     state: &Arc<Machines>,
     params: AgentVmCleanupParams,

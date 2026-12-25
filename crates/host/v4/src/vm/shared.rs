@@ -2,11 +2,14 @@
 //! `vm_id` là tên của nó.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use windagent_api_v4::error::{ApiError, ErrorCode};
+use windagent_api_v4::ns::system::Progress;
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{SafeU64, SessionId};
 use windagent_rpc::Router;
-use windagent_vm_api::{VmGuiTemplateState, shared_machine_name};
+use windagent_vm_api::{AgentVmTemplateState, VmGuiTemplateState, shared_machine_name};
 
 use super::super::{Bridge, Result, error};
 use super::convert;
@@ -321,22 +324,58 @@ fn register_templates(router: &mut Router<Bridge>) {
         let worker = Arc::clone(&bridge);
         Ok(bridge.jobs.start::<q::VmSharedTemplateBuild, _, _>(
             "Dựng template nền máy ảo dùng chung",
-            move |_handle| async move {
-                let result: windagent_vm_api::AgentVmTemplateResult =
+            move |handle| async move {
+                let mut result: windagent_vm_api::AgentVmTemplateResult =
                     vm_ops::shared::build_template(
                         &worker.state,
                         windagent_vm_api::AgentVmBuildTemplateParams {},
                     )
                     .await
                     .map_err(error::from_failure)?;
-                Ok(q::VmSharedTemplateBuildResult {
-                    version: result.version.unwrap_or_default(),
-                    path: result.path.unwrap_or_default(),
-                    size_bytes: result
-                        .size_bytes
-                        .map(super::super::convert::num)
-                        .unwrap_or_default(),
-                })
+                let mut last_label: Option<String> = None;
+                loop {
+                    match result.state {
+                        AgentVmTemplateState::Ready => {
+                            return Ok(q::VmSharedTemplateBuildResult {
+                                version: result.version.unwrap_or_default(),
+                                path: result.path.unwrap_or_default(),
+                                size_bytes: result
+                                    .size_bytes
+                                    .map(super::super::convert::num)
+                                    .unwrap_or_default(),
+                            });
+                        }
+                        AgentVmTemplateState::Failed => {
+                            let message = result
+                                .message
+                                .filter(|msg| !msg.is_empty())
+                                .unwrap_or_else(|| {
+                                    "Dựng template nền máy ảo dùng chung thất bại.".to_owned()
+                                });
+                            return Err(ApiError::new(ErrorCode::Internal, message));
+                        }
+                        AgentVmTemplateState::Building => {
+                            if result.message != last_label {
+                                last_label = result.message.clone();
+                                handle.progress(Progress {
+                                    done: SafeU64::new(0),
+                                    total: None,
+                                    label: result.message,
+                                });
+                            }
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            result = vm_ops::shared::template_status(&worker.state)
+                                .await
+                                .map_err(error::from_failure)?;
+                        }
+                        AgentVmTemplateState::Missing => {
+                            return Err(ApiError::new(
+                                ErrorCode::Internal,
+                                "Template nền máy ảo dùng chung không còn ở trạng thái dựng.",
+                            ));
+                        }
+                    }
+                }
             },
         ))
     });

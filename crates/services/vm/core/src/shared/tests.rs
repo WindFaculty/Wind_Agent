@@ -548,3 +548,167 @@ fn tran_vcpu_va_ram_lay_tu_settings_agent_vm() {
     service.set_autoscale_flags(Some(false), None);
     assert_eq!(service.autoscale_flags(), (false, true));
 }
+
+#[test]
+fn ma_loi_may_dung_chung_theo_nguyen_nhan_khong_do_chu() {
+    use std::path::PathBuf;
+    use windagent_vm::VmError;
+
+    assert_eq!(
+        vm_error_code(&VmError::NotFound(PathBuf::from("vm.json"))),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        vm_error_code(&VmError::invalid("sai tham số")),
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        vm_error_code(&VmError::unavailable("WHP tắt")),
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        vm_error_code(&VmError::Nvx {
+            kind: None,
+            message: "lỗi nội bộ".to_string(),
+        }),
+        ErrorCode::Internal
+    );
+
+    assert_eq!(
+        guestd_spawn_failure(GuestdError::NotBound).code,
+        ErrorCode::LifecycleConflict
+    );
+    assert_eq!(
+        guestd_spawn_failure(GuestdError::NotConnected).code,
+        ErrorCode::LifecycleConflict
+    );
+    assert_eq!(
+        guestd_spawn_failure(GuestdError::Disconnected).code,
+        ErrorCode::LifecycleConflict
+    );
+    assert_eq!(
+        guestd_spawn_failure(GuestdError::Timeout).code,
+        ErrorCode::Internal
+    );
+    assert_eq!(
+        guestd_spawn_failure(GuestdError::Protocol("hỏng khung".to_string())).code,
+        ErrorCode::Internal
+    );
+}
+
+#[tokio::test]
+async fn loi_set_resources_resize_disk_cleanup_va_start_dung_ma_hop_dong() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = VmRoot::with_runtime_root(dir.path().join("data"), dir.path().join("no-runtime"));
+    let service = AgentVmService::new(root);
+
+    let bad_name = service
+        .set_resources("../bad", Some(2), None)
+        .await
+        .expect_err("tên xấu");
+    assert_eq!(bad_name.code, ErrorCode::InvalidParams, "{bad_name}");
+
+    let bad_vcpu = service
+        .set_resources("default", Some(3), None)
+        .await
+        .expect_err("vCPU lẻ");
+    assert_eq!(bad_vcpu.code, ErrorCode::InvalidParams, "{bad_vcpu}");
+
+    let bad_ram = service
+        .set_resources("default", None, Some(1000))
+        .await
+        .expect_err("RAM không chia hết 128");
+    assert_eq!(bad_ram.code, ErrorCode::InvalidParams, "{bad_ram}");
+
+    let not_created = service
+        .set_resources("default", Some(2), Some(2048))
+        .await
+        .expect_err("chưa tạo");
+    assert_eq!(not_created.code, ErrorCode::NotFound, "{not_created}");
+
+    let zero_disk = service
+        .resize_disk("default", 0)
+        .await
+        .expect_err("đĩa 0 GiB");
+    assert_eq!(zero_disk.code, ErrorCode::InvalidParams, "{zero_disk}");
+
+    let huge_disk = service
+        .resize_disk("default", 2048)
+        .await
+        .expect_err("đĩa quá lớn");
+    assert_eq!(huge_disk.code, ErrorCode::InvalidParams, "{huge_disk}");
+
+    let missing_disk = service
+        .resize_disk("default", 64)
+        .await
+        .expect_err("đĩa máy chưa tạo");
+    assert_eq!(missing_disk.code, ErrorCode::NotFound, "{missing_disk}");
+
+    let shrink_paths = service.manager.paths("shrunk").expect("paths");
+    std::fs::create_dir_all(shrink_paths.dir()).expect("mkdir shrunk");
+    let record = VmSessionRecord {
+        session_id: "shrunk".to_string(),
+        spec: AgentVmSpec::default().vm_spec(),
+        network_desc: String::new(),
+        shares: Vec::new(),
+        share_specs: Vec::new(),
+        scratch_resized: false,
+    };
+    std::fs::write(
+        shrink_paths.vm_json(),
+        serde_json::to_vec_pretty(&record).expect("encode vm.json"),
+    )
+    .expect("write vm.json");
+    let shrink_err = service
+        .resize_disk("shrunk", 16)
+        .await
+        .expect_err("thu nhỏ đĩa");
+    assert_eq!(shrink_err.code, ErrorCode::InvalidParams, "{shrink_err}");
+
+    let cleanup_bad_name = service
+        .cleanup_finished("../bad", Duration::from_secs(60))
+        .await
+        .expect_err("tên xấu");
+    assert_eq!(
+        cleanup_bad_name.code,
+        ErrorCode::InvalidParams,
+        "{cleanup_bad_name}"
+    );
+
+    let cleanup_stopped = service
+        .cleanup_finished("default", Duration::from_secs(60))
+        .await
+        .expect_err("chưa kết nối guestd");
+    assert_eq!(
+        cleanup_stopped.code,
+        ErrorCode::LifecycleConflict,
+        "{cleanup_stopped}"
+    );
+
+    let start_bad_spec = service
+        .ensure_running_with_spec(
+            "default",
+            AgentVmSpec {
+                processors: 3,
+                ..AgentVmSpec::default()
+            },
+        )
+        .await
+        .expect_err("spec sai");
+    assert_eq!(
+        start_bad_spec.code,
+        ErrorCode::InvalidParams,
+        "{start_bad_spec}"
+    );
+
+    let start_unavailable = service
+        .ensure_running_with_spec("default", AgentVmSpec::default())
+        .await
+        .expect_err("thiếu gói nvx");
+    assert_eq!(
+        start_unavailable.code,
+        ErrorCode::InvalidParams,
+        "{start_unavailable}"
+    );
+    service.disconnect_all().await;
+}

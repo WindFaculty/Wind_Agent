@@ -535,6 +535,10 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     let vm_id = params.vm_id.0;
     let _busy = bridge.vm.begin(&vm_id);
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
+        let status = standalone_status(bridge, &machine).await;
+        if status.state == q::VmState::Stopped {
+            return Err(invalid_state("Máy đã tắt.", "stopped"));
+        }
         let key = standalone_key(&vm_id);
         let own = &bridge.state.vm.own;
         own.stop(key, true, None)
@@ -609,6 +613,12 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
 fn job_vm_id(bridge: &Bridge, vm_id: &str) -> Result<String> {
     if vm_id == "host" || bridge.vm.machines.contains(vm_id) {
         return Err(not_session());
+    }
+    if shared::is_machine_name(&bridge.state, vm_id) {
+        return Err(error::unsupported(
+            "vm_id",
+            "Tệp trong máy ảo dùng chung thuộc về từng phiên; hãy dùng mã phiên.",
+        ));
     }
     Ok(vm_id.to_owned())
 }

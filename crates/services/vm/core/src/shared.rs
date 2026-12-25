@@ -22,6 +22,7 @@ use windagent_guestd_proto::{
     ExecRecord, PtySize, SERVICE_NAME as GUESTD_SERVICE_NAME, Signal, SpawnRequest, Stream,
 };
 use windagent_text::{decode_base64, sha256_hex};
+use windagent_types::{ErrorCode, Failure};
 use windagent_vm::manager::shell_quote;
 use windagent_vm::paths::valid_session_id;
 use windagent_vm::saved::GUEST_WORK_TARGET;
@@ -38,7 +39,7 @@ use crate::guestd::install::{
     guestd_service_command, guestd_spawn_env, guestd_spawn_error, install_guestd_binary,
     new_guestd_request_id, read_guestd_token, remove_guestd_token, write_guestd_token,
 };
-use crate::guestd::{ExecEvent, ExecHandle, GuestdHub};
+use crate::guestd::{ExecEvent, ExecHandle, GuestdError, GuestdHub};
 use crate::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 use crate::ports::ScreenWaiter;
 use futures_util::future::BoxFuture;
@@ -68,6 +69,30 @@ use self::scripts::{
     session_spawn_command, session_spawn_env, session_usage_script, stderr_tail,
     valid_guest_rel_path, validate_binary_name, validate_session_id, validate_vm_name,
 };
+
+pub(super) fn vm_error_code(error: &windagent_vm::VmError) -> ErrorCode {
+    match error {
+        windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
+        windagent_vm::VmError::InvalidConfig(_) | windagent_vm::VmError::Unavailable(_) => {
+            ErrorCode::InvalidParams
+        }
+        _ => ErrorCode::Internal,
+    }
+}
+
+pub(super) fn vm_failure(error: &windagent_vm::VmError, message: String) -> Failure {
+    Failure::new(vm_error_code(error), message)
+}
+
+pub(super) fn guestd_spawn_failure(error: GuestdError) -> Failure {
+    let code = match &error {
+        GuestdError::NotBound | GuestdError::NotConnected | GuestdError::Disconnected => {
+            ErrorCode::LifecycleConflict
+        }
+        _ => ErrorCode::Internal,
+    };
+    Failure::new(code, guestd_spawn_error(error))
+}
 
 /// Cache dung lượng đĩa (`df`/`du`) theo máy ảo dùng chung.
 const AGENT_DISK_CACHE_TTL: Duration = Duration::from_secs(10);
@@ -470,8 +495,9 @@ impl AgentVmService {
     }
 
     /// Trạng thái hiện tại; không tự boot máy ảo.
-    pub async fn status(&self, name: &str) -> Result<AgentVmStatus, String> {
-        validate_vm_name(name)?;
+    pub async fn status(&self, name: &str) -> Result<AgentVmStatus, Failure> {
+        validate_vm_name(name)
+            .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
         self.status_unlocked(name).await
     }
 }

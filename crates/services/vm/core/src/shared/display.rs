@@ -436,7 +436,10 @@ impl AgentVmService {
                 tokio::spawn(async move {
                     let _install_guard = service.gui_install_lock.lock().await;
                     let result = async {
-                        service.ensure_running(&vm_name).await?;
+                        service
+                            .ensure_running(&vm_name)
+                            .await
+                            .map_err(|error| error.to_string())?;
                         service.install_shared_gui_on_vm(&vm_name).await
                     }
                     .await;

@@ -2,9 +2,9 @@
 //! `vm/exec_cancel`, `vm/exec_stdin`, `vm/processes`, `vm/console`.
 //! Khung do lead tạo; phần thân do đợt V6-A hiện thực.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -90,13 +90,43 @@ fn command_from_args_preview(preview: &str) -> String {
     preview.to_string()
 }
 
+/// Khóa đọc-sửa-ghi tệp danh sách `exec_id` đã bỏ cạnh nhật ký phiên.
+static FORGOTTEN_EXECS_LOCK: Mutex<()> = Mutex::new(());
+
+/// Đường dẫn tệp lưu các `exec_id` đã bỏ cạnh event log `<sid>.jsonl`.
+fn forgotten_execs_path_for(log_path: &Path) -> PathBuf {
+    let mut name = log_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "session.jsonl".to_string());
+    if let Some(stem) = name.strip_suffix(".jsonl") {
+        name = format!("{stem}.vm_forgotten_execs.json");
+    } else {
+        name.push_str(".vm_forgotten_execs.json");
+    }
+    log_path.with_file_name(name)
+}
+
+fn read_forgotten_execs(log_path: &Path) -> HashSet<String> {
+    let path = forgotten_execs_path_for(log_path);
+    let Ok(bytes) = std::fs::read(&path) else {
+        return HashSet::new();
+    };
+    serde_json::from_slice::<Vec<String>>(&bytes)
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 /// Dựng danh sách lệnh agent trong phiên dùng chung từ event log host:
 /// mỗi `ToolCall` kiểu Exec/`run_command` kèm trạng thái + output mới nhất từ
-/// `ToolCallUpdate` (delta output đã được gương trong `session/update`).
+/// `ToolCallUpdate` (delta output đã được gương trong `session/update`), lọc
+/// bỏ các lệnh người dùng đã gọi `vm.exec.forget`.
 fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
     let Ok(read) = read_log(log_path) else {
         return Vec::new();
     };
+    let forgotten = read_forgotten_execs(log_path);
     let mut order: Vec<ToolCallId> = Vec::new();
     let mut calls: HashMap<ToolCallId, SharedToolExec> = HashMap::new();
     for record in read.events {
@@ -138,6 +168,7 @@ fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
     }
     let mut list: Vec<SharedToolExec> = order
         .into_iter()
+        .filter(|id| !forgotten.contains(id.as_str()))
         .filter_map(|id| calls.remove(&id))
         .collect();
     list.sort_by_key(|exec| exec.started_ms);
@@ -145,6 +176,46 @@ fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
         list.drain(..list.len() - 32);
     }
     list
+}
+
+fn forget_shared_exec(log_path: &Path, exec_id: &str) -> Result<bool, Failure> {
+    let _guard = FORGOTTEN_EXECS_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let execs = shared_tool_execs(log_path);
+    let Some(exec) = execs
+        .iter()
+        .find(|exec| exec.tool_call_id.as_str() == exec_id)
+    else {
+        return Err(Failure::new(
+            ErrorCode::NotFound,
+            "Không tìm thấy lệnh trong máy ảo.",
+        ));
+    };
+    let (state, _) = shared_exec_state(exec.status);
+    if state == VmExecState::Running {
+        return Err(Failure::new(
+            ErrorCode::LifecycleConflict,
+            "Lệnh đang chạy, chỉ bỏ được lệnh đã kết thúc.",
+        ));
+    }
+    let mut forgotten: BTreeSet<String> = read_forgotten_execs(log_path).into_iter().collect();
+    forgotten.insert(exec_id.to_string());
+    let path = forgotten_execs_path_for(log_path);
+    let encoded = serde_json::to_vec_pretty(&forgotten).map_err(|error| {
+        Failure::new(
+            ErrorCode::Internal,
+            format!("Không tuần tự hóa danh sách lệnh đã bỏ: {error}"),
+        )
+    })?;
+    windagent_disk::write_atomic(&path, &encoded).map_err(|error| {
+        eprintln!(
+            "windagent-runtime-host: ghi danh sách lệnh đã bỏ {} lỗi: {error}",
+            path.display()
+        );
+        Failure::from(ErrorCode::Internal)
+    })?;
+    Ok(true)
 }
 
 fn shared_exec_state(status: ToolStatus) -> (VmExecState, Option<i32>) {
@@ -342,9 +413,17 @@ pub async fn exec_forget(
     let actor = state.open_session(&params.session_id).await?;
     let owner = vm_owner(state, &actor).await?;
     if shared_vm_name_for_session(state, &owner).await.is_some() {
-        let forgotten = shared_exec_known(state, &actor, &owner, &params.exec_id).await?;
-        // Sổ lệnh của phiên dùng chung là nhật ký event của host: bỏ chỉ là
-        // thao tác hiển thị phía UI, không có ledger guest để xóa.
+        let Some(log_path) = owner_log_path(state, &actor, &owner) else {
+            return Err(Failure::new(
+                ErrorCode::NotFound,
+                "Không tìm thấy lệnh trong máy ảo.",
+            ));
+        };
+        let exec_id = params.exec_id;
+        let forgotten =
+            tokio::task::spawn_blocking(move || forget_shared_exec(&log_path, &exec_id))
+                .await
+                .map_err(|_| Failure::from(ErrorCode::Internal))??;
         return Ok(VmExecForgetResult { forgotten });
     }
     let forgotten = state.vm.own.exec_forget(owner, params.exec_id).await?;
@@ -467,8 +546,19 @@ pub async fn console(
 
 #[cfg(test)]
 mod tests {
-    use super::dimension;
-    use windagent_types::SafeU64;
+    use super::{
+        dimension, forget_shared_exec, forgotten_execs_path_for, shared_exec_output,
+        shared_tool_execs,
+    };
+    use windagent_session_api::log::{
+        EventRecord, SessionCreated, SessionKind, StoredEvent, ToolCallRecorded, ToolCallUpdated,
+    };
+    use windagent_session_api::{ToolKind, ToolStatus};
+    use windagent_session_store::{append_batch, read_log};
+    use windagent_types::{
+        ErrorCode, ItemId, ModelId, ModelRef, ProviderId, SafeU64, SessionId, ToolCallId,
+        WorkspaceId,
+    };
 
     #[test]
     fn kich_thuoc_terminal_chi_nhan_1_den_u16_max() {
@@ -476,5 +566,117 @@ mod tests {
         assert_eq!(dimension(SafeU64::new(80)), Some(80));
         assert_eq!(dimension(SafeU64::new(0)), None);
         assert_eq!(dimension(SafeU64::new(70_000)), None);
+    }
+
+    #[test]
+    fn shared_exec_forget_loc_lenh_da_xong_ben_qua_khoi_dong_lai_va_tu_choi_dang_chay() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let log_path = dir.path().join("sess-shared.jsonl");
+        assert_eq!(
+            forgotten_execs_path_for(&log_path),
+            dir.path().join("sess-shared.vm_forgotten_execs.json")
+        );
+
+        let sid = SessionId::from("sess-shared");
+        let events = vec![
+            EventRecord::at(
+                sid.clone(),
+                1,
+                StoredEvent::SessionCreated(SessionCreated {
+                    workspace_id: WorkspaceId::from("ws-1"),
+                    kind: SessionKind::Main,
+                    parent_session_id: None,
+                    title: "demo".to_string(),
+                    model_ref: ModelRef {
+                        provider_id: ProviderId::from("mock"),
+                        model_id: ModelId::from("mock"),
+                    },
+                }),
+                100,
+            ),
+            EventRecord::at(
+                sid.clone(),
+                2,
+                StoredEvent::ToolCall(ToolCallRecorded {
+                    item_id: ItemId::from("item-1"),
+                    tool_call_id: ToolCallId::from("call-running"),
+                    tool: "run_command".to_string(),
+                    title: "sleep".to_string(),
+                    kind: ToolKind::Exec,
+                    args_preview: r#"{"command":"sleep 30"}"#.to_string(),
+                }),
+                200,
+            ),
+            EventRecord::at(
+                sid.clone(),
+                3,
+                StoredEvent::ToolCallUpdate(ToolCallUpdated {
+                    tool_call_id: ToolCallId::from("call-running"),
+                    status: ToolStatus::Running,
+                    output_preview: Some("dang chay\n".to_string()),
+                    content_ref: None,
+                    citations: None,
+                }),
+                210,
+            ),
+            EventRecord::at(
+                sid.clone(),
+                4,
+                StoredEvent::ToolCall(ToolCallRecorded {
+                    item_id: ItemId::from("item-2"),
+                    tool_call_id: ToolCallId::from("call-done"),
+                    tool: "run_command".to_string(),
+                    title: "echo".to_string(),
+                    kind: ToolKind::Exec,
+                    args_preview: r#"{"command":"echo ok"}"#.to_string(),
+                }),
+                300,
+            ),
+            EventRecord::at(
+                sid.clone(),
+                5,
+                StoredEvent::ToolCallUpdate(ToolCallUpdated {
+                    tool_call_id: ToolCallId::from("call-done"),
+                    status: ToolStatus::Completed,
+                    output_preview: Some("ok\n".to_string()),
+                    content_ref: None,
+                    citations: None,
+                }),
+                310,
+            ),
+        ];
+        append_batch(&log_path, &events).expect("append log");
+
+        let before: Vec<String> = shared_tool_execs(&log_path)
+            .into_iter()
+            .map(|exec| exec.tool_call_id.0)
+            .collect();
+        assert_eq!(before, vec!["call-running", "call-done"]);
+
+        let unknown = forget_shared_exec(&log_path, "call-unknown").expect_err("id lạ");
+        assert_eq!(unknown.code, ErrorCode::NotFound);
+
+        let running = forget_shared_exec(&log_path, "call-running").expect_err("đang chạy");
+        assert_eq!(running.code, ErrorCode::LifecycleConflict);
+
+        assert!(forget_shared_exec(&log_path, "call-done").expect("bỏ lệnh đã xong"));
+        assert!(forgotten_execs_path_for(&log_path).is_file());
+
+        // Đọc lại từ đĩa (như sau khi host khởi động lại): lệnh đã bỏ không hiện lại.
+        let after: Vec<String> = shared_tool_execs(&log_path)
+            .into_iter()
+            .map(|exec| exec.tool_call_id.0)
+            .collect();
+        assert_eq!(after, vec!["call-running"]);
+        assert_eq!(
+            shared_exec_output(&log_path, "call-done", 1024),
+            Err(ErrorCode::NotFound)
+        );
+
+        let again = forget_shared_exec(&log_path, "call-done").expect_err("đã bỏ rồi");
+        assert_eq!(again.code, ErrorCode::NotFound);
+
+        // Nhật ký sự kiện gốc giữ nguyên.
+        assert_eq!(read_log(&log_path).expect("read log").events.len(), 5);
     }
 }

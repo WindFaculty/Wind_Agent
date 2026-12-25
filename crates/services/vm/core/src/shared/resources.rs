@@ -9,8 +9,33 @@ impl AgentVmService {
         name: &str,
         processors: Option<u32>,
         memory_mib: Option<u64>,
-    ) -> Result<AgentVmStatus, String> {
-        validate_vm_name(name)?;
+    ) -> Result<AgentVmStatus, Failure> {
+        validate_vm_name(name)
+            .map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
+        if let Some(processors) = processors {
+            let candidate = AgentVmSpec {
+                processors,
+                ..AgentVmSpec::default()
+            };
+            candidate.validate().map_err(|error| {
+                Failure::new(
+                    ErrorCode::InvalidParams,
+                    format!("cấu hình vCPU không hợp lệ: {error}"),
+                )
+            })?;
+        }
+        if let Some(memory_mib) = memory_mib {
+            let candidate = AgentVmSpec {
+                memory_mib,
+                ..AgentVmSpec::default()
+            };
+            candidate.validate().map_err(|error| {
+                Failure::new(
+                    ErrorCode::InvalidParams,
+                    format!("cấu hình RAM không hợp lệ: {error}"),
+                )
+            })?;
+        }
         if processors.is_none() && memory_mib.is_none() {
             return self.status_unlocked(name).await;
         }
@@ -19,16 +44,28 @@ impl AgentVmService {
         let manager = Arc::clone(&self.manager);
         let vm_name = name.to_string();
         let (status, record) = tokio::task::spawn_blocking(
-            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), String> {
-                let status = manager.status(&vm_name).map_err(|e| e.to_string())?;
-                let record = manager.record(&vm_name).map_err(|e| e.to_string())?;
+            move || -> Result<(windagent_vm::VmStatus, Option<VmSessionRecord>), Failure> {
+                let status = manager
+                    .status(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
+                let record = manager
+                    .record(&vm_name)
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
                 Ok((status, record))
             },
         )
         .await
-        .map_err(|e| format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"))??;
+        .map_err(|e| {
+            Failure::new(
+                ErrorCode::Internal,
+                format!("tác vụ đọc trạng thái máy ảo dùng chung bị hủy: {e}"),
+            )
+        })??;
         let record = record.ok_or_else(|| {
-            format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi tài nguyên")
+            Failure::new(
+                ErrorCode::NotFound,
+                format!("Máy ảo dùng chung {name} chưa từng được tạo; hãy khởi động trước khi đổi tài nguyên"),
+            )
         })?;
         let running = status.state == VmState::Running;
         let mut spec = record.spec.clone();
@@ -71,15 +108,30 @@ impl AgentVmService {
                 manager.set_agent_resources(&vm_name, new_processors, new_memory, new_capacity)
             })
             .await
-            .map_err(|e| format!("tác vụ lưu tài nguyên máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| format!("Không lưu được tài nguyên máy ảo dùng chung {name}: {e}"))?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ lưu tài nguyên máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| {
+                vm_failure(
+                    &e,
+                    format!("Không lưu được tài nguyên máy ảo dùng chung {name}: {e}"),
+                )
+            })?;
             if new_processors.is_some() {
                 let manager = Arc::clone(&self.manager);
                 let vm_name = name.to_string();
                 tokio::task::spawn_blocking(move || manager.set_online_processors(&vm_name, None))
                     .await
-                    .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| {
+                        Failure::new(
+                            ErrorCode::Internal,
+                            format!("tác vụ lưu số vCPU bị hủy: {e}"),
+                        )
+                    })?
+                    .map_err(|e| vm_failure(&e, e.to_string()))?;
             }
         }
         if reboot && running {
@@ -88,10 +140,18 @@ impl AgentVmService {
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || manager.stop(&vm_name, Duration::from_secs(120)))
                 .await
-                .map_err(|e| format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"))?
                 .map_err(|e| {
-                    format!(
-                        "Không dừng được máy ảo dùng chung {name} trước khi đổi tài nguyên: {e}"
+                    Failure::new(
+                        ErrorCode::Internal,
+                        format!("tác vụ dừng máy ảo dùng chung bị hủy: {e}"),
+                    )
+                })?
+                .map_err(|e| {
+                    vm_failure(
+                        &e,
+                        format!(
+                            "Không dừng được máy ảo dùng chung {name} trước khi đổi tài nguyên: {e}"
+                        ),
                     )
                 })?;
             self.guestd.unregister_session(name).await;
@@ -440,15 +500,18 @@ impl AgentVmService {
         processors: u32,
         new_processors: &mut Option<u32>,
         reboot: &mut bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let candidate = AgentVmSpec {
             processors,
             memory_mib: spec.memory_mib,
             disk_gib: spec.scratch_gib,
         };
-        candidate
-            .validate()
-            .map_err(|error| format!("cấu hình vCPU không hợp lệ: {error}"))?;
+        candidate.validate().map_err(|error| {
+            Failure::new(
+                ErrorCode::InvalidParams,
+                format!("cấu hình vCPU không hợp lệ: {error}"),
+            )
+        })?;
         if processors > spec.processors {
             // Vượt số vCPU tối đa đã boot: cần boot lại để cấm nóng mức mới.
             spec.processors = processors;
@@ -462,8 +525,18 @@ impl AgentVmService {
                 manager.set_resources(&vm_name, Some(processors), Duration::from_secs(10))
             })
             .await
-            .map_err(|e| format!("tác vụ đổi vCPU máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| format!("Không đổi được vCPU máy ảo dùng chung {name}: {e}"))?;
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ đổi vCPU máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| {
+                vm_failure(
+                    &e,
+                    format!("Không đổi được vCPU máy ảo dùng chung {name}: {e}"),
+                )
+            })?;
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();
             let online = if processors < spec.processors {
@@ -473,8 +546,13 @@ impl AgentVmService {
             };
             tokio::task::spawn_blocking(move || manager.set_online_processors(&vm_name, online))
                 .await
-                .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| {
+                    Failure::new(
+                        ErrorCode::Internal,
+                        format!("tác vụ lưu số vCPU bị hủy: {e}"),
+                    )
+                })?
+                .map_err(|e| vm_failure(&e, e.to_string()))?;
             spec.online_processors = online;
         } else {
             let online = if processors < spec.processors {
@@ -487,8 +565,13 @@ impl AgentVmService {
             let vm_name = name.to_string();
             tokio::task::spawn_blocking(move || manager.set_online_processors(&vm_name, online))
                 .await
-                .map_err(|e| format!("tác vụ lưu số vCPU bị hủy: {e}"))?
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| {
+                    Failure::new(
+                        ErrorCode::Internal,
+                        format!("tác vụ lưu số vCPU bị hủy: {e}"),
+                    )
+                })?
+                .map_err(|e| vm_failure(&e, e.to_string()))?;
         }
 
         Ok(())
@@ -505,15 +588,18 @@ impl AgentVmService {
         new_memory: &mut Option<u64>,
         new_capacity: &mut Option<u64>,
         reboot: &mut bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let candidate = AgentVmSpec {
             processors: spec.processors,
             memory_mib,
             disk_gib: spec.scratch_gib,
         };
-        candidate
-            .validate()
-            .map_err(|error| format!("cấu hình RAM không hợp lệ: {error}"))?;
+        candidate.validate().map_err(|error| {
+            Failure::new(
+                ErrorCode::InvalidParams,
+                format!("cấu hình RAM không hợp lệ: {error}"),
+            )
+        })?;
         if running && memory_mib <= capacity {
             let manager = Arc::clone(&self.manager);
             let vm_name = name.to_string();
@@ -521,15 +607,23 @@ impl AgentVmService {
                 manager.set_memory(&vm_name, memory_mib, Duration::from_secs(120))
             })
             .await
-            .map_err(|e| format!("tác vụ đổi RAM máy ảo dùng chung bị hủy: {e}"))?
-            .map_err(|e| format!("Không đổi được RAM máy ảo dùng chung {name}: {e}"))?;
-        } else {
-            if memory_mib > capacity {
-                let wanted = agent_memory_capacity_mib(memory_mib).max(memory_mib);
-                spec.memory_capacity_mib = Some(wanted);
-                *new_capacity = Some(wanted);
-                *reboot |= running;
-            }
+            .map_err(|e| {
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!("tác vụ đổi RAM máy ảo dùng chung bị hủy: {e}"),
+                )
+            })?
+            .map_err(|e| {
+                vm_failure(
+                    &e,
+                    format!("Không đổi được RAM máy ảo dùng chung {name}: {e}"),
+                )
+            })?;
+        } else if memory_mib > capacity {
+            let wanted = agent_memory_capacity_mib(memory_mib).max(memory_mib);
+            spec.memory_capacity_mib = Some(wanted);
+            *new_capacity = Some(wanted);
+            *reboot |= running;
         }
         spec.memory_mib = memory_mib;
         *new_memory = Some(memory_mib);

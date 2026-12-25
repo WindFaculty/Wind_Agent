@@ -318,19 +318,28 @@ pub(super) fn parse_meminfo_field(text: &str, field: &str) -> Option<u64> {
 impl AgentVmService {
     /// Dọn thư mục phiên đã rảnh (không còn tiến trình trong cgroup) lâu hơn
     /// `older_than`; trả số phiên đã dọn.
-    pub async fn cleanup_finished(&self, vm: &str, older_than: Duration) -> Result<u64, String> {
-        validate_vm_name(vm)?;
+    pub async fn cleanup_finished(&self, vm: &str, older_than: Duration) -> Result<u64, Failure> {
+        validate_vm_name(vm).map_err(|message| Failure::new(ErrorCode::InvalidParams, message))?;
         let lock = self.vm_lock(vm);
         let _guard = lock.lock().await;
+        if !self.guestd.status(vm).connected {
+            return Err(Failure::new(
+                ErrorCode::LifecycleConflict,
+                format!("Daemon guest của máy ảo dùng chung {vm} chưa kết nối"),
+            ));
+        }
         let seconds = older_than.as_secs();
         let script = cleanup_finished_script(seconds);
         let output = self
-            .run_guest_command(vm, &script, Duration::from_secs(300))
+            .run_guest_command_checked(vm, &script, Duration::from_secs(300))
             .await?;
         if output.exit_code != Some(0) {
-            return Err(format!(
-                "Dọn phiên cũ trong máy ảo dùng chung {vm} lỗi: {}",
-                stderr_tail(&output.stderr)
+            return Err(Failure::new(
+                ErrorCode::Internal,
+                format!(
+                    "Dọn phiên cũ trong máy ảo dùng chung {vm} lỗi: {}",
+                    stderr_tail(&output.stderr)
+                ),
             ));
         }
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -339,9 +348,12 @@ impl AgentVmService {
             .rev()
             .find_map(|line| line.trim().parse::<u64>().ok())
             .ok_or_else(|| {
-                format!(
-                    "Không đọc được số phiên đã dọn trong máy ảo dùng chung {vm}: {}",
-                    stdout.trim()
+                Failure::new(
+                    ErrorCode::Internal,
+                    format!(
+                        "Không đọc được số phiên đã dọn trong máy ảo dùng chung {vm}: {}",
+                        stdout.trim()
+                    ),
                 )
             })?;
         self.clear_disk_cache(vm);

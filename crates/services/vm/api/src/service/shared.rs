@@ -125,6 +125,8 @@ service! {
             fn resize_disk(&self, vm: String, disk_gib: u64)
                 -> Result<AgentVmStatusResult, Failure>;
             fn build_template(&self) -> Result<AgentVmTemplateResult, Failure>;
+            /// Current state of the base template without starting a build.
+            fn template_status(&self) -> Result<AgentVmTemplateResult, Failure>;
             fn gui_template(&self, vm: String, build: bool)
                 -> Result<VmGuiTemplateResult, Failure>;
             /// Removes the folders of programs that ended this long ago.

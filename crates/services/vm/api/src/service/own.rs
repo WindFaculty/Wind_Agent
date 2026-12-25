@@ -174,7 +174,7 @@ service! {
             fn import(&self, session: SessionFolder) -> Result<ImportReport, String>;
             fn changes(&self, session: SessionFolder) -> Result<Vec<VmFileChange>, String>;
             fn resolve_conflict(&self, session: SessionFolder, path: String, keep_guest: bool)
-                -> Result<bool, String>;
+                -> Result<bool, Failure>;
             fn diff(&self, session: SessionFolder, path: String) -> Result<VmDiffResult, Failure>;
             fn sync_log(&self, session: SessionId, limit: u64)
                 -> Result<Vec<VmSyncEntry>, Failure>;

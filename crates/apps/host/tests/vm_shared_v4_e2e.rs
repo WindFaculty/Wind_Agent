@@ -26,7 +26,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use windagent_testkit::wait_until_or_panic;
-use windagent_text::decode_base64;
+use windagent_text::{decode_base64, encode_base64};
 use windagent_vm::{VmManager, VmRoot};
 
 const VM: &str = "default";
@@ -703,4 +703,334 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
 
     client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
     client.close();
+}
+
+fn read_blob_text(client: &mut Client, blob_id: &Value) -> String {
+    let blob = client.call("blob.read", json!({ "blob_id": blob_id }));
+    let data = blob["data"].as_str().expect("blob data");
+    match blob["encoding"].as_str() {
+        Some("utf8") => data.to_owned(),
+        Some("base64") => String::from_utf8(decode_base64(data).expect("base64")).expect("utf8"),
+        other => panic!("unexpected blob encoding {other:?}: {blob}"),
+    }
+}
+
+fn read_terminal_until(
+    client: &mut Client,
+    session_id: &str,
+    terminal_id: &str,
+    limit: Duration,
+    wanted: impl Fn(&str) -> bool,
+) -> String {
+    let deadline = Instant::now() + limit;
+    let mut offset = 0u64;
+    let mut collected = String::new();
+    loop {
+        let chunk = client.call(
+            "vm.terminal.read",
+            json!({
+                "vm_id": session_id,
+                "terminal_id": terminal_id,
+                "offset": offset,
+            }),
+        );
+        let bytes = decode_base64(chunk["data_base64"].as_str().expect("data_base64"))
+            .expect("valid base64");
+        if !bytes.is_empty() {
+            collected.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        offset = chunk["next_offset"].as_u64().expect("next_offset");
+        if wanted(&collected) {
+            return collected;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "terminal output did not match in time: {collected:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+#[ignore = "E2E WHP thật: cần Hypervisor Platform, gói pkg-g8, WINDAGENT_GUESTD_BIN và WINDAGENT_GUEST_RUNTIME_BIN"]
+fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display_controls() {
+    let shared = SharedVm::prepare(json!({}));
+    let release_turn = Arc::new(AtomicBool::new(false));
+    let long_command = "rm -f /tmp/wa-exec-release; \
+        printf 'buoc-mot-dang-chay\\n'; \
+        i=0; while [ ! -f /tmp/wa-exec-release ] && [ \"$i\" -lt 150 ]; do sleep 0.2; i=$((i+1)); done; \
+        printf 'sua-tu-may-ao\\n' > README.md; \
+        printf 'buoc-hai-xong\\n'";
+    let mock = MockProvider::start(vec![
+        MockStep::ToolCalls(vec![tool(
+            "run_command",
+            json!({ "command": long_command }),
+        )]),
+        MockStep::WaitFor(Arc::clone(&release_turn), "Đã xong.".to_owned()),
+    ]);
+    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "ban-dau\n")]);
+
+    let mut client = shared.open("windagent-vm-shared-ops-v4-e2e.log");
+    let workspace_id = client.open_workspace(workspace.path());
+    let created = client.reply_within(
+        "session.create",
+        json!({
+            "workspace_id": workspace_id,
+            "model_ref": { "provider_id": "mock", "model_id": "mock" },
+            "execution": "vm",
+            "permission": "auto",
+        }),
+        Duration::from_secs(600),
+    );
+    assert!(created.get("error").is_none(), "{created}");
+    assert!(
+        created["result"].get("fallback_reason").is_none(),
+        "{created}"
+    );
+    let session_id = created["result"]["session"]["session_id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+
+    // 1. Terminal: open -> write `echo xin-chao\n` -> read sees it -> resize.
+    let opened = client.call(
+        "vm.terminal.open",
+        json!({ "vm_id": session_id, "cols": 80, "rows": 24 }),
+    );
+    let terminal_id = opened["terminal_id"]
+        .as_str()
+        .expect("terminal id")
+        .to_owned();
+    let written = client.call(
+        "vm.terminal.write",
+        json!({
+            "vm_id": session_id,
+            "terminal_id": terminal_id,
+            "data_base64": encode_base64(b"echo xin-chao\n"),
+        }),
+    );
+    assert_eq!(written["accepted_bytes"], 14, "{written}");
+    let terminal_out = read_terminal_until(
+        &mut client,
+        &session_id,
+        &terminal_id,
+        Duration::from_secs(30),
+        // The shell ends its own mode switch with a bare carriage return.
+        |text| text.split(['\r', '\n']).any(|line| line == "xin-chao"),
+    );
+    assert!(terminal_out.contains("xin-chao"), "{terminal_out:?}");
+    let resized = client.call(
+        "vm.terminal.resize",
+        json!({
+            "vm_id": session_id,
+            "terminal_id": terminal_id,
+            "cols": 120,
+            "rows": 40,
+        }),
+    );
+    assert_eq!(resized, json!({}), "{resized}");
+
+    // 2. Process list sees live processes of the session in the shared VM.
+    let processes = client.call("vm.process.list", json!({ "vm_id": session_id }));
+    assert_eq!(processes["busy"], false, "{processes}");
+    assert!(
+        processes["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty()),
+        "{processes}"
+    );
+
+    // 3. Long exec: read partial output while running, then finish and forget.
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let started = until_ok(
+        &mut client,
+        "turn.start",
+        &json!({
+            "session_id": session_id,
+            "content": [{ "type": "text", "text": "Chạy lệnh dài và sửa README.md." }],
+        }),
+        Duration::from_secs(120),
+    );
+    let turn_id = started["turn"]["turn_id"]
+        .as_str()
+        .expect("turn id")
+        .to_owned();
+
+    let running_item = client.event_where_within(
+        &session_topic,
+        "item.updated",
+        Duration::from_secs(60),
+        |data| {
+            data["body"]["type"] == "tool_call"
+                && data["body"]["status"] == "running"
+                && data["body"]["output_preview"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("buoc-mot-dang-chay"))
+        },
+    );
+    let exec_id = running_item["body"]["tool_call_id"]
+        .as_str()
+        .expect("tool_call_id")
+        .to_owned();
+
+    let partial = client.call(
+        "vm.exec.output",
+        json!({ "vm_id": session_id, "exec_id": exec_id }),
+    );
+    assert_eq!(partial["state"], "running", "{partial}");
+    assert!(
+        partial["output"]["text"].as_str().is_some_and(
+            |text| text.contains("buoc-mot-dang-chay") && !text.contains("buoc-hai-xong")
+        ),
+        "{partial}"
+    );
+
+    // Release the long command through the open terminal, wait for it to finish,
+    // then close the terminal so SIGTERM cannot race with `touch`.
+    client.call(
+        "vm.terminal.write",
+        json!({
+            "vm_id": session_id,
+            "terminal_id": terminal_id,
+            "data_base64": encode_base64(b"touch /tmp/wa-exec-release\n"),
+        }),
+    );
+    client.event_where_within(
+        &session_topic,
+        "item.updated",
+        Duration::from_secs(60),
+        |data| {
+            data["body"]["type"] == "tool_call"
+                && data["body"]["tool_call_id"] == exec_id
+                && data["body"]["status"] == "completed"
+        },
+    );
+    let closed = client.call(
+        "vm.terminal.close",
+        json!({ "vm_id": session_id, "terminal_id": terminal_id }),
+    );
+    assert_eq!(closed, json!({}), "{closed}");
+    let after_close = client.error(
+        "vm.terminal.read",
+        json!({ "vm_id": session_id, "terminal_id": terminal_id, "offset": 0 }),
+    );
+    assert_eq!(after_close["code"], "not_found", "{after_close}");
+    let finished = client.call(
+        "vm.exec.output",
+        json!({ "vm_id": session_id, "exec_id": exec_id }),
+    );
+    assert_eq!(finished["state"], "exited", "{finished}");
+    assert_eq!(finished["exit_code"], 0, "{finished}");
+    assert!(
+        finished["output"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("buoc-hai-xong")),
+        "{finished}"
+    );
+    let forgotten = client.call(
+        "vm.exec.forget",
+        json!({ "vm_id": session_id, "exec_id": exec_id }),
+    );
+    assert_eq!(forgotten, json!({}), "{forgotten}");
+    let listed_after_forget = client.call("vm.exec.list", json!({ "vm_id": session_id }));
+    let still_listed_after_forget = listed_after_forget["items"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item["exec_id"] == exec_id));
+
+    // 4. Sync changes and diff see the file modified by the session (before turn-end auto-import).
+    let changes = client.call("vm.sync.changes", json!({ "vm_id": session_id }));
+    let readme_change = changes["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["path"] == "README.md"))
+        .unwrap_or_else(|| panic!("README.md missing from vm.sync.changes: {changes}"));
+    assert_eq!(readme_change["change"], "modified", "{readme_change}");
+
+    let diff = client.call(
+        "vm.sync.diff",
+        json!({ "vm_id": session_id, "path": "README.md" }),
+    );
+    assert_eq!(diff["path"], "README.md", "{diff}");
+    assert_eq!(diff["binary"], false, "{diff}");
+    assert_eq!(diff["too_large"], false, "{diff}");
+    assert_eq!(read_blob_text(&mut client, &diff["host"]), "ban-dau\n");
+    assert_eq!(
+        read_blob_text(&mut client, &diff["guest"]),
+        "sua-tu-may-ao\n"
+    );
+
+    release_turn.store(true, Ordering::SeqCst);
+    let ended = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    assert_eq!(ended["state"], "completed", "{ended}");
+
+    // 5. Log and console return non-empty content.
+    let log = client.call("vm.log", json!({ "vm_id": session_id, "tail_lines": 50 }));
+    assert!(
+        log["lines"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty()),
+        "{log}"
+    );
+    let session_console = client.call(
+        "vm.console",
+        json!({ "vm_id": session_id, "max_bytes": 16_384 }),
+    );
+    assert!(
+        session_console["text"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "{session_console}"
+    );
+    let vm_console = client.call("vm.console", json!({ "vm_id": VM, "max_bytes": 16_384 }));
+    assert!(
+        vm_console["text"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "{vm_console}"
+    );
+
+    // 6. Display ticket renews the stream URL, and display lease switches holder and returns it.
+    let screen = json!({ "vm_id": VM, "session_id": session_id });
+    let shown = until_ok(&mut client, "vm.display.open", &screen, INSTALL);
+    let ticket = client.call("vm.display.ticket", screen.clone());
+    assert_ne!(ticket["url"], shown["stream"]["url"], "{ticket}");
+    assert!(
+        ticket["expires_ms"].as_u64().is_some_and(|ms| ms > 0),
+        "{ticket}"
+    );
+    let banner = first_bytes(ticket["url"].as_str().expect("ticket url"));
+    assert!(banner.starts_with("RFB 003.00"), "{banner:?}");
+
+    let human = client.call(
+        "vm.display.lease",
+        json!({ "vm_id": VM, "session_id": session_id, "holder": "human" }),
+    );
+    assert_eq!(human["vm_id"], VM, "{human}");
+    assert_eq!(human["session_id"], session_id, "{human}");
+    assert_eq!(human["holder"], "human", "{human}");
+    assert_eq!(
+        client.call("vm.display.status", screen.clone())["holder"],
+        "human"
+    );
+
+    let returned = client.call(
+        "vm.display.lease",
+        json!({ "vm_id": VM, "session_id": session_id, "holder": "agent" }),
+    );
+    assert_eq!(returned["holder"], "agent", "{returned}");
+    assert_eq!(
+        client.call("vm.display.status", screen.clone())["holder"],
+        "agent"
+    );
+
+    // Clean up screen, shared VM, and host before enforcing any contract leak check.
+    client.call("vm.display.close", screen);
+    client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
+    client.close();
+
+    assert!(
+        !still_listed_after_forget,
+        "vm.exec.forget must remove the ended command {exec_id} from vm.exec.list: {listed_after_forget}"
+    );
 }
