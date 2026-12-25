@@ -41,7 +41,7 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn from_gateway(entry: windagent_gateway::ModelCatalogEntry) -> Self {
+    pub(super) fn from_gateway(entry: windagent_gateway_api::CatalogEntry) -> Self {
         Self {
             provider_id: entry.provider_id,
             model_id: entry.model_id,
@@ -99,7 +99,11 @@ impl TierLookup {
         };
     }
 
-    fn add_routing(&mut self, tier: ModelTier, models: &[windagent_gateway::AutoRoutingModelRef]) {
+    fn add_routing(
+        &mut self,
+        tier: ModelTier,
+        models: &[windagent_gateway_api::auto_config::ModelRef],
+    ) {
         for model in models {
             self.insert(tier, &model.provider_id, &model.model_id);
         }
@@ -158,7 +162,7 @@ pub(super) fn snapshot(state: &Models) -> Snapshot {
 /// Views of catalogue entries read from the gateway cache.
 pub(super) fn gateway_model_views(
     state: &Models,
-    entries: Vec<windagent_gateway::ModelCatalogEntry>,
+    entries: Vec<windagent_gateway_api::CatalogEntry>,
 ) -> Vec<Model> {
     let lookup = TierLookup::of(state);
     entries
@@ -248,7 +252,7 @@ pub(super) fn provider_is_healthy(provider: &Provider) -> bool {
 /// Providers from the gateway's current list, with latency and quota from the
 /// latest probe and the model rate limits.
 pub(super) fn provider_views(state: &Models, models: &[Model]) -> Vec<Provider> {
-    let builtins: HashSet<String> = windagent_gateway::Provider::builtins()
+    let builtins: HashSet<String> = windagent_gateway_api::Provider::builtins()
         .into_iter()
         .map(|provider| provider.id.as_str().to_string())
         .collect();
@@ -289,7 +293,7 @@ struct ProviderBase {
 
 fn provider_view(
     state: &Models,
-    diagnostics: &windagent_gateway::GatewayDiagnostics,
+    diagnostics: &windagent_gateway_api::GatewayDiagnostics,
     models: &[Model],
     base: ProviderBase,
 ) -> Provider {
@@ -316,8 +320,8 @@ fn provider_view(
     }
 }
 
-fn auth_kind(provider: &windagent_gateway::Provider) -> AuthKind {
-    if provider.id.as_str() == windagent_gateway::CODEX_PROVIDER_ID {
+fn auth_kind(provider: &windagent_gateway_api::Provider) -> AuthKind {
+    if provider.id.as_str() == windagent_gateway_api::CODEX_PROVIDER_ID {
         return AuthKind::Account;
     }
     match provider.auth {
@@ -329,7 +333,7 @@ fn auth_kind(provider: &windagent_gateway::Provider) -> AuthKind {
 }
 
 fn provider_health(
-    diagnostics: &windagent_gateway::GatewayDiagnostics,
+    diagnostics: &windagent_gateway_api::GatewayDiagnostics,
     id: &str,
     probe: Option<&ProviderProbe>,
 ) -> Health {
@@ -409,7 +413,7 @@ pub(super) fn credential_statuses(state: &Models) -> Vec<CredentialStatus> {
     for name in windagent_host_base::models::ops::KEY_ONLY_CREDENTIALS {
         let provider_id = windagent_types::ProviderId::from(name);
         statuses.push(CredentialStatus {
-            has_key: state.credentials.exists(&provider_id),
+            has_key: state.gateway.credential_ready(&provider_id),
             provider_id: provider_id.0.into(),
         });
     }

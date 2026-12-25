@@ -1,6 +1,7 @@
 //! Puts the host together: opens every service, wires them and starts the
 //! background loops. The only place that knows all of them.
 
+mod gateway;
 mod loops;
 mod services;
 mod usage;
@@ -16,20 +17,20 @@ use tokio::sync::mpsc;
 use windagent_assistant::Assistant;
 use windagent_desktop_api::BrowserUpdate;
 use windagent_disk::ProfileRoot;
-use windagent_gateway::{
-    MemoryCredentials, PlatformCredentials, credentials::CredentialSource,
-    search::BrowserSearchBackend,
-};
+use windagent_gateway::local::GatewayCore;
+use windagent_gateway_api::BrowserSearchBackend;
 use windagent_session_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
 
 use crate::state::{HostState, RecoveryView};
 use windagent_extension::{Extension, ExtensionHost, ExtensionParts, SkillManager};
+use windagent_host_base::auto_routing::{auto_routing_path, load_auto_routing};
 use windagent_host_base::base::Base;
 use windagent_host_base::base::index::IndexAccess;
 use windagent_host_base::base::paths::HostPaths;
 use windagent_host_base::base::settings::{load_settings, load_workspace_records};
-use windagent_host_base::models::{Models, test_credentials_enabled};
+use windagent_host_base::models::gateway::{GatewayPort, Snapshot};
+use windagent_host_base::models::{Models, gateway_settings, test_credentials_enabled};
 use windagent_host_base::settings_check::validate_settings;
 use windagent_host_machines::ports::memory::MemoryPort;
 use windagent_host_machines::vm::Machines;
@@ -63,12 +64,7 @@ impl HostState {
         let audit = Arc::clone(&base.audit);
         let shutdown = base.shutdown.clone();
 
-        let test_credentials =
-            test_credentials_enabled().then(|| Arc::new(MemoryCredentials::new()));
-        let credentials: Arc<dyn CredentialSource> = match &test_credentials {
-            Some(memory) => Arc::clone(memory) as Arc<dyn CredentialSource>,
-            None => Arc::new(PlatformCredentials::new(base.profile)),
-        };
+        let test_credentials = test_credentials_enabled();
         let (browser_tx, browser_updates) = mpsc::unbounded_channel();
         let browser_profile =
             windagent_platform::fs::strip_verbatim(&profile_root.browser_profile_dir());
@@ -83,17 +79,30 @@ impl HostState {
             windagent_host_sessions::ports::web_search::BrowserSearch::new(Arc::clone(&browser)),
         );
         let (usage_tx, usage_events) = mpsc::unbounded_channel();
-        let models = Models::open(
-            Arc::clone(&base),
+        let gateway_settings = gateway_settings(
             &settings,
-            credentials,
-            test_credentials.clone(),
-            browser_search,
-            Arc::new(usage::UsageQueue { tx: usage_tx }),
+            load_auto_routing(&auto_routing_path(&profile_root)),
+        );
+        let snapshot = Snapshot::default();
+        let local_gateway = GatewayCore::open(
+            &profile_root,
+            base.profile,
+            &gateway_settings,
+            Arc::new(gateway::GatewayCallbacks::new(
+                Arc::clone(&snapshot),
+                browser_search,
+                shutdown.clone(),
+                usage_tx,
+                profile_root.logs_dir().join("gateway-events.jsonl"),
+            )),
+            test_credentials,
         )?;
+        let port = Arc::new(GatewayPort::new(local_gateway.clone(), snapshot));
+        port.accept(local_gateway.current_snapshot());
+        let models = Models::open(Arc::clone(&base), port);
 
         let mcp_credentials: Arc<dyn windagent_extension::mcp::credentials::McpCredentialStore> =
-            if test_credentials.is_some() {
+            if test_credentials {
                 Arc::new(windagent_extension::mcp::credentials::MemoryMcpCredentialStore::new())
             } else {
                 Arc::new(windagent_extension::mcp::credentials::PlatformMcpCredentialStore)

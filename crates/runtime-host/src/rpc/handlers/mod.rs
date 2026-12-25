@@ -245,11 +245,11 @@ async fn set_test_credential(ctx: Arc<HostContext>, params: Value) -> HandlerRes
 
     let params: SetCredentialParams = parse(params)?;
     let state = ctx.state();
-    let Some(memory) = state.test_credentials.as_ref() else {
-        return Err(ErrorCode::NotFound);
-    };
-    memory.insert(&params.provider_id, &params.value);
-    crate::models::register_key(&params.value);
+    state
+        .gateway
+        .set_credential(params.provider_id.clone(), params.value, true)
+        .await
+        .map_err(|error| error.code)?;
     state
         .events
         .emit(windagent_gateway_api::CredentialChanged {

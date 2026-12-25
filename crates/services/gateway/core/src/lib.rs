@@ -14,6 +14,7 @@ pub mod decision;
 pub mod error;
 mod ledger;
 mod live;
+pub mod local;
 pub mod loopback;
 pub mod ollama;
 pub mod providers;

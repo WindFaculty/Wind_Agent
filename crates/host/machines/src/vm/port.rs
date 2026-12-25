@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use windagent_agent_api::vm_exec::OutputPreview;
 use windagent_agent_api::vm_exec::{VmExec, VmExecOutcome, VmExecRequest};
-use windagent_gateway::{LoopbackLease, LoopbackRun};
+use windagent_host_base::models::gateway::{LoopbackLease, LoopbackRun};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TurnId};
 use windagent_vm_api::VmSettings;
 use windagent_vm_service::ports::{

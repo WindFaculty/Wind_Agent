@@ -68,6 +68,9 @@ impl WireCode for CallFailure {
 
 impl WireCode for GatewayError {
     fn error_code(&self) -> ErrorCode {
-        self.failure().error_code()
+        match self {
+            Self::Service(_) => ErrorCode::ServiceUnavailable,
+            _ => self.failure().error_code(),
+        }
     }
 }

@@ -25,7 +25,7 @@ pub struct UsageRecorded {
 impl Event for UsageRecorded {}
 
 /// Progress of a model that Ollama downloads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OllamaPull {
     pub model: String,
     pub completed: u64,

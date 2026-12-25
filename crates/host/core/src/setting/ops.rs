@@ -56,28 +56,13 @@ pub async fn check_settings(state: &Models, settings: &HostSettings) -> Result<(
 /// Applies validated, saved settings to the gateway, loopback, triggers, LSP,
 /// MCP and open sessions; shared by v3 `settings/update` and v4 `setting.update`.
 pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> Result<(), Failure> {
-    windagent_host_base::models::apply_model_selection(&state.gateway, &settings);
     state
         .gateway
-        .configure(settings.routing.clone(), settings.budgets.clone());
-    state
-        .gateway
-        .configure_policy(windagent_host_base::models::gateway_policy(&settings));
-    state.gateway.configure_rate_limits(&settings.rate_limits);
-    state
-        .gateway
-        .configure_auto_model(settings.auto_model.clone());
-    state
-        .loopback
-        .configure_web_search(settings.web_search.clone());
-    if let Some(driver) = settings
-        .browser
-        .as_ref()
-        .and_then(|browser| browser.driver_decision.as_ref())
-        && driver.backend == windagent_gateway_api::DecisionBackend::Ollama
-    {
-        state.gateway.track_decision_model(&driver.model);
-    }
+        .configure(windagent_host_base::models::gateway_settings(
+            &settings,
+            state.gateway.auto_routing(),
+        ))
+        .await?;
     let previous_skills = state.settings_snapshot().skills;
     if let Ok(mut slot) = state.settings.write() {
         *slot = settings.clone();

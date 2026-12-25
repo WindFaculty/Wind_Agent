@@ -131,7 +131,14 @@ fn org(bridge: &Bridge) -> Result<Org> {
 
 async fn summary(bridge: &Bridge) -> Result<q::CompanySummary> {
     let summary = company(bridge)
-        .summary(bridge.state.gateway.budget_status())
+        .summary(
+            bridge
+                .state
+                .gateway
+                .budget_status()
+                .await
+                .map_err(error::from_failure)?,
+        )
         .map_err(error::from_failure)?;
     Ok(convert::summary(summary))
 }

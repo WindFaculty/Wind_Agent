@@ -123,3 +123,18 @@ pub fn render_judge_state(request: &JudgeRequest) -> String {
     }
     state.to_string()
 }
+
+pub const PROMPT_VERSION: &str = "safety-v1";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SafetyVerdict {
+    pub kind: VerdictKind,
+    pub category: String,
+    pub reason: String,
+    pub backend: SafetyBackend,
+    pub model: String,
+    pub prompt_version: String,
+    pub latency_ms: u64,
+    pub fail_closed: bool,
+    pub p_block: Option<f64>,
+}

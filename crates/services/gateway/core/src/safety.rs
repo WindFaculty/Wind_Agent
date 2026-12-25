@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 pub use windagent_gateway_api::{
@@ -25,20 +25,7 @@ use crate::scheduler::Gateway;
 use crate::types::{Message, ModelEvent, ModelRequest, Part, Role, ToolChoice};
 
 const PROMPT: &str = include_str!("safety_prompt_v1.md");
-pub const PROMPT_VERSION: &str = "safety-v1";
-
-#[derive(Clone, Debug, Serialize)]
-pub struct SafetyVerdict {
-    pub kind: VerdictKind,
-    pub category: String,
-    pub reason: String,
-    pub backend: SafetyBackend,
-    pub model: String,
-    pub prompt_version: &'static str,
-    pub latency_ms: u64,
-    pub fail_closed: bool,
-    pub p_block: Option<f64>,
-}
+pub use windagent_gateway_api::{PROMPT_VERSION, SafetyVerdict};
 
 #[derive(Clone, Debug)]
 pub struct SafetyJudgeConfig {
@@ -171,7 +158,7 @@ impl SafetyJudge {
             reason: answer.reason,
             backend,
             model,
-            prompt_version: PROMPT_VERSION,
+            prompt_version: PROMPT_VERSION.into(),
             latency_ms: start.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
             fail_closed,
         }
@@ -431,6 +418,7 @@ fn api_error(error: GatewayError) -> String {
             format!("Model API phán xét an toàn trả lỗi HTTP {status}")
         }
         GatewayError::Timeout => "Hết hạn chờ model API phán xét an toàn".into(),
+        GatewayError::Service(_) => "Dịch vụ gọi model phán xét gián đoạn".into(),
         GatewayError::Network(_) => "Không kết nối được model API phán xét an toàn".into(),
         GatewayError::Cancelled => "Đã hủy lời gọi model API phán xét an toàn".into(),
         GatewayError::Auth => "Không xác thực được model API phán xét an toàn".into(),

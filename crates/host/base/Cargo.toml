@@ -20,7 +20,8 @@ windagent-events.workspace = true
 windagent-exec.workspace = true
 windagent-extension.workspace = true
 windagent-extension-api = { path = "../../domains/extension/api" }
-windagent-gateway.workspace = true
+windagent-model-routing.workspace = true
+windagent-text.workspace = true
 windagent-gateway-api = { path = "../../services/gateway/api" }
 windagent-log.workspace = true
 windagent-orchestration.workspace = true
@@ -50,6 +51,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+windagent-gateway.workspace = true
 windagent-agent-testkit.workspace = true
 windagent-desktop-api = { path = "../../services/desktop/api" }
 axum = { workspace = true, features = ["ws"] }

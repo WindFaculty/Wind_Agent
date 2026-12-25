@@ -754,6 +754,7 @@ packages/
 </section>
 <section id="TASK-BE-007" class="entity" data-type="task" data-status="draft">
 <div class="entity-head"><h3>TASK-BE-007 · BE7 · Tách bốn tiến trình</h3><span class="chip" data-state="planned">Chưa làm</span></div>
+<p>Chặng 1 Gateway dùng hợp đồng Rust trong <code>services/gateway/api</code>. Host giữ ảnh chụp danh mục và trạng thái khóa, còn Gateway xử lý khóa, tìm kiếm, stream model, Gemini Live và lease loopback. Bản triển khai chặng này chạy trong tiến trình host. Hợp đồng có lời gọi ngược, trạng thái khởi tạo và dữ liệu khôi phục lease cho chặng tách tiến trình.</p>
 <p>Theo thứ tự <code>code</code>, <code>vm</code>, <code>desktop</code>, <code>gateway</code>; mỗi service là một lần merge.</p>
 <p><strong>Việc làm</strong></p>
 <ul>

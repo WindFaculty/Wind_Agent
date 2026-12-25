@@ -10,8 +10,9 @@ use tokio_util::sync::CancellationToken;
 use windagent_agent::summary::collect_summary;
 use windagent_agent_api::item::Item;
 use windagent_audit::{AuditKind, AuditRecord};
-use windagent_gateway::{
-    AutoCaller, AutoResolveInput, Message, ModelRequest, Part, Role, ToolChoice,
+use windagent_gateway_api::{
+    AutoResolveInput, CallerKind as AutoCaller, Message, ModelGateway, ModelRequest, Part, Role,
+    ToolChoice,
 };
 use windagent_memory::{
     FinishedSession, MemoryChange, MemoryConfig, MemoryHost, ModelCall, Said, TranscriptLine,

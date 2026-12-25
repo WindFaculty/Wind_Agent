@@ -2,33 +2,33 @@
 //! Handler v3 và v4 cùng gọi các hàm này; lớp thấp nhất cần là [`Models`].
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
+use futures_util::StreamExt;
 use serde_json::json;
 use windagent_agent_api::wire::WireCode as _;
 use windagent_audit::{AuditKind, AuditRecord};
-use windagent_gateway::{CODEX_PROVIDER_ID, CredentialSource, Provider};
 use windagent_gateway_api::{
     ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, CredentialChanged, CredentialStatus,
-    ModelCatalogEntry, OllamaPull, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
+    ModelCatalogEntry, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
 };
+use windagent_gateway_api::{CODEX_PROVIDER_ID, CatalogError, CredentialPromptState, Provider};
+pub use windagent_gateway_api::{KEY_ONLY_CREDENTIALS, PromptOutcome};
 use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId};
 
 use super::Models;
-
-/// Keys that belong to search-only backends, not model providers.
-/// (`gemini` is a built-in AI provider whose key also powers Gemini search.)
-pub const KEY_ONLY_CREDENTIALS: [&str; 1] = ["exa"];
 
 fn safe(value: u64) -> windagent_types::SafeU64 {
     windagent_types::SafeU64::saturating(value)
 }
 
-pub fn catalog_error(error: windagent_gateway::CatalogError) -> ErrorCode {
+pub fn catalog_error(error: CatalogError) -> ErrorCode {
     match error {
-        windagent_gateway::CatalogError::Provider(error) => error.error_code(),
-        windagent_gateway::CatalogError::Invalid(_) => ErrorCode::InvalidParams,
-        windagent_gateway::CatalogError::Io(_) => ErrorCode::Internal,
+        CatalogError::Provider(windagent_gateway_api::GatewayError::Service(_)) => {
+            ErrorCode::ServiceUnavailable
+        }
+        CatalogError::Provider(error) => error.error_code(),
+        CatalogError::Invalid(_) => ErrorCode::InvalidParams,
+        CatalogError::Io(_) => ErrorCode::Internal,
     }
 }
 
@@ -40,12 +40,6 @@ pub struct UpsertProvider {
     pub protocols: Vec<Protocol>,
     pub base_url: String,
     pub auth: AuthKind,
-}
-
-/// Result of `credentials/prompt` in the domain.
-pub struct PromptOutcome {
-    pub stored: bool,
-    pub error_code: Option<String>,
 }
 
 pub async fn list(models: &Models) -> Vec<ModelCatalogEntry> {
@@ -134,7 +128,7 @@ async fn fetch_catalog(
                 &outcome,
             )
             .await;
-            outcome.map_err(catalog_error)? as u64
+            outcome.map_err(catalog_error)?
         }
         None => {
             let mut total = 0u64;
@@ -159,7 +153,7 @@ async fn fetch_catalog(
                 )
                 .await;
                 match outcome {
-                    Ok(count) => total = total.saturating_add(count as u64),
+                    Ok(count) => total = total.saturating_add(count),
                     Err(error) => {
                         models.log.log(
                             "models_refresh_failed",
@@ -189,22 +183,20 @@ async fn record_catalog_call(
     protocol: Option<Protocol>,
     started_ms: u64,
     ended_ms: u64,
-    outcome: &Result<usize, windagent_gateway::CatalogError>,
+    outcome: &Result<u64, CatalogError>,
 ) {
     let call_id = CallId::from(format!("catalog-{}", uuid::Uuid::new_v4()));
     let (ok, error_code, error) = match outcome {
         Ok(_) => (true, None, None),
-        Err(windagent_gateway::CatalogError::Provider(err)) => (
+        Err(CatalogError::Provider(err)) => (
             false,
             Some(err.error_code().as_str().to_string()),
             Some(err.detailed_message_vi()),
         ),
-        Err(windagent_gateway::CatalogError::Invalid(msg)) => {
+        Err(CatalogError::Invalid(msg)) => {
             (false, Some("invalid_params".to_string()), Some(msg.clone()))
         }
-        Err(windagent_gateway::CatalogError::Io(msg)) => {
-            (false, Some("internal".to_string()), Some(msg.clone()))
-        }
+        Err(CatalogError::Io(msg)) => (false, Some("internal".to_string()), Some(msg.clone())),
     };
     let entry = ApiCallLogEntry {
         call_id: call_id.clone(),
@@ -266,9 +258,6 @@ pub async fn upsert_provider(models: &Models, input: UpsertProvider) -> Result<(
     if input.name.trim().is_empty() || input.base_url.trim().is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    if !crate::models::secure_base_url(&input.base_url) {
-        return Err(ErrorCode::InvalidParams);
-    }
     let protocols = Provider::normalize_protocols(input.protocol, &input.protocols);
     models
         .gateway
@@ -282,45 +271,27 @@ pub async fn upsert_provider(models: &Models, input: UpsertProvider) -> Result<(
             include_usage: true,
             reasoning_replay: None,
         })
+        .await
         .map_err(catalog_error)?;
     models.events.emit(CatalogChanged).await;
     Ok(())
 }
 
 pub async fn remove_provider(models: &Models, provider_id: &ProviderId) -> Result<(), ErrorCode> {
-    let had_key = models.credentials.exists(provider_id);
-    models
+    let (key_cleaned, cleanup_error, snapshot) = models
         .gateway
-        .remove_provider(provider_id)
+        .service
+        .remove_provider(provider_id.clone())
+        .await
         .map_err(catalog_error)?;
+    models.gateway.accept(snapshot);
     models.provider_probes.remove(provider_id);
-    // Clean up any credential stored for the removed custom provider so stale
-    // secrets are not left behind in Windows Credential Manager.
-    let key_cleaned = if let Some(memory) = &models.test_credentials {
-        memory.remove(provider_id);
-        had_key
-    } else if had_key {
-        let target = windagent_platform::cred::target(models.profile, provider_id.as_str());
-        match tokio::task::spawn_blocking(move || windagent_platform::cred::delete(&target)).await {
-            Ok(Ok(())) => true,
-            Ok(Err(error)) => {
-                models.log.log(
-                    "provider_remove_credential_cleanup_failed",
-                    json!({ "provider": provider_id.as_str(), "error": error.to_string() }),
-                );
-                false
-            }
-            Err(error) => {
-                models.log.log(
-                    "provider_remove_credential_cleanup_failed",
-                    json!({ "provider": provider_id.as_str(), "error": error.to_string() }),
-                );
-                false
-            }
-        }
-    } else {
-        false
-    };
+    if let Some(error) = cleanup_error {
+        models.log.log(
+            "provider_remove_credential_cleanup_failed",
+            json!({ "provider": provider_id.as_str(), "error": error }),
+        );
+    }
     if key_cleaned {
         let _ = models.audit.append(AuditRecord::new(
             AuditKind::Credential,
@@ -347,7 +318,12 @@ pub async fn test_provider(
     }
     let started_ms = windagent_clock::now_ms().max(0) as u64;
     let protocol = provider_primary_protocol(models, provider_id);
-    let (result, error_detail) = models.gateway.test_provider_detailed(provider_id).await;
+    let (result, error_detail) = models
+        .gateway
+        .service
+        .test_provider(provider_id.clone())
+        .await
+        .map_err(|error| error.code)?;
     models.record_provider_probe(provider_id, &result, error_detail.as_deref());
     let ended_ms = windagent_clock::now_ms().max(0) as u64;
     let call_id = CallId::from(format!("probe-{}", uuid::Uuid::new_v4()));
@@ -391,37 +367,19 @@ pub async fn pull_ollama(models: &Models, model: &str) -> Result<(), ErrorCode> 
     if model.is_empty() {
         return Err(ErrorCode::InvalidParams);
     }
-    models
-        .gateway
-        .ollama_pull(
-            model,
-            models.shutdown.child_token(),
-            |progress| async move {
-                models
-                    .events
-                    .emit(OllamaPull {
-                        model: progress.model,
-                        completed: progress.completed,
-                        total: progress.total,
-                        status: progress.status,
-                    })
-                    .await;
-            },
-        )
-        .await
-        .map_err(|error| error.error_code())?;
+    let mut progress = models.gateway.service.ollama_pull(model.to_owned());
+    loop {
+        tokio::select! {
+            () = models.shutdown.cancelled() => return Err(ErrorCode::Cancelled),
+            item = progress.next() => match item {
+                None => break,
+                Some(Ok(item)) => models.events.emit(item).await,
+                Some(Err(error)) => return Err(error.error_code()),
+            }
+        }
+    }
     models.events.emit(CatalogChanged).await;
     Ok(())
-}
-
-fn provider_display(models: &Models, provider: &ProviderId) -> String {
-    models
-        .gateway
-        .providers()
-        .into_iter()
-        .find(|entry| &entry.id == provider)
-        .map(|entry| entry.name)
-        .unwrap_or_else(|| provider.as_str().to_string())
 }
 
 fn provider_known(models: &Models, provider: &ProviderId) -> bool {
@@ -437,14 +395,6 @@ fn credential_known(models: &Models, provider: &ProviderId) -> bool {
         || KEY_ONLY_CREDENTIALS
             .iter()
             .any(|name| provider.as_str() == *name)
-}
-
-fn provider_needs_no_key(models: &Models, provider: &ProviderId) -> bool {
-    models
-        .gateway
-        .providers()
-        .into_iter()
-        .any(|entry| &entry.id == provider && entry.auth == AuthKind::None)
 }
 
 fn audit_credential_prompt(
@@ -482,166 +432,55 @@ pub async fn prompt_credential(
     provider_id: &ProviderId,
     parent_hwnd: u64,
 ) -> Result<PromptOutcome, ErrorCode> {
-    if !credential_known(models, provider_id) {
-        return Err(ErrorCode::NotFound);
-    }
-    if provider_needs_no_key(models, provider_id) {
-        return Err(ErrorCode::InvalidParams);
-    }
-    if provider_id.as_str() == CODEX_PROVIDER_ID {
-        // Keep the headless test host free of GUI side effects. Only the
-        // app-server's matched completion and account/read can attest sign-in.
-        let open: windagent_extension::mcp::oauth::UrlOpener = if models.test_credentials.is_some()
-        {
-            Arc::new(|_| Ok(()))
-        } else {
-            windagent_extension::mcp::oauth::default_url_opener()
-        };
-        let result = tokio::select! {
-            () = models.shutdown.cancelled() => return Err(ErrorCode::Cancelled),
-            result = models.gateway.codex_login(open.as_ref()) => result,
-        };
-        let stored = result.is_ok() || result == Err("codex_catalog");
-        audit_credential_prompt(
-            models,
-            provider_id,
-            if stored { "stored" } else { "rejected" },
-            result.err(),
-        )?;
-        if stored {
-            notify_credential(models, provider_id, true).await;
-            models.events.emit(CatalogChanged).await;
-        }
-        return Ok(PromptOutcome {
-            stored,
-            error_code: result.err().map(str::to_owned),
-        });
-    }
-    let target = windagent_platform::cred::target(models.profile, provider_id.as_str());
-    let stored = if let Some(memory) = &models.test_credentials {
-        // The Windows dialog cannot run headless; tests seed the raw value with
-        // `debug/set_test_credential` and this path normalises it.
-        memory.read(provider_id).map_err(|_| ErrorCode::Internal)?
-    } else {
-        let display = provider_display(models, provider_id);
-        let prompt_target = target.clone();
-        let hwnd = parent_hwnd;
-        let outcome = tokio::task::spawn_blocking(move || {
-            windagent_platform::cred::prompt(&prompt_target, &display, hwnd as isize)
-        })
-        .await
-        .map_err(|_| ErrorCode::Internal)?
-        .map_err(|_| ErrorCode::Internal)?;
-        if outcome != windagent_platform::cred::PromptOutcome::Stored {
-            audit_credential_prompt(models, provider_id, "cancelled", None)?;
-            notify_credential(models, provider_id, false).await;
-            return Ok(PromptOutcome {
-                stored: false,
-                error_code: None,
-            });
-        }
-        windagent_platform::cred::read(&target).map_err(|_| ErrorCode::Internal)?
+    let (result, snapshot) = tokio::select! {
+        () = models.shutdown.cancelled(), if provider_id.as_str() == CODEX_PROVIDER_ID => return Err(ErrorCode::Cancelled),
+        result = models.gateway.service.prompt_credential(provider_id.clone(), parent_hwnd) =>
+            result.map_err(|error| error.code)?,
     };
-    let Some(raw) = stored else {
-        audit_credential_prompt(models, provider_id, "cancelled", None)?;
-        notify_credential(models, provider_id, false).await;
-        return Ok(PromptOutcome {
-            stored: false,
-            error_code: None,
-        });
+    models.gateway.accept(snapshot);
+    let label = match result.state {
+        CredentialPromptState::Stored => "stored",
+        CredentialPromptState::Cancelled => "cancelled",
+        CredentialPromptState::Rejected => "rejected",
     };
-
-    let result = match windagent_gateway::normalise_key(provider_id.as_str(), raw.as_str()) {
-        Ok(trimmed) => {
-            if trimmed != raw.as_str() {
-                if let Some(memory) = &models.test_credentials {
-                    memory.insert(provider_id, &trimmed);
-                } else {
-                    windagent_platform::cred::write(&target, &trimmed)
-                        .map_err(|_| ErrorCode::Internal)?;
-                }
-            }
-            models.gateway.clear_provider_quarantine(provider_id);
-            crate::models::register_key(&trimmed);
-            PromptOutcome {
-                stored: true,
-                error_code: None,
-            }
-        }
-        Err(error) => {
-            if let Some(memory) = &models.test_credentials {
-                memory.remove(provider_id);
-            } else {
-                windagent_platform::cred::delete(&target).map_err(|_| ErrorCode::Internal)?;
-            }
-            models.gateway.clear_provider_quarantine(provider_id);
-            audit_credential_prompt(models, provider_id, "rejected", Some(error.code()))?;
-            notify_credential(models, provider_id, false).await;
-            return Ok(PromptOutcome {
-                stored: false,
-                error_code: Some(error.code().to_string()),
-            });
-        }
-    };
-    audit_credential_prompt(models, provider_id, "stored", None)?;
-    notify_credential(models, provider_id, true).await;
-    Ok(result)
+    audit_credential_prompt(
+        models,
+        provider_id,
+        label,
+        result.outcome.error_code.as_deref(),
+    )?;
+    if provider_id.as_str() != CODEX_PROVIDER_ID || result.outcome.stored {
+        notify_credential(models, provider_id, result.outcome.stored).await;
+    }
+    if provider_id.as_str() == CODEX_PROVIDER_ID && result.outcome.stored {
+        models.events.emit(CatalogChanged).await;
+    }
+    Ok(result.outcome)
 }
 
 pub async fn delete_credential(models: &Models, provider_id: &ProviderId) -> Result<(), ErrorCode> {
+    let snapshot = models
+        .gateway
+        .service
+        .delete_credential(provider_id.clone())
+        .await
+        .map_err(|error| error.code)?;
+    models.gateway.accept(snapshot);
     if provider_id.as_str() == CODEX_PROVIDER_ID {
-        models.gateway.codex_logout().await.map_err(catalog_error)?;
         models.events.emit(CatalogChanged).await;
-    } else if let Some(memory) = &models.test_credentials {
-        memory.remove(provider_id);
-    } else {
-        let target = windagent_platform::cred::target(models.profile, provider_id.as_str());
-        tokio::task::spawn_blocking(move || windagent_platform::cred::delete(&target))
-            .await
-            .map_err(|_| ErrorCode::Internal)?
-            .map_err(|_| ErrorCode::Internal)?;
     }
-    models.gateway.clear_provider_quarantine(provider_id);
     models
         .audit
         .append(AuditRecord::new(
             AuditKind::Credential,
-            json!({
-                "provider_id": provider_id.as_str(),
-                "action": "delete",
-                "result": "deleted",
-            }),
+            json!({ "provider_id": provider_id.as_str(), "action": "delete", "result": "deleted" }),
         ))
         .map_err(|_| ErrorCode::Internal)?;
-    models
-        .events
-        .emit(CredentialChanged {
-            provider_id: provider_id.clone(),
-            has_key: false,
-        })
-        .await;
+    notify_credential(models, provider_id, false).await;
     Ok(())
 }
 
 pub async fn credentials_status(models: &Models) -> Vec<CredentialStatus> {
-    // Refreshes the answer `has_credential` reads for the Codex account.
     models.gateway.codex_signed_in().await;
-    let mut statuses: Vec<CredentialStatus> = models
-        .gateway
-        .providers()
-        .into_iter()
-        .map(|provider| CredentialStatus {
-            has_key: models.has_credential(&provider),
-            provider_id: provider.id,
-        })
-        .collect();
-    for name in KEY_ONLY_CREDENTIALS {
-        let provider_id = ProviderId::from(name);
-        let has_key = models.credentials.exists(&provider_id);
-        statuses.push(CredentialStatus {
-            provider_id,
-            has_key,
-        });
-    }
-    statuses
+    models.gateway.credentials()
 }

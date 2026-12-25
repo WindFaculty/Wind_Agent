@@ -55,7 +55,7 @@ async fn paused_worker_survives_host_restart_and_resumes_same_session() {
     write_settings(profile.path(), &[MOCK_A]);
 
     let state1 = open_host(profile.path()).await;
-    register_provider(&state1, MOCK_A, mock.get().port);
+    register_provider(&state1, MOCK_A, mock.get().port).await;
     let (_workspace_id, coordinator) = open_workspace_with_coordinator(&state1, repo.path()).await;
     let (worker_id, task_id, _run_id) = seed_worker(
         &state1,
@@ -124,7 +124,7 @@ async fn paused_worker_survives_host_restart_and_resumes_same_session() {
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     let state2 = open_host(profile.path()).await;
-    register_provider(&state2, MOCK_A, mock.get().port);
+    register_provider(&state2, MOCK_A, mock.get().port).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let stored = state2
         .scheduler
@@ -250,8 +250,8 @@ async fn reassign_stops_old_worker_keeps_files_and_starts_new_model_worker() {
     write_settings(profile.path(), &[MOCK_A, MOCK_B]);
 
     let state = open_host(profile.path()).await;
-    register_provider(&state, MOCK_A, mock_a.get().port);
-    register_provider(&state, MOCK_B, mock_b.get().port);
+    register_provider(&state, MOCK_A, mock_a.get().port).await;
+    register_provider(&state, MOCK_B, mock_b.get().port).await;
     let (_workspace_id, coordinator) = open_workspace_with_coordinator(&state, repo.path()).await;
     let (old_id, task_id, _run_id) = seed_worker(
         &state,
@@ -399,7 +399,7 @@ impl MidTurn {
         let profile = tempfile::tempdir().expect("profile temp");
         write_settings(profile.path(), &[MOCK_A]);
         let state = open_host(profile.path()).await;
-        register_provider(&state, MOCK_A, mock.get().port);
+        register_provider(&state, MOCK_A, mock.get().port).await;
         let (_, coordinator) = open_workspace_with_coordinator(&state, repo.path()).await;
         let (worker_id, task_id, _) = seed_worker(
             &state,

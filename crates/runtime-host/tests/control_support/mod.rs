@@ -10,8 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::{MockProvider, MockStep};
-use windagent_gateway::{CatalogModel, Provider};
-use windagent_gateway_api::{AuthKind, Protocol};
+use windagent_gateway_api::{AuthKind, CatalogModel, Protocol, Provider};
 use windagent_orchestration_api::{
     OrchDispatch, OrchDispatchState, OrchIsolation, OrchRun, OrchTask, OrchTaskKind, OrchTaskState,
     OrchWorker, OrchWorkerState,
@@ -84,7 +83,7 @@ pub async fn open_host(root: &Path) -> Arc<HostState> {
     state
 }
 
-pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
+pub async fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
     let provider_id = ProviderId::from(provider);
     state
         .gateway
@@ -98,6 +97,7 @@ pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
             include_usage: true,
             reasoning_replay: None,
         })
+        .await
         .expect("upsert provider");
     state
         .gateway
@@ -113,12 +113,13 @@ pub fn register_provider(state: &Arc<HostState>, provider: &str, port: u16) {
             protocol: Some(Protocol::OpenaiChat),
             price: None,
         })
+        .await
         .expect("upsert model");
     state
-        .test_credentials
-        .as_ref()
-        .expect("WINDAGENT_TEST_CREDENTIALS=memory")
-        .insert(&provider_id, "wa-test-key");
+        .gateway
+        .set_credential(provider_id, "wa-test-key".into(), true)
+        .await
+        .expect("seed test credential");
 }
 
 pub async fn open_workspace_with_coordinator(

@@ -263,7 +263,7 @@ impl HostState {
         if !test_credentials_enabled() {
             let gateway = Arc::clone(&self.gateway);
             tokio::spawn(async move {
-                let _ = gateway.refresh_openrouter_prices(false).await;
+                let _ = gateway.service.refresh_prices(false).await;
             });
         }
         self.notify_recovery("done", 0, 0).await;
@@ -339,7 +339,7 @@ impl HostState {
         self.orchestration_tokens.clear();
         self.triggers.stop().await;
         self.assistant.hang_up().await;
-        self.loopback.shutdown_all();
+        self.loopback.shutdown_all().await;
         let sessions: Vec<Arc<SessionActor>> = self
             .sessions
             .read()

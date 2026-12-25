@@ -6,7 +6,7 @@ use std::time::Duration;
 use windagent_agent::session::ModelCallOptions;
 use windagent_agent::session::permission::BackgroundOptions;
 use windagent_agent_api::orchestration::{OrchestrationWorkerContext, OrchestrationWorkerService};
-use windagent_gateway::ReasoningEffort;
+use windagent_gateway_api::ReasoningEffort;
 use windagent_session_api::SessionMode;
 use windagent_toolset::worker_kind::WorkerKind;
 

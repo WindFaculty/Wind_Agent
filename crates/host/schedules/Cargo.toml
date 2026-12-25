@@ -17,7 +17,6 @@ windagent-disk.workspace = true
 windagent-events.workspace = true
 windagent-exec.workspace = true
 windagent-extension.workspace = true
-windagent-gateway.workspace = true
 windagent-gateway-api = { path = "../../services/gateway/api" }
 windagent-host-base.workspace = true
 windagent-host-machines.workspace = true

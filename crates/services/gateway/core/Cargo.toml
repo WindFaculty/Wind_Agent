@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 windagent-db.workspace = true
+windagent-disk.workspace = true
 windagent-clock.workspace = true
 windagent-redaction.workspace = true
 windagent-text.workspace = true

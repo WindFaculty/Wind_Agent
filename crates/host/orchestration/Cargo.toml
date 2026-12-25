@@ -17,7 +17,6 @@ windagent-company.workspace = true
 windagent-company-api = { path = "../../domains/company/api" }
 windagent-desktop-control.workspace = true
 windagent-extension-api = { path = "../../domains/extension/api" }
-windagent-gateway.workspace = true
 windagent-gateway-api = { path = "../../services/gateway/api" }
 windagent-host-base.workspace = true
 windagent-host-machines.workspace = true

@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::{BoxFuture, DecisionBackend};
 
 /// One structured question sent to a decision backend.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DecisionQuestion {
     Choice {
         instructions: String,
@@ -24,7 +24,7 @@ pub enum DecisionQuestion {
 }
 
 /// Request sent to a [`DecisionClient`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DecisionRequest {
     pub state: String,
     pub questions: BTreeMap<String, DecisionQuestion>,
@@ -34,7 +34,7 @@ pub struct DecisionRequest {
 }
 
 /// Canonical parsed answer for one question key.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DecisionAnswer {
     Choice {
         choice: String,
@@ -53,14 +53,14 @@ pub enum DecisionAnswer {
 }
 
 /// Canonical response returned by any [`DecisionClient`] backend.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DecisionResult {
     pub answers: BTreeMap<String, DecisionAnswer>,
     pub latency_ms: u64,
 }
 
 /// Errors produced by a decision backend. Never includes raw keys or prompts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DecisionError {
     MissingKey { backend: DecisionBackend },
     InvalidRequest(String),

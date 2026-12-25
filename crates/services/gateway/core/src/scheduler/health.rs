@@ -540,6 +540,7 @@ pub(super) fn probe_error_code(error: &GatewayError) -> &'static str {
         | GatewayError::RateLimited { .. }
         | GatewayError::QuotaExceeded { .. } => "rate_limited",
         GatewayError::Timeout => "timeout",
+        GatewayError::Service(_) => "service",
         GatewayError::Network(_) => "network",
         GatewayError::Overloaded { .. } | GatewayError::Server { .. } => "server",
         GatewayError::Client { .. }

@@ -30,7 +30,7 @@ use windagent_agent_external::{AgentVersion, ExternalContext, ExternalLoopback};
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_exec::{RunSpec, RunStatus, Shell, run_command};
 use windagent_extension_api::AcpAgentConfig;
-use windagent_gateway::LoopbackRun;
+use windagent_host_base::models::gateway::LoopbackRun;
 use windagent_session_api::{SessionMode, TurnState};
 use windagent_types::{ItemId, ModelRef, TurnId, WorkspaceId};
 use windagent_workspace::{

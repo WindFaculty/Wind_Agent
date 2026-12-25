@@ -164,7 +164,19 @@ impl LoopbackGateway {
     /// Issues an ephemeral 256-bit token for `run`, starting the `127.0.0.1:0`
     /// listener if no other external-agent run is currently active.
     pub async fn acquire(&self, run: LoopbackRun) -> std::io::Result<LoopbackLease> {
-        let token = generate_token()?;
+        self.acquire_at(run, None).await
+    }
+
+    pub(crate) async fn acquire_at(
+        &self,
+        run: LoopbackRun,
+        resume: Option<windagent_gateway_api::LoopbackAddress>,
+    ) -> std::io::Result<LoopbackLease> {
+        let requested_port = resume.as_ref().map(|address| address.port);
+        let token = match resume {
+            Some(address) => Zeroizing::new(address.token),
+            None => generate_token()?,
+        };
         register_secret(token.as_str());
 
         let _guard = self.state.start_lock.lock().await;
@@ -188,6 +200,11 @@ impl LoopbackGateway {
                     .as_ref()
                     .is_some_and(|shutdown| !shutdown.is_cancelled())
             {
+                if requested_port.is_some_and(|requested| requested != port)
+                    || registry.tokens.contains_key(token.as_str())
+                {
+                    return Err(std::io::Error::from(std::io::ErrorKind::AddrInUse));
+                }
                 let generation = registry.generation;
                 registry.tokens.insert(token.as_str().to_string(), entry);
                 return Ok(LoopbackLease {
@@ -202,7 +219,11 @@ impl LoopbackGateway {
         }
 
         // First active run: bind an OS-assigned loopback port and spawn axum.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let listener = tokio::net::TcpListener::bind((
+            std::net::Ipv4Addr::LOCALHOST,
+            requested_port.unwrap_or(0),
+        ))
+        .await?;
         let port = listener.local_addr()?.port();
         let shutdown = CancellationToken::new();
         let app = router(Arc::clone(&self.state));

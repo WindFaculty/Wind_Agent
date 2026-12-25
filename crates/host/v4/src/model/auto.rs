@@ -6,9 +6,11 @@ use windagent_api_v4::ns::model::{
     ModelEvent, ModelTopic, TaskKind,
 };
 use windagent_api_v4::value::SafeU64;
-use windagent_gateway::{
-    AutoCaller, AutoRoutingClassifier, AutoRoutingCondition, AutoRoutingConfig, AutoRoutingMode,
-    AutoRoutingModelRef, AutoRoutingOtherwise, AutoRoutingRule, AutoRoutingTiers,
+use windagent_gateway_api::CallerKind as AutoCaller;
+use windagent_gateway_api::auto_config::{
+    Classifier as AutoRoutingClassifier, Condition as AutoRoutingCondition,
+    Config as AutoRoutingConfig, Mode as AutoRoutingMode, ModelRef as AutoRoutingModelRef,
+    Otherwise as AutoRoutingOtherwise, Rule as AutoRoutingRule, Tiers as AutoRoutingTiers,
 };
 
 use super::{Bridge, Result, conflict, error, sync_locked};
@@ -30,10 +32,10 @@ pub(super) async fn auto_set(bridge: &Bridge, params: ModelAutoSetParams) -> Res
     }
     let expected = params.expected_revision.map(SafeU64::get);
     let config = routing_config(params)?;
-    let mut guard = bridge.models.lock();
     let saved = bridge
         .state
         .save_auto_routing(expected, config)
+        .await
         .map_err(|failure| match failure {
             windagent_host_base::auto_routing::AutoRoutingError::Conflict { current_revision } => {
                 conflict(
@@ -52,6 +54,7 @@ pub(super) async fn auto_set(bridge: &Bridge, params: ModelAutoSetParams) -> Res
             }
             windagent_host_base::auto_routing::AutoRoutingError::Io(message) => error::internal(message),
         })?;
+    let mut guard = bridge.models.lock();
     let model = auto_model_of(&saved);
     bridge
         .hub
@@ -189,8 +192,8 @@ fn caller_domain(caller: CallerKind) -> AutoCaller {
     }
 }
 
-fn task_kind_view(kind: windagent_gateway::AutoRoutingTaskKind) -> TaskKind {
-    use windagent_gateway::AutoRoutingTaskKind as V;
+fn task_kind_view(kind: windagent_gateway_api::auto_config::TaskKind) -> TaskKind {
+    use windagent_gateway_api::auto_config::TaskKind as V;
     match kind {
         V::Chat => TaskKind::Chat,
         V::Code => TaskKind::Code,
@@ -200,8 +203,8 @@ fn task_kind_view(kind: windagent_gateway::AutoRoutingTaskKind) -> TaskKind {
     }
 }
 
-fn task_kind_domain(kind: TaskKind) -> windagent_gateway::AutoRoutingTaskKind {
-    use windagent_gateway::AutoRoutingTaskKind as V;
+fn task_kind_domain(kind: TaskKind) -> windagent_gateway_api::auto_config::TaskKind {
+    use windagent_gateway_api::auto_config::TaskKind as V;
     match kind {
         TaskKind::Chat => V::Chat,
         TaskKind::Code => V::Code,

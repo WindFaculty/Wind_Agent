@@ -1,30 +1,23 @@
 //! Everything that reaches a model: gateway, credentials, usage of calls and
 //! the outcome of provider tests.
 
+pub mod gateway;
 pub mod ops;
 
 use std::collections::{HashMap, VecDeque};
-use std::io;
 use std::ops::Deref;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use windagent_gateway::{
-    AutoRoutingConfig, CODEX_PROVIDER_ID, Gateway, GatewayConfig, GatewayPolicy, LoopbackGateway,
-    MemoryCredentials, Provider,
-    catalog::ModelCatalogEntry,
-    credentials::CredentialSource,
-    providers::is_secure_base_url,
-    scheduler::UsageSink,
-    search::{BrowserSearchBackend, SearchClient, SearchClientConfig},
-};
 use windagent_gateway_api::{
-    ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, ProvidersTestResult,
+    ApiCallLogEntry, ApiCallSource, CatalogEntry, DailyUsageSeed, GatewaySettings,
+    OLLAMA_PROVIDER_ID, Provider, ProvidersTestResult, auto_config::Config as AutoRoutingConfig,
 };
-use windagent_redaction::register_secret;
+use windagent_gateway_api::{pacific_day_key, pacific_day_start_ms};
+
+use self::gateway::GatewayPort;
 use windagent_session_api::log::{ModelCallAttempt, ModelCallCaller};
 use windagent_session_store::index::ModelCallRow;
 use windagent_setting_api::HostSettings;
@@ -35,29 +28,13 @@ use crate::base::settings::save_settings;
 
 const MAX_RECENT_API_CALLS: usize = 500;
 
-/// Default first-byte timeout for interactive host model calls (headers + first
-/// stream chunk combined) so a stalled endpoint does not hang for 200+ seconds.
-const DEFAULT_HOST_FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(35);
-
-/// Per-candidate attempt cap aligned with ADR-G4-002 (2 attempts before failing
-/// or failing over to the next candidate).
-const DEFAULT_HOST_MAX_ATTEMPTS: u32 = 2;
-
-const ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS: &str = "WINDAGENT_GATEWAY_FIRST_BYTE_TIMEOUT_SECS";
-
-const ENV_GATEWAY_IDLE_TIMEOUT_SECS: &str = "WINDAGENT_GATEWAY_IDLE_TIMEOUT_SECS";
-
-const ENV_GATEWAY_RETRY_BUDGET_SECS: &str = "WINDAGENT_GATEWAY_RETRY_BUDGET_SECS";
-
 const ENV_AGENT_STREAM_RETRY_BUDGET_SECS: &str = "WINDAGENT_AGENT_STREAM_RETRY_BUDGET_SECS";
 
 pub struct Models {
     base: Arc<Base>,
-    pub gateway: Arc<Gateway>,
-    pub loopback: Arc<LoopbackGateway>,
+    pub gateway: Arc<GatewayPort>,
+    pub loopback: Arc<GatewayPort>,
     pub web_search: Arc<dyn windagent_gateway_api::WebSearch>,
-    pub credentials: Arc<dyn CredentialSource>,
-    pub test_credentials: Option<Arc<MemoryCredentials>>,
     /// `call_id → session_id`, filled from `model_call_started` notifications.
     pub usage_calls: Arc<Mutex<HashMap<CallId, SessionId>>>,
     /// In-memory ring buffer of recent provider API calls (model calls, probes,
@@ -96,24 +73,18 @@ impl Models {
         }
         let models = Arc::clone(self);
         tokio::spawn(async move {
-            if ollama_stale {
-                let _ = models.gateway.discover_ollama(false).await;
-            }
-            if codex_unknown {
-                let _ = models.gateway.codex_signed_in().await;
-            }
+            models
+                .gateway
+                .discover(ollama_stale, codex_unknown, true)
+                .await;
             models.catalog_probe_running.store(false, Ordering::SeqCst);
-            models.events.emit(CatalogChanged).await;
         });
     }
 
     /// `true` when the provider has what a call needs, from known state only:
     /// a key, a signed-in account, or nothing at all for a local runtime.
     pub fn has_credential(&self, provider: &Provider) -> bool {
-        if provider.id.as_str() == CODEX_PROVIDER_ID {
-            return self.gateway.codex_status_cached() == Some(true);
-        }
-        provider.auth == AuthKind::None || self.credentials.exists(&provider.id)
+        self.gateway.credential_ready(&provider.id)
     }
 
     /// The layer below, for what must hold on to it.
@@ -121,117 +92,24 @@ impl Models {
         &self.base
     }
 
-    /// Builds the gateway from `settings`, before any session can start.
-    pub fn open(
-        base: Arc<Base>,
-        settings: &HostSettings,
-        credentials: Arc<dyn CredentialSource>,
-        test_credentials: Option<Arc<MemoryCredentials>>,
-        browser_search: Arc<dyn BrowserSearchBackend>,
-        usage: Arc<dyn UsageSink>,
-    ) -> io::Result<Arc<Self>> {
-        let ledger = windagent_gateway::SqliteBudgetLedger::open(&base.profile_root.gateway_db())?;
-        let mut gateway_config = GatewayConfig::new(
-            base.profile_root.catalog_dir().join("models.user.json"),
-            base.profile,
-        )
-        .with_ledger(ledger)
-        .with_routing(settings.routing.clone())
-        .with_policy(gateway_policy(settings))
-        .with_event_sink(Arc::new(HostDiagnosticEventSink::new(
-            base.profile_root.logs_dir().join("gateway-events.jsonl"),
-        )))
-        .with_auto_model(settings.auto_model.clone())
-        .with_auto_routing(crate::auto_routing::load_auto_routing(
-            &crate::auto_routing::auto_routing_path(&base.profile_root),
-        ))
-        .with_budgets(settings.budgets.clone())
-        .with_price_cache_path(base.profile_root.cache_dir().join("openrouter-prices.json"))
-        .with_rate_limits_path(base.profile_root.data_dir().join("rate_limits.json"));
-        let idle_timeout_env = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false);
-        if let Some(idle_timeout) = idle_timeout_env {
-            gateway_config = gateway_config.with_idle_timeout(idle_timeout);
-        }
-        let default_first_byte = idle_timeout_env.map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
-            DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
-        });
-        let first_byte_timeout = read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
-            .unwrap_or(default_first_byte);
-        gateway_config = gateway_config
-            .with_first_byte_timeout(first_byte_timeout)
-            .with_max_attempts(DEFAULT_HOST_MAX_ATTEMPTS);
-        if let Some(retry_budget) = read_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, true) {
-            gateway_config = gateway_config.with_retry_budget(retry_budget);
-        }
+    /// Attaches the Gateway port before sessions can start.
+    pub fn open(base: Arc<Base>, gateway: Arc<GatewayPort>) -> Arc<Self> {
         let agent_stream_retry_budget =
             read_env_duration_secs(ENV_AGENT_STREAM_RETRY_BUDGET_SECS, true);
-        #[cfg(debug_assertions)]
-        {
-            if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
-                && !base.trim().is_empty()
-                && is_secure_base_url(base.trim())
-            {
-                gateway_config = gateway_config.with_ollama_base_url(base.trim());
-            }
-            if let Ok(url) = std::env::var("WINDAGENT_TEST_OPENROUTER_PRICES_URL")
-                && !url.trim().is_empty()
-                && is_secure_base_url(url.trim())
-            {
-                gateway_config = gateway_config.with_openrouter_prices_url(url.trim());
-            }
-            if std::env::var("WINDAGENT_TEST_DISABLE_GPU_PROBE")
-                .map(|value| value == "1")
-                .unwrap_or(false)
-            {
-                gateway_config = gateway_config.with_gpu_probe(false);
-            }
-        }
-        let gateway = Gateway::new(gateway_config, Arc::clone(&credentials), usage)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        // Apply persisted exclusions and manual rate limits before any session can start.
-        apply_model_selection(&gateway, settings);
-        gateway.configure_rate_limits(&settings.rate_limits);
-        if let Some(driver) = settings
-            .browser
-            .as_ref()
-            .and_then(|browser| browser.driver_decision.as_ref())
-            && driver.backend == windagent_gateway_api::DecisionBackend::Ollama
-        {
-            gateway.track_decision_model(&driver.model);
-        }
-        let gateway = Arc::new(gateway);
-        let search_config = SearchClientConfig::default()
-            .with_gemini_state_path(
-                base.profile_root
-                    .data_dir()
-                    .join("gemini_search_quota.json"),
-            )
-            .with_browser(browser_search);
-        let search_client = Arc::new(SearchClient::with_config(
-            Arc::clone(&credentials),
-            search_config,
-        ));
-        let loopback = Arc::new(LoopbackGateway::with_search(
-            Arc::clone(&gateway),
-            Arc::clone(&search_client),
-            settings.web_search.clone(),
-        ));
         let provider_probes = crate::provider_probes::ProviderProbeStore::load(
             base.profile_root.data_dir().join("provider_probes.json"),
         );
-        Ok(Arc::new(Self {
+        Arc::new(Self {
             base,
+            loopback: Arc::clone(&gateway),
+            web_search: Arc::clone(&gateway) as _,
             gateway,
-            loopback,
-            web_search: search_client,
-            credentials,
-            test_credentials,
             usage_calls: Arc::new(Mutex::new(HashMap::new())),
             recent_api_calls: Mutex::new(VecDeque::new()),
             provider_probes,
             agent_stream_retry_budget,
             catalog_probe_running: AtomicBool::new(false),
-        }))
+        })
     }
 
     pub fn record_api_call(&self, entry: ApiCallLogEntry) {
@@ -267,8 +145,8 @@ impl Models {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let day_key = windagent_gateway::pacific_day_key(now_ms);
-        let day_start = windagent_gateway::pacific_day_start_ms(now_ms) as i64;
+        let day_key = pacific_day_key(now_ms);
+        let day_start = pacific_day_start_ms(now_ms) as i64;
         let Ok(rows) = reader.usage_cost_rows(day_start, i64::MAX) else {
             return;
         };
@@ -293,22 +171,32 @@ impl Models {
                 )
             })
             .collect();
-        self.gateway.seed_daily_rate_limit_usage(&day_key, &seeded);
+        self.gateway.service.seed_daily_usage(DailyUsageSeed {
+            day: day_key,
+            models: seeded,
+        });
     }
 
     /// Validates, saves (revision-guarded) and applies the automatic-model
     /// routing config (`model.auto.set`).
-    pub fn save_auto_routing(
+    pub async fn save_auto_routing(
         &self,
         expected_revision: Option<u64>,
         next: AutoRoutingConfig,
     ) -> Result<AutoRoutingConfig, crate::auto_routing::AutoRoutingError> {
+        let _guard = self.settings_lock.lock().await;
         let saved = crate::auto_routing::save_auto_routing(
             &crate::auto_routing::auto_routing_path(&self.profile_root),
             expected_revision,
             next,
         )?;
-        self.gateway.configure_auto_routing(Some(saved.clone()));
+        let snapshot = self
+            .gateway
+            .service
+            .configure_auto_routing(Some(saved.clone()))
+            .await
+            .map_err(|error| crate::auto_routing::AutoRoutingError::Io(error.message.into()))?;
+        self.gateway.accept(snapshot);
         Ok(saved)
     }
 
@@ -336,8 +224,7 @@ impl Models {
         if let Ok(mut slot) = self.settings.write() {
             *slot = next.clone();
         }
-        self.gateway
-            .configure_disabled_providers(&next.disabled_providers);
+        self.apply_model_selection(&next).await?;
         Ok(())
     }
 
@@ -355,8 +242,23 @@ impl Models {
         if let Ok(mut slot) = self.settings.write() {
             *slot = next.clone();
         }
-        apply_model_selection(&self.gateway, &next);
+        self.apply_model_selection(&next).await?;
         Ok(next)
+    }
+
+    async fn apply_model_selection(&self, next: &HostSettings) -> Result<(), ErrorCode> {
+        let snapshot = self
+            .gateway
+            .service
+            .configure_selection(
+                next.disabled_providers.clone(),
+                next.disabled_models.clone(),
+                paid_models(next),
+            )
+            .await
+            .map_err(|error| error.code)?;
+        self.gateway.accept(snapshot);
+        Ok(())
     }
 
     /// Writes a host-level API call (provider test, catalogue refresh) into
@@ -401,103 +303,28 @@ impl Models {
     }
 }
 
-/// Ghi sự kiện chẩn đoán gateway (`gw.*`) dạng JSONL có cấu trúc vào thư mục
-/// logs của profile; xoay tệp khi vượt 2 MiB để tránh phình ổ đĩa.
-struct HostDiagnosticEventSink {
-    path: PathBuf,
-    write_lock: std::sync::Mutex<()>,
-}
-
-impl HostDiagnosticEventSink {
-    const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
-
-    fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            write_lock: std::sync::Mutex::new(()),
-        }
+pub fn gateway_settings(
+    settings: &HostSettings,
+    auto_routing: Option<AutoRoutingConfig>,
+) -> GatewaySettings {
+    GatewaySettings {
+        routing: settings.routing.clone(),
+        budgets: settings.budgets.clone(),
+        auto_model: settings.auto_model.clone(),
+        auto_routing,
+        disabled_providers: settings.disabled_providers.clone(),
+        disabled_models: settings.disabled_models.clone(),
+        enabled_paid_models: paid_models(settings),
+        rate_limits: settings.rate_limits.clone(),
+        web_search: settings.web_search.clone(),
+        browser_driver: settings
+            .browser
+            .as_ref()
+            .and_then(|browser| browser.driver_decision.clone()),
     }
 }
 
-impl windagent_gateway::DiagnosticEventSink for HostDiagnosticEventSink {
-    fn on_event(&self, event: &windagent_gateway::DiagnosticEvent) {
-        let Ok(mut line) = serde_json::to_string(event) else {
-            return;
-        };
-        line.push('\n');
-        let _guard = self
-            .write_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Ok(meta) = std::fs::metadata(&self.path)
-            && meta.len() >= Self::MAX_LOG_BYTES
-        {
-            let rotated = self.path.with_extension("jsonl.1");
-            let _ = std::fs::rename(&self.path, rotated);
-        }
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-        {
-            use std::io::Write;
-            let _ = file.write_all(line.as_bytes());
-        }
-    }
-}
-
-/// Ánh xạ `HostSettings.routing.policy` sang `GatewayPolicy`; trường vắng mặt
-/// giữ mặc định của gateway.
-pub fn gateway_policy(settings: &HostSettings) -> GatewayPolicy {
-    let Some(policy) = settings
-        .routing
-        .as_ref()
-        .and_then(|routing| routing.policy.as_ref())
-    else {
-        return GatewayPolicy::default();
-    };
-    let defaults = GatewayPolicy::default();
-    GatewayPolicy {
-        auth_quarantine_cooldown: policy
-            .auth_quarantine_cooldown_s
-            .map_or(defaults.auth_quarantine_cooldown, |seconds| {
-                Duration::from_secs(seconds.get())
-            }),
-        quota_quarantine_cooldown: policy
-            .quota_quarantine_cooldown_s
-            .map_or(defaults.quota_quarantine_cooldown, |seconds| {
-                Duration::from_secs(seconds.get())
-            }),
-        max_derived_candidates: policy
-            .max_derived_candidates
-            .map_or(defaults.max_derived_candidates, |value| {
-                usize::try_from(value.get()).unwrap_or(usize::MAX)
-            }),
-        all_blocked_wait: policy
-            .all_blocked_wait_ms
-            .map_or(defaults.all_blocked_wait, |millis| {
-                Duration::from_millis(millis.get())
-            }),
-        adaptive_pacing: policy.adaptive_pacing.unwrap_or(defaults.adaptive_pacing),
-        pacing_interval: policy
-            .pacing_interval_ms
-            .map_or(defaults.pacing_interval, |millis| {
-                Duration::from_millis(millis.get())
-            }),
-        max_inflight_per_provider: policy
-            .max_inflight_per_provider
-            .map_or(defaults.max_inflight_per_provider, |value| {
-                usize::try_from(value.get()).unwrap_or(usize::MAX)
-            }),
-        quality_guard: policy.quality_guard.unwrap_or(defaults.quality_guard),
-    }
-    .validated()
-}
-
-/// Applies the model selection of `settings` to the gateway: exclusions, paid
-/// opt-ins (models named by other settings count as opt-in) and disabled
-/// providers.
-pub fn apply_model_selection(gateway: &Gateway, settings: &HostSettings) {
+fn paid_models(settings: &HostSettings) -> Vec<ModelRef> {
     let mut effective_paid = settings.enabled_paid_models.clone();
     if let Some(model) = settings
         .git_ai
@@ -524,8 +351,7 @@ pub fn apply_model_selection(gateway: &Gateway, settings: &HostSettings) {
             effective_paid.push(model.clone());
         }
     }
-    gateway.configure_model_selection(&settings.disabled_models, &effective_paid);
-    gateway.configure_disabled_providers(&settings.disabled_providers);
+    effective_paid
 }
 
 fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
@@ -580,7 +406,7 @@ fn host_call_row(entry: &ApiCallLogEntry) -> ModelCallRow {
 }
 
 /// Catalog helpers shared by handlers.
-pub fn catalog_entry(models: &Models, reference: &ModelRef) -> Option<ModelCatalogEntry> {
+pub fn catalog_entry(models: &Models, reference: &ModelRef) -> Option<CatalogEntry> {
     models.gateway.list().into_iter().find(|entry| {
         entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
     })
@@ -604,26 +430,15 @@ pub fn protocol_of(
 pub fn context_window_of(models: &Models, reference: &ModelRef) -> u64 {
     catalog_entry(models, reference)
         .and_then(|entry| entry.context_window)
-        .unwrap_or(windagent_gateway::DEFAULT_CONTEXT_WINDOW)
+        .unwrap_or(windagent_gateway_api::DEFAULT_CONTEXT_WINDOW)
 }
 
-/// Registers a key with the redactor right before it can appear in a request.
-pub fn register_key(value: &str) {
-    register_secret(value);
-}
-
-/// Parses `provider/model` from an index row.
 pub fn parse_model_ref(value: &str) -> Option<ModelRef> {
     let (provider, model) = value.split_once('/')?;
     Some(ModelRef {
         provider_id: ProviderId::from(provider),
         model_id: windagent_types::ModelId::from(model),
     })
-}
-
-/// True when a provider base URL is allowed by SEC-G3-009.
-pub fn secure_base_url(base_url: &str) -> bool {
-    is_secure_base_url(base_url)
 }
 
 fn parse_env_duration_secs(name: &str, raw: &str, allow_zero: bool) -> Option<Duration> {
@@ -671,7 +486,7 @@ pub async fn validate_model(state: &Models, reference: &ModelRef) -> Result<(), 
     if catalog_entry(state, reference).is_some() {
         return Ok(());
     }
-    if reference.provider_id.as_str() == windagent_gateway::ollama::OLLAMA_PROVIDER_ID {
+    if reference.provider_id.as_str() == OLLAMA_PROVIDER_ID {
         let found = state.gateway.list_async().await.into_iter().any(|entry| {
             entry.provider_id == reference.provider_id && entry.model_id == reference.model_id
         });
@@ -685,86 +500,9 @@ pub async fn validate_model(state: &Models, reference: &ModelRef) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::base::settings::default_settings;
 
     #[test]
-    fn gateway_policy_maps_routing_settings_with_gateway_defaults() {
-        use windagent_gateway_api::{BreakerSettings, GatewayPolicySettings, RoutingSettings};
-
-        // Không có routing hoặc không có policy: giữ mặc định của gateway.
-        let mut settings = default_settings();
-        assert_eq!(gateway_policy(&settings), GatewayPolicy::default());
-        settings.routing = Some(RoutingSettings {
-            free_first: true,
-            fallback_chain: Vec::new(),
-            breaker: BreakerSettings {
-                failures: SafeU64::new(5),
-                window_s: SafeU64::new(60),
-                cooldown_s: SafeU64::new(60),
-            },
-            policy: None,
-        });
-        assert_eq!(gateway_policy(&settings), GatewayPolicy::default());
-
-        // Policy một phần: trường vắng giữ mặc định, giây/mili giây đổi đúng đơn vị.
-        settings.routing.as_mut().expect("routing").policy = Some(GatewayPolicySettings {
-            auth_quarantine_cooldown_s: Some(SafeU64::new(120)),
-            all_blocked_wait_ms: Some(SafeU64::new(250)),
-            adaptive_pacing: Some(false),
-            pacing_interval_ms: Some(SafeU64::new(75)),
-            max_inflight_per_provider: Some(SafeU64::new(2)),
-            ..GatewayPolicySettings::default()
-        });
-        let policy = gateway_policy(&settings);
-        let defaults = GatewayPolicy::default();
-        assert_eq!(policy.auth_quarantine_cooldown, Duration::from_secs(120));
-        assert_eq!(
-            policy.quota_quarantine_cooldown,
-            defaults.quota_quarantine_cooldown
-        );
-        assert_eq!(
-            policy.max_derived_candidates,
-            defaults.max_derived_candidates
-        );
-        assert_eq!(policy.all_blocked_wait, Duration::from_millis(250));
-        assert!(!policy.adaptive_pacing);
-        assert_eq!(policy.pacing_interval, Duration::from_millis(75));
-        assert_eq!(policy.max_inflight_per_provider, 2);
-        assert!(policy.quality_guard);
-
-        // Giá trị 0 được `validated()` kẹp về miền hợp lệ.
-        settings.routing.as_mut().expect("routing").policy = Some(GatewayPolicySettings {
-            auth_quarantine_cooldown_s: Some(SafeU64::new(0)),
-            quota_quarantine_cooldown_s: Some(SafeU64::new(0)),
-            max_derived_candidates: Some(SafeU64::new(0)),
-            quality_guard: Some(false),
-            ..GatewayPolicySettings::default()
-        });
-        let policy = gateway_policy(&settings);
-        assert_eq!(policy.auth_quarantine_cooldown, Duration::from_millis(1));
-        assert_eq!(policy.quota_quarantine_cooldown, Duration::from_millis(1));
-        assert_eq!(policy.max_derived_candidates, 1);
-        assert!(!policy.quality_guard);
-    }
-
-    #[test]
-    fn parses_resilience_env_durations() {
-        assert_eq!(
-            parse_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, "120", false),
-            Some(Duration::from_secs(120))
-        );
-        assert_eq!(
-            parse_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, "0", false),
-            None
-        );
-        assert_eq!(
-            parse_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, "0", true),
-            None
-        );
-        assert_eq!(
-            parse_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, " 3600 ", true),
-            Some(Duration::from_secs(3600))
-        );
+    fn rejects_invalid_agent_stream_retry_budget() {
         assert_eq!(
             parse_env_duration_secs(ENV_AGENT_STREAM_RETRY_BUDGET_SECS, "not-a-number", true),
             None

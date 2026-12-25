@@ -4,7 +4,7 @@ use windagent_types::SafeU64;
 
 /// The class of a failed call. The wire error codes are derived from it at the
 /// edge; the gateway itself knows nothing about them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum CallFailure {
     ProviderAuth,
     ProviderRateLimited { retry_after_s: SafeU64 },

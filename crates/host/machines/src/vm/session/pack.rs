@@ -126,7 +126,7 @@ pub async fn resolve_concrete_model(
         return Ok(default_model);
     }
     let input = AutoResolveInput {
-        caller: windagent_gateway::AutoCaller::Main,
+        caller: windagent_gateway_api::CallerKind::Main,
         user_prompt: String::new(),
         context_summary: String::new(),
         has_tools: true,
