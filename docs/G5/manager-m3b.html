@@ -546,7 +546,7 @@
               <h2>DES-G5-302 · Bảng schedules trong SQLite của profile</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Bộ lập lịch sống trong <code>runtime-host</code>, không trong shell Tauri. Lịch và run lưu trong SQLite (WAL) trong profile, cạnh sổ ngân sách (<code>usage/budgets.sqlite</code> hiện có theo <code>crates/store/src/paths.rs</code>); đường dẫn tệp cụ thể của kho mới là <strong>quyết định ở bước thiết kế</strong>. Một lịch là một hàng; prompt là dữ liệu người dùng nhập, lưu trong profile và chịu quy tắc bí mật ở SEC-G5-109.</p>
+            <p>Bộ lập lịch sống trong <code>runtime-host</code>, không trong shell Tauri. Lịch và run lưu trong SQLite (WAL) trong profile, cạnh sổ ngân sách (<code>usage/budgets.sqlite</code> trước đây theo <code>crates/foundation/disk/src/paths.rs</code>); đường dẫn tệp cụ thể của kho mới là <strong>quyết định ở bước thiết kế</strong>. Một lịch là một hàng; prompt là dữ liệu người dùng nhập, lưu trong profile và chịu quy tắc bí mật ở SEC-G5-109.</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-schedules">
               <table>
                 <caption id="bang-schedules">Cột của bảng schedules</caption>
@@ -693,7 +693,7 @@
               <h2>DES-G5-307 · Worktree registry và gộp kết quả</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Đường subagent sẵn có đã có worktree tách biệt và gộp về thành một ChangeSet xem xét (<code>crates/runtime-host/src/subagents.rs</code>: tạo worktree từ HEAD dưới <code>&lt;profile&gt;/worktrees/&lt;uuid&gt;</code>, gộp khi xong, dọn bằng <code>git worktree remove --force</code>), nhưng vòng đời hiện nằm trọn trong một lần gọi và bắt cây sạch. M3b bóc vòng đời đó ra thành registry bền trong cùng kho SQLite:</p>
+            <p>Đường subagent sẵn có đã có worktree tách biệt và gộp về thành một ChangeSet xem xét (<code>crates/host/sessions/src/subagents.rs</code>: tạo worktree từ HEAD dưới <code>&lt;profile&gt;/worktrees/&lt;uuid&gt;</code>, gộp khi xong, dọn bằng <code>git worktree remove --force</code>), nhưng vòng đời hiện nằm trọn trong một lần gọi và bắt cây sạch. M3b bóc vòng đời đó ra thành registry bền trong cùng kho SQLite:</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-worktree-registry">
               <table>
                 <caption id="bang-worktree-registry">Cột của bảng worktree registry</caption>
@@ -721,7 +721,7 @@
               <h2>DES-G5-308 · Chế độ quyền nền</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Chế độ quyền nền là lớp ánh xạ quyết định của policy (<code>crates/policy/src/decision.rs</code>: <code>Allow | Ask | Deny</code>) chỉ áp cho phiên của run nền; phiên tương tác giữ nguyên broker <code>PermissionBroker</code> hiện có (<code>crates/agent/src/permission.rs</code>) chờ người trước mặt — không thay đổi broker đó. Vì policy chỉ sinh <code>Ask</code> cho các nhóm cụ thể dưới đây (đọc/ghi lành tính trong workspace là <code>Allow</code> ngay từ policy), chế độ nền chốt tường minh từng nhóm:</p>
+            <p>Chế độ quyền nền là lớp ánh xạ quyết định của policy (<code>crates/domains/policy/core/src/decision.rs</code>: <code>Allow | Ask | Deny</code>) chỉ áp cho phiên của run nền; phiên tương tác giữ nguyên broker <code>PermissionBroker</code> hiện có (<code>crates/domains/agent/core/src/session/permission.rs</code>) chờ người trước mặt — không thay đổi broker đó. Vì policy chỉ sinh <code>Ask</code> cho các nhóm cụ thể dưới đây (đọc/ghi lành tính trong workspace là <code>Allow</code> ngay từ policy), chế độ nền chốt tường minh từng nhóm:</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-ask-nen">
               <table>
                 <caption id="bang-ask-nen">Các nhóm sinh Ask trong decision.rs và quyết định nền của từng nhóm</caption>
@@ -814,7 +814,7 @@
               <h2>DES-G5-311 · Bắt tay và phương thức ACP</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Client hiện tại trong <code>crates/agent/src/external/acp.rs</code> đã có Job Object, env lọc, proxy <code>fs/*</code> qua policy và ChangeSet, nhưng còn thiếu: <code>authenticate</code>, <code>session/load</code>, <code>set_mode</code>/<code>set_config_option</code>, xử lý <code>stopReason</code>/<code>usage_update</code> (hiện đọc rồi bỏ), và probe (<code>detect()</code> luôn trả <code>None</code>). So khớp <code>protocolVersion == 1</code> cứng hiện tại sẽ vỡ với agent đàm phán phiên bản mới hơn (R7). M3b chốt:</p>
+            <p>Client hiện tại trong <code>crates/domains/agent/external/src/acp.rs</code> đã có Job Object, env lọc, proxy <code>fs/*</code> qua policy và ChangeSet, nhưng còn thiếu: <code>authenticate</code>, <code>session/load</code>, <code>set_mode</code>/<code>set_config_option</code>, xử lý <code>stopReason</code>/<code>usage_update</code> (hiện đọc rồi bỏ), và probe (<code>detect()</code> luôn trả <code>None</code>). So khớp <code>protocolVersion == 1</code> cứng hiện tại sẽ vỡ với agent đàm phán phiên bản mới hơn (R7). M3b chốt:</p>
             <ul>
               <li><strong>Đàm phán theo capability thay vì bằng nhau cứng.</strong> Client gửi <code>protocolVersion: 1</code> kèm capabilities sẵn có (<code>fs.readTextFile/writeTextFile: true</code>, <code>terminal: false</code> được giữ nguyên); agent trả phiên bản khác không còn là lỗi cứng — chỉ chặn khi agent thiếu phương thức tối thiểu <code>session/new</code> và <code>session/prompt</code> hoặc capabilities đã thương lượng không đủ cho phiên sẽ mở.</li>
               <li><strong><code>authenticate</code> chỉ gửi method id.</strong> Theo mẫu OpenCode ở R7 (<code>authenticate</code> chỉ kiểm tra id): client chọn một auth method agent quảng bá và gửi đúng id đó; credential là của chính agent (đăng nhập sẵn bằng CLI của nó), WindAgent không thu thập hay lưu mật khẩu của agent ngoài. Cần đăng nhập thì giao diện chỉ đường dẫn chạy lệnh đăng nhập của agent đó.</li>
@@ -913,7 +913,7 @@ approvals/decide  params: { run_id, action_key, decision }
               <h2>DES-G5-314 · approvals/list, manager/summary và thông báo run</h2>
               <span class="chip" data-state="draft">Draft</span>
             </div>
-            <p>Hộp thư phê duyệt chỉ liệt kê phê duyệt của <strong>run nền</strong>: <code>approvals/list</code> đọc trực tiếp các hàng <code>runs</code> ở <code>needs_approval</code>, với <code>pending_approval</code> đã lưu bền trên hàng (DES-G5-303) là nguồn của mục — không đọc, không liệt kê và không thay đổi <code>PermissionBroker</code> (<code>crates/agent/src/permission.rs</code>). Phê duyệt của phiên tương tác ở lại trong giao diện phiên qua <code>PermissionRequested</code>/<code>permission/respond</code> sẵn có; broker đó không có API liệt kê và không cần thêm.</p>
+            <p>Hộp thư phê duyệt chỉ liệt kê phê duyệt của <strong>run nền</strong>: <code>approvals/list</code> đọc trực tiếp các hàng <code>runs</code> ở <code>needs_approval</code>, với <code>pending_approval</code> đã lưu bền trên hàng (DES-G5-303) là nguồn của mục — không đọc, không liệt kê và không thay đổi <code>PermissionBroker</code> (<code>crates/domains/agent/core/src/session/permission.rs</code>). Phê duyệt của phiên tương tác ở lại trong giao diện phiên qua <code>PermissionRequested</code>/<code>permission/respond</code> sẵn có; broker đó không có API liệt kê và không cần thêm.</p>
             <figure class="code">
               <figcaption>JSON · params và result</figcaption>
               <pre><code>approvals/list    params: { workspace_id? }

@@ -256,7 +256,7 @@
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <p>Trang này mô tả thiết kế chống lỗi và tự chuyển provider của gateway sau các pha hardening P0–P7. Hành vi được mô tả đúng theo mã hiện tại trong <code>crates/gateway/src/scheduler/</code>, <code>crates/gateway/src/error.rs</code>, <code>crates/protocol/src/v3/settings.rs</code> và <code>crates/runtime-host/src/state.rs</code>; nền tảng khái niệm nằm ở <a href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002</a> và <a href="model-gateway-m2.html#DES-G4-023">DES-G4-023</a>.</p>
+          <p>Trang này mô tả thiết kế chống lỗi và tự chuyển provider của gateway sau các pha hardening P0–P7. Hành vi được mô tả đúng theo mã hiện tại trong <code>crates/services/gateway/core/src/scheduler/</code>, <code>crates/services/gateway/core/src/error.rs</code>, <code>crates/protocol/src/v3/settings.rs</code> và <code>crates/host/core/src/state.rs</code>; nền tảng khái niệm nằm ở <a href="../adr/ADR-G4-002-routing-failover-budgets.html#ADR-G4-002">ADR-G4-002</a> và <a href="model-gateway-m2.html#DES-G4-023">DES-G4-023</a>.</p>
 
           <section id="DES-G4-030" class="entity" data-type="design" data-status="in-review">
             <div class="entity-head">
@@ -330,7 +330,7 @@
             <p><code>Gateway::diagnostics()</code> trả <code>GatewayDiagnostics</code> gồm <code>uptime_ms</code>, <code>policy</code> (ảnh chụp policy hiệu lực), <code>counters</code> (calls ok/error, attempts, retries, reroutes failover/budget, breaker opens, quarantines, clears, all-blocked), <code>models</code> (breaker đang mở/giảm), <code>providers</code> (provider bị cách ly và lý do), <code>rate_limits</code> và <code>recent_events</code> (50 sự kiện gần nhất trong ring 200). Mỗi <code>DiagnosticEvent</code> mang mã ổn định <code>event_id</code> (<code>gw.retry</code>, <code>gw.reroute</code>, <code>gw.budget_downgrade</code>, <code>gw.breaker_open</code>, <code>gw.quarantine_open</code>, <code>gw.quarantine_clear</code>, <code>gw.all_blocked</code>) và được chuyển tới <code>DiagnosticEventSink</code> do runtime-host gắn để ghi JSONL đã che khóa tại <code>logs/gateway-events.jsonl</code> (tự xoay tệp khi vượt 2 MiB). Runtime-host phơi qua RPC <code>gateway/diagnostics {}</code> và <code>gateway/clear_quarantine { provider_id } → { cleared }</code>; desktop hiển thị trực tiếp trong <code>GatewayDiagnosticsPanel</code> (trang Provider) kèm nút xóa cách ly và form cấu hình policy trong <code>AutoModelPanel</code>.</p>
 
             <h3 id="bao-mat">Bảo mật và mô hình đe dọa (Threat model)</h3>
-            <p>Mô hình đe dọa của model gateway phân tách bốn nhóm tài sản, bề mặt tấn công và biện pháp khóa chặt đã có test tự động trong <code>crates/gateway/tests/security.rs</code> và <code>crates/gateway/tests/loopback.rs</code>:</p>
+            <p>Mô hình đe dọa của model gateway phân tách bốn nhóm tài sản, bề mặt tấn công và biện pháp khóa chặt đã có test tự động trong <code>crates/services/gateway/core/tests/security.rs</code> và <code>crates/services/gateway/core/tests/loopback.rs</code>:</p>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-threat-model">
               <table>
                 <caption id="bang-threat-model">Threat model và bảng kiểm bảo mật gateway</caption>

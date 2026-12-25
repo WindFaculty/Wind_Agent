@@ -244,7 +244,7 @@
         <header class="page-head">
           <p class="kicker">Bản đồ dự án</p>
           <h1>Kiến trúc qua sơ đồ</h1>
-          <p class="lede">Ba góc nhìn vào bên trong WindAgent: các ranh giới tin cậy, bảy module với chiều phụ thuộc, và đường đi của sự kiện.</p>
+          <p class="lede">Ba góc nhìn sơ đồ (ranh giới tin cậy, bảy module G1/M1, luồng sự kiện) cùng bản tóm tắt cây crate backend theo tầng hiện tại.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ATLAS-001</code></dd></div>
@@ -521,7 +521,7 @@
 
           <section id="bay-module">
             <h2>Bảy module</h2>
-            <p>Mỗi module có một charter riêng. <code>MOD-PROTO-001</code> chứa hợp đồng dùng chung nên mọi module khác đều dựa vào nó; sơ đồ vẽ nó thành thanh đáy thay vì sáu mũi tên. Hình này đọc thẳng quan hệ <code>depends-on</code> trong <a data-ref="DOC-G1-002" href="../G1/module-charters.html">charter module</a>: sửa charter là sơ đồ đổi theo ở lần <code>winddoc sync</code> kế tiếp.</p>
+            <p>Mỗi module có một charter riêng. <code>MOD-PROTO-001</code> chứa hợp đồng dùng chung nên mọi module khác đều dựa vào nó; sơ đồ vẽ nó thành thanh đáy thay vì sáu mũi tên. Hình này đọc thẳng quan hệ <code>depends-on</code> trong <a data-ref="DOC-G1-002" href="../G1/module-charters.html">charter module</a>: sửa charter là sơ đồ đổi theo ở lần <code>winddoc sync</code> kế tiếp. Cây crate backend phân tầng sau đợt tái cấu trúc được tóm tắt ở mục <a href="#kien-truc-crate-hien-tai">Cây crate backend hiện tại</a> bên dưới.</p>
           <!-- winddoc:sync diagram:modules -->
           <figure class="diagram" data-view="modules">
             <div class="diagram-canvas" role="region" tabindex="0" aria-label="Sơ đồ: Bảy module và chiều phụ thuộc">
@@ -867,6 +867,26 @@
           </figure>
           <!-- /winddoc:sync diagram:events -->
           </section>
+
+          <section id="kien-truc-crate-hien-tai">
+            <h2>Cây crate backend hiện tại</h2>
+            <p>Ba sơ đồ SVG ở trên phản ánh mô hình ranh giới tin cậy và charter G1/M1 sinh từ <code>docs/model/windagent.model.json</code>. Sau đợt tổ chức lại backend, mã nguồn Rust được chia thành sáu tầng crate, kiểm phụ thuộc tự động theo <code>arch.toml</code>. Chi tiết chuyển mã và luật phụ thuộc ở <a href="../roadmap/backend-restructure.html">Kế hoạch tổ chức lại backend</a> và <a href="../G3/modules.html">Crate và module M1</a>.</p>
+            <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-crate-hien-tai">
+              <table>
+                <caption id="bang-crate-hien-tai">Các tầng crate trong workspace hiện tại</caption>
+                <thead><tr><th scope="col">Thư mục / tầng</th><th scope="col">Vai trò</th><th scope="col">Crate tiêu biểu</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row"><code>crates/foundation/*</code></th><td>Tầng đáy dùng chung. Không phụ thuộc miền hay dịch vụ.</td><td><code>types</code>, <code>clock</code>, <code>disk</code>, <code>text</code>, <code>net</code>, <code>redaction</code>, <code>audit</code>, <code>db</code>, <code>platform</code>, <code>ipc</code>, <code>service</code>, <code>service-process</code></td></tr>
+                  <tr><th scope="row"><code>crates/domains/*</code></th><td>Miền nghiệp vụ. Mỗi miền tách <code>api</code> (trait, kiểu), <code>core</code> (xử lý) và <code>testkit</code> (hỗ trợ test).</td><td><code>agent</code>, <code>assistant</code>, <code>company</code>, <code>extension</code>, <code>memory</code>, <code>orchestration</code>, <code>policy</code>, <code>run</code>, <code>schedule</code>, <code>scm</code>, <code>session</code>, <code>setting</code>, <code>workspace</code></td></tr>
+                  <tr><th scope="row"><code>crates/services/*</code></th><td>Khối chạy tách tiến trình qua named pipe (<code>128 MiB</code>/thông điệp) hoặc chạy trong host khi cần.</td><td><code>code</code> (nghỉ sau 30 phút, chạy trong host nếu vắng binary), <code>vm</code> (sống tách khỏi host, tìm lại qua tệp cửa), <code>desktop</code>, <code>gateway</code></td></tr>
+                  <tr><th scope="row"><code>crates/edge/*</code></th><td>Biên giao thức và bộ định tuyến RPC.</td><td><code>api-v4</code>, <code>rpc</code></td></tr>
+                  <tr><th scope="row"><code>crates/host/*</code></th><td>Bảy lớp lắp ráp một chiều. Lớp sau chỉ dùng lớp trước; handler <code>v4</code> gọi thẳng miền.</td><td><code>base</code> → <code>sessions</code> → <code>machines</code> → <code>orchestration</code> → <code>schedules</code> → <code>core</code> → <code>v4</code></td></tr>
+                  <tr><th scope="row"><code>crates/apps/*</code>, <code>apps/desktop/src-tauri</code></th><td>Điểm vào đóng gói, guest trong VM và cầu Tauri. Không chứa logic nghiệp vụ.</td><td><code>guestd</code>, <code>guestd-proto</code>, <code>guest-runtime</code>, <code>windagent-desktop</code></td></tr>
+                  <tr><th scope="row">Lớp tương thích cũ</th><td>Giữ giao thức v3 và tiến trình host cũ trong giai đoạn chuyển tiếp.</td><td><code>crates/protocol</code>, <code>crates/runtime-host</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
@@ -884,6 +904,7 @@
         <li><a href="#ranh-gioi">Bốn ranh giới tin cậy</a></li>
         <li><a href="#bay-module">Bảy module</a></li>
         <li><a href="#luong-su-kien">Luồng sự kiện</a></li>
+        <li><a href="#kien-truc-crate-hien-tai">Cây crate backend hiện tại</a></li>
       </ul>
     </aside>
     <!-- /winddoc:sync toc -->
