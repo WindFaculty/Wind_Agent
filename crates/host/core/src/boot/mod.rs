@@ -17,7 +17,6 @@ use tokio::sync::mpsc;
 use windagent_assistant::Assistant;
 use windagent_desktop_api::BrowserUpdate;
 use windagent_disk::ProfileRoot;
-use windagent_gateway::local::GatewayCore;
 use windagent_gateway_api::BrowserSearchBackend;
 use windagent_session_store::index::{IndexWriter, needs_rebuild};
 use windagent_workspace::WorkspaceRegistry;
@@ -29,7 +28,7 @@ use windagent_host_base::base::Base;
 use windagent_host_base::base::index::IndexAccess;
 use windagent_host_base::base::paths::HostPaths;
 use windagent_host_base::base::settings::{load_settings, load_workspace_records};
-use windagent_host_base::models::gateway::{GatewayPort, Snapshot};
+use windagent_host_base::models::gateway::Snapshot;
 use windagent_host_base::models::{Models, gateway_settings, test_credentials_enabled};
 use windagent_host_base::settings_check::validate_settings;
 use windagent_host_machines::ports::memory::MemoryPort;
@@ -78,29 +77,6 @@ impl HostState {
         let browser_search: Arc<dyn BrowserSearchBackend> = Arc::new(
             windagent_host_sessions::ports::web_search::BrowserSearch::new(Arc::clone(&browser)),
         );
-        let (usage_tx, usage_events) = mpsc::unbounded_channel();
-        let gateway_settings = gateway_settings(
-            &settings,
-            load_auto_routing(&auto_routing_path(&profile_root)),
-        );
-        let snapshot = Snapshot::default();
-        let local_gateway = GatewayCore::open(
-            &profile_root,
-            base.profile,
-            &gateway_settings,
-            Arc::new(gateway::GatewayCallbacks::new(
-                Arc::clone(&snapshot),
-                browser_search,
-                shutdown.clone(),
-                usage_tx,
-                profile_root.logs_dir().join("gateway-events.jsonl"),
-            )),
-            test_credentials,
-        )?;
-        let port = Arc::new(GatewayPort::new(local_gateway.clone(), snapshot));
-        port.accept(local_gateway.current_snapshot());
-        let models = Models::open(Arc::clone(&base), port);
-
         let mcp_credentials: Arc<dyn windagent_extension::mcp::credentials::McpCredentialStore> =
             if test_credentials {
                 Arc::new(windagent_extension::mcp::credentials::MemoryMcpCredentialStore::new())
@@ -114,6 +90,28 @@ impl HostState {
                 ),
             )),
         );
+        let mut services = services::Services {
+            paths,
+            base: &base,
+            supervisor: &supervisor,
+            processes: Vec::new(),
+        };
+        let (usage_tx, usage_events) = mpsc::unbounded_channel();
+        let port = services.gateway(
+            Arc::new(gateway::GatewayCallbacks::new(
+                Snapshot::default(),
+                browser_search,
+                shutdown.clone(),
+                usage_tx,
+                profile_root.logs_dir().join("gateway-events.jsonl"),
+            )),
+            gateway_settings(
+                &settings,
+                load_auto_routing(&auto_routing_path(&profile_root)),
+            ),
+            test_credentials,
+        )?;
+        let models = Models::open(Arc::clone(&base), port);
         let registry = Arc::new(WorkspaceRegistry::with_audit(
             profile_root.clone(),
             Arc::clone(&audit),
@@ -171,12 +169,6 @@ impl HostState {
         let git = windagent_scm::Scm::open(Arc::clone(&models));
         let (lsp, lsp_updates) = mpsc::unbounded_channel();
         let (graph, graph_changes) = mpsc::unbounded_channel();
-        let mut services = services::Services {
-            paths,
-            base: &models,
-            supervisor: &supervisor,
-            processes: Vec::new(),
-        };
         let code = services.code(
             CodeFiles::new(
                 Arc::clone(&registry),
@@ -304,6 +296,11 @@ impl HostState {
         ));
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
+        for service in &state.services {
+            if service.status().borrow().name == "gateway" {
+                service.keep_running();
+            }
+        }
         // Wire the real background executor (H2) and reconcile worktrees
         // left by a previous host against the registry (DES-G5-307).
         background_executor.attach(&schedules);

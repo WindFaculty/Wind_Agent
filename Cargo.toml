@@ -85,6 +85,7 @@ members = [
     "crates/services/desktop/control",
     "crates/services/gateway/api",
     "crates/services/gateway/core",
+    "crates/services/gateway/server",
     "crates/services/gateway/routing",
     "crates/services/vm/activity",
     "crates/services/vm/api",

@@ -4,11 +4,96 @@ use std::{path::PathBuf, sync::Arc};
 
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use windagent_gateway::local::{GatewayCore, GatewayOptions};
 use windagent_gateway_api::{
-    BoxFuture, BrowserSearchBackend, BrowserSearchError, DiagnosticEvent, GatewayEvent,
-    GatewayHost, SearchEntry, SearchRequest,
+    BoxFuture, BrowserSearchBackend, BrowserSearchError, DiagnosticEvent, GatewayClient,
+    GatewayEvent, GatewayHost, GatewayHostHandler, GatewaySettings, SearchEntry, SearchRequest,
 };
-use windagent_host_base::models::gateway::{Snapshot, accept_snapshot};
+use windagent_host_base::models::gateway::{
+    GatewayPort, GatewayReplay, Snapshot, accept_snapshot, install_snapshot,
+};
+use windagent_service_process::{Service, ServiceConfig, Start};
+use windagent_types::Profile;
+
+use super::services::{Services, proxies};
+
+impl Services<'_> {
+    pub(super) fn gateway(
+        &mut self,
+        callbacks: Arc<GatewayCallbacks>,
+        settings: GatewaySettings,
+        test_credentials: bool,
+    ) -> std::io::Result<Arc<GatewayPort>> {
+        let snapshot = Arc::clone(&callbacks.snapshot);
+        let replay = Arc::new(GatewayReplay::new(settings));
+        let Some(program) = self.paths.service_program("gateway") else {
+            self.runs_inside("gateway");
+            let core = GatewayCore::open(
+                &self.base.profile_root,
+                self.base.profile,
+                &replay.settings(),
+                callbacks,
+                test_credentials,
+            )?;
+            install_snapshot(&snapshot, core.current_snapshot());
+            return Ok(Arc::new(GatewayPort::new(core, snapshot, replay)));
+        };
+        let profile = match self.base.profile {
+            Profile::Dev => "dev",
+            Profile::Production => "production",
+        };
+        let mut args = vec![
+            "--profile-root".into(),
+            self.base.profile_root.root().to_string_lossy().into_owned(),
+            "--profile".into(),
+            profile.into(),
+        ];
+        if test_credentials {
+            args.push("--test-credentials".into());
+        }
+        let options = GatewayOptions::from_env();
+        args.push("--options".into());
+        args.push(serde_json::to_string(&options)?);
+        let reconnect = Arc::clone(&replay);
+        let cache = Arc::clone(&snapshot);
+        let log = Arc::clone(&self.base.log);
+        let service = Service::new(
+            ServiceConfig {
+                name: "gateway",
+                program,
+                args,
+                env: proxies(),
+                start: Start::Always,
+            },
+            Arc::clone(self.supervisor),
+            Arc::new(GatewayHostHandler(callbacks)),
+            move |peer| {
+                let reconnect = Arc::clone(&reconnect);
+                let cache = Arc::clone(&cache);
+                let log = Arc::clone(&log);
+                Box::pin(async move {
+                    let errors = reconnect
+                        .introduce(Arc::new(GatewayClient(peer)), &cache)
+                        .await
+                        .map_err(|error| error.message.into_string())?;
+                    for error in errors {
+                        log.log(
+                            "gateway_loopback_restore_failed",
+                            serde_json::json!({ "error": error.message }),
+                        );
+                    }
+                    Ok(())
+                })
+            },
+        );
+        self.processes.push(Arc::clone(&service));
+        Ok(Arc::new(GatewayPort::new(
+            Arc::new(GatewayClient(service)),
+            snapshot,
+            replay,
+        )))
+    }
+}
 
 pub(super) struct GatewayCallbacks {
     pub snapshot: Snapshot,

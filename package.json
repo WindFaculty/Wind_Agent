@@ -10,7 +10,7 @@
     "test": "bun scripts/g0.ts test",
     "build": "bun scripts/g0.ts build",
     "smoke": "bun scripts/g0.ts smoke",
-    "test:contract": "cargo build --locked -p windagent-runtime-host -p windagent-code-service --bins && bun test ./packages/api-client/test/contract/host.test.ts",
+    "test:contract": "cargo build --locked -p windagent-runtime-host -p windagent-code-service -p windagent-gateway-service --bins && bun test ./packages/api-client/test/contract/host.test.ts",
     "arch": "bun scripts/check-arch.ts",
     "arch:sizes": "bun scripts/check-arch.ts --sizes",
     "arch:update": "bun scripts/check-arch.ts --update",

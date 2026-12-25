@@ -1,0 +1,15 @@
+[package]
+name = "windagent-gateway-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The model gateway as a program of its own, started by the host."
+
+[dependencies]
+serde_json.workspace = true
+windagent-disk.workspace = true
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../api" }
+windagent-service-process.workspace = true
+windagent-types.workspace = true

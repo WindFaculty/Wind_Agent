@@ -34,7 +34,9 @@ pub struct CatalogRow {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct GatewaySnapshot {
-    /// Monotonic within a service instance. The host resets its watermark in introduce.
+    /// Identifies the Gateway instance that took this snapshot.
+    pub instance: u64,
+    /// Monotonic within a service instance.
     pub revision: u64,
     pub diagnostics: GatewayDiagnostics,
     pub providers: Vec<Provider>,

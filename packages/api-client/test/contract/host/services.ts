@@ -139,4 +139,62 @@ export function serviceTests(binary: string): void {
     },
     90_000,
   );
+  test(
+    "giết Gateway lúc rảnh: host vẫn trả lời và service nạp lại cài đặt",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "wa-gateway-service-"));
+      try {
+        const profile = join(root, "profile");
+        await writeProfile(profile, "http://127.0.0.1:1");
+        const host = spawnHost(binary, profile, ["--dev-api", "0"]);
+        try {
+          const api = createClient(devTransport(await devTarget(host)));
+          try {
+            await api.connect({ client: { name: "gateway-restart", version: "1" } });
+            const { status, watermark } = await api.system.status({});
+            expect(status.services.find((service) => service.name === "gateway")?.state).toBe("ready");
+            const enabled = async () => (await api.provider.list({})).items
+              .find((provider) => provider.provider_id === "mock")?.enabled;
+            expect(await enabled()).toBe(true);
+            await api.provider.enabled.set({ provider_id: "mock", enabled: false });
+            expect(await enabled()).toBe(false);
+            const seen: ServiceStatus[] = [];
+            await api.event.subscribe(
+              [{ topic: "system", since: watermark }],
+              (event) => {
+                if (event.type === "service.changed" && event.data.name === "gateway") seen.push(event.data);
+              },
+              { onResync: async () => (await api.system.status({})).watermark },
+            );
+            const running = await children(host.pid, "windagent-gateway-service");
+            expect(running).toHaveLength(1);
+            process.kill(running[0]!);
+            await until("Gateway báo đang khởi động lại", async () =>
+              seen.find((service) => service.state === "restarting" && service.reason),
+            );
+            await api.system.health({});
+            await until("Gateway báo sẵn sàng sau khởi động lại", async () =>
+              seen.at(-1)?.state === "ready" ? true : undefined,
+            );
+            const again = await children(host.pid, "windagent-gateway-service");
+            expect(again).toHaveLength(1);
+            expect(again).not.toEqual(running);
+            expect(await enabled()).toBe(false);
+            await api.provider.enabled.set({ provider_id: "mock", enabled: true });
+            expect(await enabled()).toBe(true);
+          } finally {
+            api.close();
+          }
+        } finally {
+          await stop(host);
+        }
+        await until("Gateway dừng theo host", async () =>
+          (await children(host.pid, "windagent-gateway-service")).length === 0 ? true : undefined,
+        );
+      } finally {
+        await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      }
+    },
+    90_000,
+  );
 }

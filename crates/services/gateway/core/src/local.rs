@@ -42,6 +42,48 @@ const ENV_GATEWAY_IDLE_TIMEOUT_SECS: &str = "WINDAGENT_GATEWAY_IDLE_TIMEOUT_SECS
 
 const ENV_GATEWAY_RETRY_BUDGET_SECS: &str = "WINDAGENT_GATEWAY_RETRY_BUDGET_SECS";
 
+/// The non-credential settings inherited from the host at process launch.
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+pub struct GatewayOptions {
+    idle_timeout: Option<Duration>,
+    first_byte_timeout: Option<Duration>,
+    retry_budget: Option<Duration>,
+    #[cfg(debug_assertions)]
+    ollama_base: Option<String>,
+    #[cfg(debug_assertions)]
+    prices_url: Option<String>,
+    #[cfg(debug_assertions)]
+    gemini_base: Option<String>,
+    #[cfg(debug_assertions)]
+    disable_gpu_probe: bool,
+}
+
+impl GatewayOptions {
+    pub fn from_env() -> Self {
+        Self {
+            idle_timeout: read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false),
+            first_byte_timeout: read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false),
+            retry_budget: read_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, true),
+            #[cfg(debug_assertions)]
+            ollama_base: test_url("WINDAGENT_TEST_OLLAMA_BASE"),
+            #[cfg(debug_assertions)]
+            prices_url: test_url("WINDAGENT_TEST_OPENROUTER_PRICES_URL"),
+            #[cfg(debug_assertions)]
+            gemini_base: test_url("WINDAGENT_TEST_GEMINI_BASE_URL"),
+            #[cfg(debug_assertions)]
+            disable_gpu_probe: std::env::var("WINDAGENT_TEST_DISABLE_GPU_PROBE")
+                .is_ok_and(|value| value == "1"),
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+fn test_url(name: &str) -> Option<String> {
+    let raw = std::env::var(name).ok()?;
+    let url = raw.trim();
+    is_secure_base_url(url).then(|| url.to_owned())
+}
+
 #[derive(Clone)]
 pub struct GatewayCore {
     gateway: Arc<Gateway>,
@@ -50,6 +92,8 @@ pub struct GatewayCore {
     host: Arc<dyn GatewayHost>,
     profile: Profile,
     memory: Option<Arc<MemoryCredentials>>,
+    instance: u64,
+    gemini_base: Option<String>,
     revision: Arc<Mutex<u64>>,
     ollama_status: Arc<Mutex<Option<OllamaStatusResult>>>,
     leases: Arc<tokio::sync::Mutex<HashMap<String, (LoopbackLease, CancellationToken)>>>,
@@ -68,6 +112,24 @@ impl GatewayCore {
         host: Arc<dyn GatewayHost>,
         test_credentials: bool,
     ) -> io::Result<Arc<Self>> {
+        Self::open_with_options(
+            profile_root,
+            profile,
+            settings,
+            host,
+            test_credentials,
+            GatewayOptions::from_env(),
+        )
+    }
+
+    pub fn open_with_options(
+        profile_root: &ProfileRoot,
+        profile: Profile,
+        settings: &GatewaySettings,
+        host: Arc<dyn GatewayHost>,
+        test_credentials: bool,
+        options: GatewayOptions,
+    ) -> io::Result<Arc<Self>> {
         let ledger = SqliteBudgetLedger::open(&profile_root.gateway_db())?;
         let mut gateway_config =
             GatewayConfig::new(profile_root.catalog_dir().join("models.user.json"), profile)
@@ -80,39 +142,29 @@ impl GatewayCore {
                 .with_budgets(settings.budgets.clone())
                 .with_price_cache_path(profile_root.cache_dir().join("openrouter-prices.json"))
                 .with_rate_limits_path(profile_root.data_dir().join("rate_limits.json"));
-        let idle_timeout_env = read_env_duration_secs(ENV_GATEWAY_IDLE_TIMEOUT_SECS, false);
-        if let Some(idle_timeout) = idle_timeout_env {
+        if let Some(idle_timeout) = options.idle_timeout {
             gateway_config = gateway_config.with_idle_timeout(idle_timeout);
         }
-        let default_first_byte = idle_timeout_env.map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
-            DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
-        });
-        let first_byte_timeout = read_env_duration_secs(ENV_GATEWAY_FIRST_BYTE_TIMEOUT_SECS, false)
-            .unwrap_or(default_first_byte);
+        let default_first_byte = options
+            .idle_timeout
+            .map_or(DEFAULT_HOST_FIRST_BYTE_TIMEOUT, |idle| {
+                DEFAULT_HOST_FIRST_BYTE_TIMEOUT.min(idle)
+            });
         gateway_config = gateway_config
-            .with_first_byte_timeout(first_byte_timeout)
+            .with_first_byte_timeout(options.first_byte_timeout.unwrap_or(default_first_byte))
             .with_max_attempts(DEFAULT_HOST_MAX_ATTEMPTS);
-        if let Some(retry_budget) = read_env_duration_secs(ENV_GATEWAY_RETRY_BUDGET_SECS, true) {
+        if let Some(retry_budget) = options.retry_budget {
             gateway_config = gateway_config.with_retry_budget(retry_budget);
         }
         #[cfg(debug_assertions)]
         {
-            if let Ok(base) = std::env::var("WINDAGENT_TEST_OLLAMA_BASE")
-                && !base.trim().is_empty()
-                && is_secure_base_url(base.trim())
-            {
-                gateway_config = gateway_config.with_ollama_base_url(base.trim());
+            if let Some(base) = options.ollama_base.filter(|url| is_secure_base_url(url)) {
+                gateway_config = gateway_config.with_ollama_base_url(base);
             }
-            if let Ok(url) = std::env::var("WINDAGENT_TEST_OPENROUTER_PRICES_URL")
-                && !url.trim().is_empty()
-                && is_secure_base_url(url.trim())
-            {
-                gateway_config = gateway_config.with_openrouter_prices_url(url.trim());
+            if let Some(url) = options.prices_url.filter(|url| is_secure_base_url(url)) {
+                gateway_config = gateway_config.with_openrouter_prices_url(url);
             }
-            if std::env::var("WINDAGENT_TEST_DISABLE_GPU_PROBE")
-                .map(|value| value == "1")
-                .unwrap_or(false)
-            {
+            if options.disable_gpu_probe {
                 gateway_config = gateway_config.with_gpu_probe(false);
             }
         }
@@ -138,7 +190,14 @@ impl GatewayCore {
                 .with_gemini_state_path(profile_root.data_dir().join("gemini_search_quota.json"))
                 .with_browser(Arc::new(Browser(Arc::clone(&host)))),
         ));
+        let mut instance = [0; 8];
+        getrandom::fill(&mut instance).map_err(|error| io::Error::other(error.to_string()))?;
         let core = Arc::new(Self {
+            instance: u64::from_ne_bytes(instance),
+            #[cfg(debug_assertions)]
+            gemini_base: options.gemini_base.filter(|url| is_secure_base_url(url)),
+            #[cfg(not(debug_assertions))]
+            gemini_base: None,
             loopback: LoopbackGateway::with_search(
                 Arc::clone(&gateway),
                 Arc::clone(&search),
@@ -217,6 +276,7 @@ impl GatewayCore {
             })
             .collect();
         GatewaySnapshot {
+            instance: self.instance,
             revision: *revision,
             diagnostics: self.gateway.diagnostics(),
             providers: providers.into_iter().map(Into::into).collect(),
@@ -291,7 +351,7 @@ fn parse_env_duration_secs(name: &str, raw: &str, allow_zero: bool) -> Option<Du
         Ok(secs) if secs > 0 && secs <= 7 * 86_400 => Some(Duration::from_secs(secs)),
         _ => {
             eprintln!(
-                "windagent-runtime-host: ignoring invalid {name}={raw:?} (expected {}integer seconds)",
+                "windagent-runtime-host: ignoring invalid {name} (expected {}integer seconds)",
                 if allow_zero {
                     "non-negative "
                 } else {
@@ -683,7 +743,9 @@ impl GatewayService for GatewayCore {
     ) -> BoxFuture<'_, Result<String, String>> {
         Box::pin(async move {
             let wav = windagent_text::decode_base64(&wav_base64).map_err(str::to_owned)?;
-            self.gateway.transcribe(model, wav).await
+            self.gateway
+                .transcribe_at(model, wav, self.gemini_base.as_deref())
+                .await
         })
     }
 
@@ -811,7 +873,11 @@ impl GatewayService for GatewayCore {
     fn live(&self, id: String, setup: Value) -> BoxStream<'static, Result<LiveFrame, LiveError>> {
         let core = self.clone();
         stream::once(async move {
-            let socket = match core.gateway.open_live(setup).await {
+            let socket = match core
+                .gateway
+                .open_live_at(setup, core.gemini_base.as_deref())
+                .await
+            {
                 Ok(socket) => socket,
                 Err(error) => return stream::once(std::future::ready(Err(error))).boxed(),
             };

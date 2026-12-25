@@ -6531,6 +6531,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "windagent-gateway-service"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windagent-disk",
+ "windagent-gateway",
+ "windagent-gateway-api",
+ "windagent-service-process",
+ "windagent-types",
+]
+
+[[package]]
 name = "windagent-guest-runtime"
 version = "0.1.0"
 dependencies = [

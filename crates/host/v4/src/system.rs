@@ -212,7 +212,7 @@ pub fn services(state: &HostState) -> Vec<ServiceStatus> {
         vm,
         of(ServiceName::Code, "code"),
         ready(ServiceName::Desktop),
-        ready(ServiceName::Gateway),
+        of(ServiceName::Gateway, "gateway"),
     ]
 }
 

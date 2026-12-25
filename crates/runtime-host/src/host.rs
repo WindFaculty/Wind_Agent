@@ -76,6 +76,18 @@ impl HostRuntime {
         let _ = self.v3.set(Arc::clone(&state));
         Ok(self.v3.get().map(Arc::clone).unwrap_or(state))
     }
+
+    /// Give synchronous catalogue readers the first snapshot before serving clients.
+    pub async fn ready_v3_state(&self) -> io::Result<Arc<HostState>> {
+        let state = self.v3_state()?;
+        if let Err(error) = state.gateway.ready().await {
+            state.log.log(
+                "gateway_initial_snapshot_failed",
+                serde_json::json!({ "error": error.message }),
+            );
+        }
+        Ok(state)
+    }
 }
 
 pub async fn serve_async<R, W>(

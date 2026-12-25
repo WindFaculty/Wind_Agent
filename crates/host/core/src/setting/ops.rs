@@ -60,7 +60,7 @@ pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> R
         .gateway
         .configure(windagent_host_base::models::gateway_settings(
             &settings,
-            state.gateway.auto_routing(),
+            state.gateway.desired_auto_routing(),
         ))
         .await?;
     let previous_skills = state.settings_snapshot().skills;

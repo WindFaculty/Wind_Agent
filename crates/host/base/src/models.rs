@@ -171,7 +171,7 @@ impl Models {
                 )
             })
             .collect();
-        self.gateway.service.seed_daily_usage(DailyUsageSeed {
+        self.gateway.seed_daily_usage(DailyUsageSeed {
             day: day_key,
             models: seeded,
         });
@@ -190,13 +190,10 @@ impl Models {
             expected_revision,
             next,
         )?;
-        let snapshot = self
-            .gateway
-            .service
+        self.gateway
             .configure_auto_routing(Some(saved.clone()))
             .await
             .map_err(|error| crate::auto_routing::AutoRoutingError::Io(error.message.into()))?;
-        self.gateway.accept(snapshot);
         Ok(saved)
     }
 
@@ -247,9 +244,7 @@ impl Models {
     }
 
     async fn apply_model_selection(&self, next: &HostSettings) -> Result<(), ErrorCode> {
-        let snapshot = self
-            .gateway
-            .service
+        self.gateway
             .configure_selection(
                 next.disabled_providers.clone(),
                 next.disabled_models.clone(),
@@ -257,7 +252,6 @@ impl Models {
             )
             .await
             .map_err(|error| error.code)?;
-        self.gateway.accept(snapshot);
         Ok(())
     }
 

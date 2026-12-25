@@ -1,7 +1,8 @@
 //! Host-side projections and domain adapters for the Gateway contract.
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use futures_util::{StreamExt, future::BoxFuture, stream};
 use serde_json::Value;
@@ -14,19 +15,185 @@ pub type Snapshot = Arc<RwLock<GatewaySnapshot>>;
 
 pub fn accept_snapshot(cache: &Snapshot, next: GatewaySnapshot) {
     let mut snapshot = cache.write().unwrap_or_else(PoisonError::into_inner);
-    if next.revision > snapshot.revision {
+    if next.instance == snapshot.instance && next.revision > snapshot.revision {
         *snapshot = next;
+    }
+}
+
+pub fn install_snapshot(cache: &Snapshot, next: GatewaySnapshot) {
+    *cache.write().unwrap_or_else(PoisonError::into_inner) = next;
+}
+
+/// State owned by the host and sent to each new Gateway instance.
+pub struct GatewayReplay {
+    settings: RwLock<GatewaySettings>,
+    daily_usage: Mutex<Option<DailyUsageSeed>>,
+    leases: Mutex<LeaseBook>,
+}
+
+#[derive(Default)]
+struct LeaseBook {
+    active: HashMap<String, LoopbackRegistration>,
+    /// A direct connection, usable during introduce before Service is ready.
+    peer: Option<Arc<dyn GatewayService>>,
+}
+
+impl GatewayReplay {
+    pub fn new(settings: GatewaySettings) -> Self {
+        Self {
+            settings: RwLock::new(settings),
+            daily_usage: Mutex::default(),
+            leases: Mutex::default(),
+        }
+    }
+
+    pub fn settings(&self) -> GatewaySettings {
+        self.settings
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub async fn introduce(
+        &self,
+        peer: Arc<dyn GatewayService>,
+        snapshot: &Snapshot,
+    ) -> Result<Vec<Failure>, Failure> {
+        peer.configure(self.settings()).await?;
+        let seed = self
+            .daily_usage
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(seed) = seed {
+            peer.seed_daily_usage(seed);
+        }
+        let registrations: Vec<_> = {
+            let mut leases = self.leases.lock().unwrap_or_else(PoisonError::into_inner);
+            leases.peer = Some(Arc::clone(&peer));
+            leases.active.values().cloned().collect()
+        };
+        let mut unavailable_ports = Vec::new();
+        for registration in registrations {
+            let id = registration.id.clone();
+            if !self.contains_lease(&id) {
+                continue;
+            }
+            match peer.loopback_acquire(registration).await {
+                Ok(_) => {
+                    // A drop can overtake the acquire on the new connection.
+                    if !self.contains_lease(&id) {
+                        peer.loopback_release(id).await?;
+                    }
+                }
+                Err(error) if matches!(error.code, windagent_types::ErrorCode::Internal) => {
+                    unavailable_ports.push(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        install_snapshot(snapshot, peer.snapshot().await?);
+        Ok(unavailable_ports)
+    }
+
+    fn contains_lease(&self, id: &str) -> bool {
+        self.leases
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .active
+            .contains_key(id)
+    }
+
+    fn retire(
+        &self,
+        id: &str,
+        service: &Arc<dyn GatewayService>,
+    ) -> Option<Arc<dyn GatewayService>> {
+        let mut leases = self.leases.lock().unwrap_or_else(PoisonError::into_inner);
+        leases.active.remove(id)?;
+        Some(Arc::clone(leases.peer.as_ref().unwrap_or(service)))
     }
 }
 
 pub struct GatewayPort {
     pub service: Arc<dyn GatewayService>,
     snapshot: Snapshot,
+    replay: Arc<GatewayReplay>,
 }
 
 impl GatewayPort {
-    pub fn new(service: Arc<dyn GatewayService>, snapshot: Snapshot) -> Self {
-        Self { service, snapshot }
+    pub fn new(
+        service: Arc<dyn GatewayService>,
+        snapshot: Snapshot,
+        replay: Arc<GatewayReplay>,
+    ) -> Self {
+        Self {
+            service,
+            snapshot,
+            replay,
+        }
+    }
+
+    pub async fn ready(&self) -> Result<(), Failure> {
+        if self.read(|snapshot| snapshot.revision == 0) {
+            self.accept(self.service.snapshot().await?);
+        }
+        Ok(())
+    }
+
+    pub fn seed_daily_usage(&self, seed: DailyUsageSeed) {
+        *self
+            .replay
+            .daily_usage
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(seed.clone());
+        self.service.seed_daily_usage(seed);
+    }
+
+    pub fn desired_auto_routing(&self) -> Option<auto_config::Config> {
+        self.replay
+            .settings
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .auto_routing
+            .clone()
+    }
+
+    pub async fn configure_auto_routing(
+        &self,
+        config: Option<auto_config::Config>,
+    ) -> Result<(), Failure> {
+        self.replay
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .auto_routing = config.clone();
+        self.accept(self.service.configure_auto_routing(config).await?);
+        Ok(())
+    }
+
+    pub async fn configure_selection(
+        &self,
+        providers: Vec<ProviderId>,
+        models: Vec<ModelRef>,
+        paid: Vec<ModelRef>,
+    ) -> Result<(), Failure> {
+        {
+            let mut settings = self
+                .replay
+                .settings
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            settings.disabled_providers = providers.clone();
+            settings.disabled_models = models.clone();
+            settings.enabled_paid_models = paid.clone();
+        }
+        self.accept(
+            self.service
+                .configure_selection(providers, models, paid)
+                .await?,
+        );
+        Ok(())
     }
 
     pub fn accept(&self, snapshot: GatewaySnapshot) {
@@ -177,6 +344,11 @@ impl GatewayPort {
     }
 
     pub async fn configure(&self, settings: GatewaySettings) -> Result<(), Failure> {
+        *self
+            .replay
+            .settings
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = settings.clone();
         self.accept(self.service.configure(settings).await?);
         Ok(())
     }
@@ -437,6 +609,7 @@ pub struct LoopbackRun {
 }
 
 pub struct LoopbackLease {
+    replay: Arc<GatewayReplay>,
     service: Arc<dyn GatewayService>,
     id: String,
     address: LoopbackAddress,
@@ -455,50 +628,85 @@ impl LoopbackLease {
     }
 
     pub async fn release(self) {
-        let _ = self.service.loopback_release(self.id.clone()).await;
+        if let Some(peer) = self.replay.retire(&self.id, &self.service) {
+            let _ = peer.loopback_release(self.id.clone()).await;
+        }
     }
 }
 
 impl Drop for LoopbackLease {
     fn drop(&mut self) {
         self.ended.cancel();
-        self.service.loopback_revoke(self.id.clone());
+        if let Some(peer) = self.replay.retire(&self.id, &self.service) {
+            peer.loopback_revoke(self.id.clone());
+        }
     }
 }
 
 impl GatewayPort {
     pub async fn acquire(&self, run: LoopbackRun) -> io::Result<LoopbackLease> {
-        let id = uuid::Uuid::new_v4().to_string();
-        let address = self
-            .service
-            .loopback_acquire(LoopbackRegistration {
+        let service = Arc::clone(&self.service);
+        let replay = Arc::clone(&self.replay);
+        // If the caller drops the acquire future after the peer bound the
+        // lease, dropping the task's output still revokes the token.
+        tokio::spawn(async move {
+            let id = uuid::Uuid::new_v4().to_string();
+            let mut registration = LoopbackRegistration {
                 id: id.clone(),
                 session_id: run.session_id,
                 turn_id: run.turn_id,
                 model: run.model,
                 resume: None,
-            })
-            .await
-            .map_err(|failure| io::Error::other(failure.message.into_string()))?;
-        windagent_redaction::register_secret(&address.token);
-        let service = Arc::clone(&self.service);
-        let ended = CancellationToken::new();
-        let lease = LoopbackLease {
-            service: Arc::clone(&service),
-            id: id.clone(),
-            address,
-            ended: ended.clone(),
-        };
-        tokio::spawn(async move {
-            tokio::select! {
-                () = ended.cancelled() => {}
-                () = run.cancel.cancelled() => service.loopback_revoke(id),
-            }
-        });
-        Ok(lease)
+            };
+            let address = service
+                .loopback_acquire(registration.clone())
+                .await
+                .map_err(|failure| io::Error::other(failure.message.into_string()))?;
+            windagent_redaction::register_secret(&address.token);
+            registration.resume = Some(address.clone());
+            replay
+                .leases
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .active
+                .insert(id.clone(), registration);
+            let ended = CancellationToken::new();
+            let lease = LoopbackLease {
+                replay: Arc::clone(&replay),
+                service: Arc::clone(&service),
+                id: id.clone(),
+                address,
+                ended: ended.clone(),
+            };
+            tokio::spawn(async move {
+                tokio::select! {
+                    () = ended.cancelled() => {}
+                    () = run.cancel.cancelled() => {
+                        if let Some(peer) = replay.retire(&id, &service) {
+                            peer.loopback_revoke(id);
+                        }
+                    }
+                }
+            });
+            Ok(lease)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     pub async fn shutdown_all(&self) {
-        let _ = self.service.loopback_shutdown().await;
+        let peer = {
+            let mut leases = self
+                .replay
+                .leases
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            leases.active.clear();
+            leases.peer.clone()
+        };
+        let _ = peer
+            .unwrap_or_else(|| Arc::clone(&self.service))
+            .loopback_shutdown()
+            .await;
     }
 }
