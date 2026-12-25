@@ -323,6 +323,42 @@ pub async fn display_close(state: &VmService, session: &SessionId, shared: Optio
     }
 }
 
+/// Closes every open display relay across own and shared machines, resets
+/// input leases to `Agent`, and best-effort stops guest display services.
+pub async fn close_all_displays(state: &VmService) {
+    const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+    let own = state.display().active_sessions();
+    let shared = state.agent_vm().display().active_sessions();
+    if own.is_empty() && shared.is_empty() {
+        return;
+    }
+    let own_tasks = own.into_iter().map(|sid| async move {
+        let display = state.display();
+        let _ops = display.lock_ops(&sid).await;
+        display.close_locked(&sid).await;
+        let _ = tokio::time::timeout(STOP_TIMEOUT, state.stop_service(&sid, DISPLAY_SERVICE_NAME))
+            .await;
+    });
+    let shared_tasks = shared.into_iter().map(|sid| async move {
+        let agent_vm = state.agent_vm();
+        let display = agent_vm.display();
+        let _ops = display.lock_ops(&sid).await;
+        display.close_locked(&sid).await;
+        if let Some(vm) = agent_vm.display_vm_for_session(&sid) {
+            let _ = tokio::time::timeout(
+                STOP_TIMEOUT,
+                agent_vm.stop_service(&vm, &sid, DISPLAY_SERVICE_NAME),
+            )
+            .await;
+        }
+    });
+    futures_util::future::join(
+        futures_util::future::join_all(own_tasks),
+        futures_util::future::join_all(shared_tasks),
+    )
+    .await;
+}
+
 pub fn display_status(
     state: &VmService,
     session: SessionId,
@@ -388,5 +424,57 @@ mod tests {
         );
         let proxy = display_network_error(VmNetworkPreset::ProxyOnly).expect("proxy");
         assert!(proxy.contains("Default"), "{proxy}");
+    }
+
+    #[tokio::test]
+    async fn close_all_displays_closes_open_relays_and_resets_human_leases() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let service = VmService::new(windagent_vm::VmRoot::new(tmp.path().join("vm-root")));
+        // Empty service: cheap no-op.
+        close_all_displays(&service).await;
+
+        service
+            .display()
+            .bind_session("own-1", None, true)
+            .await
+            .expect("bind own");
+        service.display().open("own-1").await.expect("open own");
+        service
+            .display()
+            .set_lease("own-1", VmDisplayLeaseHolder::Human)
+            .await
+            .expect("lease own");
+
+        service
+            .agent_vm()
+            .display()
+            .bind_session("shared-1", None, true)
+            .await
+            .expect("bind shared");
+        service
+            .agent_vm()
+            .display()
+            .open("shared-1")
+            .await
+            .expect("open shared");
+        service
+            .agent_vm()
+            .display()
+            .set_lease("shared-1", VmDisplayLeaseHolder::Human)
+            .await
+            .expect("lease shared");
+
+        close_all_displays(&service).await;
+
+        assert!(!service.display().is_open("own-1"));
+        assert_eq!(
+            service.display().lease("own-1"),
+            VmDisplayLeaseHolder::Agent
+        );
+        assert!(!service.agent_vm().display().is_open("shared-1"));
+        assert_eq!(
+            service.agent_vm().display().lease("shared-1"),
+            VmDisplayLeaseHolder::Agent
+        );
     }
 }

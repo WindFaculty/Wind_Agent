@@ -503,7 +503,9 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
         }
         let key = standalone_key(&vm_id);
         let own = &bridge.state.vm.own;
-        own.stop(key, false).await.map_err(error::from_failure)?;
+        own.stop(key, false, Some(std::time::Duration::from_secs(30)))
+            .await
+            .map_err(error::from_failure)?;
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
@@ -535,7 +537,9 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         let key = standalone_key(&vm_id);
         let own = &bridge.state.vm.own;
-        own.stop(key, true).await.map_err(error::from_failure)?;
+        own.stop(key, true, None)
+            .await
+            .map_err(error::from_failure)?;
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);

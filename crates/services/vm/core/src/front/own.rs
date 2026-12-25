@@ -36,13 +36,24 @@ fn status_result(
     }
 }
 
-pub(super) fn vm_error(e: windagent_vm::VmError) -> ErrorCode {
-    eprintln!("windagent-runtime-host: thao tác VM lỗi: {e}");
-    match e {
-        windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
-        windagent_vm::VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
+pub(super) fn vm_error(error: VmError) -> Failure {
+    eprintln!("windagent-runtime-host: thao tác VM lỗi: {error}");
+    let code = match &error {
+        VmError::NotFound(_) => ErrorCode::NotFound,
+        VmError::InvalidConfig(_) | VmError::Unavailable(_) => ErrorCode::InvalidParams,
+        VmError::Nvx {
+            kind: Some(kind), ..
+        } if kind == "timed_out" => ErrorCode::Timeout,
         _ => ErrorCode::Internal,
-    }
+    };
+    let message = match &error {
+        VmError::Unavailable(reason) => format!(
+            "Máy ảo chưa chạy được trên máy này: {reason}. Hãy kiểm tra Hypervisor Platform (WHP) và gói máy ảo đã cài."
+        ),
+        VmError::InvalidConfig(reason) => format!("Cấu hình máy ảo không hợp lệ: {reason}"),
+        other => other.to_string(),
+    };
+    Failure::new(code, message)
 }
 
 pub(super) fn operation_error(error: VmOperationError) -> Failure {
@@ -82,16 +93,18 @@ pub async fn stop(
     state: &VmService,
     session_id: &SessionId,
     force: bool,
+    timeout: Option<Duration>,
 ) -> Result<VmState, Failure> {
     let _resources = state.stop_autoscale_and_lock(session_id.as_str()).await;
     state.note_intentional_stop(session_id.as_str());
     let mgr = Arc::clone(state.manager());
     let sid = session_id.as_str().to_string();
+    let timeout = timeout.unwrap_or(Duration::from_secs(120));
     let st = tokio::task::spawn_blocking(move || {
         if force {
             mgr.kill(&sid)
         } else {
-            mgr.stop(&sid, Duration::from_secs(120))
+            mgr.stop(&sid, timeout)
         }
     })
     .await
@@ -139,7 +152,7 @@ pub async fn resize(state: &Arc<VmService>, params: VmResizeParams) -> Result<Vm
 pub async fn resources(
     state: &VmService,
     session_id: &SessionId,
-) -> Result<VmResourcesResult, ErrorCode> {
+) -> Result<VmResourcesResult, Failure> {
     let mgr = Arc::clone(state.manager());
     let sid = session_id.as_str().to_string();
     let (status, record) = tokio::task::spawn_blocking(move || {
@@ -203,7 +216,7 @@ pub async fn set_resources(
     let record = tokio::task::spawn_blocking(move || mgr.record(&sid_owned))
         .await
         .map_err(|_| Failure::from(ErrorCode::Internal))?
-        .map_err(|error| Failure::from(vm_error(error)))?;
+        .map_err(vm_error)?;
     let spec = record.map(|record| record.spec).unwrap_or_default();
     if let Some(vcpu) = params.vcpu {
         let value = vcpu.get();
@@ -230,7 +243,7 @@ pub async fn set_resources(
         tokio::task::spawn_blocking(move || mgr.set_autoscale_memory(&sid, enabled))
             .await
             .map_err(|_| Failure::from(ErrorCode::Internal))?
-            .map_err(|error| Failure::from(vm_error(error)))?;
+            .map_err(vm_error)?;
     }
     if let Some(enabled) = params.autoscale_cpu {
         let mgr = Arc::clone(state.manager());
@@ -238,7 +251,7 @@ pub async fn set_resources(
         tokio::task::spawn_blocking(move || mgr.set_autoscale_cpu(&sid, enabled))
             .await
             .map_err(|_| Failure::from(ErrorCode::Internal))?
-            .map_err(|error| Failure::from(vm_error(error)))?;
+            .map_err(vm_error)?;
     }
     let result = resources(state, &params.session_id).await?;
     Ok(result)
@@ -403,24 +416,32 @@ pub async fn boot(
     })
     .await
     .map_err(|_| ErrorCode::Internal)?
-    .map_err(boot_error)
+    .map_err(vm_error)
 }
 
-fn boot_error(error: VmError) -> Failure {
-    let code = match &error {
-        VmError::NotFound(_) => ErrorCode::NotFound,
-        VmError::InvalidConfig(_) | VmError::Unavailable(_) => ErrorCode::InvalidParams,
-        VmError::Nvx {
-            kind: Some(kind), ..
-        } if kind == "timed_out" => ErrorCode::Timeout,
-        _ => ErrorCode::Internal,
-    };
-    let message = match &error {
-        VmError::Unavailable(reason) => format!(
-            "Máy ảo chưa chạy được trên máy này: {reason}. Hãy kiểm tra Hypervisor Platform (WHP) và gói máy ảo đã cài."
-        ),
-        VmError::InvalidConfig(reason) => format!("Cấu hình máy ảo không hợp lệ: {reason}"),
-        other => other.to_string(),
-    };
-    Failure::new(code, message)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vm_error_preserves_timeout_and_detailed_messages() {
+        let timeout = vm_error(VmError::Nvx {
+            kind: Some("timed_out".to_string()),
+            message: "agent did not respond".to_string(),
+        });
+        assert_eq!(timeout.code, ErrorCode::Timeout);
+        assert!(timeout.message.contains("agent did not respond"));
+
+        let unavailable = vm_error(VmError::unavailable("WHP off"));
+        assert_eq!(unavailable.code, ErrorCode::InvalidParams);
+        assert!(unavailable.message.contains("WHP off"));
+        assert!(unavailable.message.contains("Hypervisor Platform"));
+
+        let invalid = vm_error(VmError::invalid("bad ram"));
+        assert_eq!(invalid.code, ErrorCode::InvalidParams);
+        assert!(invalid.message.contains("bad ram"));
+
+        let missing = vm_error(VmError::NotFound(std::path::PathBuf::from("saved-vm.json")));
+        assert_eq!(missing.code, ErrorCode::NotFound);
+    }
 }

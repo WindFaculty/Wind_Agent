@@ -181,7 +181,22 @@ impl Peer {
         let params = request.params().unwrap_or(&Value::Null);
         match request.method() {
             PING => {
-                let _ = request.respond(Ok(json!({ "busy": handler.busy() })));
+                let handler = Arc::clone(handler);
+                // Check liveness off the receive loop so slow handlers cannot
+                // stall other requests, streams, or posts.
+                tokio::spawn(async move {
+                    let cancelled = request.cancelled();
+                    let check = tokio::task::spawn_blocking(move || handler.busy());
+                    let result = tokio::select! {
+                        biased;
+                        () = cancelled.cancelled() => Err(RpcError::cancelled()),
+                        busy = check => match busy {
+                            Ok(busy) => Ok(json!({ "busy": busy })),
+                            Err(error) => Err(RpcError::internal(error.to_string())),
+                        },
+                    };
+                    let _ = request.respond(result);
+                });
             }
             STOP => {
                 let _ = request.respond(Ok(Value::Null));
@@ -437,5 +452,111 @@ fn from_ipc(error: IpcError) -> Failure {
         IpcError::Rpc(error) => from_rpc(error),
         IpcError::Closed => lost(),
         other => CallError::Broken(other.to_string()).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    use super::*;
+
+    struct SlowBusyHandler {
+        entered: Arc<Barrier>,
+        release: Arc<Barrier>,
+        posted: Arc<AtomicBool>,
+    }
+
+    impl Handler for SlowBusyHandler {
+        fn call(
+            &self,
+            method: &str,
+            _params: &Value,
+        ) -> Option<BoxFuture<'static, Result<Value, Failure>>> {
+            if method == "fast" {
+                return Some(Box::pin(async { Ok(json!("ok")) }));
+            }
+            None
+        }
+
+        fn post(&self, method: &str, _params: &Value) -> bool {
+            if method == "note" {
+                self.posted.store(true, Ordering::SeqCst);
+                return true;
+            }
+            false
+        }
+
+        fn busy(&self) -> bool {
+            self.entered.wait();
+            self.release.wait();
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn ping_does_not_block_other_calls_or_posts() {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let token = windagent_ipc::new_token().expect("token");
+        let ((client_conn, client_in), (server_conn, server_in)) = tokio::try_join!(
+            Connection::client(client_io, "test-build", &token),
+            Connection::server(server_io, "test-build", &token),
+        )
+        .expect("handshake");
+
+        let client = Peer::new(client_conn);
+        let server = Peer::new(server_conn);
+
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let posted = Arc::new(AtomicBool::new(false));
+        let handler: Arc<dyn Handler> = Arc::new(SlowBusyHandler {
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            posted: Arc::clone(&posted),
+        });
+
+        let client_serve = tokio::spawn(
+            Arc::clone(&client).serve(client_in, Arc::new(windagent_service::Handlers(Vec::new()))),
+        );
+        let server_serve = tokio::spawn(Arc::clone(&server).serve(server_in, handler));
+
+        let ping_client = Arc::clone(&client);
+        let ping_task = tokio::spawn(async move { ping_client.ping().await });
+
+        let entered_wait = Arc::clone(&entered);
+        tokio::task::spawn_blocking(move || entered_wait.wait())
+            .await
+            .expect("entered");
+
+        // While `busy()` is blocked, posts and other RPCs still pass through in order.
+        client.post("note", json!({}));
+        let answer = tokio::time::timeout(Duration::from_secs(2), call(&client, "fast", json!({})))
+            .await
+            .expect("fast call must not wait for slow ping")
+            .expect("fast call ok");
+        assert_eq!(answer, json!("ok"));
+        assert!(
+            posted.load(Ordering::SeqCst),
+            "post before call must arrive first"
+        );
+
+        let release_wait = Arc::clone(&release);
+        tokio::task::spawn_blocking(move || release_wait.wait())
+            .await
+            .expect("release");
+        let busy = tokio::time::timeout(Duration::from_secs(2), ping_task)
+            .await
+            .expect("ping must complete")
+            .expect("join")
+            .expect("ping ok");
+        assert!(busy);
+
+        client.close();
+        server.close();
+        let _ = client_serve.await;
+        let _ = server_serve.await;
     }
 }

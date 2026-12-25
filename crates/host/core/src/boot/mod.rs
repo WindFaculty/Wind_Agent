@@ -294,8 +294,12 @@ impl HostState {
         ));
         state.open_index_if_ready();
         state.seed_rate_limits_from_index();
+        // Start `vm` only after `vm_host.attach(&sessions)` so `introduce`
+        // always sends the host's `agent_vm` settings; without a hypervisor it
+        // stays on-demand.
         for service in &state.services {
-            if service.status().borrow().name == "gateway" {
+            let name = service.status().borrow().name;
+            if name == "gateway" || (name == "vm" && state.vm.probe().reason().is_none()) {
                 service.keep_running();
             }
         }

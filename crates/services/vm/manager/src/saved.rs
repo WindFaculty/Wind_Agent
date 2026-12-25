@@ -104,6 +104,10 @@ pub struct SavedFile {
 struct EncryptedEnvelope {
     windagent_vm_encrypted: bool,
     data: String,
+    /// Plaintext process reference so liveness checks can reject stopped VMs
+    /// before calling DPAPI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    process: Option<ProcessRef>,
 }
 
 #[must_use]
@@ -283,6 +287,7 @@ pub fn save_saved_vm(paths: &SessionPaths, file: &SavedFile) -> VmResult<()> {
             let envelope = EncryptedEnvelope {
                 windagent_vm_encrypted: true,
                 data: b64_encode(&sealed),
+                process: Some(file.process.clone()),
             };
             serde_json::to_vec_pretty(&envelope)
                 .map_err(|e| VmError::invalid(format!("không tuần tự hóa envelope được: {e}")))?
@@ -290,6 +295,28 @@ pub fn save_saved_vm(paths: &SessionPaths, file: &SavedFile) -> VmResult<()> {
         Err(_) => plain,
     };
     write_atomic(&paths.saved_vm_json(), &bytes)
+}
+
+/// Reads the saved process reference without invoking DPAPI when the envelope
+/// carries it in plaintext. Returns `Ok(None)` for older envelopes that only
+/// store the process reference inside the encrypted payload.
+pub fn peek_saved_process(paths: &SessionPaths) -> VmResult<Option<ProcessRef>> {
+    let path = paths.saved_vm_json();
+    let raw = std::fs::read(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            VmError::NotFound(path.clone())
+        } else {
+            VmError::Io(e)
+        }
+    })?;
+    if let Ok(env) = serde_json::from_slice::<EncryptedEnvelope>(&raw)
+        && env.windagent_vm_encrypted
+    {
+        return Ok(env.process);
+    }
+    let file: SavedFile = serde_json::from_slice(&raw)
+        .map_err(|e| VmError::invalid(format!("saved-vm.json hỏng: {e}")))?;
+    Ok(Some(file.process))
 }
 
 /// Đọc `saved-vm.json` (tự nhận diện envelope DPAPI hoặc JSON thường như PoC).
@@ -393,5 +420,22 @@ mod tests {
         assert_eq!(hex(&[0xde, 0xad]), "dead");
         assert!(unhex("zz").is_err());
         assert!(unhex("abc").is_err());
+    }
+
+    #[test]
+    fn peek_saved_process_skips_dpapi_for_legacy_envelope() {
+        let base = std::env::temp_dir().join(format!("wa-saved-peek-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = crate::paths::VmRoot::new(base.clone());
+        let paths = root.session_paths("s1").expect("paths");
+        std::fs::create_dir_all(paths.dir()).expect("mkdir");
+        // Invalid base64/DPAPI payload proves peek_saved_process does not call DPAPI.
+        std::fs::write(
+            paths.saved_vm_json(),
+            br#"{"windagent_vm_encrypted":true,"data":"!!!"}"#,
+        )
+        .expect("write");
+        assert!(peek_saved_process(&paths).expect("peek").is_none());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

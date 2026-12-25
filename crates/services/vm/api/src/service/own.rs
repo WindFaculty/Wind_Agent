@@ -153,7 +153,8 @@ service! {
                 -> Result<Option<AttachedMachine>, Failure>;
             fn start(&self, session: SessionId) -> Result<(), Failure>;
             /// Without `force` the guest gets time to shut down.
-            fn stop(&self, session: SessionId, force: bool) -> Result<VmState, Failure>;
+            fn stop(&self, session: SessionId, force: bool, timeout: Option<Duration>)
+                -> Result<VmState, Failure>;
             fn delete(&self, session: SessionId, delete_data: bool) -> Result<VmState, Failure>;
             /// The session is gone; so is everything in its machine.
             fn forget(&self, session: SessionId) -> Result<(), Failure>;

@@ -47,8 +47,12 @@ impl Handler for Program {
         self.calls.open(method, params)
     }
 
+    fn post(&self, method: &str, params: &Value) -> bool {
+        self.calls.post(method, params)
+    }
+
     fn busy(&self) -> bool {
-        tokio::task::block_in_place(|| self.service.any_running())
+        self.service.any_running()
     }
 }
 
@@ -84,4 +88,56 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     windagent_service_process::main_detached(ALONE, |link| program(link, root))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use serde_json::json;
+
+    use super::*;
+
+    struct RecordingHandler {
+        posts: Arc<Mutex<Vec<(String, Value)>>>,
+    }
+
+    impl Handler for RecordingHandler {
+        fn call(
+            &self,
+            _method: &str,
+            _params: &Value,
+        ) -> Option<BoxFuture<'static, Result<Value, Failure>>> {
+            None
+        }
+
+        fn post(&self, method: &str, params: &Value) -> bool {
+            self.posts
+                .lock()
+                .expect("posts")
+                .push((method.to_string(), params.clone()));
+            true
+        }
+    }
+
+    #[test]
+    fn program_forwards_post_notifications() {
+        let dir = std::env::temp_dir().join(format!("wa-vm-server-post-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let posts = Arc::new(Mutex::new(Vec::new()));
+        let program = Program {
+            service: Arc::new(VmService::open(VmRoot::new(dir.clone()), None)),
+            calls: Box::new(RecordingHandler {
+                posts: Arc::clone(&posts),
+            }),
+        };
+        let params = json!(["run-42"]);
+        assert!(program.post("OwnMachines.cancel_run", &params));
+        let recorded = posts.lock().expect("posts");
+        assert_eq!(
+            recorded.as_slice(),
+            &[("OwnMachines.cancel_run".to_string(), params)]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

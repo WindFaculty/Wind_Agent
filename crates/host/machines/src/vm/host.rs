@@ -15,8 +15,8 @@ use windagent_host_sessions::sessions::{SessionActor, Sessions};
 use windagent_types::{ErrorCode, ModelRef, SessionId, TurnId, VersionToken};
 use windagent_vm_api::{
     AttachedMachine, ChangeOrigin, CommandEvent, CommandRun, FolderChange, FolderWrite,
-    GatewayAccess, OwnMachines, SessionFolder, SharedMachines, VmDisplayLeaseHolder, VmHost,
-    VmSettings, VmSyncEntry,
+    GatewayAccess, OwnMachines, Screens, SessionFolder, SharedMachines, Terminals,
+    VmDisplayLeaseHolder, VmHost, VmSettings, VmSyncEntry,
 };
 
 use crate::vm::Machines;
@@ -30,6 +30,8 @@ struct Owner {
     actor: Weak<SessionActor>,
     /// The model of a session that is still being made.
     model: ModelRef,
+    /// Per-session VM overrides to reapply if the service restarts before first boot.
+    wanted: Option<VmSettings>,
 }
 
 /// Answers the service with the sessions of the host.
@@ -77,39 +79,103 @@ impl VmHostSide {
         &self,
         own: &dyn OwnMachines,
         shared: &dyn SharedMachines,
+        screens: &dyn Screens,
+        terminals: &dyn Terminals,
     ) -> Result<(), String> {
         let Some(sessions) = self.sessions() else {
             return Ok(());
         };
         let settings = sessions.settings_snapshot();
         shared.configure(settings.agent_vm).await?;
-        let owners: Vec<Arc<SessionActor>> = {
+        // Close terminals and displays no host holds anymore; running workers
+        // and guest sessions stay alive across host restarts.
+        if let Err(error) = terminals.close_all().await {
+            if error.code == ErrorCode::ServiceUnavailable {
+                return Err(error.message.into_string());
+            }
+            eprintln!(
+                "windagent-runtime-host: đóng terminal cũ khi nối dịch vụ VM lỗi: {}",
+                error.message
+            );
+        }
+        if let Err(error) = screens.close_all().await {
+            if error.code == ErrorCode::ServiceUnavailable {
+                return Err(error.message.into_string());
+            }
+            eprintln!(
+                "windagent-runtime-host: đóng màn hình cũ khi nối dịch vụ VM lỗi: {}",
+                error.message
+            );
+        }
+        let (owners, dropped) = {
             let mut owners = self.owners();
-            owners.retain(|_, owner| owner.actor.strong_count() > 0);
-            let owners = owners.values();
-            owners.filter_map(|owner| owner.actor.upgrade()).collect()
+            let mut live = Vec::new();
+            let mut dropped = Vec::new();
+            owners.retain(|id, owner| match owner.actor.upgrade() {
+                Some(actor) => {
+                    live.push((actor, owner.wanted.clone()));
+                    true
+                }
+                None => {
+                    dropped.push(id.clone());
+                    false
+                }
+            });
+            (live, dropped)
         };
-        for actor in owners {
-            let again = own.attach_again(session_folder(&actor), settings.vm.clone());
-            if let Err(error) = again.await {
-                eprintln!(
-                    "windagent-runtime-host: gắn lại máy ảo của phiên {} lỗi: {}",
-                    actor.session.id(),
-                    error.message
-                );
+        for id in dropped {
+            self.release_door(&id).await;
+        }
+        for (actor, wanted) in owners {
+            let id = actor.session.id().clone();
+            let folder = session_folder(&actor);
+            let again = own.attach_again(folder.clone(), settings.vm.clone()).await;
+            match again {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    // An unbooted session has no vm.json on disk yet; re-attach
+                    // it with its original overrides so commands keep working.
+                    if let Err(error) = own.attach(folder, settings.vm.clone(), wanted).await {
+                        eprintln!(
+                            "windagent-runtime-host: gắn lại máy ảo chưa boot của phiên {id} lỗi: {}",
+                            error.message
+                        );
+                        self.release_door(&id).await;
+                    }
+                }
+                Err(error) => {
+                    eprintln!(
+                        "windagent-runtime-host: gắn lại máy ảo của phiên {id} lỗi: {}",
+                        error.message
+                    );
+                    self.release_door(&id).await;
+                }
             }
         }
         Ok(())
+    }
+
+    async fn release_door(&self, session: &SessionId) {
+        let door = self.doors.lock().await.remove(session);
+        if let Some(door) = door {
+            door.release().await;
+        }
+    }
+
+    #[doc(hidden)]
+    pub async fn has_door(&self, session: &SessionId) -> bool {
+        self.doors.lock().await.contains_key(session)
     }
 
     fn owners(&self) -> MutexGuard<'_, HashMap<SessionId, Owner>> {
         self.owners.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn own(&self, actor: &Arc<SessionActor>, model: ModelRef) {
+    fn own(&self, actor: &Arc<SessionActor>, model: ModelRef, wanted: Option<VmSettings>) {
         let owner = Owner {
             actor: Arc::downgrade(actor),
             model,
+            wanted,
         };
         self.owners().insert(actor.session.id().clone(), owner);
     }
@@ -268,7 +334,7 @@ impl Machines {
         wanted: Option<&VmSettings>,
         model: &ModelRef,
     ) -> Result<(), ErrorCode> {
-        self.vm.host.own(actor, model.clone());
+        self.vm.host.own(actor, model.clone(), wanted.cloned());
         let defaults = self.settings_snapshot().vm;
         let attached = self
             .vm
@@ -282,6 +348,7 @@ impl Machines {
             }
             Err(error) => {
                 self.vm.host.owners().remove(actor.session.id());
+                self.vm.host.release_door(actor.session.id()).await;
                 Err(error.code)
             }
         }
@@ -292,13 +359,14 @@ impl Machines {
         if self.vm.record(actor.session.id().as_str()).is_none() {
             return;
         }
-        self.vm.host.own(actor, ModelRef::auto());
+        self.vm.host.own(actor, ModelRef::auto(), None);
         let defaults = self.settings_snapshot().vm;
         let again = self.vm.own.attach_again(session_folder(actor), defaults);
         match again.await {
             Ok(Some(machine)) => self.use_machine(actor, &machine),
             Ok(None) | Err(_) => {
                 self.vm.host.owners().remove(actor.session.id());
+                self.vm.host.release_door(actor.session.id()).await;
                 actor.session.clear_vm_exec();
                 let _ = actor.session.set_gui_enabled(false);
             }
@@ -340,6 +408,7 @@ impl Machines {
         if self.vm.host.owners().remove(session).is_none()
             && self.vm.record(session.as_str()).is_none()
         {
+            self.vm.host.release_door(session).await;
             return;
         }
         if let Err(error) = self.vm.own.forget(session.clone()).await {
@@ -348,6 +417,8 @@ impl Machines {
                 error.message
             );
         }
+        // Release the host loopback lease even if the service call failed.
+        self.vm.host.release_door(session).await;
     }
 }
 

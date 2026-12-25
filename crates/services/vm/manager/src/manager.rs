@@ -42,7 +42,7 @@ use crate::paths::{SessionPaths, VmRoot};
 use crate::runtime::{IMAGE_UUID, boot_command_line, build_runtime, probe};
 use crate::saved::{
     GUEST_SANDBOX_WORKDIR, GUEST_WORK_TARGET, OutputsFile, SavedFile, hex, load_saved_vm,
-    save_saved_vm, write_atomic,
+    peek_saved_process, save_saved_vm, write_atomic,
 };
 use crate::spec::{VmNetworkPreset, VmSessionRecord, VmSpec, VmState, VmStatus};
 use crate::winproc::{
@@ -1946,9 +1946,18 @@ impl VmManager {
         if !paths.saved_vm_json().is_file() {
             return false;
         }
-        let Ok((_file, saved)) = load_saved_vm(&paths) else {
+        // Reject exited VMs before calling DPAPI or loading runtime digests.
+        if let Ok(Some(process)) = peek_saved_process(&paths)
+            && !matches!(Process::open(&process), Ok(Opened::Running(_)))
+        {
+            return false;
+        }
+        let Ok((file, saved)) = load_saved_vm(&paths) else {
             return false;
         };
+        if !matches!(Process::open(&file.process), Ok(Opened::Running(_))) {
+            return false;
+        }
         let spec = self.record(session_id).ok().flatten().map(|r| r.spec);
         build_runtime(&self.root, &spec.unwrap_or_default(), false)
             .is_ok_and(|runtime| vm::verify(&saved, &runtime.identity).is_ok())

@@ -187,8 +187,10 @@ impl Services<'_> {
                 let host = Arc::clone(&greeter);
                 Box::pin(async move {
                     let own = OwnMachinesClient(Arc::clone(&peer) as _);
-                    let shared = SharedMachinesClient(peer);
-                    host.introduce(&own, &shared).await
+                    let shared = SharedMachinesClient(Arc::clone(&peer) as _);
+                    let screens = ScreensClient(Arc::clone(&peer) as _);
+                    let terminals = TerminalsClient(peer);
+                    host.introduce(&own, &shared, &screens, &terminals).await
                 })
             },
         );
@@ -201,10 +203,6 @@ impl Services<'_> {
             host,
             root,
         );
-        // Without a hypervisor it is started only when somebody asks.
-        if vm.probe().reason().is_none() {
-            service.keep_running();
-        }
         (vm, None)
     }
 
