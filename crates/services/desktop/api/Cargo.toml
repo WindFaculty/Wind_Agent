@@ -11,6 +11,11 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio-util.workspace = true
-tokio = { version = "1", default-features = false, features = ["sync"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
+windagent-service = { path = "../../../foundation/service" }
 windagent-gateway-api = { path = "../../gateway/api" }
 windagent-types = { path = "../../../foundation/types" }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread", "time"] }

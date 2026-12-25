@@ -2,7 +2,10 @@
 
 use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+use windagent_service::CallError;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BrowserError {
     EdgeNotInstalled,
     ProfileBusy(String),
@@ -13,6 +16,7 @@ pub enum BrowserError {
     Cancelled,
     RunNotFound(String),
     RunStopped(String),
+    Service(CallError),
     InvalidUrl(String),
     InvalidTab(String),
     DownloadDenied { filename: String },
@@ -44,6 +48,15 @@ impl fmt::Display for BrowserError {
             Self::Cancelled => write!(f, "Đã hủy thao tác trình duyệt."),
             Self::RunNotFound(run_id) => write!(f, "Không tìm thấy phiên trình duyệt {run_id}."),
             Self::RunStopped(run_id) => write!(f, "Phiên trình duyệt {run_id} đã dừng."),
+            Self::Service(error) => f.write_str(match error {
+                CallError::Unavailable(_) => {
+                    "Dịch vụ trình duyệt chưa chạy được, chưa có thao tác nào được thực hiện."
+                }
+                CallError::Lost(_) => {
+                    "Dịch vụ trình duyệt dừng giữa chừng. Thao tác có thể đã được thực hiện. Hãy kiểm tra trang trước khi làm lại."
+                }
+                CallError::Broken(_) => "Không nói chuyện được với dịch vụ trình duyệt.",
+            }),
             Self::InvalidUrl(msg) => write!(f, "{msg}"),
             Self::InvalidTab(msg) => write!(f, "{msg}"),
             Self::DownloadDenied { filename } => {
@@ -61,5 +74,13 @@ impl std::error::Error for BrowserError {}
 impl From<std::io::Error> for BrowserError {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error.to_string())
+    }
+}
+
+/// The browser service is away. A step that was under way is not repeated.
+impl From<CallError> for BrowserError {
+    fn from(error: CallError) -> Self {
+        eprintln!("windagent-desktop: {error}");
+        Self::Service(error)
     }
 }

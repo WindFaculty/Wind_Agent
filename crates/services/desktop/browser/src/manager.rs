@@ -269,6 +269,8 @@ pub struct BrowserManager {
     idle_watcher_started: AtomicBool,
     shutting_down: AtomicBool,
     research_tabs: Arc<AtomicUsize>,
+    /// The window opened for a manual login, while it may be open.
+    profile_window: Mutex<Option<std::process::Child>>,
 }
 
 impl BrowserManager {
@@ -285,6 +287,7 @@ impl BrowserManager {
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
             research_tabs: Arc::new(AtomicUsize::new(0)),
+            profile_window: Mutex::default(),
         })
     }
 
@@ -301,6 +304,7 @@ impl BrowserManager {
             idle_watcher_started: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
             research_tabs: Arc::new(AtomicUsize::new(0)),
+            profile_window: Mutex::default(),
         })
     }
 
@@ -373,6 +377,7 @@ impl BrowserManager {
     }
 
     fn emit_update(&self, run: &RunHandle) {
+        let Ok(sink) = self.sink.lock() else { return };
         let meta = run
             .meta
             .lock()
@@ -386,9 +391,7 @@ impl BrowserManager {
             frame: None,
             state: meta.state,
         };
-        if let Ok(sink) = self.sink.lock() {
-            sink.send(update);
-        }
+        sink.send(update);
     }
 
     fn start_idle_watcher(self: &Arc<Self>) {
@@ -483,7 +486,32 @@ impl BrowserManager {
                     .to_string(),
             ));
         }
-        spawn_open_profile(&self.options.profile_dir, self.options.edge_path.as_deref())
+        let window =
+            spawn_open_profile(&self.options.profile_dir, self.options.edge_path.as_deref())?;
+        *self
+            .profile_window
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(window);
+        Ok(())
+    }
+
+    /// Whether a browser this manager started may still be open. One whose
+    /// state is being changed right now counts.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        let manual = self
+            .profile_window
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+            .is_some_and(|window| matches!(window.try_wait(), Ok(None)));
+        manual
+            || self.state.try_lock().map_or(true, |state| {
+                state
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|rt| rt.process.is_running())
+            })
     }
 
     pub async fn takeover(&self, run_id: &str) -> Result<(), BrowserError> {
@@ -805,6 +833,7 @@ impl BrowserManager {
     async fn ensure_browser_and_run(
         self: &Arc<Self>,
         session_id: &SessionId,
+        cancel: &CancellationToken,
     ) -> Result<
         (
             Arc<RunHandle>,
@@ -817,7 +846,11 @@ impl BrowserManager {
 
         // Check existing run first without launching if already active.
         {
-            let mut state = self.state.lock().await;
+            let mut state = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(BrowserError::Cancelled),
+                state = self.state.lock() => state,
+            };
             let alive = state
                 .runtime
                 .as_ref()
@@ -885,9 +918,17 @@ impl BrowserManager {
         }
 
         // Launch Edge lazily.
-        let mut state = self.state.lock().await;
+        let mut state = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(BrowserError::Cancelled),
+            state = self.state.lock() => state,
+        };
         if state.runtime.is_none() {
-            let spawned = spawn_edge_cdp(&self.options).await?;
+            let spawned = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(BrowserError::Cancelled),
+                spawned = spawn_edge_cdp(&self.options) => spawned?,
+            };
             let rt = init_browser_process(spawned).await?;
             state.runtime = Some(rt);
         }
@@ -975,10 +1016,10 @@ impl BrowserManager {
         url: &str,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, downloads, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, downloads, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let mark = downloads.mark();
         let (ready, settle) = {
@@ -1015,10 +1056,10 @@ impl BrowserManager {
         max_chars: Option<usize>,
         cancel: &CancellationToken,
     ) -> Result<SnapshotResult, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let (snap, info) = {
             let mut tab_state = run.tabs.lock().await;
@@ -1053,10 +1094,10 @@ impl BrowserManager {
         max_results: usize,
         cancel: &CancellationToken,
     ) -> Result<Vec<BrowserSearchItem>, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let limit = max_results.clamp(1, 20);
         let expr = format!(
@@ -1159,10 +1200,10 @@ impl BrowserManager {
         element_ref: &str,
         cancel: &CancellationToken,
     ) -> Result<(i64, BrowserTargetFacts), BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let tab_state = run.tabs.lock().await;
         let tab = tab_state
@@ -1183,10 +1224,10 @@ impl BrowserManager {
         session_id: &SessionId,
         cancel: &CancellationToken,
     ) -> Result<BrowserTargetFacts, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let tab_state = run.tabs.lock().await;
         let tab = tab_state
@@ -1206,10 +1247,10 @@ impl BrowserManager {
         element_ref: &str,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, downloads, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, downloads, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let mark = downloads.mark();
         let (ready, settle) = {
@@ -1253,10 +1294,10 @@ impl BrowserManager {
         submit: bool,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, downloads, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, downloads, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let mark = downloads.mark();
         let (ready, settle) = {
@@ -1300,10 +1341,10 @@ impl BrowserManager {
         key: &str,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, downloads, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, downloads, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let mark = downloads.mark();
         let (ready, settle) = {
@@ -1339,10 +1380,10 @@ impl BrowserManager {
         value: &str,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let (selected, ready, settle) = {
             let tab_state = run.tabs.lock().await;
@@ -1383,10 +1424,10 @@ impl BrowserManager {
         amount: u64,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let (scroll_info, ready, settle) = {
             let tab_state = run.tabs.lock().await;
@@ -1417,10 +1458,10 @@ impl BrowserManager {
         session_id: &SessionId,
         cancel: &CancellationToken,
     ) -> Result<ActionPageResult, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let (ready, settle) = {
             let mut tab_state = run.tabs.lock().await;
@@ -1453,10 +1494,10 @@ impl BrowserManager {
         session_id: &SessionId,
         cancel: &CancellationToken,
     ) -> Result<ScreenshotResult, BrowserError> {
-        let (run, _, _) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, _) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let (png_bytes, info) = {
             let tab_state = run.tabs.lock().await;
@@ -1484,7 +1525,7 @@ impl BrowserManager {
         command: TabCommand,
         cancel: &CancellationToken,
     ) -> Result<TabsResult, BrowserError> {
-        let (run, _, browser) = self.ensure_browser_and_run(session_id).await?;
+        let (run, _, browser) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
 
@@ -1581,10 +1622,10 @@ impl BrowserManager {
         retrigger: DownloadRetrigger,
         cancel: &CancellationToken,
     ) -> Result<CompletedDownload, BrowserError> {
-        let (run, downloads, browser) = self.ensure_browser_and_run(session_id).await?;
+        let (run, downloads, browser) = self.ensure_browser_and_run(session_id, cancel).await?;
         self.wait_if_paused(&run, cancel).await?;
         let _op = run.op_lock.lock().await;
-        let combined_cancel = combine_cancel(cancel, &run.run_cancel);
+        let (combined_cancel, _cancel_scope) = combine_cancel(cancel, &run.run_cancel);
 
         let plain_downloads = resolve_plain_profile_dir(downloads_dir)?;
         std::fs::create_dir_all(&plain_downloads)?;
@@ -1764,7 +1805,10 @@ fn resolve_tab_ref(tab: &TabEntry, element_ref: &str) -> Result<i64, BrowserErro
         })
 }
 
-fn combine_cancel(a: &CancellationToken, b: &CancellationToken) -> CancellationToken {
+fn combine_cancel(
+    a: &CancellationToken,
+    b: &CancellationToken,
+) -> (CancellationToken, tokio_util::sync::DropGuard) {
     let child = a.child_token();
     if b.is_cancelled() {
         child.cancel();
@@ -1778,7 +1822,8 @@ fn combine_cancel(a: &CancellationToken, b: &CancellationToken) -> CancellationT
             }
         });
     }
-    child
+    let guard = child.clone().drop_guard();
+    (child, guard)
 }
 
 async fn run_with_timeout<F, T>(fut: F, cancel: &CancellationToken) -> Result<T, BrowserError>
@@ -1786,11 +1831,12 @@ where
     F: std::future::Future<Output = Result<T, BrowserError>>,
 {
     tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(BrowserError::Cancelled),
         res = tokio::time::timeout(ACTION_TIMEOUT, fut) => match res {
             Ok(inner) => inner,
             Err(_) => Err(BrowserError::Timeout("vượt quá 30 giây".into())),
         },
-        () = cancel.cancelled() => Err(BrowserError::Cancelled),
     }
 }
 

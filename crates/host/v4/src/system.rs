@@ -211,7 +211,7 @@ pub fn services(state: &HostState) -> Vec<ServiceStatus> {
     vec![
         vm,
         of(ServiceName::Code, "code"),
-        ready(ServiceName::Desktop),
+        of(ServiceName::Desktop, "desktop"),
         ready(ServiceName::Gateway),
     ]
 }

@@ -79,7 +79,7 @@ pub struct Sessions {
     pub sessions: RwLock<HashMap<SessionId, Arc<SessionActor>>>,
     /// Serialises worktree merges across sub-agent children.
     pub subagent_lock: tokio::sync::Mutex<()>,
-    pub browser: Arc<windagent_browser::BrowserManager>,
+    pub browser: Arc<dyn windagent_desktop_api::Browser>,
     pub code: Arc<crate::code::Code>,
     pub checkpoints: Arc<windagent_checkpoint::CheckpointManager>,
     /// Host-side Git coordination: per-root mutation locks and last commit

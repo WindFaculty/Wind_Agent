@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use tokio_util::sync::CancellationToken;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
@@ -37,6 +38,7 @@ enum UiaRequest {
         snapshot_id: String,
         index: u32,
         action: UiaAction,
+        cancel: CancellationToken,
         reply: Sender<Result<String, String>>,
     },
 }
@@ -138,6 +140,7 @@ fn worker_loop(rx: mpsc::Receiver<UiaRequest>) {
     let mut snapshots: HashMap<String, Vec<IUIAutomationElement>> = HashMap::new();
     let mut order: VecDeque<String> = VecDeque::new();
     let mut counter: u64 = 0;
+    let generation = uuid::Uuid::new_v4();
     while let Ok(request) = rx.recv() {
         match request {
             UiaRequest::Snapshot {
@@ -146,7 +149,7 @@ fn worker_loop(rx: mpsc::Receiver<UiaRequest>) {
                 reply,
             } => {
                 counter += 1;
-                let snapshot_id = format!("s{counter}");
+                let snapshot_id = format!("{generation}:{counter}");
                 let result = take_snapshot(
                     &automation,
                     &window_id,
@@ -161,9 +164,10 @@ fn worker_loop(rx: mpsc::Receiver<UiaRequest>) {
                 snapshot_id,
                 index,
                 action,
+                cancel,
                 reply,
             } => {
-                let result = perform_action(&snapshots, &snapshot_id, index, action);
+                let result = perform_action(&snapshots, &snapshot_id, index, action, &cancel);
                 let _ = reply.send(result);
             }
         }
@@ -362,7 +366,9 @@ fn perform_action(
     snapshot_id: &str,
     index: u32,
     action: UiaAction,
+    cancel: &CancellationToken,
 ) -> Result<String, String> {
+    crate::check_cancelled(cancel)?;
     let elements = snapshots
         .get(snapshot_id)
         .ok_or_else(|| "Snapshot accessibility đã hết hạn; hãy đọc lại màn hình.".to_string())?;
@@ -376,6 +382,7 @@ fn perform_action(
                 element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
             }
             .map_err(|_| format!("Phần tử #{index} không hỗ trợ thao tác invoke (click nền)."))?;
+            crate::check_cancelled(cancel)?;
             // SAFETY: pattern belongs to the live element.
             unsafe { pattern.Invoke() }
                 .map_err(|error| format!("Không invoke được phần tử #{index}: {error}"))?;
@@ -394,12 +401,14 @@ fn perform_action(
                 return Err(format!("Phần tử #{index} chỉ đọc, không ghi được giá trị."));
             }
             let value = BSTR::from(text);
+            crate::check_cancelled(cancel)?;
             // SAFETY: `value` is a valid BSTR for the duration of the call.
             unsafe { pattern.SetValue(&value) }
                 .map_err(|error| format!("Không đặt được giá trị cho phần tử #{index}: {error}"))?;
             Ok(format!("Đã đặt giá trị cho #{}", index))
         }
         UiaAction::Focus => {
+            crate::check_cancelled(cancel)?;
             // SAFETY: focus request on the live element.
             unsafe { element.SetFocus() }
                 .map_err(|error| format!("Không focus được phần tử #{index}: {error}"))?;
@@ -423,7 +432,14 @@ pub fn read_ax(window_id: &str, max_elements: usize) -> Result<AxSnapshot, Strin
         .map_err(|_| "Quá thời gian đọc cây accessibility.".to_string())?
 }
 
-fn send_action(snapshot_id: &str, index: u32, action: UiaAction) -> Result<String, String> {
+fn send_action(
+    snapshot_id: &str,
+    index: u32,
+    action: UiaAction,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    let cancel = cancel.child_token();
+    let _on_exit = cancel.clone().drop_guard();
     let sender = worker()?;
     let (reply_tx, reply_rx) = mpsc::channel();
     sender
@@ -431,6 +447,7 @@ fn send_action(snapshot_id: &str, index: u32, action: UiaAction) -> Result<Strin
             snapshot_id: snapshot_id.to_string(),
             index,
             action,
+            cancel,
             reply: reply_tx,
         })
         .map_err(|_| "Luồng UI Automation đã dừng.".to_string())?;
@@ -439,14 +456,32 @@ fn send_action(snapshot_id: &str, index: u32, action: UiaAction) -> Result<Strin
         .map_err(|_| "Quá thời gian thực hiện thao tác accessibility.".to_string())?
 }
 
-pub fn uia_invoke(snapshot_id: &str, index: u32) -> Result<String, String> {
-    send_action(snapshot_id, index, UiaAction::Invoke)
+pub fn uia_invoke(
+    snapshot_id: &str,
+    index: u32,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    send_action(snapshot_id, index, UiaAction::Invoke, cancel)
 }
 
-pub fn uia_set_value(snapshot_id: &str, index: u32, text: &str) -> Result<String, String> {
-    send_action(snapshot_id, index, UiaAction::SetValue(text.to_string()))
+pub fn uia_set_value(
+    snapshot_id: &str,
+    index: u32,
+    text: &str,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    send_action(
+        snapshot_id,
+        index,
+        UiaAction::SetValue(text.to_string()),
+        cancel,
+    )
 }
 
-pub fn uia_focus(snapshot_id: &str, index: u32) -> Result<String, String> {
-    send_action(snapshot_id, index, UiaAction::Focus)
+pub fn uia_focus(
+    snapshot_id: &str,
+    index: u32,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    send_action(snapshot_id, index, UiaAction::Focus, cancel)
 }

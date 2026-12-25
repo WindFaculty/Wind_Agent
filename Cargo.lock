@@ -6403,6 +6403,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windagent-gateway-api",
+ "windagent-service",
  "windagent-types",
 ]
 
@@ -6410,10 +6411,31 @@ dependencies = [
 name = "windagent-desktop-control"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "tokio",
+ "tokio-util",
+ "uuid",
  "windagent-desktop-api",
  "windagent-platform",
  "windows",
+]
+
+[[package]]
+name = "windagent-desktop-service"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "windagent-browser",
+ "windagent-desktop-api",
+ "windagent-desktop-control",
+ "windagent-platform",
+ "windagent-service",
+ "windagent-service-process",
+ "windagent-types",
 ]
 
 [[package]]
@@ -6763,6 +6785,7 @@ dependencies = [
  "windagent-clock",
  "windagent-company",
  "windagent-company-api",
+ "windagent-desktop-api",
  "windagent-desktop-control",
  "windagent-extension-api",
  "windagent-gateway",
@@ -6870,6 +6893,7 @@ dependencies = [
  "windagent-clock",
  "windagent-code",
  "windagent-code-api",
+ "windagent-desktop-api",
  "windagent-disk",
  "windagent-exec",
  "windagent-extension",

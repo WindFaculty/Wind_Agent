@@ -67,6 +67,7 @@ pub struct Peer {
     /// Streams the other side reads.
     writing: Mutex<HashMap<u64, CancellationToken>>,
     stop: CancellationToken,
+    drained: CancellationToken,
 }
 
 impl fmt::Debug for Peer {
@@ -111,6 +112,7 @@ impl Peer {
             reading: Mutex::default(),
             writing: Mutex::default(),
             stop: CancellationToken::new(),
+            drained: CancellationToken::new(),
         })
     }
 
@@ -135,6 +137,7 @@ impl Peer {
         mut incoming: mpsc::UnboundedReceiver<Incoming>,
         handler: Arc<dyn Handler>,
     ) {
+        let _drained = self.drained.clone().drop_guard();
         while let Some(message) = incoming.recv().await {
             match message {
                 Incoming::Request(request) => self.request(request, &handler),
@@ -219,13 +222,15 @@ impl Peer {
         let stream = open.stream;
         tokio::spawn(async move {
             loop {
-                let item = tokio::select! {
+                let sent = tokio::select! {
                     biased;
                     () = stop.cancelled() => return,
-                    item = items.next() => item,
+                    sent = async {
+                        let Some(item) = items.next().await else { return false };
+                        peer.send_item(stream, item).await.is_ok()
+                    } => sent,
                 };
-                let Some(item) = item else { break };
-                if peer.send_item(stream, item).await.is_err() {
+                if !sent {
                     break;
                 }
             }
@@ -290,6 +295,11 @@ impl Peer {
 
     pub async fn closed(&self) {
         self.connection.wait_closed().await;
+    }
+
+    /// The connection ended and the receiver delivered its last notification.
+    pub async fn drained(&self) {
+        self.drained.cancelled().await;
     }
 
     pub fn is_closed(&self) -> bool {

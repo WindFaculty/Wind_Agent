@@ -14,8 +14,7 @@ use std::time::{Duration, Instant};
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
-use windagent_desktop_control as dc;
-use windagent_desktop_control::{AxSnapshot, ElementInfo, WindowInfo};
+use windagent_desktop_api::{AxSnapshot, DesktopControl, ElementInfo, InputEvent, WindowInfo};
 use windagent_policy::Action;
 use windagent_tools_gui::desktop::{
     DesktopActParams, DesktopCall, DesktopOperation, DesktopService, OBSERVE_BYTES,
@@ -25,6 +24,8 @@ use windagent_types::SessionId;
 use windagent_assistant::decide::DecisionEngine;
 use windagent_assistant::gate::{Verdict, WorkerOp, assess_worker, is_blocked_app};
 
+const STOPPED_BY_PERSON: &str = "Người dùng đã dừng khẩn cấp (Esc hai lần).";
+const STOPPED_WITH_SERVICE: &str = "Đã dừng: dịch vụ điều khiển máy tính đã dừng.";
 const SNAPSHOT_TTL: Duration = Duration::from_secs(60);
 const MAX_ELEMENTS: usize = 400;
 const MAX_VALUE_CHARS: usize = 2_000;
@@ -40,68 +41,88 @@ pub enum ElementOp {
 
 /// Everything that touches the real desktop; tests replace it.
 pub trait DesktopBackend: Send + Sync + 'static {
-    fn windows(&self) -> Vec<WindowInfo>;
-    fn window(&self, id: &str) -> Result<WindowInfo, String>;
-    fn process_path(&self, pid: u32) -> Option<String>;
+    fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>>;
+    fn window<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>>;
+    fn process_path<'a>(&'a self, pid: u32) -> BoxFuture<'a, Option<String>>;
     /// Process of the app shown inside a frame window (Store apps).
-    fn hosted_pid(&self, hwnd: usize) -> Option<u32>;
-    fn read_tree(&self, window_id: &str) -> Result<AxSnapshot, String>;
-    fn act(&self, snapshot_id: &str, index: u32, op: &ElementOp) -> Result<(), String>;
-    fn open(&self, target: &str) -> Result<String, String>;
-    /// Calls `on_stop` on Esc twice until the returned handle is dropped.
-    fn watch_stop(&self, on_stop: Box<dyn Fn() + Send>) -> Result<Box<dyn Send>, String>;
+    fn hosted_pid<'a>(&'a self, hwnd: usize) -> BoxFuture<'a, Option<u32>>;
+    fn read_tree<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<AxSnapshot, String>>;
+    fn act<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+        op: &'a ElementOp,
+    ) -> BoxFuture<'a, Result<(), String>>;
+    fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>>;
+    /// Calls `on_stop` when the person presses the stop key, or when nothing
+    /// watches for it any more.
+    fn watch_stop<'a>(
+        &'a self,
+        on_stop: Box<dyn Fn(InputEvent) + Send>,
+    ) -> BoxFuture<'a, Result<Box<dyn Send>, String>>;
 }
 
-/// The real Windows desktop.
-pub struct WindowsDesktop;
+/// The desktop of the machine, wherever it is measured and driven.
+pub struct SharedDesktop(pub Arc<dyn DesktopControl>);
 
-impl DesktopBackend for WindowsDesktop {
-    fn windows(&self) -> Vec<WindowInfo> {
-        dc::list_windows_info()
+impl DesktopBackend for SharedDesktop {
+    fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>> {
+        self.0.windows()
     }
 
-    fn window(&self, id: &str) -> Result<WindowInfo, String> {
-        dc::window_info(id)
+    fn window<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>> {
+        self.0.window(id)
     }
 
-    fn process_path(&self, pid: u32) -> Option<String> {
-        dc::process_path(pid)
+    fn process_path<'a>(&'a self, pid: u32) -> BoxFuture<'a, Option<String>> {
+        self.0.process_path(pid)
     }
 
-    fn hosted_pid(&self, hwnd: usize) -> Option<u32> {
-        dc::hosted_process_id(hwnd)
+    fn hosted_pid<'a>(&'a self, hwnd: usize) -> BoxFuture<'a, Option<u32>> {
+        self.0.hosted_pid(hwnd)
     }
 
-    fn read_tree(&self, window_id: &str) -> Result<AxSnapshot, String> {
-        dc::init_process_dpi_awareness();
-        dc::read_ax(window_id, MAX_ELEMENTS)
+    fn read_tree<'a>(&'a self, window_id: &'a str) -> BoxFuture<'a, Result<AxSnapshot, String>> {
+        self.0.read_ax(window_id, MAX_ELEMENTS)
     }
 
-    fn act(&self, snapshot_id: &str, index: u32, op: &ElementOp) -> Result<(), String> {
-        match op {
-            ElementOp::Invoke => dc::uia_invoke(snapshot_id, index),
-            ElementOp::SetValue(text) => dc::uia_set_value(snapshot_id, index, text),
-            ElementOp::Focus => dc::uia_focus(snapshot_id, index),
-        }
-        .map(|_| ())
-    }
-
-    fn open(&self, target: &str) -> Result<String, String> {
-        dc::open_target(target)
-    }
-
-    fn watch_stop(&self, on_stop: Box<dyn Fn() + Send>) -> Result<Box<dyn Send>, String> {
-        let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
-        let monitor = dc::start_input_monitor(events)?;
-        // Ordinary keyboard and mouse use does not stop a background worker.
-        tokio::spawn(async move {
-            while let Some(event) = received.recv().await {
-                if event == dc::InputEvent::EmergencyStop {
-                    on_stop();
-                }
+    fn act<'a>(
+        &'a self,
+        snapshot_id: &'a str,
+        index: u32,
+        op: &'a ElementOp,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            match op {
+                ElementOp::Invoke => self.0.invoke(snapshot_id, index).await,
+                ElementOp::SetValue(text) => self.0.set_value(snapshot_id, index, text).await,
+                ElementOp::Focus => self.0.focus_element(snapshot_id, index).await,
             }
-        });
-        Ok(Box::new(monitor))
+            .map(|_| ())
+        })
+    }
+
+    fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>> {
+        self.0.open(target)
+    }
+
+    fn watch_stop<'a>(
+        &'a self,
+        on_stop: Box<dyn Fn(InputEvent) + Send>,
+    ) -> BoxFuture<'a, Result<Box<dyn Send>, String>> {
+        Box::pin(async move {
+            let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+            let monitor = self.0.watch_input(events).await?;
+            // Ordinary keyboard and mouse use does not stop a background worker.
+            tokio::spawn(async move {
+                while let Some(event) = received.recv().await {
+                    if matches!(event, InputEvent::EmergencyStop | InputEvent::MonitorLost) {
+                        on_stop(event);
+                    }
+                }
+            });
+            Ok(monitor)
+        })
     }
 }
 
@@ -125,6 +146,8 @@ struct Member {
     run: String,
     cancel: CancellationToken,
     stopped: CancellationToken,
+    /// Why `stopped` was cancelled.
+    why_stopped: &'static str,
     snapshot: Option<Held>,
 }
 
@@ -139,8 +162,13 @@ struct Inner {
     /// Run id to the executables whose content a person allowed to be read.
     approved: HashMap<String, HashSet<String>>,
     holder: Option<Holder>,
-    monitor: Option<Box<dyn Send>>,
+    monitor: Option<Watch>,
     snapshots_taken: u64,
+}
+
+struct Watch {
+    _handle: Box<dyn Send>,
+    stopped: Arc<Mutex<Option<&'static str>>>,
 }
 
 /// Host-wide owner of worker desktop access.
@@ -211,6 +239,7 @@ impl WorkerDesktop {
                 run,
                 cancel,
                 stopped: CancellationToken::new(),
+                why_stopped: STOPPED_BY_PERSON,
                 snapshot: None,
             },
         );
@@ -247,14 +276,27 @@ impl WorkerDesktop {
 
     /// Esc twice: the holding worker loses the desktop and its turn ends.
     pub fn emergency_stop(&self) {
+        self.stop_holder(STOPPED_BY_PERSON, None);
+    }
+
+    fn stop_holder(&self, why: &'static str, source: Option<&Arc<Mutex<Option<&'static str>>>>) {
         let monitor = {
             let mut inner = self.lock();
+            if let Some(source) = source
+                && !inner
+                    .monitor
+                    .as_ref()
+                    .is_some_and(|watch| Arc::ptr_eq(&watch.stopped, source))
+            {
+                return;
+            }
             let Some(Holder::Worker(session)) = &inner.holder else {
                 return;
             };
             let session = session.clone();
             if let Some(member) = inner.members.get_mut(&session) {
                 member.snapshot = None;
+                member.why_stopped = why;
                 member.stopped.cancel();
                 member.cancel.cancel();
             }
@@ -269,7 +311,7 @@ impl WorkerDesktop {
             .get(session)
             .ok_or_else(|| "Phiên này không được dùng công cụ desktop.".to_string())?;
         if member.stopped.is_cancelled() {
-            return Err("Người dùng đã dừng khẩn cấp (Esc hai lần).".to_string());
+            return Err(member.why_stopped.to_string());
         }
         match &inner.holder {
             Some(Holder::Worker(holder)) if holder != session => {
@@ -282,7 +324,7 @@ impl WorkerDesktop {
         }
     }
 
-    fn acquire(&self, session: &SessionId) -> Result<(), String> {
+    async fn acquire(&self, session: &SessionId) -> Result<(), String> {
         {
             let inner = self.lock();
             self.busy(&inner, session)?;
@@ -292,16 +334,32 @@ impl WorkerDesktop {
         }
         // Without a working stop key nothing is allowed to run.
         let me = self.me.clone();
-        let monitor = self.backend.watch_stop(Box::new(move || {
-            if let Some(desktop) = me.upgrade() {
-                desktop.emergency_stop();
-            }
-        }))?;
+        let stopped = Arc::new(Mutex::new(None));
+        let source = Arc::clone(&stopped);
+        let monitor = self
+            .backend
+            .watch_stop(Box::new(move |event| {
+                let reason = match event {
+                    InputEvent::MonitorLost => STOPPED_WITH_SERVICE,
+                    _ => STOPPED_BY_PERSON,
+                };
+                *source.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason);
+                if let Some(desktop) = me.upgrade() {
+                    desktop.stop_holder(reason, Some(&source));
+                }
+            }))
+            .await?;
         let mut inner = self.lock();
         self.busy(&inner, session)?;
         if inner.holder.is_none() {
+            if let Some(reason) = *stopped.lock().unwrap_or_else(PoisonError::into_inner) {
+                return Err(reason.to_string());
+            }
             inner.holder = Some(Holder::Worker(session.clone()));
-            inner.monitor = Some(monitor);
+            inner.monitor = Some(Watch {
+                _handle: monitor,
+                stopped,
+            });
         }
         Ok(())
     }
@@ -328,12 +386,13 @@ impl WorkerDesktop {
 
     /// The window and its executable, refused when it is in the blocked group
     /// or cannot be identified.
-    fn usable_window(&self, info: &WindowInfo) -> Result<Identity, String> {
+    async fn usable_window(&self, info: &WindowInfo) -> Result<Identity, String> {
         const BLOCKED: &str = "Cửa sổ này thuộc nhóm bị chặn; không đọc hay thao tác được.";
         let mut pid = info.pid;
         let mut path = self
             .backend
             .process_path(pid)
+            .await
             .ok_or_else(|| BLOCKED.to_string())?;
         // Store apps share one frame process; identify the app behind it, or
         // refuse.
@@ -341,10 +400,12 @@ impl WorkerDesktop {
             pid = self
                 .backend
                 .hosted_pid(info.hwnd)
+                .await
                 .ok_or_else(|| BLOCKED.to_string())?;
             path = self
                 .backend
                 .process_path(pid)
+                .await
                 .filter(|path| !is_frame_host(path))
                 .ok_or_else(|| BLOCKED.to_string())?;
         }
@@ -359,35 +420,21 @@ impl WorkerDesktop {
         })
     }
 
-    fn window(&self, id: &str) -> Result<Identity, String> {
+    async fn window(&self, id: &str) -> Result<Identity, String> {
         let info = self
             .backend
             .window(id)
-            .map_err(|_| "Không tìm thấy cửa sổ; hãy liệt kê lại.".to_string())?;
-        self.usable_window(&info)
-    }
-
-    async fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&dyn DesktopBackend) -> T + Send + 'static,
-    ) -> Result<T, String> {
-        let backend = Arc::clone(&self.backend);
-        tokio::task::spawn_blocking(move || work(backend.as_ref()))
             .await
-            .map_err(|error| format!("Lỗi điều khiển máy: {error}"))
+            .map_err(|_| "Không tìm thấy cửa sổ; hãy liệt kê lại.".to_string())?;
+        self.usable_window(&info).await
     }
 
-    async fn read_tree(&self, window_id: &str) -> Result<AxSnapshot, String> {
-        let id = window_id.to_string();
-        self.blocking(move |backend| backend.read_tree(&id)).await?
-    }
-
-    fn list_windows(&self, session: &SessionId) -> String {
+    async fn list_windows(&self, session: &SessionId) -> String {
         let mut text = String::from(
             "Cửa sổ đang mở (ứng dụng chưa được duyệt đọc chỉ hiện tên tiến trình):\n",
         );
-        for info in self.backend.windows() {
-            let Ok(window) = self.usable_window(&info) else {
+        for info in self.backend.windows().await {
+            let Ok(window) = self.usable_window(&info).await else {
                 continue;
             };
             let mut line = format!("{} | {}", window.id, clean(&file_name(&window.path), 60));
@@ -405,11 +452,11 @@ impl WorkerDesktop {
     }
 
     async fn observe(&self, session: &SessionId, window: Identity) -> Result<String, String> {
-        self.acquire(session)?;
-        let mut tree = self.read_tree(&window.id).await?;
+        self.acquire(session).await?;
+        let mut tree = self.backend.read_tree(&window.id).await?;
         if !has_usable_element(&tree) {
             tokio::time::sleep(EMPTY_TREE_RETRY).await;
-            tree = self.read_tree(&window.id).await?;
+            tree = self.backend.read_tree(&window.id).await?;
         }
         let exe = file_name(&window.path);
         if !has_usable_element(&tree) {
@@ -471,7 +518,7 @@ impl WorkerDesktop {
             .and_then(|member| member.snapshot.clone())
             .filter(|held| params.snapshot.as_deref() == Some(held.id.as_str()))
             .ok_or_else(|| "Snapshot không còn hiệu lực; gọi desktop_observe lại.".to_string())?;
-        if self.window(&held.window.id)? != held.window {
+        if self.window(&held.window.id).await? != held.window {
             return Err("Cửa sổ đã đổi; gọi desktop_observe lại.".to_string());
         }
         let element = params
@@ -570,10 +617,10 @@ impl WorkerDesktop {
         {
             return Err(CHANGED.to_string());
         }
-        self.acquire(session)?;
+        self.acquire(session).await?;
         let Some((held, element, op)) = plan.held else {
             let app = open_target_name(params.app.as_deref())?;
-            return self.blocking(move |backend| backend.open(&app)).await?;
+            return self.backend.open(&app).await;
         };
         // Time spent waiting for a person does not expire the snapshot; the
         // comparison below is what protects an approved action.
@@ -584,7 +631,7 @@ impl WorkerDesktop {
         if let Some(member) = self.lock().members.get_mut(session) {
             member.snapshot = None;
         }
-        let fresh = self.read_tree(&held.window.id).await?;
+        let fresh = self.backend.read_tree(&held.window.id).await?;
         let (nth, count) = position(&held.tree, &element);
         let matching: Vec<&ElementInfo> = fresh
             .elements
@@ -599,23 +646,27 @@ impl WorkerDesktop {
         if approved.is_some() && static_text(&fresh) != static_text(&held.tree) {
             return Err(CHANGED.to_string());
         }
-        if self.window(&held.window.id)? != held.window {
+        if self.window(&held.window.id).await? != held.window {
             return Err(CHANGED.to_string());
         }
         let stopped = self.stopped(session);
         if stopped.is_cancelled() {
-            return Err("Người dùng đã dừng khẩn cấp (Esc hai lần).".to_string());
+            let why = self
+                .lock()
+                .members
+                .get(session)
+                .map_or(STOPPED_BY_PERSON, |member| member.why_stopped);
+            return Err(why.to_string());
         }
         let (snapshot, index) = (fresh.snapshot_id.clone(), target.index);
-        self.blocking(move |backend| backend.act(&snapshot, index, &op))
-            .await??;
+        self.backend.act(&snapshot, index, &op).await?;
         Ok("Đã thực hiện. Gọi desktop_observe để xem kết quả.".to_string())
     }
 }
 
 /// Returns the lease of `session`, handing back the monitor to drop outside
 /// the lock.
-fn release(inner: &mut Inner, session: &SessionId) -> Option<Box<dyn Send>> {
+fn release(inner: &mut Inner, session: &SessionId) -> Option<Watch> {
     if matches!(&inner.holder, Some(Holder::Worker(holder)) if holder == session) {
         inner.holder = None;
         return inner.monitor.take();
@@ -638,7 +689,7 @@ impl DesktopService for WorkerDesktop {
             match call {
                 DesktopCall::Observe { window: None } => Ok(None),
                 DesktopCall::Observe { window: Some(id) } => {
-                    let window = self.window(id)?;
+                    let window = self.window(id).await?;
                     Ok((!self.is_approved(session, &window.path))
                         .then(|| observe_action(&window.path, model)))
                 }
@@ -659,9 +710,9 @@ impl DesktopService for WorkerDesktop {
                 self.busy(&inner, session)?;
             }
             match call {
-                DesktopCall::Observe { window: None } => Ok(self.list_windows(session)),
+                DesktopCall::Observe { window: None } => Ok(self.list_windows(session).await),
                 DesktopCall::Observe { window: Some(id) } => {
-                    let window = self.window(id)?;
+                    let window = self.window(id).await?;
                     if !self.is_approved(session, &window.path) {
                         // The approval must name this very executable.
                         if !matches!(approved, Some(Action::DesktopControl { app, .. }) if *app == window.path)
@@ -683,6 +734,13 @@ impl DesktopService for WorkerDesktop {
             .get(session)
             .map(|member| member.stopped.clone())
             .unwrap_or_default()
+    }
+
+    fn stop_reason(&self, session: &SessionId) -> &'static str {
+        self.lock()
+            .members
+            .get(session)
+            .map_or(STOPPED_BY_PERSON, |member| member.why_stopped)
     }
 }
 
@@ -890,6 +948,8 @@ mod tests {
     const BODY: &str = "BÍ-MẬT nội dung";
     const NOTES: &str = r"C:\Apps\notes.exe";
 
+    type OnStop = Box<dyn Fn(InputEvent) + Send>;
+
     #[derive(Default)]
     struct Fake {
         windows: Mutex<Vec<(WindowInfo, String)>>,
@@ -899,7 +959,7 @@ mod tests {
         opened: Mutex<Vec<String>>,
         hosted: Mutex<HashMap<usize, u32>>,
         hosted_paths: Mutex<HashMap<u32, String>>,
-        stop: Mutex<Option<Box<dyn Fn() + Send>>>,
+        stop: Mutex<Option<OnStop>>,
         watching: Arc<AtomicUsize>,
     }
 
@@ -912,56 +972,82 @@ mod tests {
     }
 
     impl DesktopBackend for Arc<Fake> {
-        fn windows(&self) -> Vec<WindowInfo> {
-            self.windows
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(info, _)| info.clone())
-                .collect()
-        }
-        fn window(&self, id: &str) -> Result<WindowInfo, String> {
-            DesktopBackend::windows(self)
-                .into_iter()
-                .find(|info| info.id == id)
-                .ok_or_else(|| "missing".to_string())
-        }
-        fn hosted_pid(&self, hwnd: usize) -> Option<u32> {
-            self.hosted.lock().unwrap().get(&hwnd).copied()
-        }
-        fn process_path(&self, pid: u32) -> Option<String> {
-            if let Some(path) = self.hosted_paths.lock().unwrap().get(&pid) {
-                return Some(path.clone());
-            }
-            self.windows
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|(info, _)| info.pid == pid)
-                .map(|(_, path)| path.clone())
-        }
-        fn read_tree(&self, window_id: &str) -> Result<AxSnapshot, String> {
-            let read = self.reads.fetch_add(1, Ordering::SeqCst);
-            Ok(AxSnapshot {
-                snapshot_id: format!("ax{read}"),
-                window_id: window_id.to_string(),
-                app_name: "notes".into(),
-                elements: self.elements.lock().unwrap().clone(),
-                truncated: false,
+        fn windows<'a>(&'a self) -> BoxFuture<'a, Vec<WindowInfo>> {
+            Box::pin(async move {
+                self.windows
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|(info, _)| info.clone())
+                    .collect()
             })
         }
-        fn act(&self, _snapshot_id: &str, index: u32, op: &ElementOp) -> Result<(), String> {
-            self.acts.lock().unwrap().push((index, op.clone()));
-            Ok(())
+        fn window<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<WindowInfo, String>> {
+            Box::pin(async move {
+                DesktopBackend::windows(self)
+                    .await
+                    .into_iter()
+                    .find(|info| info.id == id)
+                    .ok_or_else(|| "missing".to_string())
+            })
         }
-        fn open(&self, target: &str) -> Result<String, String> {
-            self.opened.lock().unwrap().push(target.to_string());
-            Ok("Đã mở.".into())
+        fn hosted_pid<'a>(&'a self, hwnd: usize) -> BoxFuture<'a, Option<u32>> {
+            Box::pin(async move { self.hosted.lock().unwrap().get(&hwnd).copied() })
         }
-        fn watch_stop(&self, on_stop: Box<dyn Fn() + Send>) -> Result<Box<dyn Send>, String> {
-            *self.stop.lock().unwrap() = Some(on_stop);
-            self.watching.fetch_add(1, Ordering::SeqCst);
-            Ok(Box::new(Watch(Arc::clone(&self.watching))))
+        fn process_path<'a>(&'a self, pid: u32) -> BoxFuture<'a, Option<String>> {
+            Box::pin(async move {
+                if let Some(path) = self.hosted_paths.lock().unwrap().get(&pid) {
+                    return Some(path.clone());
+                }
+                self.windows
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(info, _)| info.pid == pid)
+                    .map(|(_, path)| path.clone())
+            })
+        }
+        fn read_tree<'a>(
+            &'a self,
+            window_id: &'a str,
+        ) -> BoxFuture<'a, Result<AxSnapshot, String>> {
+            Box::pin(async move {
+                let read = self.reads.fetch_add(1, Ordering::SeqCst);
+                Ok(AxSnapshot {
+                    snapshot_id: format!("ax{read}"),
+                    window_id: window_id.to_string(),
+                    app_name: "notes".into(),
+                    elements: self.elements.lock().unwrap().clone(),
+                    truncated: false,
+                })
+            })
+        }
+        fn act<'a>(
+            &'a self,
+            _snapshot_id: &'a str,
+            index: u32,
+            op: &'a ElementOp,
+        ) -> BoxFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                self.acts.lock().unwrap().push((index, op.clone()));
+                Ok(())
+            })
+        }
+        fn open<'a>(&'a self, target: &'a str) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                self.opened.lock().unwrap().push(target.to_string());
+                Ok("Đã mở.".into())
+            })
+        }
+        fn watch_stop<'a>(
+            &'a self,
+            on_stop: Box<dyn Fn(InputEvent) + Send>,
+        ) -> BoxFuture<'a, Result<Box<dyn Send>, String>> {
+            Box::pin(async move {
+                *self.stop.lock().unwrap() = Some(on_stop);
+                self.watching.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(Watch(Arc::clone(&self.watching))) as Box<dyn Send>)
+            })
         }
     }
 
@@ -1365,7 +1451,7 @@ mod tests {
         assert_eq!(fake.watching.load(Ordering::SeqCst), 0);
         call(&desktop, &other, &observe_call()).await.unwrap();
 
-        (fake.stop.lock().unwrap().take().expect("watching"))();
+        (fake.stop.lock().unwrap().take().expect("watching"))(InputEvent::EmergencyStop);
         assert!(cancel.is_cancelled() && desktop.stopped(&other).is_cancelled());
         assert_eq!(fake.watching.load(Ordering::SeqCst), 0);
         assert!(call(&desktop, &other, &observe_call()).await.is_err());
