@@ -779,6 +779,7 @@ packages/
 <p>Đo ngày 2026-12-25 trên máy phát triển, bản debug, 320 mẫu mỗi bên: token đầu tiên p95 là 1,83 ms khi gọi trong cùng tiến trình và 4,89 ms khi qua service, tức thêm khoảng 3 ms; một lần đo lúc máy bận hơn cho mức thêm 3,93 ms.</p>
 <p>Đã thử trên máy ảo thật: giết host thì máy ảo và tiến trình trong đó vẫn chạy, host sau tìm lại và nối tiếp được. Mỗi hồ sơ chỉ có một host, giữ bằng khóa hồ sơ. Tệp cửa ghi cả giờ bắt đầu của tiến trình, nên một tiến trình khác dùng lại số hiệu cũ không bị nhận nhầm. Host mới đóng các terminal và màn hình mà host cũ bỏ lại; việc đang chạy trong máy ảo giữ nguyên.</p>
 <p>Bộ cài dừng <code>windagent-vm-service.exe</code> trong thư mục cài trước khi thay tệp. Đoạn này đã thử bằng một bộ cài nhỏ; chưa thử nâng cấp bằng bộ cài đầy đủ.</p>
+<p>Theo quyết định của chủ dự án ngày 25/12/2026, bộ cài mang sẵn gói máy ảo: OpenVMM, nhân Linux, ảnh Ubuntu và hai chương trình chạy trong máy ảo. Lần đầu khởi động máy ảo, ứng dụng chép gói sang thư mục dữ liệu và kiểm mã băm từng tệp. Máy ảo chạy từ bản chép nên không khóa tệp trong thư mục cài khi cập nhật.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
   <li>Khung giám sát chung: khởi động, bắt tay, ping, khởi động lại có giãn cách, tắt gọn.</li>

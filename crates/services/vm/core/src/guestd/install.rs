@@ -67,7 +67,7 @@ pub(crate) fn guestd_binary_path_with(
     {
         return Ok(path);
     }
-    let runtime = root.runtime_root.join("guest").join("windagent-guestd");
+    let runtime = root.package_file("guest/windagent-guestd");
     if runtime.is_file() {
         return Ok(runtime);
     }

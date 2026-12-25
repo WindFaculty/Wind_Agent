@@ -12,7 +12,7 @@ crate::methods! {
     group D;
     /// Starts showing the screen and returns where to connect the viewer. Fails at
     /// once with `invalid_state` while the shared machine still installs a desktop.
-    command "vm.display.open" VmDisplayOpen(VmDisplayOpenParams) -> VmDisplayOpenResult;
+    command "vm.display.open" VmDisplayOpen(VmDisplayOpenParams) -> VmDisplayOpenResult, timeout_ms 180_000;
     /// Stops showing the screen.
     command "vm.display.close" VmDisplayClose(VmDisplayParams) -> Empty;
     /// Who is connected and who holds control.

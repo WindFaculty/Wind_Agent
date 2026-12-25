@@ -12,6 +12,12 @@
 //! $env:WINDAGENT_GUEST_RUNTIME_BIN = "target\x86_64-unknown-linux-musl\release\windagent-guest-runtime"
 //! cargo test -p windagent-runtime-host --test vm_shared_v4_e2e -- --ignored --nocapture
 //! ```
+//!
+//! Sau `bun run build` thì thử được chính bản sẽ phát hành, với gói máy ảo đi
+//! kèm nó. Khi đó không cần hai biến trên:
+//! ```powershell
+//! $env:WINDAGENT_TEST_HOST = "$PWD\target\x86_64-pc-windows-msvc\release\windagent-runtime-host.exe"
+//! ```
 
 mod common;
 
@@ -21,12 +27,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::v4::Client;
-use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, host_program, tool};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use windagent_testkit::wait_until_or_panic;
 use windagent_text::{decode_base64, encode_base64};
+use windagent_vm::shipped::ShippedPackage;
 use windagent_vm::{VmManager, VmRoot};
 
 const VM: &str = "default";
@@ -177,7 +184,7 @@ struct SharedVm {
     // Máy phải tắt trước khi thư mục hồ sơ chứa đĩa của nó bị xóa.
     _machine: Machine,
     profile: ProfileFixture,
-    env: [(&'static str, String); 2],
+    env: Vec<(&'static str, String)>,
 }
 
 /// Test hỏng thì in phần cuối nhật ký các phiên trước khi hồ sơ bị xóa.
@@ -216,24 +223,32 @@ impl Drop for SharedVm {
 
 impl SharedVm {
     fn prepare(settings_on_top: Value) -> Self {
-        let env = ["WINDAGENT_GUESTD_BIN", "WINDAGENT_GUEST_RUNTIME_BIN"]
-            .map(|name| (name, binary(name)));
-        let pkg = std::env::var("WINDAGENT_VM_G6_PKG")
-            .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g8".to_owned());
+        let shipped = ShippedPackage::open(host_program().with_file_name("vm"));
+        let env = if shipped.is_some() {
+            Vec::new()
+        } else {
+            ["WINDAGENT_GUESTD_BIN", "WINDAGENT_GUEST_RUNTIME_BIN"]
+                .map(|name| (name, binary(name)))
+                .into()
+        };
         let profile = ProfileFixture::new();
         let data_root = profile.root().join("vm-data");
         std::fs::create_dir_all(&data_root).expect("vm data");
-        let machine = Machine(VmRoot::with_runtime_root(
-            data_root.clone(),
-            PathBuf::from(&pkg),
-        ));
+        let pkg = match &shipped {
+            Some(package) => package.home(&data_root),
+            None => std::env::var_os("WINDAGENT_VM_G6_PKG").map_or_else(
+                || r"D:\data\agent-research\runtime-test\pkg-g8".into(),
+                PathBuf::from,
+            ),
+        };
+        let machine = Machine(VmRoot::with_runtime_root(data_root.clone(), pkg.clone()));
         let mut settings =
             serde_json::to_value(windagent_runtime_host::base::settings::default_settings())
                 .expect("settings");
         settings["vm"] = json!({
             "processors": 2, "ram_mib": 4096, "scratch_gib": 8, "root_workload": true,
             "network": "default", "gui": true,
-            "data_root": data_root, "runtime_root": pkg,
+            "data_root": data_root, "runtime_root": shipped.is_none().then_some(pkg),
         });
         settings["agent_vm"] = json!({
             "processors": 2, "memory_mib": 4096, "disk_gib": 8, "vm_name": VM,

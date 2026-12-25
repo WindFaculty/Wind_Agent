@@ -22,6 +22,7 @@ pub mod orphans;
 pub mod paths;
 pub mod runtime;
 pub mod saved;
+pub mod shipped;
 pub mod sparse;
 pub mod spec;
 pub mod winproc;

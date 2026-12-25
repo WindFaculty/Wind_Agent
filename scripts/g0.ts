@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { dev } from "./dev";
 import { packageArgs, PROGRAMS } from "./programs";
+import { SOURCE_VARIABLE, stageVmPackage } from "./vm-package";
 
 const root = resolve(import.meta.dir, "..");
 const desktop = join(root, "apps", "desktop");
@@ -66,6 +67,13 @@ async function main() {
       await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
       break;
     case "build": {
+      // Asked before the long build. Machines need this package and nothing downloads it.
+      const vmSource = process.env[SOURCE_VARIABLE];
+      if (!vmSource) throw new Error(`Set ${SOURCE_VARIABLE} to the folder of the machine package (tools/vm-package/README.md).`);
+      const vmPackage = join(desktop, "src-tauri", "vm");
+      await run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/guest-build/build.ps1"]);
+      const bytes = await stageVmPackage(vmSource, join(root, "tools", "vm-package", "SHA256SUMS"), join(root, "target", "x86_64-unknown-linux-musl", "release"), vmPackage);
+      console.log(`Machine package: ${Math.round(bytes / 1024 / 1024)} MiB`);
       await frontend();
       await run(["cargo", "build", "--locked", "--release", "--target", target, ...packageArgs(PROGRAMS)]);
       const binaries = join(desktop, "src-tauri", "binaries");

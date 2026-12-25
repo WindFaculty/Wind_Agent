@@ -14,14 +14,15 @@ use crate::value::{
 
 crate::methods! {
     group A;
-    /// Creates a session. No turn runs until `turn.start`.
-    command "session.create" SessionCreate(SessionCreateParams) -> SessionCreateResult;
+    /// Creates a session. No turn runs until `turn.start`. One in a machine
+    /// waits until the machine runs.
+    command "session.create" SessionCreate(SessionCreateParams) -> SessionCreateResult, timeout_ms 180_000;
     /// Lists the sessions of a workspace, last used first.
     query "session.list" SessionList(SessionListParams) -> SessionListResult;
     /// Snapshot of one session with its newest items. Older items follow `next_cursor`.
     query "session.get" SessionGet(SessionGetParams) -> SessionGetResult;
     /// Continues a turn that a restart interrupted.
-    command "session.resume" SessionResume(SessionResumeParams) -> SessionResumeResult;
+    command "session.resume" SessionResume(SessionResumeParams) -> SessionResumeResult, timeout_ms 180_000;
     /// Summarises old history to free context.
     job "session.compact" SessionCompact(SessionIdParams) -> JobAccepted => Empty;
     /// Deletes a session and its history.

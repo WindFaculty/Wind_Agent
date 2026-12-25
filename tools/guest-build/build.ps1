@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Cross-build `windagent-guest-runtime` cho đích `x86_64-unknown-linux-musl` (release)
+    Cross-build `windagent-guest-runtime` và `windagent-guestd` cho đích `x86_64-unknown-linux-musl` (release)
     bằng `cargo-zigbuild` và `ziglang`, không sửa cấu hình toàn cục của máy.
 #>
 
@@ -15,8 +15,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $targetTriple = 'x86_64-unknown-linux-musl'
-$packageName = 'windagent-guest-runtime'
-$binaryPath = Join-Path $repoRoot "target\$targetTriple\release\$packageName"
+$packages = 'windagent-guest-runtime', 'windagent-guestd'
 
 # Build gọn đĩa theo quy ước G7 (_g7/_common.md).
 $env:CARGO_INCREMENTAL = '0'
@@ -59,7 +58,7 @@ if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
 
 Push-Location $repoRoot
 try {
-    $cargoArgs = @('zigbuild', '-p', $packageName, '--target', $targetTriple, '--release')
+    $cargoArgs = @('zigbuild') + ($packages | ForEach-Object { '-p', $_ }) + @('--target', $targetTriple, '--release')
     if ($ExtraCargoArgs) {
         $cargoArgs += $ExtraCargoArgs
     }
@@ -70,18 +69,19 @@ try {
         exit $LASTEXITCODE
     }
 
-    if (-not (Test-Path -LiteralPath $binaryPath)) {
-        throw "Build thành công nhưng không thấy binary tại: $binaryPath"
+    foreach ($package in $packages) {
+        $binaryPath = Join-Path $repoRoot "target\$targetTriple\release\$package"
+        if (-not (Test-Path -LiteralPath $binaryPath)) {
+            throw "Build thành công nhưng không thấy binary tại: $binaryPath"
+        }
+        $item = Get-Item -LiteralPath $binaryPath
+        $hash = (Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash.ToLowerInvariant()
+
+        Write-Host ''
+        Write-Host "Binary : $binaryPath"
+        Write-Host "Size   : $($item.Length) bytes ($([Math]::Round($item.Length / 1MB, 2)) MiB)"
+        Write-Host "SHA256 : $hash"
     }
-
-    $item = Get-Item -LiteralPath $binaryPath
-    $hash = (Get-FileHash -LiteralPath $binaryPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $sizeMiB = [Math]::Round($item.Length / 1MB, 2)
-
-    Write-Host ''
-    Write-Host "Binary : $binaryPath"
-    Write-Host "Size   : $($item.Length) bytes ($sizeMiB MiB)"
-    Write-Host "SHA256 : $hash"
 } finally {
     Pop-Location
 }

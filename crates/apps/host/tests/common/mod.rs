@@ -254,6 +254,15 @@ fn catalog_model_refs(profile: &ProfileFixture) -> Vec<Value> {
     refs
 }
 
+/// The host under test. `WINDAGENT_TEST_HOST` names another one, such as the
+/// one the installer ships, with everything beside it.
+pub fn host_program() -> PathBuf {
+    std::env::var_os("WINDAGENT_TEST_HOST").map_or_else(
+        || env!("CARGO_BIN_EXE_windagent-runtime-host").into(),
+        PathBuf::from,
+    )
+}
+
 impl HostProcess {
     pub fn spawn(profile: &ProfileFixture) -> Self {
         Self::spawn_with_test_credentials(profile, true)
@@ -291,7 +300,7 @@ impl HostProcess {
             configure_test_profile_settings(profile);
         }
         let typed_key = profile.root().join("typed-key");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
+        let mut command = Command::new(host_program());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
         command

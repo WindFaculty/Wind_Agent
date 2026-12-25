@@ -20168,13 +20168,13 @@
       "timeout_ms": 60000
     },
     {
-      "doc": " Creates a session. No turn runs until `turn.start`.",
+      "doc": " Creates a session. No turn runs until `turn.start`. One in a machine waits until the machine runs.",
       "group": "A",
       "kind": "command",
       "name": "session.create",
       "params": "SessionCreateParams",
       "result": "SessionCreateResult",
-      "timeout_ms": 60000
+      "timeout_ms": 180000
     },
     {
       "doc": " Lists the sessions of a workspace, last used first.",
@@ -20201,7 +20201,7 @@
       "name": "session.resume",
       "params": "SessionResumeParams",
       "result": "SessionResumeResult",
-      "timeout_ms": 60000
+      "timeout_ms": 180000
     },
     {
       "doc": " Summarises old history to free context.",
@@ -20277,13 +20277,13 @@
       "timeout_ms": 60000
     },
     {
-      "doc": " Sends a message. The answer arrives on topic `session:<id>`.",
+      "doc": " Sends a message. The answer arrives on topic `session:<id>`. Starts the machine of the session first when it is off.",
       "group": "A",
       "kind": "command",
       "name": "turn.start",
       "params": "TurnStartParams",
       "result": "TurnStartResult",
-      "timeout_ms": 60000
+      "timeout_ms": 180000
     },
     {
       "doc": " Stops a turn. The turn ends with state `cancelled`.",
@@ -20853,7 +20853,7 @@
       "name": "vm.display.open",
       "params": "VmDisplayOpenParams",
       "result": "VmDisplayOpenResult",
-      "timeout_ms": 60000
+      "timeout_ms": 180000
     },
     {
       "doc": " Stops showing the screen.",

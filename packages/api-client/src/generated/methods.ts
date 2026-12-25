@@ -331,10 +331,10 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "job.get": { kind: "query", group: "A", timeout_ms: 30000 },
   "job.list": { kind: "query", group: "A", timeout_ms: 30000 },
   "job.cancel": { kind: "command", group: "A", timeout_ms: 60000 },
-  "session.create": { kind: "command", group: "A", timeout_ms: 60000 },
+  "session.create": { kind: "command", group: "A", timeout_ms: 180000 },
   "session.list": { kind: "query", group: "A", timeout_ms: 30000 },
   "session.get": { kind: "query", group: "A", timeout_ms: 30000 },
-  "session.resume": { kind: "command", group: "A", timeout_ms: 60000 },
+  "session.resume": { kind: "command", group: "A", timeout_ms: 180000 },
   "session.compact": { kind: "job", group: "A", timeout_ms: 30000 },
   "session.delete": { kind: "command", group: "A", timeout_ms: 60000 },
   "session.rename": { kind: "command", group: "A", timeout_ms: 60000 },
@@ -343,7 +343,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "plan.execute": { kind: "command", group: "A", timeout_ms: 60000 },
   "spec.get": { kind: "query", group: "A", timeout_ms: 30000 },
   "spec.task.update": { kind: "command", group: "A", timeout_ms: 60000 },
-  "turn.start": { kind: "command", group: "A", timeout_ms: 60000 },
+  "turn.start": { kind: "command", group: "A", timeout_ms: 180000 },
   "turn.cancel": { kind: "command", group: "A", timeout_ms: 60000 },
   "turn.steer": { kind: "command", group: "A", timeout_ms: 60000 },
   "approval.list": { kind: "query", group: "A", timeout_ms: 30000 },
@@ -406,7 +406,7 @@ export const METHODS: Readonly<Record<MethodName, MethodSpec>> = {
   "vm.orphan.clean": { kind: "command", group: "D", timeout_ms: 60000 },
   "vm.gui_template": { kind: "command", group: "D", timeout_ms: 60000 },
   "vm.activity.list": { kind: "query", group: "D", timeout_ms: 30000 },
-  "vm.display.open": { kind: "command", group: "D", timeout_ms: 60000 },
+  "vm.display.open": { kind: "command", group: "D", timeout_ms: 180000 },
   "vm.display.close": { kind: "command", group: "D", timeout_ms: 60000 },
   "vm.display.status": { kind: "query", group: "D", timeout_ms: 30000 },
   "vm.display.ticket": { kind: "command", group: "D", timeout_ms: 60000 },
@@ -701,7 +701,7 @@ export interface Api {
     cancel(params: T.JobGetParams, options?: CallOptions): Promise<T.Empty>;
   };
   session: {
-    /** Creates a session. No turn runs until `turn.start`. */
+    /** Creates a session. No turn runs until `turn.start`. One in a machine waits until the machine runs. */
     create(params: T.SessionCreateParams, options?: CallOptions): Promise<T.SessionCreateResult>;
     /** Lists the sessions of a workspace, last used first. */
     list(params: T.SessionListParams, options?: CallOptions): Promise<T.SessionListResult>;
@@ -737,7 +737,7 @@ export interface Api {
     };
   };
   turn: {
-    /** Sends a message. The answer arrives on topic `session:<id>`. */
+    /** Sends a message. The answer arrives on topic `session:<id>`. Starts the machine of the session first when it is off. */
     start(params: T.TurnStartParams, options?: CallOptions): Promise<T.TurnStartResult>;
     /** Stops a turn. The turn ends with state `cancelled`. */
     cancel(params: T.TurnCancelParams, options?: CallOptions): Promise<T.Empty>;

@@ -152,6 +152,7 @@ fn select_initramfs(root: &VmRoot, root_workload: bool) -> VmResult<&'static str
 /// lệnh CLI kiểm thử tay (đã chứng minh ở P4); host sản phẩm không tự đặt
 /// mình vào job KILL_ON_JOB_CLOSE (xem ADR-G6-001, V5 kiểm chứng Tauri).
 pub fn build_runtime(root: &VmRoot, spec: &VmSpec, breakaway: bool) -> VmResult<Runtime> {
+    root.prepare_package()?;
     let pkg = &root.runtime_root;
     let initramfs_rel = select_initramfs(root, spec.root_workload)?;
     let artifact = |rel: &str, from_file: bool| -> VmResult<ArtifactIdentity> {

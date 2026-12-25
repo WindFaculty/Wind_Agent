@@ -9,8 +9,9 @@ use crate::value::{
 
 crate::methods! {
     group A;
-    /// Sends a message. The answer arrives on topic `session:<id>`.
-    command "turn.start" TurnStart(TurnStartParams) -> TurnStartResult;
+    /// Sends a message. The answer arrives on topic `session:<id>`. Starts the
+    /// machine of the session first when it is off.
+    command "turn.start" TurnStart(TurnStartParams) -> TurnStartResult, timeout_ms 180_000;
     /// Stops a turn. The turn ends with state `cancelled`.
     command "turn.cancel" TurnCancel(TurnCancelParams) -> Empty;
     /// Adds a message to a running turn without stopping it.

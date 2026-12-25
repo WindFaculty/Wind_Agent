@@ -310,8 +310,10 @@ bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
             <h2>Build installer</h2>
             <figure class="code">
               <figcaption>PowerShell</figcaption>
-              <pre><code>bun run build</code></pre>
+              <pre><code>$env:WINDAGENT_NVX_RUNTIME_ROOT = 'D:\duong\dan\toi\goi-nvx'
+bun run build</code></pre>
             </figure>
+            <p>Bộ cài mang sẵn gói máy ảo, nên lệnh cần biến trên trỏ tới thư mục gói nvx, cùng <code>cargo-zigbuild</code> và <code>ziglang</code> của Python để dựng hai chương trình Linux. Tệp nào khác mã băm đã ghim thì lệnh dừng. Danh sách tệp và cách đổi gói nằm trong <code>tools/vm-package/README.md</code>.</p>
             <p>Installer NSIS x64 nằm trong <code>target/x86_64-pc-windows-msvc/release/bundle/nsis/</code>. Bản thử nghiệm cài theo người dùng hiện tại, chưa ký Authenticode và cần sẵn WebView2 Evergreen x64 (<a href="../adr/ADR-G0-004-packaging.html">ADR-G0-004</a>).</p>
             <ul>
               <li>Mở <strong>WindAgent V2</strong> từ Start Menu hoặc chạy <code>windagent-desktop.exe</code> trong thư mục cài. Giao diện và host tự khởi động.</li>

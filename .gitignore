@@ -3,6 +3,7 @@
 **/node_modules/
 /apps/desktop/dist/
 /apps/desktop/src-tauri/binaries/
+/apps/desktop/src-tauri/vm/
 /apps/desktop/src-tauri/gen/
 /.tools/
 /.env*

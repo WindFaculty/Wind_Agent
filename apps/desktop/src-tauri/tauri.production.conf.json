@@ -1,5 +1,6 @@
 {
   "bundle": {
+    "resources": { "vm/": "vm/" },
     "externalBin": [
       "binaries/windagent-runtime-host",
       "binaries/windagent-code-service",

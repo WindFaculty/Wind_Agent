@@ -2,11 +2,12 @@ use super::*;
 
 /// Tìm đường dẫn binary Linux musl `windagent-guest-runtime` theo thứ tự ưu tiên:
 /// 1. Biến môi trường `WINDAGENT_GUEST_RUNTIME_BIN` (nếu đặt phải tồn tại).
-/// 2. Cạnh tệp thực thi hiện tại (`<exe_dir>/windagent-guest-runtime`,
+/// 2. Trong gói máy ảo (`guest/windagent-guest-runtime`), nơi bộ cài đặt nó.
+/// 3. Cạnh tệp thực thi hiện tại (`<exe_dir>/windagent-guest-runtime`,
 ///    `<exe_dir>/resources/windagent-guest-runtime`, `<exe_dir>/guest/windagent-guest-runtime`).
-/// 3. Trong gốc VM (`<runtime_root>/windagent-guest-runtime`,
+/// 4. Trong gốc VM (`<runtime_root>/windagent-guest-runtime`,
 ///    `<data_root>/bin/windagent-guest-runtime`).
-/// 4. Đầu ra build phát triển của `tools/guest-build/build.ps1`:
+/// 5. Đầu ra build phát triển của `tools/guest-build/build.ps1`:
 ///    `target/x86_64-unknown-linux-musl/{release,debug}/windagent-guest-runtime`
 ///    khi đi ngược từ thư mục exe hoặc gốc repo lúc biên dịch.
 pub fn find_guest_runtime_binary(vm_root: &VmRoot) -> Result<PathBuf, String> {
@@ -24,7 +25,7 @@ pub fn find_guest_runtime_binary(vm_root: &VmRoot) -> Result<PathBuf, String> {
         }
     }
 
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut candidates = vec![vm_root.package_file(&format!("guest/{GUEST_RUNTIME_BIN_NAME}"))];
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {

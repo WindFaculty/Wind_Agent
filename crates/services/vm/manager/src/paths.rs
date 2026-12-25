@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{VmError, VmResult};
+use crate::shipped::ShippedPackage;
 
 /// Revision nvx đã ghim trong `Cargo.toml` của crate này; gói runtime phải
 /// khớp revision này (kiểm tra qua SHA256SUMS của gói).
@@ -98,15 +99,20 @@ impl VmRoot {
     }
 
     /// Thứ tự: thư mục người dùng đặt, biến môi trường (xem [`Self::from_env`]),
-    /// rồi `<profile>/vm-data`. Không có gói tường minh thì tìm trong thư mục dữ
-    /// liệu, kể cả thư mục con theo tag của bản phát hành đã ghim.
+    /// rồi `<profile>/vm-data`. Không có gói tường minh thì dùng gói đi kèm ứng
+    /// dụng; bản phát triển không có gói đó nên tìm trong thư mục dữ liệu, kể cả
+    /// thư mục con theo tag của bản phát hành đã ghim.
     #[must_use]
     pub fn choose(data: Option<PathBuf>, runtime: Option<PathBuf>, profile_root: &Path) -> Self {
         let env = Self::from_env();
         let data = data
             .or_else(|| env.as_ref().map(|root| root.data_root.clone()))
             .unwrap_or_else(|| profile_root.join("vm-data"));
-        match runtime.or_else(|| env.map(|root| root.runtime_root)) {
+        let shipped = || Some(ShippedPackage::of_this_program()?.home(&data));
+        match runtime
+            .or_else(|| env.map(|root| root.runtime_root))
+            .or_else(shipped)
+        {
             Some(runtime) => Self::with_runtime_root(data, runtime),
             None => Self::new(data),
         }
@@ -139,9 +145,37 @@ impl VmRoot {
         )
     }
 
-    /// Gói nvx có sẵn sàng trên đĩa không (kiểm tra tệp tối thiểu).
+    /// Máy này có gói nvx không: đã ở trên đĩa, hoặc đi kèm ứng dụng và sẽ được
+    /// chép ra ở lần khởi động máy ảo đầu tiên.
     #[must_use]
     pub fn package_present(&self) -> bool {
+        self.on_disk() || self.shipped().is_some()
+    }
+
+    /// Gói đi kèm ứng dụng, nếu gốc này dùng gói đó.
+    fn shipped(&self) -> Option<&'static ShippedPackage> {
+        ShippedPackage::behind(&self.data_root, &self.runtime_root)
+    }
+
+    /// Chép gói đi kèm ứng dụng ra đĩa khi chưa có bản chép.
+    pub fn prepare_package(&self) -> VmResult<()> {
+        self.shipped()
+            .map_or(Ok(()), |package| package.copy_to(&self.runtime_root))
+    }
+
+    /// Một tệp của gói; chưa có bản chép thì chỉ vào tệp trong thư mục cài.
+    #[must_use]
+    pub fn package_file(&self, name: &str) -> PathBuf {
+        let copy = self.runtime_root.join(name);
+        match self.shipped() {
+            Some(package) if !copy.is_file() => package.file(name),
+            _ => copy,
+        }
+    }
+
+    /// Gói nvx có sẵn sàng trên đĩa không (kiểm tra tệp tối thiểu).
+    #[must_use]
+    fn on_disk(&self) -> bool {
         self.runtime_root.join("bin/openvmm.exe").is_file()
             && self.runtime_root.join("guest/vmlinux").is_file()
             && self.runtime_root.join("SHA256SUMS").is_file()
