@@ -5,3 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 description = "Masks keys and tokens before text reaches a log, an event or an audit record."
+
+[dependencies]
+serde.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

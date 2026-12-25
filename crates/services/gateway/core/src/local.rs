@@ -830,9 +830,15 @@ impl GatewayService for GatewayCore {
     }
 
     fn model_stream(&self, request: ModelRequest, meta: CallMeta) -> ModelStream {
-        self.gateway
-            .stream_with_meta(request, meta, CancellationToken::new())
-            .boxed()
+        // The call runs in its own task: only the token reaches it when the
+        // reader goes away before the first event.
+        let cancel = CancellationToken::new();
+        let guard = cancel.clone().drop_guard();
+        let items = self.gateway.stream_with_meta(request, meta, cancel);
+        stream::unfold((items.boxed(), guard), |(mut items, guard)| async move {
+            items.next().await.map(|item| (item, (items, guard)))
+        })
+        .boxed()
     }
 
     fn ollama_pull(&self, model: String) -> BoxStream<'static, Result<OllamaPull, GatewayError>> {

@@ -1,4 +1,8 @@
+mod print;
+
 use std::sync::{OnceLock, RwLock};
+
+pub use print::{SecretPrint, announce_prints, register_print};
 
 const REDACTED: &str = "[REDACTED]";
 
@@ -25,6 +29,7 @@ pub fn register_secret(secret: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if !secrets.iter().any(|known| known == secret) {
         secrets.push(secret.to_string());
+        print::announce(secret);
     }
 }
 
@@ -49,7 +54,8 @@ pub fn redact_secrets(input: &str) -> (String, bool) {
     redact_with_known(input, &[])
 }
 
-/// Masks only exact values registered with [`register_secret`], leaving
+/// Masks only exact values registered with [`register_secret`] or
+/// [`register_print`], leaving
 /// pattern-like text (for example an opaque approval token) intact. Event logs
 /// use this so registered keys never reach disk without breaking tokens the UI
 /// must replay.
@@ -62,6 +68,7 @@ pub fn redact_registered_secrets(input: &str) -> (String, bool) {
             changed = true;
         }
     }
+    changed |= print::mask_prints(&mut current);
     (current, changed)
 }
 
@@ -75,6 +82,8 @@ pub fn redact_with_known(input: &str, known: &[&str]) -> (String, bool) {
             changed = true;
         }
     }
+
+    changed |= print::mask_prints(&mut current);
 
     let (next, pem_changed) = redact_pem_blocks(&current);
     current = next;

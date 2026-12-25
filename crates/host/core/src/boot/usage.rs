@@ -24,7 +24,9 @@ pub(super) async fn route(state: Arc<Sessions>, mut events: mpsc::UnboundedRecei
                 state.events.emit(CatalogChanged).await;
                 continue;
             }
-            GatewayEvent::Snapshot(_) | GatewayEvent::Diagnostic(_) => continue,
+            GatewayEvent::Snapshot(_) | GatewayEvent::Diagnostic(_) | GatewayEvent::Secret(_) => {
+                continue;
+            }
         };
         let mapped_session = record.session_id.clone().or_else(|| {
             state

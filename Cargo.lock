@@ -6560,6 +6560,7 @@ dependencies = [
  "windagent-disk",
  "windagent-gateway",
  "windagent-gateway-api",
+ "windagent-redaction",
  "windagent-service-process",
  "windagent-types",
 ]
@@ -7216,6 +7217,11 @@ dependencies = [
 [[package]]
 name = "windagent-redaction"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
 
 [[package]]
 name = "windagent-rpc"

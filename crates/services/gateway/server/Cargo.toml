@@ -11,5 +11,6 @@ serde_json.workspace = true
 windagent-disk.workspace = true
 windagent-gateway.workspace = true
 windagent-gateway-api = { path = "../api" }
+windagent-redaction.workspace = true
 windagent-service-process.workspace = true
 windagent-types.workspace = true

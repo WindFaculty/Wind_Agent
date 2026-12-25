@@ -104,6 +104,8 @@ pub struct DailyUsageSeed {
 pub enum GatewayEvent {
     Snapshot(Box<GatewaySnapshot>),
     CatalogChanged,
+    /// The service has read a key. The host masks it in what it writes down.
+    Secret(windagent_redaction::SecretPrint),
     Usage {
         record: UsageRecord,
         cost_usd: Option<String>,

@@ -93,6 +93,8 @@ impl GatewayReplay {
             }
         }
         install_snapshot(snapshot, peer.snapshot().await?);
+        // A change posted before the line above belonged to an unknown instance.
+        accept_snapshot(snapshot, peer.snapshot().await?);
         Ok(unavailable_ports)
     }
 

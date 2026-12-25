@@ -138,6 +138,7 @@ impl GatewayHost for GatewayCallbacks {
         match event {
             GatewayEvent::Snapshot(snapshot) => accept_snapshot(&self.snapshot, *snapshot),
             GatewayEvent::Diagnostic(event) => self.diagnostics.on_event(&event),
+            GatewayEvent::Secret(print) => windagent_redaction::register_print(print),
             event => {
                 let _ = self.events.send(event);
             }

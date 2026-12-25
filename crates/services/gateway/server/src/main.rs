@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use windagent_disk::ProfileRoot;
 use windagent_gateway::local::{GatewayCore, GatewayOptions};
-use windagent_gateway_api::{GatewayHandler, GatewayHostClient, GatewaySettings};
+use windagent_gateway_api::{
+    GatewayEvent, GatewayHandler, GatewayHost as _, GatewayHostClient, GatewaySettings,
+};
 use windagent_types::Profile;
 
 fn main() -> ExitCode {
@@ -17,11 +19,14 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     windagent_service_process::main(move |peer| {
+        let host = Arc::new(GatewayHostClient(peer));
+        let told = Arc::clone(&host);
+        windagent_redaction::announce_prints(move |print| told.event(GatewayEvent::Secret(print)));
         let core = GatewayCore::open_with_options(
             &root,
             profile,
             &GatewaySettings::default(),
-            Arc::new(GatewayHostClient(peer)),
+            host,
             test_credentials,
             options,
         )
