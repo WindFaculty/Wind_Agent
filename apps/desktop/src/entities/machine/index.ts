@@ -2,6 +2,7 @@ export {
   HOST_ID,
   isCommand,
   isRunning,
+  outputOf,
   machineName,
   placeId,
   placeName,
