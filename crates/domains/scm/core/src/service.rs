@@ -279,7 +279,7 @@ pub(crate) fn parse_name_status(bytes: &str) -> Vec<GitFileEntry> {
 }
 
 async fn rev_parse(root: &Path, args: &[&str], timeout_s: u64) -> Option<String> {
-    let output = exec::run_git(root, args, timeout_s).await.ok()?;
+    let output = exec::read_git(root, args, timeout_s).await.ok()?;
     if !output.ok {
         return None;
     }
@@ -333,7 +333,7 @@ pub async fn status(
     timeout_s: u64,
 ) -> Status {
     let root_string = root.to_string_lossy().into_owned();
-    let is_repo = exec::run_git(root, &["rev-parse", "--is-inside-work-tree"], timeout_s)
+    let is_repo = exec::read_git(root, &["rev-parse", "--is-inside-work-tree"], timeout_s)
         .await
         .is_ok_and(|output| output.ok && output.output.trim() == "true");
     if !is_repo {
@@ -380,7 +380,7 @@ pub async fn status(
             behind = SafeU64::new(b.parse::<u64>().unwrap_or(0));
         }
     }
-    let parsed = match exec::run_git(
+    let parsed = match exec::read_git(
         root,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
         timeout_s,
@@ -412,7 +412,7 @@ pub async fn status(
 }
 
 pub async fn staged_entries(root: &Path, timeout_s: u64) -> Result<Vec<GitFileEntry>, Failure> {
-    let output = exec::run_git(
+    let output = exec::read_git(
         root,
         &["diff", "--cached", "--name-status", "-z"],
         timeout_s,
@@ -574,7 +574,7 @@ pub(crate) fn value_string(value: &Value, key: &str) -> Option<String> {
 pub async fn uncommitted_files(root: &Path, timeout_s: u64) -> Vec<String> {
     // Only names are needed, so not the full status with its branch queries.
     let list = |args: &'static [&'static str]| async move {
-        exec::run_git(root, args, timeout_s)
+        exec::read_git(root, args, timeout_s)
             .await
             .ok()
             .filter(|output| output.ok)
@@ -589,7 +589,6 @@ pub async fn uncommitted_files(root: &Path, timeout_s: u64) -> Vec<String> {
         Some(changed) => Some(changed),
         None => list(&["diff", "--name-only", "--relative", "-z", "--cached"]).await,
     };
-    // Warnings on stderr end up after the last name and match no file.
     let mut files: Vec<String> = [changed, new]
         .into_iter()
         .flatten()

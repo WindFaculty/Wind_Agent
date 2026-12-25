@@ -137,7 +137,7 @@ async fn collect_staged_context(
         .iter()
         .map(|entry| format!("{}\t{}", entry.status, entry.path))
         .collect();
-    let patch_output = exec::run_git(
+    let patch_output = exec::read_git(
         root,
         &[
             "diff",
@@ -334,7 +334,7 @@ pub async fn generate_pr(
     if branch == base {
         return Err(invalid("Không có thay đổi so với nhánh nền."));
     }
-    let count = exec::run_git(
+    let count = exec::read_git(
         root,
         &["rev-list", "--count", &format!("{base}..HEAD")],
         timeout_s,
@@ -344,21 +344,21 @@ pub async fn generate_pr(
     if !count.ok || count.output.trim().parse::<u64>().unwrap_or(0) == 0 {
         return Err(invalid("Không có thay đổi so với nhánh nền."));
     }
-    let log = exec::run_git(
+    let log = exec::read_git(
         root,
         &["log", "--oneline", &format!("{base}..HEAD")],
         timeout_s,
     )
     .await
     .map_err(internal)?;
-    let diff_stat = exec::run_git(
+    let diff_stat = exec::read_git(
         root,
         &["diff", "--stat", &format!("{base}...HEAD")],
         timeout_s,
     )
     .await
     .map_err(internal)?;
-    let patch_output = exec::run_git(
+    let patch_output = exec::read_git(
         root,
         &[
             "diff",
@@ -494,7 +494,7 @@ pub async fn git_guard_paths(root: &Path, timeout_s: u64) -> Vec<String> {
     }
     push_guard_path(&mut set, root.join(".git"), &roots);
     push_guard_path(&mut set, root.join(".husky"), &roots);
-    if let Ok(output) = exec::run_git(root, &["rev-parse", "--git-dir"], timeout_s).await
+    if let Ok(output) = exec::read_git(root, &["rev-parse", "--git-dir"], timeout_s).await
         && output.ok
     {
         let raw = output.output.trim();
@@ -502,7 +502,7 @@ pub async fn git_guard_paths(root: &Path, timeout_s: u64) -> Vec<String> {
             push_guard_path(&mut set, resolve_git_path(root, raw), &roots);
         }
     }
-    if let Ok(output) = exec::run_git(root, &["rev-parse", "--git-common-dir"], timeout_s).await
+    if let Ok(output) = exec::read_git(root, &["rev-parse", "--git-common-dir"], timeout_s).await
         && output.ok
     {
         let raw = output.output.trim();
@@ -510,7 +510,7 @@ pub async fn git_guard_paths(root: &Path, timeout_s: u64) -> Vec<String> {
             push_guard_path(&mut set, resolve_git_path(root, raw), &roots);
         }
     }
-    if let Ok(output) = exec::run_git(root, &["rev-parse", "--git-path", "hooks"], timeout_s).await
+    if let Ok(output) = exec::read_git(root, &["rev-parse", "--git-path", "hooks"], timeout_s).await
         && output.ok
     {
         let raw = output.output.trim();
@@ -520,7 +520,8 @@ pub async fn git_guard_paths(root: &Path, timeout_s: u64) -> Vec<String> {
             set.insert(raw.trim_start_matches("./").to_string());
         }
     }
-    if let Ok(output) = exec::run_git(root, &["config", "--get", "core.hooksPath"], timeout_s).await
+    if let Ok(output) =
+        exec::read_git(root, &["config", "--get", "core.hooksPath"], timeout_s).await
         && output.ok
     {
         let raw = output.output.trim();

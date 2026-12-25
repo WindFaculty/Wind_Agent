@@ -114,12 +114,23 @@ fn build_command(
     command
 }
 
-/// Runs `program` with `args` in `root`, capturing combined stdout/stderr.
+/// Runs `program` with `args` in `root` for its output as data: a command that
+/// worked answers with stdout alone, one that failed with stderr as well.
 pub async fn run_program(
     root: &Path,
     program: &str,
     args: &[String],
     timeout_s: u64,
+) -> Result<CommandOutput, String> {
+    run(root, program, args, timeout_s, false).await
+}
+
+async fn run(
+    root: &Path,
+    program: &str,
+    args: &[String],
+    timeout_s: u64,
+    always_stderr: bool,
 ) -> Result<CommandOutput, String> {
     let resolved = resolve_program(program)
         .ok_or_else(|| format!("Không tìm thấy lệnh `{program}` trên PATH."))?;
@@ -130,12 +141,14 @@ pub async fn run_program(
         .map_err(|_| format!("Lệnh `{program}` quá thời gian ({timeout_s}s)."))?
         .map_err(|error| format!("Không chạy được `{program}`: {error}"))?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !text.is_empty() && !stderr.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&stderr);
     let ok = output.status.success();
+    if !ok || always_stderr {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !text.is_empty() && !stderr.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&stderr);
+    }
     let exit_code = output.status.code();
     let (output, truncated) = windagent_text::truncate_middle(&text, COMMAND_OUTPUT_LIMIT, 65);
     Ok(CommandOutput {
@@ -146,14 +159,41 @@ pub async fn run_program(
     })
 }
 
-/// Runs `git` in `root` with fixed arguments (no shell interpolation).
+/// Runs a `git` command that changes something, for a person to read: Git
+/// reports what it did on stderr.
 pub async fn run_git(root: &Path, args: &[&str], timeout_s: u64) -> Result<CommandOutput, String> {
+    let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+    run(root, "git", &args, timeout_s, true).await
+}
+
+/// Runs a `git` command whose output is read as data.
+pub async fn read_git(root: &Path, args: &[&str], timeout_s: u64) -> Result<CommandOutput, String> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     run_program(root, "git", &args, timeout_s).await
 }
 
-/// Runs `gh` in `root` with fixed arguments.
-pub async fn run_gh(root: &Path, args: &[&str], timeout_s: u64) -> Result<CommandOutput, String> {
+/// Runs a `gh` command whose output is read as data.
+pub async fn read_gh(root: &Path, args: &[&str], timeout_s: u64) -> Result<CommandOutput, String> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     run_program(root, "gh", &args, timeout_s).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_warning_is_not_part_of_what_git_answers() {
+        let root = std::env::temp_dir();
+        let alias = |end: &str| format!("alias.w=!echo name; echo warning >&2; {end}");
+        let worked = alias("true");
+        let read = read_git(&root, &["-c", &worked, "w"], 20).await.unwrap();
+        assert_eq!(read.output.trim(), "name");
+        let shown = run_git(&root, &["-c", &worked, "w"], 20).await.unwrap();
+        assert!(shown.output.contains("warning"));
+        let failed = read_git(&root, &["-c", &alias("false"), "w"], 20)
+            .await
+            .unwrap();
+        assert!(!failed.ok && failed.output.contains("warning"));
+    }
 }

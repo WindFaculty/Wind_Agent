@@ -86,7 +86,7 @@ pub async fn ci_failures(
         args.push(branch.to_string());
     }
     let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
-    let output = match exec::run_gh(root, &args_ref, timeout_s).await {
+    let output = match exec::read_gh(root, &args_ref, timeout_s).await {
         Ok(output) => output,
         Err(error) => {
             return CiFailures {
@@ -120,7 +120,7 @@ pub async fn ci_failures(
 /// Fetches `gh run view <run_id> --log-failed`.
 pub async fn ci_log(root: &Path, run_id: &str, timeout_s: u64) -> Result<CiLog, Failure> {
     require_run_id(run_id)?;
-    let output = exec::run_gh(root, &["run", "view", run_id, "--log-failed"], timeout_s)
+    let output = exec::read_gh(root, &["run", "view", run_id, "--log-failed"], timeout_s)
         .await
         .map_err(|error| internal(format!("Không chạy được gh: {error}")))?;
     Ok(CiLog {
