@@ -226,4 +226,30 @@ const usageScenario: Scenario = {
   },
 };
 
-export const modelScenarios: Scenario[] = [catalogueScenario, autoScenario, usageScenario];
+const probeScenario: Scenario = {
+  name: "model: thử provider, và không hỏi khóa cho provider không dùng khóa",
+  needs: ["provider.list", "provider.test", "credential.prompt"],
+  async run({ api, host }) {
+    const { provider_id } = host.modelRef;
+    const { items } = await api.provider.list({});
+    const tested = await api.provider.test({ provider_id });
+    expect(tested.ok).toBe(true);
+    expect(tested.latency_ms).toBeGreaterThanOrEqual(0);
+    const absent = { code: "not_found" };
+    const provider = { provider_id: "khong-co-provider-nay" };
+    await expect(api.provider.test(provider)).rejects.toMatchObject(absent);
+    await expect(api.credential.prompt(provider)).rejects.toMatchObject(absent);
+    for (const open of items.filter((item) => item.auth === "none")) {
+      await expect(
+        api.credential.prompt({ provider_id: open.provider_id }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+    }
+  },
+};
+
+export const modelScenarios: Scenario[] = [
+  catalogueScenario,
+  autoScenario,
+  usageScenario,
+  probeScenario,
+];

@@ -14,7 +14,16 @@ const until = async (condition: () => boolean, label: string): Promise<void> => 
 export const vmScenarios: Scenario[] = [
   {
     name: "máy ảo: tạo, đổi cỡ, số liệu và xóa",
-    needs: ["vm.list", "vm.create", "vm.status", "vm.resize", "vm.resource.get", "vm.delete"],
+    needs: [
+      "vm.list",
+      "vm.create",
+      "vm.status",
+      "vm.resize",
+      "vm.resource.get",
+      "vm.start",
+      "vm.stop",
+      "vm.delete",
+    ],
     async run({ api }) {
       const before = await api.vm.list({});
       expect(before.host.cpus).toBeGreaterThan(0);
@@ -73,6 +82,13 @@ export const vmScenarios: Scenario[] = [
       });
       const status = await api.vm.status({ vm_id: name });
       expect(status.vm.state).toBe("stopped");
+      await expect(api.vm.stop({ vm_id: name })).rejects.toMatchObject({
+        code: "invalid_state",
+        details: { state: "stopped" },
+      });
+      const absent = { code: "not_found" };
+      await expect(api.vm.start({ vm_id: "contract-none" })).rejects.toMatchObject(absent);
+      await expect(api.vm.stop({ vm_id: "contract-none" })).rejects.toMatchObject(absent);
       const listed = await api.vm.list({});
       expect(listed.items.some((item) => item.vm.vm_id === name)).toBe(true);
 
@@ -83,7 +99,7 @@ export const vmScenarios: Scenario[] = [
   },
   {
     name: "máy ảo dùng chung: là một máy, màn hình theo phiên",
-    needs: ["vm.list", "vm.status", "vm.activity.list", "vm.exec.list", "vm.display.status", "vm.delete"],
+    needs: ["vm.list", "vm.status", "vm.activity.list", "vm.exec.list", "vm.display.status", "vm.display.lease", "vm.delete"],
     async run({ api }) {
       const vm_id = "default";
       const { items } = await api.vm.list({});
@@ -97,6 +113,7 @@ export const vmScenarios: Scenario[] = [
       const missing = { code: "invalid_params", details: { field: "session_id" } };
       await expect(api.vm.display.status({ vm_id })).rejects.toMatchObject(missing);
       await expect(api.vm.display.open({ vm_id })).rejects.toMatchObject(missing);
+      await expect(api.vm.display.lease({ vm_id, holder: "human" })).rejects.toMatchObject(missing);
       await expect(
         api.vm.display.status({ vm_id, session_id: "không có" }),
       ).rejects.toMatchObject({ code: "not_found" });

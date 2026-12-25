@@ -62,6 +62,29 @@ export const assistantScenarios: Scenario[] = [
         api.voice.call.start({ target: { kind: "session", session_id: "ses_contract" } }),
       ).rejects.toMatchObject({ code: "not_found" });
       expect((await api.voice.call.get({})).active).toBeUndefined();
+      expect(await api.voice.call.stop({ call_id: "vc_contract" })).toEqual({});
+    },
+  },
+  {
+    name: "trợ lý: nguồn hình là thứ nhìn thấy được, tin trống và nguồn đã mất bị từ chối",
+    needs: ["assistant.source.list", "assistant.capture.set", "assistant.text.send"],
+    async run({ api }) {
+      const { items } = await api.assistant.source.list({});
+      for (const source of items) expect(["screen", "window"]).toContain(source.kind);
+      expect(new Set(items.map((source) => source.target_id)).size).toBe(items.length);
+      for (const mode of ["screen", "window"] as const) {
+        await expect(
+          api.assistant.capture.set({ mode, target_id: "không có" }),
+        ).rejects.toMatchObject({ code: "not_found" });
+      }
+      expect((await api.assistant.capture.set({ mode: "off" })).capture.mode).toBe("off");
+
+      const before = await api.assistant.history.list({});
+      await expect(api.assistant.text.send({ text: " " })).rejects.toMatchObject({
+        code: "invalid_params",
+        details: { field: "text" },
+      });
+      expect((await api.assistant.history.list({})).items).toEqual(before.items);
     },
   },
 ];
