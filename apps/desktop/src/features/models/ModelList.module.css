@@ -49,6 +49,14 @@
   opacity: 0.6;
 }
 
+@container (min-width: 1500px) {
+  .group ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 44px;
+  }
+}
+
 @container (max-width: 860px) {
   .group li {
     grid-template-columns: minmax(0, 1fr) 90px 40px;

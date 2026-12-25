@@ -1,5 +1,8 @@
 //! `usage.*`: the dashboard summary, the call log and budgets.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use windagent_api_v4::error::ErrorCode as V4Code;
 use windagent_api_v4::ns::model::{ModelEvent, ModelTopic, TaskKind};
 use windagent_api_v4::ns::session::{RoutingCause, TokenUsage};
@@ -17,6 +20,10 @@ use windagent_rpc::Router;
 use super::{Bridge, Result, convert, error};
 use windagent_host_base::usage_ledger;
 use windagent_host_base::usage_ledger::{UsageCallRecord, UsageCaller, UsageTokens};
+
+/// How often a call that just ended is looked for in the ledger, and for how long.
+const LEDGER_POLL: Duration = Duration::from_millis(50);
+const LEDGER_WAIT: Duration = Duration::from_secs(5);
 
 pub fn register(router: &mut Router<Bridge>) {
     router.handle::<UsageSummary, _, _>(|b, p| async move { summary(&b, p).await });
@@ -256,30 +263,63 @@ fn error_code(raw: &str) -> Option<V4Code> {
 }
 
 /// `usage.recorded` on topic `model`: the call ended and is in the ledger.
-pub(super) async fn recorded(bridge: &Bridge, call_id: &windagent_types::CallId) {
+///
+/// The session that made the call writes it to the ledger a moment after the
+/// gateway reports it. Clients load their totals again on this event, so it
+/// waits for that, without holding up the events behind it.
+pub(super) async fn recorded(bridge: &Arc<Bridge>, call_id: &windagent_types::CallId) {
+    if publish_from_ledger(bridge, call_id).await {
+        return;
+    }
+    let (bridge, call_id) = (Arc::clone(bridge), call_id.clone());
+    tokio::spawn(async move {
+        let written = async {
+            loop {
+                tokio::time::sleep(LEDGER_POLL).await;
+                if publish_from_ledger(&bridge, &call_id).await {
+                    break;
+                }
+            }
+        };
+        let late = tokio::select! {
+            waited = tokio::time::timeout(LEDGER_WAIT, written) => waited.is_err(),
+            () = bridge.stop.cancelled() => false,
+        };
+        // A call that no session keeps is only known from memory.
+        if late
+            && let Some(entry) = bridge
+                .state
+                .recent_api_calls_snapshot()
+                .iter()
+                .find(|entry| entry.call_id == call_id)
+        {
+            publish(&bridge, entry_call(entry));
+        }
+    });
+}
+
+/// Returns `false` when the ledger does not have the call yet.
+async fn publish_from_ledger(bridge: &Bridge, call_id: &windagent_types::CallId) -> bool {
     let id = call_id.as_str().to_string();
     let row = bridge
         .state
         .index
         .reader(move |reader| reader.model_call_by_id(&id))
-        .await
-        .ok()
-        .flatten();
-    let event = match row {
-        Some(row) => Some(call(usage_ledger::call_from_row(&bridge.state, &row).await)),
-        None => bridge
-            .state
-            .recent_api_calls_snapshot()
-            .into_iter()
-            .find(|entry| entry.call_id == *call_id)
-            .as_ref()
-            .map(entry_call),
+        .await;
+    let Ok(Some(row)) = row else {
+        return false;
     };
-    if let Some(event) = event {
-        bridge
-            .hub
-            .publish::<ModelTopic>(None, &ModelEvent::UsageRecorded(event));
-    }
+    publish(
+        bridge,
+        call(usage_ledger::call_from_row(&bridge.state, &row).await),
+    );
+    true
+}
+
+fn publish(bridge: &Bridge, call: UsageCall) {
+    bridge
+        .hub
+        .publish::<ModelTopic>(None, &ModelEvent::UsageRecorded(call));
 }
 
 fn entry_call(entry: &windagent_gateway_api::ApiCallLogEntry) -> UsageCall {

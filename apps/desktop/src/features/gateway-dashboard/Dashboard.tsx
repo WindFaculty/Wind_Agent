@@ -1,128 +1,107 @@
-import { providersInUse, QuotaMeter, trouble, useModelName, type Catalog } from "@/entities/catalog";
-import { tokenCount, useUsage } from "@/entities/usage";
-import type { UsageDayTotals } from "@/shared/api";
+import { useState } from "react";
+import { providersInUse, trouble, type Catalog } from "@/entities/catalog";
+import { useCalls, useUsage } from "@/entities/usage";
 import { useNow } from "@/shared/lib/clock";
-import { formatCount, formatTime, formatUsd } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/Button";
 import { PageHead } from "@/shared/ui/Page";
-import { Meter } from "@/shared/ui/State";
+import { Segmented } from "@/shared/ui/Segmented";
+import { Budgets } from "./Budgets";
 import css from "./Dashboard.module.css";
-import { dayBars } from "./figures";
+import { DayChart } from "./DayChart";
+import { ModelUse } from "./ModelUse";
+import { Numbers } from "./Numbers";
+import { ProviderStatus } from "./ProviderStatus";
+import { RecentCalls } from "./RecentCalls";
+import { useKept } from "./useKept";
 
-const DAYS = 14;
+const CHART_DAYS = 30;
+const RANGES = {
+  "1": { days: 1, words: "hôm nay", before: "Hôm qua" },
+  "7": { days: 7, words: "7 ngày gần đây", before: "7 ngày trước đó" },
+  "30": { days: 30, words: "30 ngày gần đây", before: "30 ngày trước đó" },
+} as const;
 
-function DayChart({ days, now }: { days: UsageDayTotals[]; now: number }) {
-  const bars = dayBars(days, now, DAYS);
-  const most = Math.max(...bars.map((bar) => bar.tokens), 1);
-  return (
-    <ol className={css.chart}>
-      {bars.map(({ day, date, tokens, cost }, index) => (
-        <li key={day} title={`Ngày ${date}: ${formatCount(tokens)} token, ${formatUsd(cost)}`}>
-          <i style={{ height: `${(tokens / most) * 100}%` }} data-today={index === bars.length - 1 || undefined} />
-          <span>{Number(day.slice(-2))}</span>
-          <span className={css.hidden}>{formatCount(tokens)} token</span>
-        </li>
-      ))}
-    </ol>
-  );
+/** What is on, in words: only claims a provider works when it has answered. */
+function condition(catalog: Catalog): string {
+  const { providers, models, auto } = catalog;
+  const used = providersInUse(catalog);
+  const well = used.filter((provider) => trouble(provider) === undefined);
+  const count = {
+    working: well.filter((provider) => provider.health.state === "healthy").length,
+    untested: well.filter((provider) => provider.health.state === "unknown").length,
+    troubled: used.length - well.length,
+    keyless: providers.filter((provider) => provider.enabled && !used.includes(provider)).length,
+  };
+  return [
+    count.working > 0 && `${count.working} provider hoạt động`,
+    count.untested > 0 && `${count.untested} provider chưa kiểm tra`,
+    count.troubled > 0 && `${count.troubled} provider cần xử lý`,
+    count.keyless > 0 && `${count.keyless} provider chưa thiết lập`,
+    `${models.filter((model) => model.enabled).length} model đang bật`,
+    `Auto model ${auto.enabled ? `chọn theo ${auto.mode === "tiers" ? "sức mạnh" : "rule"}` : "đang tắt"}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
-export function Dashboard({ catalog, onProvider }: { catalog: Catalog; onProvider(): void }) {
-  const now = useNow();
-  const nameOf = useModelName();
-  const today = useUsage(now, 1);
-  const recent = useUsage(now, DAYS);
-  if (today.status === "error" || recent.status === "error") {
-    const failed = today.status === "error" ? today : recent;
-    return failed.status === "error" ? (
-      <p role="alert">
-        Không đọc được số liệu: {failed.error.message} <Button onClick={failed.retry}>Thử lại</Button>
-      </p>
-    ) : null;
-  }
-  if (today.status === "loading" || recent.status === "loading") return <p className={css.muted}>Đang tính số liệu.</p>;
+interface Props {
+  catalog: Catalog;
+  onProviders(): void;
+  onLog(): void;
+}
 
-  const { totals, models } = today.data;
-  const enabled = providersInUse(catalog);
-  const healthy = enabled.filter((provider) => trouble(provider) === undefined);
-  const latencies = enabled.flatMap((provider) => provider.latency_ms ?? []);
-  const lead = [
-    `${healthy.length} trên ${enabled.length} provider hoạt động`,
-    `${catalog.models.filter((model) => model.enabled).length} model đang bật`,
-    ...(latencies.length > 0
-      ? [`độ trễ trung bình ${formatCount(Math.round(latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length))} ms`]
-      : []),
-  ].join(", ");
-  const used = models
-    .map((entry) => ({ ...entry, tokens: tokenCount(entry.totals.tokens) }))
-    .toSorted((a, b) => b.tokens - a.tokens)
-    .slice(0, 8);
-  const troubled = enabled.flatMap((provider) => {
-    const reason = trouble(provider);
-    return reason === undefined ? [] : [{ provider, reason }];
-  });
+export function Dashboard({ catalog, onProviders, onLog }: Props) {
+  const now = useNow();
+  const [range, setRange] = useState<keyof typeof RANGES>("1");
+  const { days, words, before } = RANGES[range];
+  const chosen = useKept(useUsage(now, days));
+  const earlier = useKept(useUsage(now, days, days));
+  const daily = useUsage(now, CHART_DAYS);
+  const calls = useKept(useCalls(now, days, {}).state);
+  const states = [chosen, earlier, daily, calls];
+  const failed = states.find((state) => state.status === "error");
 
   return (
     <>
-      <PageHead title={`Hôm nay dùng ${formatCount(tokenCount(totals.tokens))} token, ${formatUsd(totals.cost_usd)}`} lead={`${lead}.`} />
-      <div className={css.columns}>
-        <div>
-          <section>
-            <h2>Token mỗi ngày, {DAYS} ngày gần đây</h2>
-            <DayChart days={recent.data.days} now={now} />
-          </section>
-          <section>
-            <h2>Theo model, hôm nay</h2>
-            {used.length === 0 && <p className={css.muted}>Hôm nay chưa gọi model nào.</p>}
-            <ul className={css.models}>
-              {used.map((entry) => (
-                <li key={`${entry.provider_id}/${entry.model_id}`}>
-                  <span>{nameOf(entry)}</span>
-                  <Meter value={entry.tokens / (used[0]?.tokens || 1)} label={`Phần dùng ${nameOf(entry)}`} />
-                  <span>
-                    {formatCount(entry.tokens)}, {Number(entry.totals.cost_usd) === 0 ? "miễn phí" : formatUsd(entry.totals.cost_usd)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-        <div>
-          <section>
-            <h2>Cần chú ý</h2>
-            {troubled.length === 0 && <p className={css.muted}>Mọi provider đang bật đều hoạt động.</p>}
-            <ul className={css.notices}>
-              {troubled.map(({ provider, reason }) => (
-                <li key={provider.provider_id}>
-                  <div>
-                    <b>{provider.name}</b>
-                    <p className={css.muted}>
-                      {reason}
-                      {provider.health.retry_at_ms !== undefined && `, mở lại lúc ${formatTime(provider.health.retry_at_ms)}`}
-                    </p>
-                  </div>
-                  <Button onClick={onProvider}>Xem</Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          {enabled.some((provider) => provider.quota) && (
-            <section>
-              <h2>Hạn mức đã dùng</h2>
-              <ul className={css.quotas}>
-                {enabled
-                  .filter((provider) => provider.quota)
-                  .map((provider) => (
-                    <li key={provider.provider_id}>
-                      <span>{provider.name}</span>
-                      <QuotaMeter provider={provider} />
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      </div>
+      <PageHead title="Tổng quan" lead={`${condition(catalog)}.`}>
+        <Segmented
+          label="Khoảng thời gian"
+          value={range}
+          options={[
+            ["1", "Hôm nay"],
+            ["7", "7 ngày"],
+            ["30", "30 ngày"],
+          ]}
+          onChange={setRange}
+        />
+      </PageHead>
+      {failed?.status === "error" ? (
+        <p role="alert">
+          Không đọc được số liệu: {failed.error.message}{" "}
+          <Button onClick={() => states.forEach((state) => state.status === "error" && state.retry())}>Thử lại</Button>
+        </p>
+      ) : chosen.status !== "ready" || earlier.status !== "ready" || daily.status !== "ready" || calls.status !== "ready" ? (
+        <p className={css.muted}>Đang tính số liệu.</p>
+      ) : (
+        <>
+          <Numbers totals={chosen.data.totals} earlier={earlier.data.totals} before={before} calls={calls.data.calls} />
+          <div className={css.columns}>
+            <div>
+              <DayChart days={daily.data.days} now={now} count={CHART_DAYS} chosen={days} />
+            </div>
+            <div>
+              <ProviderStatus catalog={catalog} used={chosen.data.providers} words={words} onOpen={onProviders} />
+              <Budgets catalog={catalog} />
+            </div>
+            <div>
+              <ModelUse catalog={catalog} models={chosen.data.models} words={words} />
+            </div>
+            <div>
+              <RecentCalls calls={calls.data.calls} words={words} onOpen={onLog} />
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }

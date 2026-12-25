@@ -29,6 +29,11 @@
   text-align: end;
 }
 
+/* Numbers end where the words of the next column would begin. */
+.table [data-number] + :not([data-number]) {
+  padding-inline-start: 12px;
+}
+
 .table td[colspan] {
   color: var(--muted);
   white-space: normal;

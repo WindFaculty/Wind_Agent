@@ -23,7 +23,7 @@ function Tab({ tab, catalog, open }: { tab: TabId; catalog: Catalog; open(tab: T
   const [words, setWords] = useState("");
   switch (tab) {
     case "dashboard":
-      return <Dashboard catalog={catalog} onProvider={() => open("providers")} />;
+      return <Dashboard catalog={catalog} onProviders={() => open("providers")} onLog={() => open("log")} />;
     case "providers":
       return (
         <ProviderTable

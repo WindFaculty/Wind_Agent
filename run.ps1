@@ -23,6 +23,10 @@ try {
     if ($Bootstrap -or -not $hasVite) {
         & $bun.Source run bootstrap
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } else {
+        # New source can need packages that an older install lacks; this is instant when nothing changed.
+        & $bun.Source install --frozen-lockfile
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
     & $bun.Source run dev

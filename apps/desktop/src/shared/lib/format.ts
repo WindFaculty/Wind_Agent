@@ -10,7 +10,10 @@ export function formatWhen(ms: number, now = Date.now()): string {
 }
 
 /** Takes the decimal string that the API sends. */
-export const formatUsd = (amount: string): string => `${usd.format(Number(amount))} USD`;
+export const formatUsd = (amount: string): string => {
+  const value = Number(amount);
+  return value > 0 && value < 0.01 ? "dưới 0,01 USD" : `${usd.format(value)} USD`;
+};
 
 export const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
 

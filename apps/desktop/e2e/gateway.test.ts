@@ -15,6 +15,24 @@ describe("Trang Gateway", () => {
         expect(tabButtons.map((tab) => tab.name)).toEqual(["Dashboard", "Provider", "Model", "Auto model", "Log"]);
       });
 
+      await page.step("Dashboard rộng bằng khung và đổi số liệu theo khoảng thời gian", async () => {
+        const sizes = await page.eval<{ pane: number; content: number }>(
+          `(() => {
+            const pane = findOne(${JSON.stringify(GATEWAY)});
+            const content = pane.querySelector("nav").nextElementSibling;
+            return { pane: pane.clientWidth, content: content.firstElementChild.offsetWidth + content.offsetWidth - content.clientWidth };
+          })()`,
+        );
+        expect(sizes.content).toBe(sizes.pane);
+        await page.waitText("Theo model, hôm nay", GATEWAY);
+        await page.click({ role: "button", name: "7 ngày", within: GATEWAY });
+        await page.waitText("Theo model, 7 ngày gần đây", GATEWAY);
+        await page.click({ role: "button", name: "Yêu cầu", within: GATEWAY });
+        await page.waitText("Có lỗi", GATEWAY);
+        await page.click({ role: "button", name: "Kiểm tra tất cả", within: GATEWAY });
+        await page.waitText("Kiểm tra kết nối", GATEWAY);
+      });
+
       await page.step("Đăng nhập rồi đăng xuất tài khoản Codex trong tab Provider", async () => {
         await page.click({ role: "button", name: "Provider", within: TABS });
         await page.click({ role: "button", name: "Đăng nhập", within: GATEWAY });

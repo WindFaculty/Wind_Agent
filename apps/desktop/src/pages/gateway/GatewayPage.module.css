@@ -5,15 +5,13 @@
   container-type: inline-size;
 }
 
+/* As wide and at least as tall as the pane, whatever the size of the window. */
 .body {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 26px;
-  max-width: 1400px;
+  min-height: 100%;
   padding: 26px;
-}
-
-.body > * {
-  min-width: 0;
 }
 
 @container (max-width: 560px) {

@@ -1,0 +1,189 @@
+/* Grows with the window, so the column has no empty end. */
+.section {
+  --first: #33a67d;
+  --second: #8f86ea;
+
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.head h2 {
+  flex: 1;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.legend li::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 7px;
+  border-radius: 3px;
+  background: var(--first);
+  content: "";
+}
+
+.legend li + li::before {
+  background: var(--second);
+}
+
+.section:has([data-measure="calls"]) {
+  --second: var(--bad);
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  min-height: 220px;
+  padding: 20px;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  text-align: center;
+}
+
+.plot {
+  --names: 24px;
+
+  position: relative;
+  flex: 1;
+  min-height: 250px;
+  max-height: 520px;
+  margin-top: 8px;
+}
+
+.axis,
+.bars {
+  position: absolute;
+  inset: 0 0 var(--names) 0;
+}
+
+.axis li {
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.axis span {
+  position: absolute;
+  bottom: 0;
+  transform: translateY(50%);
+  padding-inline-end: 8px;
+  background: var(--pane);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.bars {
+  inset-inline-start: 82px;
+  display: flex;
+}
+
+.bars li {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  gap: 2px;
+  align-items: center;
+}
+
+.bars i {
+  flex: none;
+  width: min(24px, 100% - 4px);
+  background: var(--first);
+  opacity: 0.45;
+}
+
+.bars i + i {
+  background: var(--second);
+}
+
+.bars i:last-of-type {
+  border-radius: 4px 4px 0 0;
+}
+
+.bars [data-chosen] i,
+.bars [data-at] i {
+  opacity: 1;
+}
+
+.bars [data-at] {
+  background: linear-gradient(var(--hover), var(--hover)) center / 100% 100% no-repeat;
+}
+
+.bars time {
+  position: absolute;
+  top: calc(100% + 4px);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.bars li:last-child time {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.hidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.tip {
+  --x: calc(82px + (100% - 82px) * var(--at));
+
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  width: 190px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--solid);
+  pointer-events: none;
+}
+
+.tip[data-side="right"] {
+  inset-inline-start: calc(var(--x) + 22px);
+}
+
+.tip[data-side="left"] {
+  inset-inline-end: calc(100% - var(--x) + 22px);
+}
+
+.tip b {
+  font-weight: 600;
+}
+
+.tip dl > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-sm);
+}
+
+.tip dt {
+  color: var(--muted);
+}
+
+.tip dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
