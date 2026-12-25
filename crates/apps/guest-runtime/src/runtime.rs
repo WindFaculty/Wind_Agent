@@ -7,6 +7,7 @@
 //! - `<root>/journal`: log phiên JSONL (`<sid>.jsonl`) và nhật ký RPC
 //!   (`rpc_events.jsonl`).
 
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,8 +20,9 @@ use windagent_agent::session::{Session, SessionLoadParams, SessionParams};
 use windagent_agent_api::GuiStep;
 use windagent_agent_api::error::SessionError;
 use windagent_agent_api::guest::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangesExportParams,
-    GuestChangesExportResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
+    GUEST_CONTENT_CHUNK_BYTES, GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings,
+    GuestChangesExportParams, GuestChangesExportResult, GuestContentReadParams,
+    GuestContentReadResult, GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult,
     GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult,
     GuestGuiLeaseHolder, GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams,
     GuestInitializeResult, GuestNoticeLevel, GuestPingResult, GuestSessionSetGuiParams,
@@ -38,7 +40,7 @@ use windagent_agent_api::sink::{UpdateSink, WorkspaceSink};
 use windagent_agent_api::tool::ToolRegistry;
 use windagent_agent_api::tool::session::GuiRecorder;
 use windagent_audit::{AuditKind, AuditLog};
-use windagent_disk::ProfileRoot;
+use windagent_disk::{ObjectStore, ProfileRoot, Sha256Hex};
 use windagent_gateway::{
     CatalogModel, CredentialSource, Gateway, MemoryCredentials, NoopUsageSink, Provider,
     ReasoningReplay,
@@ -711,6 +713,36 @@ impl GuestRuntime {
         }
 
         Ok(result)
+    }
+
+    /// Đọc một phần nội dung đã cất trong profile của guest.
+    pub async fn content_read(
+        &self,
+        params: GuestContentReadParams,
+    ) -> Result<GuestContentReadResult, RpcError> {
+        let missing = || RpcError::new(ERR_NOT_FOUND, "Không tìm thấy nội dung này.");
+        let hash = Sha256Hex::parse(params.content_ref.as_str()).map_err(|_| missing())?;
+        let objects = ObjectStore::new(&ProfileRoot::new(self.root.join("home/.windagent")));
+        let offset = params.offset.get();
+        let (part, total) = tokio::task::spawn_blocking(move || {
+            let mut file = objects.open(&hash)?;
+            let total = file.metadata()?.len();
+            let mut part = Vec::new();
+            file.seek(SeekFrom::Start(offset))?;
+            file.take(GUEST_CONTENT_CHUNK_BYTES as u64)
+                .read_to_end(&mut part)?;
+            Ok::<_, std::io::Error>((part, total))
+        })
+        .await
+        .map_err(|error| RpcError::internal(format!("Tác vụ content/read bị hủy: {error}")))?
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => missing(),
+            _ => RpcError::internal(format!("Đọc nội dung lỗi: {error}")),
+        })?;
+        Ok(GuestContentReadResult {
+            data_base64: windagent_text::encode_base64(&part),
+            total_bytes: SafeU64::saturating(total),
+        })
     }
 
     pub async fn ping(&self) -> Result<GuestPingResult, RpcError> {

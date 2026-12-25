@@ -762,10 +762,13 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
         printf 'sua-tu-may-ao\\n' > README.md; \
         printf 'buoc-hai-xong\\n'";
     let mock = MockProvider::start(vec![
-        MockStep::ToolCalls(vec![tool(
-            "run_command",
-            json!({ "command": long_command }),
-        )]),
+        MockStep::ToolCalls(vec![
+            tool("run_command", json!({ "command": long_command })),
+            tool(
+                "run_command",
+                json!({ "command": "seq 1 400; echo '--- output ---'; echo loi-cuoi >&2; exit 3" }),
+            ),
+        ]),
         MockStep::WaitFor(Arc::clone(&release_turn), "Đã xong.".to_owned()),
     ]);
     write_open_catalog(&shared.profile, &[("mock", mock.port)]);
@@ -907,6 +910,30 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
                 && data["body"]["status"] == "completed"
         },
     );
+    // The next command prints more than an event carries, then fails.
+    let failed_item = client.event_where_within(
+        &session_topic,
+        "item.updated",
+        Duration::from_secs(60),
+        |data| {
+            data["body"]["type"] == "tool_call"
+                && data["body"]["tool_call_id"] != exec_id
+                && data["body"]["status"] == "completed"
+        },
+    );
+    let failed = client.call(
+        "vm.exec.output",
+        json!({ "vm_id": session_id, "exec_id": failed_item["body"]["tool_call_id"] }),
+    );
+    let numbers: String = (1..=400).map(|number| format!("{number}\n")).collect();
+    let printed = format!("{numbers}--- output ---\nloi-cuoi\n");
+    assert_eq!(failed["output"]["text"], printed, "{failed}");
+    assert_eq!(failed["output"]["truncated"], false, "{failed}");
+    assert_eq!(failed["state"], "exited", "{failed}");
+    assert_eq!(failed["exit_code"], 3, "{failed}");
+    // The conversation points at the same text.
+    let shown = read_blob_text(&mut client, &failed_item["body"]["output"]);
+    assert_eq!(shown, printed, "{failed_item}");
     let closed = client.call(
         "vm.terminal.close",
         json!({ "vm_id": session_id, "terminal_id": terminal_id }),

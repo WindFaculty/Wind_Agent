@@ -36,6 +36,8 @@ pub struct VmSessionProxy {
     /// Kết quả xem trước thay đổi gần nhất: `(seq, lúc lấy, danh sách)`.
     pub(super) preview_cache: StdMutex<Option<(u64, std::time::Instant, Vec<VmFileChange>)>>,
     pub(super) import_lock: Mutex<()>,
+    /// Mỗi lúc chỉ chép một nội dung từ guest.
+    pub(super) content_lock: Mutex<()>,
     pub(super) auto_import_on_turn_end: bool,
     pub(super) last_turn: LastTurn,
 }
@@ -92,6 +94,7 @@ impl VmSessionProxy {
             export_chunks: Arc::new(StdMutex::new(HashMap::new())),
             preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
+            content_lock: Mutex::new(()),
             auto_import_on_turn_end: init.auto_import_on_turn_end,
             last_turn: LastTurn::default(),
         });
@@ -176,6 +179,7 @@ impl VmSessionProxy {
             export_chunks: Arc::new(StdMutex::new(HashMap::new())),
             preview_cache: StdMutex::new(None),
             import_lock: Mutex::new(()),
+            content_lock: Mutex::new(()),
             auto_import_on_turn_end,
             last_turn: LastTurn::default(),
         });
@@ -515,7 +519,7 @@ impl VmSessionProxy {
     /// Gương một sự kiện từ guest (gọi khi đã giữ khóa `ingest_gate`).
     /// Trả `Ok(Some(turn_id))` khi vừa ghi một `TurnCompleted { Completed }`.
     pub(super) async fn ingest_journal_event_locked(
-        &self,
+        self: &Arc<Self>,
         event: GuestJournalEvent,
     ) -> Result<Option<TurnId>, String> {
         let guest_seq = event.seq();
@@ -533,6 +537,13 @@ impl VmSessionProxy {
             GuestJournalEvent::SessionUpdate(ev) => {
                 let mut update = ev.notification.update;
                 self.rewrite_guest_provider_in_update(&mut update);
+                if let SessionUpdate::ToolCallUpdate {
+                    content_ref: Some(ref content_ref),
+                    ..
+                } = update
+                {
+                    self.keep_content(content_ref.clone());
+                }
                 if let SessionUpdate::TurnCompleted {
                     ref turn_id,
                     state,
@@ -585,6 +596,73 @@ impl VmSessionProxy {
         }
 
         Ok(completed_turn)
+    }
+
+    /// Chép nền một nội dung về host. Không chờ ở đây: nơi gọi đang giữ
+    /// đường nhận thông báo, mà câu trả lời của guest cũng đi qua đường đó.
+    fn keep_content(self: &Arc<Self>, content_ref: ContentRef) {
+        let proxy = Arc::clone(self);
+        tokio::spawn(async move {
+            if let Err(error) = proxy.fetch_content(&content_ref).await {
+                eprintln!(
+                    "windagent-runtime-host: chưa chép được nội dung {content_ref} của phiên {}: {error}",
+                    proxy.session_id
+                );
+            }
+        });
+    }
+
+    /// Có nội dung `content_ref` trong kho của host, chép từ guest nếu thiếu.
+    pub async fn fetch_content(&self, content_ref: &ContentRef) -> Result<(), String> {
+        let hash = Sha256Hex::parse(content_ref.as_str()).map_err(|error| error.to_string())?;
+        let _one_at_a_time = self.content_lock.lock().await;
+        let objects = self.workspace.objects().clone();
+        if objects.exists(&hash) {
+            return Ok(());
+        }
+        let client = self.active_rpc().await?;
+        let mut bytes = Vec::new();
+        loop {
+            let part: GuestContentReadResult = client
+                .call(
+                    METHOD_CONTENT_READ,
+                    &GuestContentReadParams {
+                        content_ref: content_ref.clone(),
+                        offset: SafeU64::saturating(bytes.len() as u64),
+                    },
+                    RPC_CALL_TIMEOUT,
+                )
+                .await?;
+            let total = part.total_bytes.get();
+            if total > CONTENT_MAX_BYTES {
+                return Err(format!("nội dung quá lớn ({total} byte)"));
+            }
+            let read = decode_base64(&part.data_base64)
+                .map_err(|_| "guest trả dữ liệu base64 hỏng".to_string())?;
+            let ended = read.is_empty();
+            bytes.extend(read);
+            if bytes.len() as u64 >= total {
+                break;
+            }
+            if ended {
+                return Err(format!("guest chỉ trả {} trên {total} byte", bytes.len()));
+            }
+        }
+        let stored = tokio::task::spawn_blocking(move || {
+            let stored = objects.put_bytes(&bytes)?;
+            if stored != hash {
+                objects.remove(&stored)?;
+            }
+            Ok::<_, std::io::Error>(stored == hash)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+        if stored {
+            Ok(())
+        } else {
+            Err("nội dung guest trả không khớp mã của nó".to_string())
+        }
     }
 
     /// Thay `provider_id = "guest-gateway"` nội bộ của guest bằng provider thật

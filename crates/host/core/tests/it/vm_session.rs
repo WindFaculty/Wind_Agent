@@ -24,16 +24,16 @@ use windagent_agent_api::orchestration::{
     OrchWorkerDoneOutcome, OrchestrationWorkerService,
 };
 use windagent_agent_api::sink::{NoopWorkspaceSink, UpdateSink};
-use windagent_disk::ProfileRoot;
+use windagent_disk::{ObjectStore, ProfileRoot};
 use windagent_host_core::state::HostState;
 use windagent_host_machines::guest_io::{PackManifest, PackOptions};
 use windagent_host_machines::vm::session::*;
 use windagent_orchestration_api::{OrchDispatchState, OrchTask};
 use windagent_session_api::SessionUpdateNotification;
 use windagent_session_api::log::SessionKind;
-use windagent_session_api::{SessionMode, SessionUpdate, TurnState};
+use windagent_session_api::{SessionMode, SessionUpdate, ToolStatus, TurnState};
 use windagent_session_store::read_log;
-use windagent_types::{ModelId, ProviderId};
+use windagent_types::{ContentRef, ModelId, ProviderId, ToolCallId};
 use windagent_types::{ModelRef, SafeU64};
 use windagent_workspace::WorkspaceRegistry;
 
@@ -631,6 +631,40 @@ async fn proxy_guong_su_kien_idempotent_reattach_va_export_changeset() {
         has_reply_text,
         "sink mới phải nhận đủ nội dung bù của lượt 2"
     );
+
+    // Kết quả đầy đủ của một công cụ nằm trong guest: host tự chép về.
+    let whole = "dòng đầu ra dài\n".repeat(100_000);
+    let hash = ObjectStore::new(&ProfileRoot::new(guest_root.join("home/.windagent")))
+        .put_bytes(whole.as_bytes())
+        .expect("guest blob");
+    let seq = SafeU64::saturating(proxy2.last_acked_seq() + 1);
+    proxy2
+        .ingest_session_update_for_test(GuestSessionUpdateNotification {
+            seq,
+            notification: SessionUpdateNotification {
+                session_id: proxy2.session_id().clone(),
+                seq,
+                update: SessionUpdate::ToolCallUpdate {
+                    tool_call_id: ToolCallId::from("call_w1"),
+                    status: ToolStatus::Completed,
+                    output_preview: Some("dòng đầu ra dài…".to_string()),
+                    content_ref: Some(ContentRef::new(hash.as_str())),
+                    citations: None,
+                },
+            },
+        })
+        .await
+        .expect("ingest content_ref");
+    wait_until("host chép nội dung từ guest", || {
+        workspace.objects().exists(&hash)
+    })
+    .await;
+    assert_eq!(
+        workspace.objects().get(&hash).expect("host blob"),
+        whole.as_bytes()
+    );
+    let unknown = proxy2.fetch_content(&ContentRef::new("0".repeat(64))).await;
+    assert!(unknown.is_err(), "{unknown:?}");
 
     // 5) Đóng phiên: gửi shutdown + detach_session(remove_data = false).
     proxy2.close(true).await.expect("close proxy");

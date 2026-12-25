@@ -19,20 +19,21 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use windagent_agent_api::guest::{
-    GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestBaseFile,
-    GuestChangeChunk, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
-    GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig,
-    GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder,
-    GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult,
-    GuestJournalEvent, GuestPingResult, GuestSessionSetGuiParams, GuestSessionSetGuiResult,
-    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
-    GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
-    GuestShutdownResult, GuestTurnStartParams, GuestTurnStartResult,
-    GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON,
+    GUEST_CONTENT_CHUNK_BYTES, GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings,
+    GuestBaseFile, GuestChangeChunk, GuestChangeKind, GuestChangesExportParams,
+    GuestChangesExportResult, GuestContentReadParams, GuestContentReadResult, GuestContextFile,
+    GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol,
+    GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams,
+    GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult, GuestJournalEvent,
+    GuestPingResult, GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
+    GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
+    GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult, GuestTurnStartParams,
+    GuestTurnStartResult, GuestWorkspaceUpdateNotification, HUMAN_CONTROLS_REASON,
 };
+use windagent_disk::{ObjectStore, ProfileRoot};
 use windagent_session_api::{SessionMode, SessionUpdate, ToolStatus, TurnState};
 use windagent_text::decode_base64;
-use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, SessionId};
+use windagent_types::{ContentRef, ModelId, ModelRef, ProviderId, SafeU64, SessionId};
 
 fn sse_tool_call(call_id: &str, tool_name: &str, args_json: &str) -> String {
     let chunk1 = json!({
@@ -801,6 +802,48 @@ async fn rpc_changes_export_streams_chunks_and_manifest() {
     assert!(shut.ok);
     let status = client.wait_exit().await;
     assert!(status.success());
+}
+
+#[tokio::test]
+async fn rpc_content_read_returns_a_stored_blob_in_parts() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("agent-content");
+    let stored: Vec<u8> = (0..GUEST_CONTENT_CHUNK_BYTES + 7)
+        .map(|at| (at % 251) as u8)
+        .collect();
+    let hash = ObjectStore::new(&ProfileRoot::new(root.join("home/.windagent")))
+        .put_bytes(&stored)
+        .expect("put");
+    let ask = |content_ref: &str, offset: usize| GuestContentReadParams {
+        content_ref: ContentRef::from(content_ref),
+        offset: SafeU64::new(offset as u64),
+    };
+
+    let mut client = RpcClient::spawn("sess-content", &root);
+    let mut read = Vec::new();
+    for expected in [GUEST_CONTENT_CHUNK_BYTES, 7, 0] {
+        let part: GuestContentReadResult = client
+            .call("content/read", &ask(hash.as_str(), read.len()))
+            .await;
+        assert_eq!(part.total_bytes.get(), stored.len() as u64);
+        let bytes = decode_base64(&part.data_base64).expect("base64");
+        assert_eq!(bytes.len(), expected);
+        read.extend(bytes);
+    }
+    assert_eq!(read, stored);
+
+    // Mã lạ và đường dẫn trá hình đều chỉ là "không có".
+    for bad in ["0".repeat(64), "../../work/secret".to_string()] {
+        let params = serde_json::to_value(ask(&bad, 0)).expect("params");
+        let reply = client.call_raw("content/read", params).await;
+        assert_eq!(reply["error"]["code"], -32004, "{reply}");
+    }
+
+    let shut: GuestShutdownResult = client
+        .call("shutdown", &GuestShutdownParams { graceful: false })
+        .await;
+    assert!(shut.ok);
+    assert!(client.wait_exit().await.success());
 }
 
 #[cfg(target_os = "linux")]

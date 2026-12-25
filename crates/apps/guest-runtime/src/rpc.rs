@@ -10,10 +10,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use windagent_agent_api::guest::{
-    METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
-    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
-    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_PAUSE,
-    METHOD_TURN_START, METHOD_TURN_STEER,
+    METHOD_CHANGES_EXPORT, METHOD_CONTENT_READ, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE,
+    METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI,
+    METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL,
+    METHOD_TURN_PAUSE, METHOD_TURN_START, METHOD_TURN_STEER,
 };
 use windagent_agent_api::guest_worker::{METHOD_HOST_REPLY, METHOD_WORKER_BIND};
 
@@ -181,6 +181,11 @@ async fn dispatch(
         METHOD_CHANGES_EXPORT => {
             let p = parse_params(params)?;
             let out = runtime.changes_export(p).await?;
+            to_value(serde_json::to_value(out))
+        }
+        METHOD_CONTENT_READ => {
+            let p = parse_params(params)?;
+            let out = runtime.content_read(p).await?;
             to_value(serde_json::to_value(out))
         }
         METHOD_PING => {

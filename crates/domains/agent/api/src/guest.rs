@@ -12,7 +12,7 @@ use windagent_extension_api::SkillsSettings;
 use windagent_gateway_api::Protocol;
 use windagent_gateway_api::WebSearchSettings;
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdateNotification, TurnState};
-use windagent_types::{ModelRef, SafeU64, SessionId, TurnId};
+use windagent_types::{ContentRef, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_workspace_api::WorkspaceUpdateNotification;
 
 /// Phiên bản giao thức host ↔ guest hiện tại.
@@ -31,6 +31,7 @@ pub const METHOD_GUI_LEASE: &str = "gui/lease";
 pub const METHOD_GATEWAY_ROTATE: &str = "gateway/rotate";
 pub const METHOD_EVENTS_SINCE: &str = "events/since";
 pub const METHOD_CHANGES_EXPORT: &str = "changes/export";
+pub const METHOD_CONTENT_READ: &str = "content/read";
 pub const METHOD_PING: &str = "ping";
 pub const METHOD_SHUTDOWN: &str = "shutdown";
 
@@ -45,6 +46,8 @@ pub const NOTIFY_ACTIVITY: &str = "activity/add";
 pub const GUEST_EXPORT_MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// Kích thước khối byte thô mặc định (64 KiB) trước mã hóa base64 cho mỗi thông báo `changes/chunk`.
 pub const GUEST_EXPORT_CHUNK_BYTES: usize = 64 * 1024;
+/// Số byte thô tối đa (1 MiB) trả về trong một lần `content/read`.
+pub const GUEST_CONTENT_CHUNK_BYTES: usize = 1024 * 1024;
 
 /// Giao thức HTTP mà cổng lease loopback trên host phục vụ cho phiên guest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -372,6 +375,24 @@ impl GuestJournalEvent {
 pub struct GuestEventsSinceResult {
     pub seq_head: SafeU64,
     pub events: Vec<GuestJournalEvent>,
+}
+
+/// Tham số phương thức `content/read`: đọc một phần nội dung mà guest đã cất,
+/// ví dụ toàn bộ đầu ra của một lệnh.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestContentReadParams {
+    pub content_ref: ContentRef,
+    pub offset: SafeU64,
+}
+
+/// Kết quả phương thức `content/read`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuestContentReadResult {
+    pub data_base64: String,
+    /// Kích thước toàn bộ nội dung.
+    pub total_bytes: SafeU64,
 }
 
 /// Tham số phương thức `ping`.

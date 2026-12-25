@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use windagent_agent_api::item::Item;
 use windagent_agent_context::untrusted::strip_untrusted;
 use windagent_agent_context::verification;
+use windagent_disk::Sha256Hex;
 use windagent_session_api::log::{StoredEvent, ToolCallRecorded};
 use windagent_session_api::{ToolKind, ToolStatus};
 use windagent_session_store::read_log;
-use windagent_tools_exec::output::printed;
-use windagent_types::{ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
+use windagent_tools_exec::output::{printed, strip_ansi};
+use windagent_types::{ContentRef, ErrorCode, Failure, SafeU64, SessionId, ToolCallId};
 use windagent_vm_api::{
     TerminalSize, VmConsoleParams, VmConsoleResult, VmExecCancelParams, VmExecCancelResult,
     VmExecForgetParams, VmExecForgetResult, VmExecInfo, VmExecListParams, VmExecListResult,
@@ -83,29 +83,43 @@ struct SharedToolExec {
     command: String,
     started_ms: u64,
     status: ToolStatus,
+    /// Raw output while the command runs, then the first characters of what
+    /// the tool answered the model.
     output_preview: Option<String>,
-    /// What the tool answered the model once the command ended.
-    result: Option<String>,
+    /// Everything the command printed, once it ended.
+    content_ref: Option<ContentRef>,
 }
 
 impl SharedToolExec {
     fn state(&self) -> (VmExecState, Option<i32>) {
         let (state, assumed) = shared_exec_state(self.status);
         let told = self
-            .result
+            .output_preview
             .as_deref()
             .and_then(verification::parse_exit_code)
             .and_then(|code| i32::try_from(code).ok());
         (state, told.filter(|_| assumed.is_some()).or(assumed))
     }
 
-    /// What the command printed, without what the tool wraps it in.
-    fn printed(&self) -> Cow<'_, str> {
+    /// The tail of what the command printed. `full` is what `content_ref`
+    /// names; without it an ended command has only its preview.
+    fn output(&self, full: Option<&[u8]>, max_bytes: usize) -> VmExecOutputResult {
+        let (state, exit_code) = self.state();
         let preview = self.output_preview.as_deref().unwrap_or_default();
-        if self.state().0 == VmExecState::Running {
-            return Cow::Borrowed(preview);
+        let raw = full.map(String::from_utf8_lossy);
+        let printed = match &raw {
+            Some(raw) => strip_ansi(raw),
+            None if state == VmExecState::Running => Cow::Borrowed(preview),
+            None => printed(strip_untrusted(preview)),
+        };
+        let cut = raw.is_none() && self.content_ref.is_some() && preview.ends_with('…');
+        let (text, truncated) = truncate_tail(&printed, max_bytes);
+        VmExecOutputResult {
+            text,
+            truncated: truncated || cut,
+            state,
+            exit_code,
         }
-        printed(strip_untrusted(self.result.as_deref().unwrap_or(preview)))
     }
 }
 
@@ -180,25 +194,18 @@ fn shared_tool_execs(log_path: &Path) -> Vec<SharedToolExec> {
                         started_ms: u64::try_from(record.ts).unwrap_or(0),
                         status: ToolStatus::Pending,
                         output_preview: None,
-                        result: None,
+                        content_ref: None,
                     },
                 );
-            }
-            StoredEvent::ItemCompleted(completed) => {
-                let item = completed.item.map(serde_json::from_value::<Item>);
-                if let Some(Ok(Item::ToolResult {
-                    tool_call_id, text, ..
-                })) = item
-                    && let Some(exec) = calls.get_mut(&tool_call_id)
-                {
-                    exec.result = Some(text);
-                }
             }
             StoredEvent::ToolCallUpdate(update) => {
                 if let Some(exec) = calls.get_mut(&update.tool_call_id) {
                     exec.status = update.status;
                     if update.output_preview.is_some() {
                         exec.output_preview = update.output_preview;
+                    }
+                    if update.content_ref.is_some() {
+                        exec.content_ref = update.content_ref;
                     }
                 }
             }
@@ -293,25 +300,39 @@ fn truncate_tail(text: &str, max_bytes: usize) -> (String, bool) {
     (text[start..].to_string(), true)
 }
 
-fn shared_exec_output(
-    log_path: &Path,
-    exec_id: &str,
+async fn shared_exec_output(
+    state: &Machines,
+    owner: &SessionId,
+    log_path: PathBuf,
+    exec_id: String,
     max_bytes: usize,
-) -> Result<VmExecOutputResult, ErrorCode> {
-    let Some(exec) = shared_tool_execs(log_path)
-        .into_iter()
-        .find(|exec| exec.tool_call_id.as_str() == exec_id)
-    else {
-        return Err(ErrorCode::NotFound);
-    };
-    let (state, exit_code) = exec.state();
-    let (text, truncated) = truncate_tail(&exec.printed(), max_bytes);
-    Ok(VmExecOutputResult {
-        text,
-        truncated,
-        state,
-        exit_code,
+) -> Result<VmExecOutputResult, Failure> {
+    let exec = tokio::task::spawn_blocking(move || {
+        shared_tool_execs(&log_path)
+            .into_iter()
+            .find(|exec| exec.tool_call_id.as_str() == exec_id)
     })
+    .await
+    .map_err(|_| ErrorCode::Internal)?
+    .ok_or(ErrorCode::NotFound)?;
+    // The copy the session makes on its own may still be on its way.
+    if let Some(content_ref) = &exec.content_ref
+        && let Some(proxy) = state.vm_sessions.get(owner).await
+        && let Err(error) = proxy.fetch_content(content_ref).await
+    {
+        eprintln!("windagent-runtime-host: vm/exec_output {owner}: {error}");
+    }
+    let objects = state.objects.clone();
+    tokio::task::spawn_blocking(move || {
+        let hash = exec
+            .content_ref
+            .as_ref()
+            .and_then(|content_ref| Sha256Hex::parse(content_ref.as_str()).ok());
+        let full = hash.and_then(|hash| objects.get(&hash).ok());
+        exec.output(full.as_deref(), max_bytes)
+    })
+    .await
+    .map_err(|_| ErrorCode::Internal.into())
 }
 
 async fn shared_exec_known(
@@ -432,13 +453,8 @@ pub async fn exec_output(
         let Some(log_path) = owner_log_path(state, &actor, &owner) else {
             return Err(Failure::from(ErrorCode::NotFound));
         };
-        let exec_id = params.exec_id;
-        let result = tokio::task::spawn_blocking(move || {
-            shared_exec_output(&log_path, &exec_id, max_bytes as usize)
-        })
-        .await
-        .map_err(|_| Failure::from(ErrorCode::Internal))??;
-        return Ok(result);
+        let max_bytes = max_bytes as usize;
+        return shared_exec_output(state, &owner, log_path, params.exec_id, max_bytes).await;
     }
     let output = state.vm.own.exec_output(owner, params.exec_id, max_bytes);
     output.await
@@ -585,8 +601,7 @@ pub async fn console(
 #[cfg(test)]
 mod tests {
     use super::{
-        SharedToolExec, dimension, forget_shared_exec, forgotten_execs_path_for,
-        shared_exec_output, shared_tool_execs,
+        SharedToolExec, dimension, forget_shared_exec, forgotten_execs_path_for, shared_tool_execs,
     };
     use windagent_session_api::log::{
         EventRecord, SessionCreated, SessionKind, StoredEvent, ToolCallRecorded, ToolCallUpdated,
@@ -594,8 +609,8 @@ mod tests {
     use windagent_session_api::{ToolKind, ToolStatus};
     use windagent_session_store::{append_batch, read_log};
     use windagent_types::{
-        ErrorCode, ItemId, ModelId, ModelRef, ProviderId, SafeU64, SessionId, ToolCallId,
-        WorkspaceId,
+        ContentRef, ErrorCode, ItemId, ModelId, ModelRef, ProviderId, SafeU64, SessionId,
+        ToolCallId, WorkspaceId,
     };
     use windagent_vm_api::VmExecState;
 
@@ -707,11 +722,6 @@ mod tests {
             .map(|exec| exec.tool_call_id.0)
             .collect();
         assert_eq!(after, vec!["call-running"]);
-        assert_eq!(
-            shared_exec_output(&log_path, "call-done", 1024),
-            Err(ErrorCode::NotFound)
-        );
-
         let again = forget_shared_exec(&log_path, "call-done").expect_err("đã bỏ rồi");
         assert_eq!(again.code, ErrorCode::NotFound);
 
@@ -721,24 +731,48 @@ mod tests {
 
     #[test]
     fn shared_exec_output_chi_co_phan_lenh_in_ra_va_dung_ma_thoat() {
-        let result = "<untrusted source=\"tool:run_command\">\nexit code: 3; 0.0s; 8 byte\n\
-                      shell: bash\nsandbox: vm\n--- output ---\nloi-hai\n\n</untrusted>";
+        // What the log of a real session holds: the answer cut at 400
+        // characters, and a reference to the whole output.
+        let answer = |body: &str| {
+            format!(
+                "<untrusted source=\"tool:run_command\">\nexit code: 3; 0.0s; 9 byte\n\
+                 shell: bash\nsandbox: vm\n--- output ---\n{body}"
+            )
+        };
         let mut exec = SharedToolExec {
             tool_call_id: ToolCallId::from("call-1"),
             command: "exit 3".to_string(),
             started_ms: 1,
-            status: ToolStatus::Failed,
-            output_preview: Some(format!("{}…", &result[..60])),
-            result: Some(result.to_string()),
+            status: ToolStatus::Completed,
+            output_preview: Some(answer("dau…")),
+            content_ref: Some(ContentRef::from("ab")),
         };
-        assert_eq!(exec.printed(), "loi-hai\n");
-        assert_eq!(exec.state(), (VmExecState::Exited, Some(3)));
+        let full = "dau\n--- output ---\n\u{1b}[31mcuoi\u{1b}[0m\n";
+        let whole = exec.output(Some(full.as_bytes()), 1024);
+        assert_eq!(whole.text, "dau\n--- output ---\ncuoi\n");
+        assert!(!whole.truncated);
+        assert_eq!(
+            (whole.state, whole.exit_code),
+            (VmExecState::Exited, Some(3))
+        );
+        let tail = exec.output(Some(full.as_bytes()), 5);
+        assert_eq!((tail.text.as_str(), tail.truncated), ("cuoi\n", true));
+
+        // Nội dung đầy đủ đã mất cùng máy ảo: nói rõ là còn thiếu.
+        let lost = exec.output(None, 1024);
+        assert_eq!((lost.text.as_str(), lost.truncated), ("dau…", true));
+        assert_eq!(lost.exit_code, Some(3));
 
         // Lệnh đang chạy: đầu ra thô, kể cả khi giống phần vỏ.
         exec.status = ToolStatus::Running;
-        exec.result = None;
+        exec.content_ref = None;
         exec.output_preview = Some("a\n--- output ---\nb\n".to_string());
-        assert_eq!(exec.printed(), "a\n--- output ---\nb\n");
-        assert_eq!(exec.state(), (VmExecState::Running, None));
+        let running = exec.output(None, 1024);
+        assert_eq!(running.text, "a\n--- output ---\nb\n");
+        assert_eq!(
+            (running.state, running.exit_code),
+            (VmExecState::Running, None)
+        );
+        assert!(!running.truncated);
     }
 }

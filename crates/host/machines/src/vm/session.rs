@@ -38,28 +38,31 @@ use windagent_agent::turn::TurnOutcome;
 use windagent_agent_api::guest::{
     GUEST_RUNTIME_PROTOCOL_VERSION, GuestActivity, GuestAgentSettings, GuestChangeChunk,
     GuestChangeEntry, GuestChangeKind, GuestChangesExportParams, GuestChangesExportResult,
-    GuestContextFile, GuestEventsSinceParams, GuestEventsSinceResult, GuestGatewayConfig,
-    GuestGatewayProtocol, GuestGatewayRotateParams, GuestGatewayRotateResult, GuestGuiLeaseHolder,
-    GuestGuiLeaseParams, GuestGuiLeaseResult, GuestInitializeParams, GuestInitializeResult,
-    GuestJournalEvent, GuestPingParams, GuestPingResult, GuestRuntimeNotice,
-    GuestSessionSetGuiParams, GuestSessionSetGuiResult, GuestSessionSetModeParams,
-    GuestSessionSetModeResult, GuestSessionSetModelParams, GuestSessionSetModelResult,
-    GuestSessionUpdateNotification, GuestShutdownParams, GuestShutdownResult,
-    GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnPauseParams, GuestTurnPauseResult,
-    GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams, GuestTurnSteerResult,
-    GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT, METHOD_EVENTS_SINCE,
-    METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE, METHOD_INITIALIZE, METHOD_PING,
-    METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE, METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN,
-    METHOD_TURN_CANCEL, METHOD_TURN_PAUSE, METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_ACTIVITY,
-    NOTIFY_CHANGES_CHUNK, NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
+    GuestContentReadParams, GuestContentReadResult, GuestContextFile, GuestEventsSinceParams,
+    GuestEventsSinceResult, GuestGatewayConfig, GuestGatewayProtocol, GuestGatewayRotateParams,
+    GuestGatewayRotateResult, GuestGuiLeaseHolder, GuestGuiLeaseParams, GuestGuiLeaseResult,
+    GuestInitializeParams, GuestInitializeResult, GuestJournalEvent, GuestPingParams,
+    GuestPingResult, GuestRuntimeNotice, GuestSessionSetGuiParams, GuestSessionSetGuiResult,
+    GuestSessionSetModeParams, GuestSessionSetModeResult, GuestSessionSetModelParams,
+    GuestSessionSetModelResult, GuestSessionUpdateNotification, GuestShutdownParams,
+    GuestShutdownResult, GuestTurnCancelParams, GuestTurnCancelResult, GuestTurnPauseParams,
+    GuestTurnPauseResult, GuestTurnStartParams, GuestTurnStartResult, GuestTurnSteerParams,
+    GuestTurnSteerResult, GuestWorkspaceUpdateNotification, METHOD_CHANGES_EXPORT,
+    METHOD_CONTENT_READ, METHOD_EVENTS_SINCE, METHOD_GATEWAY_ROTATE, METHOD_GUI_LEASE,
+    METHOD_INITIALIZE, METHOD_PING, METHOD_SESSION_SET_GUI, METHOD_SESSION_SET_MODE,
+    METHOD_SESSION_SET_MODEL, METHOD_SHUTDOWN, METHOD_TURN_CANCEL, METHOD_TURN_PAUSE,
+    METHOD_TURN_START, METHOD_TURN_STEER, NOTIFY_ACTIVITY, NOTIFY_CHANGES_CHUNK,
+    NOTIFY_RUNTIME_NOTICE, NOTIFY_SESSION_UPDATE, NOTIFY_WORKSPACE_UPDATE,
 };
 use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_audit::{AuditKind, AuditRecord};
+use windagent_disk::Sha256Hex;
 use windagent_gateway_api::{AutoResolveInput, ModelGateway, Protocol};
 use windagent_host_base::models::gateway::{LoopbackLease, LoopbackRun};
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_setting_api::HostSettings;
-use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
+use windagent_text::decode_base64;
+use windagent_types::{ContentRef, ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_vm::VmRoot;
 use windagent_vm_api::{
     GuestEvent, GuestProgram, SharedMachines, VmDisplayLeaseHolder, VmFileChange, VmFileChangeKind,
@@ -143,4 +146,6 @@ const WORKSPACE_UNPACK_TIMEOUT: Duration = Duration::from_secs(180);
 const STDIN_PART_BYTES: usize = 8 * 1024 * 1024;
 
 /// Giới hạn bộ đệm dòng stdout trước khi xả lỗi (32 MiB).
+/// Nội dung lớn nhất chép từ guest về: một lệnh giữ lại nhiều nhất 50 MiB đầu ra.
+const CONTENT_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_RPC_LINE_BYTES: usize = 32 * 1024 * 1024;
