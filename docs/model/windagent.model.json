@@ -19,7 +19,7 @@
     { "key": "svc-vm", "kind": "container", "title": "Máy ảo", "tech": "windagent-vm-service", "summary": "Chạy máy ảo Linux; sống tiếp khi tiến trình lõi khởi động lại." },
     { "key": "exec", "kind": "component", "title": "Điều phối tác vụ", "summary": "Máy trạng thái tác vụ và lan truyền lệnh hủy.", "ref": "MOD-EXEC-001" },
     { "key": "model", "kind": "component", "title": "Cổng mô hình", "summary": "Gọi nhà cung cấp, giới hạn token và số lần thử.", "ref": "MOD-MODEL-001" },
-    { "key": "tool", "kind": "component", "title": "Công cụ và policy", "summary": "Mặc định từ chối, kiểm đường dẫn, xin người duyệt.", "ref": "MOD-TOOL-001" },
+    { "key": "tool", "kind": "component", "title": "Công cụ và policy", "summary": "Kiểm mức quyền, giữ đường dẫn trong workspace, xin người duyệt khi rủi ro.", "ref": "MOD-TOOL-001" },
     { "key": "mem", "kind": "store", "title": "Kho phiên", "summary": "Trạng thái tác vụ, nhật ký audit, tách Dev và Production.", "ref": "MOD-MEM-001" }
   ],
   "relations": [
@@ -31,7 +31,7 @@
 
     { "from": "user", "to": "ui", "label": "Nhập mục tiêu, bấm duyệt" },
     { "from": "ui", "to": "bridge", "label": "Command Tauri", "ref": "API-IPC-001" },
-    { "from": "bridge", "to": "ui", "label": "Sự kiện EVT-*", "kind": "event" },
+    { "from": "bridge", "to": "ui", "label": "Sự kiện qua kênh Tauri", "kind": "event" },
     { "from": "bridge", "to": "host", "label": "JSON-RPC qua stdio", "ref": "API-PROTO-001" },
     { "from": "host", "to": "bridge", "label": "Notification", "kind": "event" },
     { "from": "host", "to": "exec", "label": "Giao tác vụ" },
@@ -50,7 +50,10 @@
     { "from": "core", "to": "svc-desktop", "label": "Mở trang, thao tác" },
     { "from": "core", "to": "svc-vm", "label": "Bật máy, chạy lệnh" },
     { "from": "svc-gateway", "to": "llm", "label": "HTTPS" },
-    { "from": "svc-gateway", "to": "windows", "label": "Đọc khóa API", "kind": "data" }
+    { "from": "svc-gateway", "to": "windows", "label": "Đọc khóa API", "kind": "data" },
+    { "from": "svc-code", "to": "workspace", "label": "Đọc mã, dựng đồ thị", "kind": "data" },
+    { "from": "svc-desktop", "to": "windows", "label": "Chụp màn hình, chuột, phím" },
+    { "from": "svc-vm", "to": "windows", "label": "Chạy OpenVMM qua WHP" }
   ],
   "views": [
     {
@@ -78,7 +81,7 @@
       "type": "layered",
       "title": "Các tiến trình của backend",
       "caption": "Mỗi dịch vụ là một tiến trình riêng: sập thì lõi vẫn trả lời và dịch vụ tự chạy lại. Lõi nói chuyện với dịch vụ qua named pipe chỉ người dùng hiện tại mở được.",
-      "rows": [["ui"], ["bridge"], ["core"], ["svc-gateway", "svc-code", "svc-desktop", "svc-vm"], ["llm", "windows"]]
+      "rows": [["ui"], ["bridge"], ["core"], ["svc-gateway", "svc-code", "svc-desktop", "svc-vm"], ["llm", "windows", "workspace"]]
     },
     {
       "key": "modules",
@@ -131,7 +134,7 @@
         { "from": "svc-gateway", "to": "core", "label": "Từng đoạn trả lời", "kind": "event" },
         { "from": "core", "to": "ui", "label": "item.text", "kind": "event" },
         { "from": "core", "to": "tool", "label": "Yêu cầu chạy công cụ" },
-        { "note": "Policy mặc định từ chối. Đường dẫn phải nằm trong workspace đã cấp.", "over": ["tool"] },
+        { "note": "Policy kiểm mức quyền hiện hành và giữ đường dẫn trong workspace đã cấp.", "over": ["tool"] },
         { "from": "tool", "to": "ui", "label": "approval.requested: cần người dùng duyệt", "kind": "event" },
         { "from": "user", "to": "ui", "label": "Cho phép một lần" },
         { "from": "ui", "to": "core", "label": "approval.decide(approval_id, decision)" },
@@ -215,7 +218,13 @@
           "items": [
             { "title": "G0 · Nền tảng", "when": "PASS 05/12/2026", "date": "2026-12-05", "ref": "DOC-G0-006", "summary": "Monorepo Bun và Cargo, Tauri, probe qua stdio, installer NSIS." },
             { "title": "G1 · Kiến trúc", "ref": "DOC-G1-000", "summary": "Bốn ranh giới tin cậy, bảy module, IPC v2, ba ADR được duyệt ngày 07/12/2026." },
-            { "title": "G2 · Vertical slice", "state": "done", "ref": "DOC-G2-001", "summary": "7/7 ca đạt, kiểm UI và NSIS trên Windows tại 963cf8b." }
+            { "title": "G2 · Vertical slice", "state": "done", "ref": "DOC-G2-001", "summary": "7/7 ca đạt, kiểm UI và NSIS trên Windows tại 963cf8b." },
+            { "title": "G3 · Kiến trúc M1", "state": "done", "ref": "DOC-G3-003", "summary": "Protocol v3, workspace engine, model gateway và vòng lặp agent." },
+            { "title": "G4 · Kiến trúc M2", "state": "done", "ref": "DOC-G4-001", "summary": "Đa provider, failover, trình duyệt và sandbox M2." },
+            { "title": "G5 · Kiến trúc M3", "state": "done", "ref": "DOC-G5-015", "summary": "Skills, MCP, hooks, memory, LSP, lịch chạy và ACP." },
+            { "title": "G6–G7 · Máy ảo agent", "state": "done", "ref": "DOC-G7-003", "summary": "OpenVMM Linux mặc định, rơi về Host khi thiếu WHP." },
+            { "title": "Orchestration", "state": "done", "ref": "DOC-AUTO-006", "summary": "Điều phối đa worker, worktree, review và triggers." },
+            { "title": "Backend + API v4", "state": "active", "ref": "DOC-BE-001", "summary": "94 crate theo tầng, 4 tiến trình dịch vụ, API v4, giao diện mới và bộ cài kèm gói máy ảo." }
           ]
         },
         {

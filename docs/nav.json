@@ -10,7 +10,7 @@
         { "path": "README.html", "title": "Giới thiệu dự án" },
         { "path": "docs/guides/getting-started.html", "title": "Cài đặt và chạy Dev" },
         { "path": "docs/guides/build-and-release.html", "title": "Kiểm tra, build và cài đặt" },
-        { "path": "docs/guides/troubleshooting.html", "title": "Tra lỗi runtime probe" }
+        { "path": "docs/guides/troubleshooting.html", "title": "Tra lỗi runtime host" }
       ]
     },
     {

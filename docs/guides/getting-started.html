@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="getting-started.html" aria-current="page">Cài đặt và chạy Dev</a></li>
         <li><a href="build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -306,7 +306,7 @@
               <pre><code>bun run dev</code></pre>
             </figure>
             <ol class="steps">
-              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop và runtime host.</li>
+              <li><strong>Vite lắng nghe tại <code>127.0.0.1:1420</code>.</strong> Cargo build Desktop, tiến trình lõi <code>windagent-runtime-host</code> và bốn dịch vụ nền (<code>gateway</code>, <code>code</code>, <code>desktop</code>, <code>vm</code>).</li>
               <li><strong>Cửa sổ WindAgent mở với profile Dev.</strong> Giữ PowerShell mở trong khi làm việc.</li>
               <li><strong>Sửa React/CSS áp dụng qua HMR.</strong> Khi nội dung hoặc danh sách tệp nguồn Rust, manifest hay cấu hình được theo dõi thay đổi, terminal ghi <code>[dev] Rebuilding after change to</code> kèm đường dẫn rồi công cụ build lại và mở lại cửa sổ. Nếu build Rust lỗi, sửa rồi lưu để thử lại.</li>
               <li><strong>Chat trong chính repo WindAgent.</strong> Khi lập bản đồ mã nguồn hoặc tạo checkpoint, Windows có thể cập nhật thời điểm truy cập tệp. Launcher bỏ qua các thông báo này và cả lần lưu có nội dung giống hệt. Sau khi sửa script launcher hay <code>tauri.dev.conf.json</code>, dừng <code>bun run dev</code> bằng <kbd>Ctrl</kbd> + <kbd>C</kbd> rồi chạy lại để nạp thay đổi.</li>
@@ -336,7 +336,7 @@
                 <thead><tr><th scope="col">Dữ liệu</th><th scope="col">Dev</th><th scope="col">Production</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">Config</th><td><code>%APPDATA%\io.windagent.v2.dev\config</code></td><td><code>%APPDATA%\io.windagent.v2\config</code></td></tr>
-                  <tr><th scope="row">Data</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\data</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\data</code></td></tr>
+                  <tr><th scope="row">Data</th><td><code>%APPDATA%\io.windagent.v2.dev\data-v4</code> (dữ liệu v4) và <code>%LOCALAPPDATA%\io.windagent.v2.dev\data</code> (gói chạy máy ảo)</td><td><code>%APPDATA%\io.windagent.v2\data-v4</code> (dữ liệu v4) và <code>%LOCALAPPDATA%\io.windagent.v2\data</code> (gói chạy máy ảo)</td></tr>
                   <tr><th scope="row">Log</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\logs\windagent.jsonl</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\logs\windagent.jsonl</code></td></tr>
                   <tr><th scope="row">WebView2</th><td><code>%LOCALAPPDATA%\io.windagent.v2.dev\EBWebView</code></td><td><code>%LOCALAPPDATA%\io.windagent.v2\EBWebView</code></td></tr>
                 </tbody>

@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -257,9 +257,9 @@
         </header>
         <div class="prose">
 <p>Trang này dành cho người viết giao diện mới và người nối backend. Nó mô tả hợp đồng API v4 ở mức thiết kế: cách gọi, sự kiện, lỗi và danh sách method. Quyết định nằm ở <a data-ref="ADR-BE-002" href="../adr/ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a>, lịch làm ở <a data-ref="TASK-BE-001" href="backend-restructure.html#TASK-BE-001">BE1</a> và <a data-ref="TASK-BE-002" href="backend-restructure.html#TASK-BE-002">BE2</a>.</p>
-<div class="callout warning">
-  <strong>Trạng thái: đang làm</strong>
-  <p>Hợp đồng đủ bốn nhóm ở <code>crates/edge/api-v4</code>, SDK và bản giả lập ở <code>packages/api-client</code>. Trên host thật đã có phiên, lượt, duyệt, hệ thống, tác vụ và sự kiện; các miền còn lại đang nối. <code>system.handshake</code> liệt kê đúng những method host đang phục vụ. Tên method có thể đổi cho tới khi từng nhóm được khóa. Danh mục trong trang này sinh từ schema.</p>
+<div class="callout">
+  <strong>Trạng thái: đã nối đủ trên host thật</strong>
+  <p>Hợp đồng đủ 251 method (bốn nhóm A–D) ở <code>crates/edge/api-v4</code>, SDK và bản giả lập ở <code>packages/api-client</code>. Từ BE8 (25/12/2026), host thật phục vụ toàn bộ API v4, giao diện mới chạy trong <code>apps/desktop</code> và mã v3 đã bị xóa. <code>system.handshake</code> liệt kê đúng những method host đang phục vụ. Danh mục trong trang này sinh từ schema.</p>
 </div>
 <section id="noi-the-nao">
 <h2>Giao diện mới nối vào thế nào</h2>
@@ -376,9 +376,11 @@ await api.turn.start({
       <tr><th scope="row"><code>sessions</code></th><td>Phiên được tạo, đổi tên, đổi trạng thái, xóa</td><td>Chưa có</td></tr>
       <tr><th scope="row"><code>approval</code></th><td>Yêu cầu duyệt mới, đã xử lý, hết hạn, từ mọi nguồn</td><td><code>approvals/changed</code> và hai loại trong <code>session/update</code></td></tr>
       <tr><th scope="row"><code>workspace:&lt;id&gt;</code></th><td>Tệp đổi, khóa, review, bản đồ mã</td><td><code>workspace/update</code>, <code>lsp/status</code></td></tr>
+      <tr><th scope="row"><code>workspaces</code></th><td>Mở, đóng hoặc đổi trạng thái hoạt động trên mọi workspace</td><td><code>workspace/update</code></td></tr>
       <tr><th scope="row"><code>run</code></th><td>Lịch, lần chạy, trigger, hộp chú ý</td><td><code>runs/changed</code>, <code>schedules/changed</code>, một phần <code>host/update</code></td></tr>
       <tr><th scope="row"><code>orchestration:&lt;run_id&gt;</code></th><td>Task, worker, tin nhắn, cổng chờ</td><td><code>orch/update</code></td></tr>
       <tr><th scope="row"><code>model</code></th><td>Danh mục, khóa, giới hạn tốc độ, chi phí</td><td>Phần tương ứng trong <code>host/update</code></td></tr>
+      <tr><th scope="row"><code>setting</code></th><td>Cài đặt host sau khi thay đổi</td><td>Một phần <code>host/update</code></td></tr>
       <tr><th scope="row"><code>extension</code></th><td>Skill, MCP, hook, agent ngoài</td><td><code>skills/changed</code>, <code>mcp/status</code></td></tr>
       <tr><th scope="row"><code>browser</code>, <code>assistant</code></th><td>Bước đang làm, trạng thái phiên</td><td><code>browser/update</code>, <code>assistant/update</code></td></tr>
       <tr><th scope="row"><code>vms</code>, <code>vm:&lt;id&gt;</code></th><td>Trạng thái, tài nguyên, đồng bộ, lệnh</td><td>Chưa có; màn hình máy ảo cũ phải hỏi trạng thái định kỳ</td></tr>
@@ -1030,7 +1032,7 @@ await api.turn.start({
 <section id="chua-chot">
 <h2>Điểm cần xem khi duyệt</h2>
 <ul>
-  <li><code>insight.*</code> là tên mới của <code>look_around/*</code>, và <code>attention.*</code> là hộp chú ý. Nếu muốn một hộp duy nhất thì gộp trước khi khóa nhóm C.</li>
+  <li><code>insight.*</code> (thay cho <code>look_around/*</code>) và <code>attention.*</code> (hộp chú ý) đã chốt giữ tách biệt trong nhóm C và nối trên host thật.</li>
 </ul>
 </section>
 </div>

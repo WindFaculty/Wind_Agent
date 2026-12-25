@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -328,8 +328,8 @@
                       <polygon class="dg-arrow" points="464,905 460.2,898 467.9,898"/>
                     </g>
                     <g class="dg-edge" data-kind="call">
-                      <path d="M490 829 C490 870.8 686 870.8 686 912.5"/>
-                      <polygon class="dg-arrow" points="692,912.5 688.2,905.5 695.9,905.5"/>
+                      <path d="M490 829 C490 867 686 867 686 905"/>
+                      <polygon class="dg-arrow" points="692,905 688.2,898 695.9,898"/>
                     </g>
                     <g class="dg-edge" data-kind="data">
                       <path d="M598 944.5 L564 944.5"/>
@@ -344,11 +344,11 @@
                       <polygon class="dg-arrow" points="350,1090 346.2,1083 353.9,1083"/>
                     </g>
                     <g class="dg-edge" data-kind="data">
-                      <path d="M679 976.5 C679 1030.3 578 1030.3 578 1084"/>
+                      <path d="M679 984 C679 1034 578 1034 578 1084"/>
                       <polygon class="dg-arrow" points="578,1090 574.2,1083 581.9,1083"/>
                     </g>
                     <g class="dg-edge" data-kind="call">
-                      <path d="M705 976.5 C705 1030.3 806 1030.3 806 1084"/>
+                      <path d="M705 984 C705 1034 806 1034 806 1084"/>
                       <polygon class="dg-arrow" points="806,1090 802.2,1083 809.9,1083"/>
                     </g>
                   </g>
@@ -425,10 +425,11 @@
                     <g class="dg-node" data-kind="component">
                       <a href="module-charters.html#MOD-TOOL-001">
                         <title>Công cụ và policy · MOD-TOOL-001</title>
-                        <rect x="598" y="912.5" width="188" height="64" rx="8"/>
-                        <text class="dg-title" x="692" y="933.5" text-anchor="middle">Công cụ và policy</text>
-                        <text class="dg-sub" x="692" y="948.5" text-anchor="middle">Mặc định từ chối, kiểm đường</text>
-                        <text class="dg-sub" x="692" y="963.5" text-anchor="middle">dẫn, xin người duyệt.</text>
+                        <rect x="598" y="905" width="188" height="79" rx="8"/>
+                        <text class="dg-title" x="692" y="926" text-anchor="middle">Công cụ và policy</text>
+                        <text class="dg-sub" x="692" y="941" text-anchor="middle">Kiểm mức quyền, giữ đường</text>
+                        <text class="dg-sub" x="692" y="956" text-anchor="middle">dẫn trong workspace, xin</text>
+                        <text class="dg-sub" x="692" y="971" text-anchor="middle">người duyệt khi rủi ro.</text>
                       </a>
                     </g>
                     <g class="dg-node" data-kind="external">
@@ -467,8 +468,8 @@
                       <rect class="dg-label-bg" x="350.8" y="348.2" width="94.2" height="18" rx="3"/>
                       <text class="dg-label" x="397.9" y="361.2" text-anchor="middle">Command Tauri</text>
                     </a>
-                    <rect class="dg-label-bg" x="483" y="321.8" width="86.6" height="18" rx="3"/>
-                    <text class="dg-label" x="526.3" y="334.8" text-anchor="middle">Sự kiện EVT-*</text>
+                    <rect class="dg-label-bg" x="483" y="321.8" width="131.4" height="18" rx="3"/>
+                    <text class="dg-label" x="548.7" y="334.8" text-anchor="middle">Sự kiện qua kênh Tauri</text>
                     <a href="contracts-and-ipc.html#API-PROTO-001">
                       <rect class="dg-label-bg" x="323.9" y="547.2" width="121.1" height="18" rx="3"/>
                       <text class="dg-label" x="384.5" y="560.2" text-anchor="middle">JSON-RPC qua stdio</text>
@@ -482,8 +483,8 @@
                     <rect class="dg-label-bg" x="420.7" y="867.4" width="86.6" height="18" rx="3"/>
                     <text class="dg-label" x="464" y="880.4" text-anchor="middle">Ghi trạng thái</text>
                     <a href="contracts-and-ipc.html#API-TOOL-001">
-                      <rect class="dg-label-bg" x="598" y="872.1" width="79.7" height="18" rx="3"/>
-                      <text class="dg-label" x="637.8" y="885.1" text-anchor="middle">Chạy công cụ</text>
+                      <rect class="dg-label-bg" x="598" y="867.4" width="79.7" height="18" rx="3"/>
+                      <text class="dg-label" x="637.8" y="880.4" text-anchor="middle">Chạy công cụ</text>
                     </a>
                     <rect class="dg-label-bg" x="536.4" y="921.5" width="83.1" height="18" rx="3"/>
                     <text class="dg-label" x="578" y="934.5" text-anchor="middle">Nhật ký audit</text>
@@ -491,10 +492,10 @@
                     <text class="dg-label" x="149.1" y="1051.3" text-anchor="middle">HTTPS</text>
                     <rect class="dg-label-bg" x="281.3" y="1038.3" width="83.1" height="18" rx="3"/>
                     <text class="dg-label" x="322.9" y="1051.3" text-anchor="middle">Lấy khóa API</text>
-                    <rect class="dg-label-bg" x="547.8" y="1038.3" width="114.6" height="18" rx="3"/>
-                    <text class="dg-label" x="605.1" y="1051.3" text-anchor="middle">Đọc, ghi trong root</text>
-                    <rect class="dg-label-bg" x="711.5" y="1038.3" width="134.9" height="18" rx="3"/>
-                    <text class="dg-label" x="778.9" y="1051.3" text-anchor="middle">Chạy trong Job Object</text>
+                    <rect class="dg-label-bg" x="547.8" y="1041.2" width="114.6" height="18" rx="3"/>
+                    <text class="dg-label" x="605.1" y="1054.2" text-anchor="middle">Đọc, ghi trong root</text>
+                    <rect class="dg-label-bg" x="711.5" y="1041.2" width="134.9" height="18" rx="3"/>
+                    <text class="dg-label" x="778.9" y="1054.2" text-anchor="middle">Chạy trong Job Object</text>
                   </g>
                 </svg>
               </div>
@@ -507,13 +508,13 @@
                   <li><strong>Tầng 2 · Rust Bridge — cổng kiểm quyền:</strong> <a href="module-charters.html#MOD-SHELL-001">Rust Bridge</a> — Kiểm capability, xác thực token duyệt, quản lý tiến trình Host.</li>
                   <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="module-charters.html#MOD-HOST-001">Runtime Host</a> — Nhận khung JSON-RPC qua stdio, giữ vòng đời, phục hồi sau sập.</li>
                   <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="module-charters.html#MOD-EXEC-001">Điều phối tác vụ</a> — Máy trạng thái tác vụ và lan truyền lệnh hủy.</li>
-                  <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="module-charters.html#MOD-MODEL-001">Cổng mô hình</a> — Gọi nhà cung cấp, giới hạn token và số lần thử.; <a href="module-charters.html#MOD-MEM-001">Kho phiên</a> — Trạng thái tác vụ, nhật ký audit, tách Dev và Production.; <a href="module-charters.html#MOD-TOOL-001">Công cụ và policy</a> — Mặc định từ chối, kiểm đường dẫn, xin người duyệt.</li>
+                  <li><strong>Tầng 3 · Runtime Host — thực thi và giữ bí mật:</strong> <a href="module-charters.html#MOD-MODEL-001">Cổng mô hình</a> — Gọi nhà cung cấp, giới hạn token và số lần thử.; <a href="module-charters.html#MOD-MEM-001">Kho phiên</a> — Trạng thái tác vụ, nhật ký audit, tách Dev và Production.; <a href="module-charters.html#MOD-TOOL-001">Công cụ và policy</a> — Kiểm mức quyền, giữ đường dẫn trong workspace, xin người duyệt khi rủi ro.</li>
                   <li><strong>Tầng 4 · Bên ngoài:</strong> Nhà cung cấp mô hình AI — API mô hình ngôn ngữ, gọi qua Internet.; Windows 11 — Credential Manager, DPAPI và Job Object.; Thư mục dự án — Workspace người dùng cho phép agent đọc và ghi.; Tiến trình công cụ — Lệnh và công cụ do agent khởi chạy.</li>
                 </ul>
                 <ul>
                   <li>Người dùng → Giao diện: Nhập mục tiêu, bấm duyệt</li>
                   <li>Giao diện → Rust Bridge: <a href="contracts-and-ipc.html#API-IPC-001">Command Tauri</a></li>
-                  <li>Rust Bridge → Giao diện: Sự kiện EVT-*</li>
+                  <li>Rust Bridge → Giao diện: Sự kiện qua kênh Tauri</li>
                   <li>Rust Bridge → Runtime Host: <a href="contracts-and-ipc.html#API-PROTO-001">JSON-RPC qua stdio</a></li>
                   <li>Runtime Host → Rust Bridge: Notification</li>
                   <li>Runtime Host → Điều phối tác vụ: Giao tác vụ</li>

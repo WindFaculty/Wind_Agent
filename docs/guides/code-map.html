@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -266,7 +266,7 @@
             <p><strong>Năm bước đầu tiên:</strong></p>
             <ol>
               <li>Ở chế độ <strong>Cây + Lời gọi</strong>, kéo/cuộn xem toàn cảnh; bấm <code>0</code> để vừa khung.</li>
-              <li>Gõ tên hàm hoặc đường dẫn vào ô tìm kiếm (đường dẫn đầy đủ hoặc phần cuối có thư mục, ví dụ <code>pkg/src/store.rs</code> hay <code>src/store.rs</code>, được đưa lên đầu). Gõ tên kênh RPC như <code>session/load</code> để thấy hàm xử lý và mọi nơi gọi kênh đó. Enter chọn kết quả đầu, Esc xoá.</li>
+              <li>Gõ tên hàm hoặc đường dẫn vào ô tìm kiếm (đường dẫn đầy đủ hoặc phần cuối có thư mục, ví dụ <code>pkg/src/store.rs</code> hay <code>src/store.rs</code>, được đưa lên đầu). Gõ tên method RPC như <code>session.get</code> để thấy hàm xử lý và mọi nơi gọi method đó. Enter chọn kết quả đầu, Esc xoá.</li>
               <li>Bấm thẻ tệp (hoặc chọn trong danh sách) để xem chi tiết và liên kết; hộp symbol nổi liệt kê hàm trong tệp, bấm ✕ để đóng.</li>
               <li>Đổi sang <strong>Luồng</strong> để xem một hàm gọi gì theo thứ tự, hoặc <strong>Ảnh hưởng</strong> để xem sửa tệp/hàm đang chọn kéo theo đâu.</li>
               <li>Đọc nét cạnh và bộ lọc bên dưới; cần chắc chắn hơn thì bấm <a href="#phan-tich-kieu">Phân tích kiểu Rust</a>.</li>
@@ -335,30 +335,30 @@
               <li><strong>Resolver:</strong> <code>resolve::build_project</code> dựng <code>ProjectIndex</code> từ manifest (workspace/rename/bin/lib, <code>paths</code>/<code>baseUrl</code>/<code>extends</code>, package monorepo, Python src-layout), suy boundary từ đặc điểm ngôn ngữ/channel/package; giải lời gọi theo thứ tự SCIP → cùng tệp → import/module → đường dẫn → <code>SelfType</code> → <code>TypeHint</code>; còn lại tối đa 5 ứng viên thành <code>ambiguous</code>, ngoài workspace là <code>external</code>.</li>
               <li><strong>Graph:</strong> <code>Graph</code> bất biến trong RAM: tệp theo đường dẫn, boundary, cạnh (trạng thái, cơ sở, loại), <code>incoming</code>/<code>outgoing</code>, bảng trait <code>implementations</code>/<code>trait_method</code>, <code>stats</code>; mỗi thay đổi tạo snapshot mới, không lưu cơ sở dữ liệu.</li>
               <li><strong>Query:</strong> sáu hàm thuần trong <code>query.rs</code>: <code>map</code> (cắt theo <code>fit_map</code>, giữ đại diện thư mục, trả <code>files_total</code>), <code>search</code>, <code>inspect</code> (200 cạnh/chiều), <code>neighbors</code> phân trang, <code>flow</code> chọn bước theo chiều rộng khi có giới hạn, trả theo thứ tự gọi, <code>impact</code> BFS ngược hai lượt, chia chỗ 1/5 cho test/gián tiếp khi cắt.</li>
-              <li><strong>RPC/UI/tool:</strong> chỉ mục sống chạy trong service <code>code</code> (tiến trình riêng theo nhu cầu hoặc chạy trong host khi vắng binary cạnh host); build nền giãn theo chi phí, &gt; 2 s báo <code>indexing</code>, lỗi giữ <code>failed</code>. Giao diện gọi qua API v4 (<code>code.graph.*</code>, <code>code.trace.*</code>); tool <code>code_graph</code> (bật mặc định) dùng chung service; <code>semantic_refresh</code> chạy rust-analyzer theo yêu cầu.</li>
+              <li><strong>RPC/UI/tool:</strong> chỉ mục sống chạy trong service <code>code</code> (tiến trình riêng theo nhu cầu hoặc chạy trong host khi vắng binary cạnh host); build nền giãn theo chi phí, &gt; 2 s báo <code>indexing</code>, lỗi giữ <code>failed</code>. Giao diện gọi qua API v4 (<code>code.graph.*</code>, <code>code.trace.*</code>); tool <code>code_graph</code> (bật mặc định) dùng chung service; <code>code.graph.refresh</code> chạy rust-analyzer theo yêu cầu.</li>
             </ol>
 
-            <h3 id="bang-rpc">Bảng RPC <code>codegraph/*</code></h3>
+            <h3 id="bang-rpc">Bảng RPC <code>code.graph.*</code> và <code>code.trace.*</code></h3>
             <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-codegraph-rpc">
               <table>
-                <caption id="bang-codegraph-rpc">Các method JSON-RPC của Bản đồ mã</caption>
+                <caption id="bang-codegraph-rpc">Các method API v4 của Bản đồ mã</caption>
                 <thead><tr><th scope="col">Method</th><th scope="col">Tham số chính</th><th scope="col">Kết quả và lưu ý</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row"><code>codegraph/status</code></th><td><code>workspace_id</code></td><td>state, snapshot, thống kê theo ngôn ngữ, số cạnh, skipped (≤50) + skipped_total, last_index_ms, semantic, trace_enabled, message; không chờ index.</td></tr>
-                  <tr><th scope="row"><code>codegraph/map</code></th><td>workspace_id, path?, include_tests?</td><td>files, links, files_total, truncated; JSON &lt; 900.000 byte, vượt thì giữ đại diện thư mục.</td></tr>
-                  <tr><th scope="row"><code>codegraph/search</code></th><td>workspace_id, query, limit (20–200)</td><td>hits (node, loại, boundary, điểm, reason), total trước cắt; đường dẫn đầy đủ hoặc phần cuối có thư mục khớp đuôi được ưu tiên lên đầu (<code>path</code>); đúng tên kênh RPC hoặc tên hằng của nó thì hàm xử lý và nơi gọi đứng đầu (<code>rpc handler</code>, <code>rpc caller</code>); query rỗng/limit 0 là lỗi.</td></tr>
-                  <tr><th scope="row"><code>codegraph/inspect</code></th><td>workspace_id, target (tệp hoặc id symbol)</td><td>file, symbols, incoming/outgoing (trạng thái, cơ sở, dòng, snippet, observed), tổng chính xác; tối đa 200 cạnh/chiều.</td></tr>
-                  <tr><th scope="row"><code>codegraph/neighbors</code></th><td>workspace_id, target, direction, kinds, depth 1–4, limit 1–500, offset</td><td>BFS từ đích; edges, total, next_offset để phân trang trên cùng snapshot.</td></tr>
-                  <tr><th scope="row"><code>codegraph/flow</code></th><td>workspace_id, entry, goal?, depth 1–12, limit 1–400, include_external</td><td>Cây steps (parent, vị trí gọi, control, args, bound_to, observed, stop external/ambiguous/depth/cycle/limit); có goal chỉ giữ nhánh tới đích. Vượt limit thì giữ bước nông trước, vẫn trả theo thứ tự gọi; bước bị lược con có <code>stop: limit</code>; đường ngắn nhất tới goal luôn được giữ.</td></tr>
-                  <tr><th scope="row"><code>codegraph/impact</code></th><td>workspace_id, targets? (rỗng = Git chưa commit), depth 1–6, limit 1–500</td><td>changed, items (level, test, certain, path), total, truncated; khi cắt giữ chỗ tối đa 1/5 limit mỗi nhóm trực tiếp/test/gián tiếp.</td></tr>
-                  <tr><th scope="row"><code>codegraph/semantic_refresh</code></th><td>workspace_id</td><td>Chạy rust-analyzer SCIP nền, trả semantic; một type check toàn máy mỗi lúc, RAM trống &lt; 8 GB từ chối, timeout 15 phút, cache semantic.json (10,2 MiB).</td></tr>
-                  <tr><th scope="row"><code>codegraph/trace_control</code></th><td>enabled</td><td>Bật/tắt ghi span toàn tiến trình (mặc định tắt); giữ 50 trace gần nhất, 2.000 span/trace.</td></tr>
-                  <tr><th scope="row"><code>codegraph/trace_list</code></th><td>không có</td><td>Trace mới nhất trước: tên, thời gian, số span, span mất, cờ lỗi.</td></tr>
-                  <tr><th scope="row"><code>codegraph/trace_get</code></th><td>trace_id, workspace_id?</td><td>summary, build, spans; chỉ span rpc có node khi method có handler đăng ký và đúng một đích handler.</td></tr>
+                  <tr><th scope="row"><code>code.graph.status</code></th><td><code>workspace_id</code></td><td>state, snapshot, thống kê theo ngôn ngữ, số cạnh, skipped (≤50) + skipped_total, last_index_ms, semantic, trace_enabled, message; không chờ index.</td></tr>
+                  <tr><th scope="row"><code>code.graph.map</code></th><td>workspace_id, path?, include_tests?</td><td>files, links, files_total, truncated; JSON &lt; 900.000 byte, vượt thì giữ đại diện thư mục.</td></tr>
+                  <tr><th scope="row"><code>code.graph.search</code></th><td>workspace_id, query, limit (20–200)</td><td>hits (node, loại, boundary, điểm, reason), total trước cắt; đường dẫn đầy đủ hoặc phần cuối có thư mục khớp đuôi được ưu tiên lên đầu (<code>path</code>); đúng tên method RPC hoặc tên hằng của nó thì hàm xử lý và nơi gọi đứng đầu (<code>rpc handler</code>, <code>rpc caller</code>); query rỗng/limit 0 là lỗi.</td></tr>
+                  <tr><th scope="row"><code>code.graph.inspect</code></th><td>workspace_id, target (tệp hoặc id symbol)</td><td>file, symbols, incoming/outgoing (trạng thái, cơ sở, dòng, snippet, observed), tổng chính xác; tối đa 200 cạnh/chiều.</td></tr>
+                  <tr><th scope="row"><code>code.graph.neighbors</code></th><td>workspace_id, target, direction, kinds, depth 1–4, limit 1–500, offset</td><td>BFS từ đích; edges, total, next_offset để phân trang trên cùng snapshot.</td></tr>
+                  <tr><th scope="row"><code>code.graph.flow</code></th><td>workspace_id, entry, goal?, depth 1–12, limit 1–400, include_external</td><td>Cây steps (parent, vị trí gọi, control, args, bound_to, observed, stop external/ambiguous/depth/cycle/limit); có goal chỉ giữ nhánh tới đích. Vượt limit thì giữ bước nông trước, vẫn trả theo thứ tự gọi; bước bị lược con có <code>stop: limit</code>; đường ngắn nhất tới goal luôn được giữ.</td></tr>
+                  <tr><th scope="row"><code>code.graph.impact</code></th><td>workspace_id, targets? (rỗng = Git chưa commit), depth 1–6, limit 1–500</td><td>changed, items (level, test, certain, path), total, truncated; khi cắt giữ chỗ tối đa 1/5 limit mỗi nhóm trực tiếp/test/gián tiếp.</td></tr>
+                  <tr><th scope="row"><code>code.graph.refresh</code></th><td>workspace_id</td><td>Tác vụ dài (trả <code>job_id</code>, theo dõi qua <code>job:&lt;id&gt;</code>) chạy rust-analyzer SCIP nền; một type check toàn máy mỗi lúc, RAM trống &lt; 8 GB từ chối, timeout 15 phút, cache semantic.json (10,2 MiB).</td></tr>
+                  <tr><th scope="row"><code>code.trace.control</code></th><td>enabled</td><td>Bật/tắt ghi span toàn tiến trình (mặc định tắt); giữ 50 trace gần nhất, 2.000 span/trace.</td></tr>
+                  <tr><th scope="row"><code>code.trace.list</code></th><td>không có</td><td>Trace mới nhất trước: tên, thời gian, số span, span mất, cờ lỗi.</td></tr>
+                  <tr><th scope="row"><code>code.trace.get</code></th><td>trace_id, workspace_id?</td><td>summary, build, spans; chỉ span rpc có node khi method có handler đăng ký và đúng một đích handler.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Notification <code>WorkspaceUpdate::CodegraphChanged</code> báo snapshot/state/semantic/changed_files để giao diện làm mới và nhắc dữ liệu cũ.</p>
+            <p>Sự kiện <code>code_graph.changed</code> trên topic <code>workspace:&lt;id&gt;</code> báo snapshot, state, semantic và danh sách tệp đổi để giao diện làm mới và nhắc dữ liệu cũ.</p>
 
             <h3 id="kiem-thu">Lệnh kiểm thử</h3>
             <ul>
@@ -408,7 +408,7 @@
           <ul>
             <li><a href="#vi-tri-ma">Vị trí mã nguồn</a></li>
             <li><a href="#luong-du-lieu">Luồng dữ liệu 6 bước</a></li>
-            <li><a href="#bang-rpc">Bảng RPC codegraph/*</a></li>
+            <li><a href="#bang-rpc">Bảng RPC code.graph.* và code.trace.*</a></li>
             <li><a href="#kiem-thu">Lệnh kiểm thử</a></li>
             <li><a href="#so-do">Số đo mới nhất</a></li>
           </ul>
