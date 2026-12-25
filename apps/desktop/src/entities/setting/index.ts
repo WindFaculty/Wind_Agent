@@ -41,6 +41,11 @@ export function changeSetting(client: Client, edit: (setting: Setting) => Change
   });
 }
 
+/** Lets agents open and use apps with windows in a virtual machine. The host replaces the whole section. */
+export const machineApps =
+  (gui: boolean) =>
+  ({ vm }: Setting): Change => ({ vm: { ...vm, gui } });
+
 /** Settings of the host. */
 export function useSetting() {
   const client = useClient();

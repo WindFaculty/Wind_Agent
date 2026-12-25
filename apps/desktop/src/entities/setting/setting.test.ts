@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { liveOf } from "@/shared/api/live";
 import { setup } from "@/shared/api/mock-session";
-import { changeSetting, settingLive } from ".";
+import { changeSetting, machineApps, settingLive } from ".";
 
 async function open() {
   const session = await setup("chat");
@@ -37,4 +37,25 @@ test("a change made elsewhere shows up", async () => {
   );
   await run(300);
   expect(setting().notification.done).toBe(!notification.done);
+});
+
+test("apps in a virtual machine are switched without touching its other settings", async () => {
+  const { client, settle, setting } = await open();
+  const own = { ...setting().vm, ram_mib: 6_144, processors: 3, data_root: "E:\\may-ao" };
+  await settle(changeSetting(client, () => ({ vm: own })));
+
+  await settle(changeSetting(client, machineApps(!own.gui)));
+  expect((await settle(client.setting.get())).setting.vm).toEqual({ ...own, gui: !own.gui });
+  expect(setting().vm.gui).toBe(!own.gui);
+});
+
+test("a switch the host did not save goes back", async () => {
+  const { client, control, settle, setting } = await open();
+  const { gui } = setting().vm;
+  control.failNext("setting.update", "internal");
+
+  const problem = await settle(changeSetting(client, machineApps(!gui)).catch((error: unknown) => error));
+  expect(problem).toMatchObject({ code: "internal" });
+  expect(setting().vm.gui).toBe(gui);
+  expect((await settle(client.setting.get())).setting.vm.gui).toBe(gui);
 });

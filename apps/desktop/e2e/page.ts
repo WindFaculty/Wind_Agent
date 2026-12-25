@@ -188,12 +188,14 @@ export class Page {
       `(() => {
         const el = findOne(${JSON.stringify(ready)});
         if (!el) return null;
-        let r = el.getBoundingClientRect();
-        if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
-          el.scrollIntoView({ block: "center", inline: "center" });
-          r = el.getBoundingClientRect();
-        }
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        const middle = () => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        };
+        // Outside the window, or scrolled out of sight in a list or dialog.
+        const { x, y } = middle();
+        if (!el.contains(document.elementFromPoint(x, y))) el.scrollIntoView({ block: "center", inline: "center" });
+        return middle();
       })()`,
     );
     if (!point) throw new Error(`Không thấy phần tử để bấm: ${JSON.stringify(query)}`);

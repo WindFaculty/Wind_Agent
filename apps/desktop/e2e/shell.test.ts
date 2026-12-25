@@ -59,6 +59,15 @@ describe("Khung ứng dụng, Cài đặt và Trợ lý ảo", () => {
         await page.waitText("context7", dialog);
       });
 
+      await page.step("Đổi công tắc ứng dụng trong máy ảo", async () => {
+        await page.click({ role: "button", name: "Chung", within: tabs });
+        const toggle: Query = { role: "switch", name: "Cho agent dùng ứng dụng có cửa sổ trong máy ảo", within: dialog };
+        const expected = (await page.waitElement(toggle)).checked === "true" ? "false" : "true";
+        await page.click(toggle);
+        await page.waitFor(async () => (await page.queryOne(toggle))?.checked === expected, `công tắc chuyển sang ${expected}`);
+        expect(await page.queryOne({ role: "alert", within: dialog })).toBeNull();
+      });
+
       await page.step("Đổi công tắc trong mục Chung rồi tải lại trang", async () => {
         await page.click({ role: "button", name: "Chung", within: tabs });
         const toggle: Query = { role: "switch", name: "Đọc to câu trả lời", within: dialog };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMicrophone } from "@/entities/call";
 import { PERMISSIONS } from "@/entities/session";
-import { useSetting } from "@/entities/setting";
+import { machineApps, useSetting } from "@/entities/setting";
 import type { NotificationSetting, Permission } from "@/shared/api";
 import { SelectField } from "@/shared/ui/Field";
 import { Line } from "./Line";
@@ -47,7 +47,7 @@ export function General() {
   const microphones = useMicrophones();
   const { deviceId, pick } = useMicrophone();
   if (!setting) return problem ? <p role="alert">Không đọc được cài đặt: {problem}</p> : <p>Đang đọc cài đặt.</p>;
-  const { voice, agent, notification, orchestration } = setting;
+  const { voice, agent, notification, orchestration, vm } = setting;
   const missing = deviceId !== undefined && !microphones.some(([id]) => id === deviceId);
   return (
     <>
@@ -109,6 +109,18 @@ export function General() {
           />
         )}
         <p>Bật hoặc tắt chỉ áp dụng cho hội thoại tạo từ bây giờ.</p>
+      </section>
+      <section>
+        <h3>Máy ảo</h3>
+        <Line
+          label="Cho agent dùng ứng dụng có cửa sổ trong máy ảo"
+          on={vm.gui}
+          onChange={(on) => void save(machineApps(on))}
+        />
+        <p>
+          Áp dụng cho hội thoại tạo từ bây giờ. Lần đầu, máy ảo tự cài thêm phần này ở nền, mất vài phút và cần mạng.
+          Trong lúc đó agent vẫn chạy lệnh được.
+        </p>
       </section>
       <section>
         <h3>Thông báo</h3>
