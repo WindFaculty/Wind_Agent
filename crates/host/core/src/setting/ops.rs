@@ -56,16 +56,23 @@ pub async fn check_settings(state: &Models, settings: &HostSettings) -> Result<(
 /// Applies validated, saved settings to the gateway, loopback, triggers, LSP,
 /// MCP and open sessions; shared by v3 `settings/update` and v4 `setting.update`.
 pub async fn apply_settings(state: &Arc<HostState>, settings: HostSettings) -> Result<(), Failure> {
-    state
+    let previous_skills = state.settings_snapshot().skills;
+    if let Ok(mut slot) = state.settings.write() {
+        *slot = settings.clone();
+    }
+    // The settings are saved: a gateway that is down gets them when it starts.
+    if let Err(error) = state
         .gateway
         .configure(windagent_host_base::models::gateway_settings(
             &settings,
             state.gateway.desired_auto_routing(),
         ))
-        .await?;
-    let previous_skills = state.settings_snapshot().skills;
-    if let Ok(mut slot) = state.settings.write() {
-        *slot = settings.clone();
+        .await
+    {
+        state.log.log(
+            "gateway_configure_failed",
+            json!({ "error": error.message.to_string() }),
+        );
     }
     state
         .code
