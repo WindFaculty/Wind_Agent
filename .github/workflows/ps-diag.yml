@@ -32,9 +32,19 @@ jobs:
             $err = $p.StandardError.ReadToEndAsync(); [void]$p.StandardOutput.ReadToEnd(); $p.WaitForExit()
             "{0,-34} {1,6:N1} s  exit {2} {3}" -f $label, $watch.Elapsed.TotalSeconds, $p.ExitCode, ($err.Result -replace '\s+', ' ')
           }
-          Run 'full env' $null; Run 'full env again' $null
-          Run 'core, empty script' $core 'empty.ps1'
-          Run 'core' $core; Run 'core again' $core
-          foreach ($extra in 'PSModulePath','SystemDrive','ProgramData','ProgramFiles','ProgramFiles(x86)','CommonProgramFiles','ALLUSERSPROFILE','PUBLIC','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','OS','USERNAME','HOMEDRIVE') { Run "core + $extra" ($core + $extra) }
-          'machine PSModulePath: ' + [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
-          Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\PowerShell" -ErrorAction SilentlyContinue | Select-Object Name, Length | Out-String
+          Run 'full env' $null; Run 'core' $core; Run 'core again' $core
+          $windows = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+          $machine = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
+          'user PSModulePath: ' + [Environment]::GetEnvironmentVariable('PSModulePath', 'User')
+          foreach ($d in ($machine -split ';' | Where-Object { $_ })) { "{0,5} modules in {1}" -f @(Get-ChildItem $d -Directory -ErrorAction SilentlyContinue).Count, $d }
+          [Environment]::SetEnvironmentVariable('PSModulePath', $windows, 'Machine')
+          Run 'machine = windows only' $core; Run 'machine = windows only, again' $core
+          Add-Content "$dir\show.ps1" '[Console]::Error.Write($env:PSModulePath)'
+          Run 'path seen by the child' $core 'show.ps1'
+          $program = "$env:ProgramFiles\WindowsPowerShell\Modules"
+          Rename-Item $program 'Modules.off'
+          Run 'and without Program Files modules' $core; Run 'again' $core
+          Rename-Item "$env:ProgramFiles\WindowsPowerShell\Modules.off" 'Modules'
+          [Environment]::SetEnvironmentVariable('PSModulePath', $machine, 'Machine')
+          Rename-Item $program 'Modules.off'
+          Run 'only Program Files modules removed' $core; Run 'again' $core
