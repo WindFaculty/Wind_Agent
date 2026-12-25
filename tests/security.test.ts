@@ -43,7 +43,8 @@ test("both profiles enforce least-privilege capabilities, strict CSP, and isolat
   // Trang HTML và ảnh của workspace mở trong khung riêng từ máy chủ xem trước; trang chính không tải gì từ đó.
   for (const csp of [config.app.security.csp, dev.app.security.devCsp]) {
     expect(directive(csp, "frame-src")).toBe("frame-src http://127.0.0.1:*");
-    expect(directive(csp, "img-src")).toBe("img-src 'self' blob:");
+    // noVNC draws the screen of a virtual machine from data: images.
+    expect(directive(csp, "img-src")).toBe("img-src 'self' blob: data:");
   }
   expect(connectSrc(dev.app.security.devCsp)).toContain("ws://127.0.0.1:*");
   expect(dev.app.security.devCsp).toContain("ws://127.0.0.1:1420");
