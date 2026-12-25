@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="winddoc:id" content="DOC-ADR-031">
   <meta name="winddoc:type" content="adr">
-  <meta name="winddoc:status" content="approved">
+  <meta name="winddoc:status" content="superseded">
   <meta name="winddoc:owner" content="architecture">
   <meta name="winddoc:revision" content="1">
   <title>ADR-G3-001 · Protocol v3 theo từ vựng ACP · Tài liệu WindAgent V2</title>
@@ -240,7 +240,7 @@
     </nav>
     <!-- /winddoc:sync nav -->
     <main id="content" class="main" tabindex="-1">
-      <article id="DOC-ADR-031" data-type="document" data-status="approved">
+      <article id="DOC-ADR-031" data-type="document" data-status="superseded">
         <header class="page-head">
           <p class="kicker">WindAgent · G3 Architecture Decision Record</p>
           <h1>ADR-G3-001 · Protocol v3 theo từ vựng ACP</h1>
@@ -249,24 +249,20 @@
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ADR-031</code></dd></div>
             <div><dt>Loại</dt><dd>adr</dd></div>
-            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Approved</span></dd></div>
+            <div><dt>Trạng thái</dt><dd><span class="chip" data-state="superseded">Superseded</span></dd></div>
             <div><dt>Owner</dt><dd>architecture</dd></div>
             <div><dt>Revision</dt><dd>1</dd></div>
           </dl>
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <section id="ADR-G3-001" data-type="adr" data-status="approved">
+          <section id="ADR-G3-001" data-type="adr" data-status="superseded">
             <h2>Trạng thái và định danh quyết định</h2>
             <dl class="metadata">
               <div><dt>Decision ID</dt><dd><code>ADR-G3-001</code> (Document <code>DOC-ADR-031</code>)</dd></div>
-              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · chủ dự án, 08/12/2026 (hướng quyết định chốt 07/12/2026)</dd></div>
+              <div><dt>Trạng thái</dt><dd><span class="chip" data-state="superseded">Đã bị thay thế</span> · duyệt 08/12/2026; thay bằng <a data-ref="ADR-BE-002" data-relation="superseded-by" href="ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a> ngày 25/12/2026 (chủ dự án duyệt). Khung độ dài, JSON-RPC 2.0 và các khái niệm phiên, lượt, tool call được giữ lại trong API v4.</dd></div>
               <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code></dd></div>
             </dl>
-            <div class="callout">
-              <p><strong>Đề nghị thay thế.</strong> <a data-ref="ADR-BE-002" href="ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a> thay hợp đồng v3 bằng API v4. Từ BE8, host không còn nói v3. Khung độ dài, JSON-RPC 2.0 và các khái niệm phiên, lượt, tool call được giữ lại. Trạng thái trang này giữ nguyên cho tới khi chủ dự án duyệt.</p>
-            </div>
-
             <h3 id="context">Bối cảnh</h3>
             <p>IPC v2 theo ADR-G1-001 chỉ có thực thể Task; M1 cần phiên hội thoại, lượt, stream, tool call, approval và sub-agent — các khái niệm chưa có trong hợp đồng hiện tại. Trên đường IPC, nghiên cứu nền ghi nhận bốn khoảng trống: <code>seq_no</code> chỉ có ở một loại sự kiện và version/capability thương lượng không được thực thi (GAP-09/14); <code>FrameTransport</code> của ADR-G1-001 không được dùng (GAP-21); DTO lệch bảng API-IPC-001 (GAP-26).</p>
             <p>ACP (agent-client-protocol, giấy phép Apache-2.0) được Zed, Goose và Jan dùng, đang thành chuẩn chung cho giao tiếp editor ↔ agent, với từ vựng <code>session/update</code>, <code>tool_call</code>, <code>request_permission</code>, <code>StopReason</code>. Bản ACP v2 bỏ quyền đọc/ghi tệp và terminal phía client, khớp ranh giới tin cậy của WindAgent nơi WebView không giữ quyền hệ thống.</p>

@@ -796,9 +796,9 @@ packages/
 <ul class="relations"><li><strong>Quan hệ</strong></li><li>Phụ thuộc <a data-ref="TASK-BE-006" href="backend-restructure.html#TASK-BE-006">BE6</a>. Theo <a data-ref="ADR-BE-001" href="../adr/ADR-BE-001-modular-backend.html#ADR-BE-001">ADR-BE-001</a>, <a data-ref="ADR-G5-001" href="../adr/ADR-G5-001-host-process-substrate.html#ADR-G5-001">ADR-G5-001</a>, <a data-ref="ADR-G0-004" href="../adr/ADR-G0-004-packaging.html#ADR-G0-004">ADR-G0-004</a></li></ul>
 </section>
 <section id="TASK-BE-008" class="entity" data-type="task" data-status="in-review">
-<div class="entity-head"><h3>TASK-BE-008 · BE8 · Bỏ v3 và mã cũ</h3><span class="chip" data-state="in-review">Chờ duyệt ADR-G3-001</span></div>
+<div class="entity-head"><h3>TASK-BE-008 · BE8 · Bỏ v3 và mã cũ</h3><span class="chip" data-state="done">Xong</span></div>
 <p>Giao diện cũ và cầu Tauri cũ được gỡ ở bước thay giao diện; đến đây mới bỏ lưới an toàn phía Rust.</p>
-<p><strong>Tiến độ ngày 25/12/2026:</strong> host chỉ còn nói API v4. Mã v3 và v2 đã rời bản build. Mọi test của <code>runtime-host</code> nay gọi v4 hoặc gọi thẳng miền. 159 tệp cũ (46.094 dòng) đã xóa sau khi chủ dự án duyệt cùng ngày.</p>
+<p><strong>Tiến độ ngày 25/12/2026:</strong> host chỉ còn nói API v4. Mã v3 và v2 đã rời bản build. Mọi test của <code>runtime-host</code> nay gọi v4 hoặc gọi thẳng miền. 159 tệp cũ (46.094 dòng) đã xóa sau khi chủ dự án duyệt cùng ngày. ADR-G3-001 đã chuyển sang <code>superseded</code>.</p>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-test-v3-bo">
   <table>
     <caption id="bang-test-v3-bo">Test cũ đã bỏ</caption>
@@ -818,7 +818,7 @@ packages/
 <ul>
   <li>Xóa <code>rpc-v3</code>, kiểu v3 và đường chạy probe G2.</li>
   <li>Chuyển test v3 còn giá trị sang v4; test chỉ kiểm hình dạng v3 thì bỏ.</li>
-  <li>Đề nghị chuyển <a data-ref="ADR-G3-001" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001</a> sang <code>superseded</code>.</li>
+  <li>Chuyển <a data-ref="ADR-G3-001" href="../adr/ADR-G3-001-protocol-v3-acp.html#ADR-G3-001">ADR-G3-001</a> sang <code>superseded</code>.</li>
 </ul>
 <p><strong>Xong khi</strong></p>
 <ul>
@@ -830,7 +830,7 @@ packages/
 <section id="TASK-BE-009" class="entity" data-type="task" data-status="in-review">
 <div class="entity-head"><h3>TASK-BE-009 · BE9 · Nghiệm thu khả năng mở rộng</h3><span class="chip" data-state="in-review">Đang làm</span></div>
 <p>Chứng minh đích đến bằng phép thử, không bằng cảm nhận.</p>
-<p><strong>Tiến độ ngày 25/12/2026:</strong> năm trong bảy tiêu chí đã đạt, kết quả ghi ngay trong bảng <a href="#nghiem-thu">nghiệm thu</a>. Còn phép so token và benchmark agent.</p>
+<p><strong>Tiến độ ngày 25/12/2026:</strong> năm tiêu chí đã đạt, kết quả ghi ngay trong bảng <a href="#nghiem-thu">nghiệm thu</a>. Chủ dự án đã bỏ tiêu chí benchmark agent. Còn phép so token đang chạy.</p>
 <p><strong>Việc làm</strong></p>
 <ul>
   <li>Chạy đủ bảng tiêu chí ở phần <a href="#nghiem-thu">nghiệm thu</a>.</li>
@@ -921,7 +921,7 @@ Trả về:          tệp đã dời, cạnh phụ thuộc đã cắt, lỗi c�
       <tr><th scope="row">Ít ngữ cảnh</th><td>Giao cùng 6 việc sửa mẫu cho cùng một model, trước và sau</td><td>Tỷ lệ đúng không giảm, trung vị token giảm ít nhất 40% (ngưỡng đề xuất)</td><td>Chưa chạy. Sáu đề bài và lệnh chạy đã sẵn</td></tr>
       <tr><th scope="row">Cô lập lỗi</th><td>Giết lần lượt bốn service</td><td>Lõi và giao diện vẫn trả lời, service tự lên lại</td><td>Đạt. Bộ hợp đồng tắt từng tiến trình dịch vụ trên host thật (<code>packages/api-client/test/contract/host</code>)</td></tr>
       <tr><th scope="row">Rào chắn sống</th><td>Cố ý thêm phụ thuộc sai</td><td>CI đỏ, chỉ đúng cạnh sai</td><td>Đạt trên máy: 5 phụ thuộc sai thử nghiệm đều làm <code>bun run arch</code> thất bại và chỉ đúng cạnh. CI chạy cùng lệnh này</td></tr>
-      <tr><th scope="row">Giữ năng lực</th><td>Chạy lại bộ benchmark agent đang dùng</td><td>Không kém mốc BE0 ngoài sai số</td><td>Chưa chạy. Chủ dự án đã yêu cầu ngừng benchmark ngày 23/12/2026</td></tr>
+      <tr><th scope="row">Giữ năng lực</th><td>Chạy lại bộ benchmark agent đang dùng</td><td>Không kém mốc BE0 ngoài sai số</td><td>Bỏ theo quyết định của chủ dự án ngày 25/12/2026. Kế hoạch này không có số đo chất lượng agent trước và sau khi tổ chức lại</td></tr>
     </tbody>
   </table>
 </div>
