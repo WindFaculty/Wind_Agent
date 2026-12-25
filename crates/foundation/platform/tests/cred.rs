@@ -54,3 +54,25 @@ fn invalid_provider_ids_are_rejected() {
         assert!(!cred::exists(&target), "{provider:?}");
     }
 }
+
+#[test]
+fn dev_and_production_keep_separate_secrets() {
+    let dev = Target::new("profiles");
+    let provider = dev.0.rsplit('/').next().expect("provider").to_owned();
+    let production = Target(cred::target(Profile::Production, &provider));
+    assert_ne!(dev.0, production.0);
+
+    cred::write(&dev.0, "dev-secret").expect("write dev");
+    assert!(!cred::exists(&production.0));
+    cred::write(&production.0, "production-secret").expect("write production");
+    let read = |target: &Target| {
+        cred::read(&target.0)
+            .expect("read")
+            .expect("present")
+            .to_string()
+    };
+    assert_eq!(read(&dev), "dev-secret");
+    assert_eq!(read(&production), "production-secret");
+    cred::delete(&dev.0).expect("delete dev");
+    assert!(cred::exists(&production.0));
+}
