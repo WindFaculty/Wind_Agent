@@ -349,7 +349,8 @@ impl Service {
         self.set(|status| status.state = ServiceState::Starting);
         if let Start::Detached { door, inherit } = &self.config.start {
             let connect = async {
-                let (connected, starting) = detached::reach(&self.config, door, inherit).await?;
+                let (connected, starting) =
+                    detached::reach(&self.config, door, inherit, &self.stopped).await?;
                 let peer = self.meet(connected).await?;
                 let pid = starting.pid().unwrap_or_default();
                 Ok::<_, String>((peer, starting.done(), pid))

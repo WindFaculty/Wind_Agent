@@ -13,6 +13,8 @@ use windagent_ipc::Bootstrap;
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Door {
     pub pid: u32,
+    /// When that process began: the number alone may be another's by now.
+    pub began: Option<u64>,
     pub pipe: Bootstrap,
 }
 
@@ -28,7 +30,11 @@ impl Door {
         }
         let new = path.with_extension(format!("{}.tmp", self.pid));
         std::fs::write(&new, serde_json::to_vec(self)?)?;
-        std::fs::rename(&new, path)
+        // Someone who reads the old file at this moment does not make it fail.
+        windagent_platform::fs::move_file(&new, path, true).map_err(|error| {
+            let _ = std::fs::remove_file(&new);
+            io::Error::other(error.to_string())
+        })
     }
 
     /// Removes the file unless another process has written it since.

@@ -85,7 +85,7 @@ mod imp {
 
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, GENERIC_READ, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+            CloseHandle, FILETIME, GENERIC_READ, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
             STILL_ACTIVE, SetHandleInformation,
         },
         Security::SECURITY_ATTRIBUTES,
@@ -111,7 +111,7 @@ mod imp {
                 CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
                 CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW,
                 CreateProcessWithTokenW, DeleteProcThreadAttributeList,
-                EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+                EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, GetProcessTimes,
                 InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
                 PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE,
@@ -564,6 +564,18 @@ mod imp {
                     .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right));
             let process = Self { pid, process };
             (same && process.is_running()).then_some(process)
+        }
+
+        /// When the process began, in the clock of the system. With the pid it
+        /// names one process for good.
+        pub fn began(&self) -> Option<u64> {
+            let mut times = [FILETIME::default(); 4];
+            let [began, ended, kernel, user] = &mut times;
+            // SAFETY: the handle is owned by self and the four outlive the call.
+            let ok = unsafe { GetProcessTimes(self.process.0, began, ended, kernel, user) };
+            (ok != 0).then(|| {
+                u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime)
+            })
         }
     }
 
@@ -1326,6 +1338,10 @@ mod imp {
 
     impl SpawnedProcess {
         pub fn open(_pid: u32, _program: &std::path::Path) -> Option<Self> {
+            None
+        }
+
+        pub fn began(&self) -> Option<u64> {
             None
         }
     }
