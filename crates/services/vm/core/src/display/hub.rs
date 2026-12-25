@@ -160,6 +160,20 @@ impl DisplayHub {
             .is_some_and(|session| session.lock().ws.is_some())
     }
 
+    /// Sessions whose display relay is currently open or whose input lease is
+    /// not back with the agent.
+    #[must_use]
+    pub fn active_sessions(&self) -> Vec<String> {
+        self.lock_sessions()
+            .iter()
+            .filter(|(_, session)| {
+                let inner = session.lock();
+                inner.ws.is_some() || inner.lease != DisplayLeaseHolder::Agent
+            })
+            .map(|(sid, _)| sid.clone())
+            .collect()
+    }
+
     /// Bắt đầu WebSocket relay cho phiên (sinh token guest mới, bind cổng
     /// động loopback, chạy vòng nhận reverse VNC). Gọi lặp khi đang mở trả
     /// lại relay hiện tại kèm vé còn dùng được (hoặc vé mới nếu đã dùng/hết

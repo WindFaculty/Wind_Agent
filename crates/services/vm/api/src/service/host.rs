@@ -1,5 +1,7 @@
 //! What the machine service asks of its host.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use windagent_service::service;
 use windagent_types::{SessionId, ToolCallId, TurnId, VersionToken};
@@ -7,10 +9,19 @@ use windagent_types::{SessionId, ToolCallId, TurnId, VersionToken};
 use crate::{VmDisplayLeaseHolder, VmSyncEntry};
 
 /// An open port of the model gateway with its own token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewayAccess {
     pub port: u16,
     pub token: String,
+}
+
+impl fmt::Debug for GatewayAccess {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GatewayAccess")
+            .field("port", &self.port)
+            .field("token", &"<redacted>")
+            .finish()
+    }
 }
 
 /// What to do with one file.
@@ -82,5 +93,22 @@ service! {
             fn exec_output(&self, session: SessionId, exec_id: String, text: String);
             fn synced(&self, session: SessionId, entry: VmSyncEntry);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_access_debug_redacts_token() {
+        let access = GatewayAccess {
+            port: 4321,
+            token: "secret-gateway-token".to_string(),
+        };
+        let rendered = format!("{access:?}");
+        assert!(rendered.contains("4321"), "{rendered}");
+        assert!(rendered.contains("<redacted>"), "{rendered}");
+        assert!(!rendered.contains("secret-gateway-token"), "{rendered}");
     }
 }

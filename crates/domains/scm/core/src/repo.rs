@@ -58,7 +58,8 @@ pub async fn run_git(
         ShortLivedStatus::Cancelled => RunStatus::Cancelled,
     };
     let mut text = output.stdout;
-    if !output.stderr_tail.is_empty() {
+    // Callers read the output of a command that worked; a warning is not part of it.
+    if output.exit_code != Some(0) && !output.stderr_tail.is_empty() {
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
@@ -162,4 +163,27 @@ pub async fn worktree_repo_key(path: &Path) -> PathBuf {
 pub async fn lock_worktree_repo(service: &Scm, path: &Path) -> tokio::sync::OwnedMutexGuard<()> {
     let key = worktree_repo_key(path).await;
     service.lock_root(&key).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn alias(command: &str) -> CommandResult {
+        let alias = format!("alias.say=!{command}");
+        let args = ["-c", &alias, "say"];
+        run_git(&std::env::temp_dir(), &args, CancellationToken::new())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_warning_of_a_command_that_worked_is_not_its_output() {
+        let quiet = alias("echo careful >&2").await;
+        assert_eq!((quiet.exit_code, quiet.head.as_str()), (Some(0), ""));
+
+        let failed = alias("echo part; echo why >&2; exit 3").await;
+        assert_eq!(failed.exit_code, Some(3));
+        assert!(failed.head.contains("part") && failed.head.contains("why"));
+    }
 }

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
@@ -71,8 +72,13 @@ impl OwnMachines for Front {
         Box::pin(async move { Ok(self.service.start_session_machine(session.as_str()).await?) })
     }
 
-    fn stop(&self, session: SessionId, force: bool) -> Reply<'_, VmState> {
-        Box::pin(async move { own::stop(&self.service, &session, force).await })
+    fn stop(
+        &self,
+        session: SessionId,
+        force: bool,
+        timeout: Option<Duration>,
+    ) -> Reply<'_, VmState> {
+        Box::pin(async move { own::stop(&self.service, &session, force, timeout).await })
     }
 
     fn delete(&self, session: SessionId, delete_data: bool) -> Reply<'_, VmState> {
@@ -95,7 +101,7 @@ impl OwnMachines for Front {
     }
 
     fn resources(&self, session: SessionId) -> Reply<'_, VmResourcesResult> {
-        Box::pin(async move { Ok(own::resources(&self.service, &session).await?) })
+        Box::pin(async move { own::resources(&self.service, &session).await })
     }
 
     fn set_resources(&self, params: VmResourcesSetParams) -> Reply<'_, VmResourcesResult> {
@@ -123,7 +129,7 @@ impl OwnMachines for Front {
     fn export(&self, session: SessionId) -> Reply<'_, u64> {
         Box::pin(async move {
             let changed = self.service.export_to_work(session.as_str()).await;
-            Ok(changed.map_err(own::vm_error)?)
+            changed.map_err(own::vm_error)
         })
     }
 
@@ -547,6 +553,13 @@ impl Screens for Front {
     fn close(&self, session: SessionId, shared: Option<String>) -> Reply<'_, ()> {
         Box::pin(async move {
             screens::display_close(&self.service, &session, shared.as_deref()).await;
+            Ok(())
+        })
+    }
+
+    fn close_all(&self) -> Reply<'_, ()> {
+        Box::pin(async move {
+            screens::close_all_displays(&self.service).await;
             Ok(())
         })
     }

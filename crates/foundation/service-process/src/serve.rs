@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use windagent_ipc::{Bootstrap, IpcError};
+use windagent_platform::job::SpawnedProcess;
 
 use crate::config::build_id;
 use crate::door::{Door, door_argument, write_log};
@@ -139,8 +140,10 @@ where
     let pid = std::process::id();
     let link = Arc::new(Link::default());
     let handler = make(Arc::clone(&link));
+    let myself = std::env::current_exe().map_err(ServeError::Door)?;
     Door {
         pid,
+        began: SpawnedProcess::open(pid, &myself).and_then(|process| process.began()),
         pipe: listener.bootstrap(),
     }
     .write(door)

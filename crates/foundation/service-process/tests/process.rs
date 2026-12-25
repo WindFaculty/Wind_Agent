@@ -243,6 +243,14 @@ struct Fixture {
 }
 
 fn fixture(start: Start) -> Fixture {
+    fixture_that(start, || std::future::ready(()).boxed())
+}
+
+/// `greet` is the last thing the host does before the service counts as running.
+fn fixture_that(
+    start: Start,
+    greet: impl Fn() -> BoxFuture<'static, ()> + Send + Sync + 'static,
+) -> Fixture {
     let processes = Arc::new(ProcessSupervisor::new());
     let detached = matches!(start, Start::Detached { .. });
     let main = if detached {
@@ -269,8 +277,10 @@ fn fixture(start: Start) -> Fixture {
         Arc::new(HostHandler(Arc::new(RealHost(send)))),
         move |peer| {
             let run = counted.fetch_add(1, Ordering::SeqCst) + 1;
+            let greeting = greet();
             Box::pin(async move {
                 WorkClient(peer).remember(format!("run {run}"));
+                greeting.await;
                 Ok(())
             })
         },
@@ -512,6 +522,58 @@ async fn a_detached_service_goes_on_with_the_next_host() {
     third.service.stop().await;
     assert!(!is_running(pid));
     assert!(!folder.path().join("work.door").exists());
+}
+
+/// The system gives numbers of ended processes to new ones.
+#[tokio::test]
+async fn a_door_left_by_an_ended_process_does_not_hurt_the_next_owner_of_its_number() {
+    let (mine, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let theirs = detached(other.path());
+    let pid = timeout(LIMIT, theirs.work.pid()).await.unwrap().unwrap();
+    let door = std::fs::read(other.path().join("work.door")).unwrap();
+    let mut door: Value = serde_json::from_slice(&door).unwrap();
+    door["began"] = 1.into();
+    std::fs::write(mine.path().join("work.door"), door.to_string()).unwrap();
+
+    let ours = detached(mine.path());
+    let new = timeout(LIMIT, ours.work.pid()).await.unwrap().unwrap();
+    assert_ne!(new, pid);
+    assert_eq!(theirs.work.pid().await.unwrap(), pid, "still the same one");
+    ours.service.stop().await;
+    theirs.service.stop().await;
+}
+
+/// It stops while it is still greeting a service that was there before it.
+#[tokio::test]
+async fn a_host_that_stops_while_taking_over_leaves_the_service() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = detached(folder.path());
+    let pid = timeout(LIMIT, first.work.pid()).await.unwrap().unwrap();
+    first.work.remember("busy".into());
+    first.work.pid().await.unwrap();
+    vanish(first);
+
+    let door = Start::Detached {
+        door: folder.path().join("work.door"),
+        inherit: &[],
+    };
+    let greeting = Arc::new(tokio::sync::Notify::new());
+    let begun = Arc::clone(&greeting);
+    let slow = fixture_that(door, move || {
+        let begun = Arc::clone(&begun);
+        Box::pin(async move {
+            begun.notify_one();
+            std::future::pending().await
+        })
+    });
+    slow.service.keep_running();
+    timeout(LIMIT, greeting.notified()).await.unwrap();
+    slow.service.stop().await;
+    assert!(is_running(pid));
+
+    let last = detached(folder.path());
+    assert_eq!(timeout(LIMIT, last.work.pid()).await.unwrap().unwrap(), pid);
+    last.service.stop().await;
 }
 
 #[tokio::test]

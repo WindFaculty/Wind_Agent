@@ -118,6 +118,18 @@ impl AgentVmService {
         Ok(candidate)
     }
 
+    /// Shared VM name that owns the X display allocated for `session_id`, if any.
+    #[must_use]
+    pub fn display_vm_for_session(&self, session_id: &str) -> Option<String> {
+        let all = self
+            .gui_displays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        all.iter()
+            .find(|(_, registry)| registry.sessions.contains_key(session_id))
+            .map(|(vm, _)| vm.clone())
+    }
+
     /// Cổng loopback listener của inlet màn hình dùng chung (firewall mở cổng này).
     #[must_use]
     pub fn screen_inlet_port(&self, vm: &str) -> Option<u16> {

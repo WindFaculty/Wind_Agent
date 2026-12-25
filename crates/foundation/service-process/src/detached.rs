@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tokio_util::sync::CancellationToken;
 use windagent_ipc::IpcError;
 use windagent_platform::job::{CommandSpec, SpawnedProcess, spawn_outside_jobs};
 use windagent_platform::supervisor::{PlatformEnvCredentialResolver, resolve_env_from};
@@ -17,21 +18,28 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 const LEAVE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Ends the process unless the start succeeds.
-pub(crate) struct Starting(Option<SpawnedProcess>);
+pub(crate) struct Starting {
+    process: Option<SpawnedProcess>,
+    /// Set for a process found at work: a host that stops leaves it alone.
+    leave: Option<CancellationToken>,
+}
 
 impl Starting {
     pub(crate) fn pid(&self) -> Option<u32> {
-        self.0.as_ref().map(|process| process.pid)
+        self.process.as_ref().map(|process| process.pid)
     }
 
     pub(crate) fn done(mut self) -> Option<Arc<SpawnedProcess>> {
-        self.0.take().map(Arc::new)
+        self.process.take().map(Arc::new)
     }
 }
 
 impl Drop for Starting {
     fn drop(&mut self) {
-        if let Some(process) = self.0.take() {
+        let leave = self.leave.as_ref().is_some_and(|stop| stop.is_cancelled());
+        if let Some(process) = self.process.take()
+            && !leave
+        {
             let _ = process.terminate(1);
         }
     }
@@ -42,18 +50,26 @@ pub(crate) async fn reach(
     config: &ServiceConfig,
     door: &Path,
     inherit: &[&str],
+    stopped: &CancellationToken,
 ) -> Result<(Connected, Starting), String> {
-    if let Some(found) = find(config, door).await {
-        return Ok(found);
+    if let Some((connected, process)) = find(config, door).await {
+        let starting = Starting {
+            process: Some(process),
+            leave: Some(stopped.clone()),
+        };
+        return Ok((connected, starting));
     }
     door::clear_log(door);
-    let starting = Starting(Some(launch(config, door, inherit)?));
+    let starting = Starting {
+        process: Some(launch(config, door, inherit)?),
+        leave: None,
+    };
     loop {
         if let Some(open) = Door::read(door).filter(|open| Some(open.pid) == starting.pid()) {
             let connected = connect(&open).await.map_err(|error| error.to_string())?;
             return Ok((connected, starting));
         }
-        if let Some(process) = &starting.0
+        if let Some(process) = &starting.process
             && !process.is_running()
         {
             return Err(reason(process, door));
@@ -64,11 +80,14 @@ pub(crate) async fn reach(
 
 /// The service that is still running. One of another build, or one that does
 /// not let this host in, is ended.
-async fn find(config: &ServiceConfig, door: &Path) -> Option<(Connected, Starting)> {
+async fn find(config: &ServiceConfig, door: &Path) -> Option<(Connected, SpawnedProcess)> {
     let open = Door::read(door)?;
     let process = SpawnedProcess::open(open.pid, &config.program)?;
+    if open.began != process.began() {
+        return None;
+    }
     match connect(&open).await {
-        Ok(connected) => return Some((connected, Starting(Some(process)))),
+        Ok(connected) => return Some((connected, process)),
         // It leaves by itself when it sees the build of this host.
         Err(IpcError::BuildMismatch { .. }) => ended_within(&process, LEAVE_LIMIT).await,
         Err(_) => ended_within(&process, LEAVE_LIMIT / 5).await,

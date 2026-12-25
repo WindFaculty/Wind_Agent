@@ -47,30 +47,36 @@ pub async fn display_open(
     params: VmDisplayOpenParams,
 ) -> Result<VmDisplayOpenResult, Failure> {
     let actor = state.open_session(&params.session_id).await?;
-    let Some(shared) = shared_display_target(state, &actor).await else {
+    let result = if let Some(shared) = shared_display_target(state, &actor).await {
+        state
+            .vm
+            .screens
+            .check_shared(shared.vm_name.clone())
+            .await?;
+        if shared.gui_enabled {
+            // Máy vừa bật lại: nối lại phiên thì màn hình của nó mới được dựng.
+            let connected = state.vm_sessions.connected(state, &actor).await;
+            connected.map_err(|message| Failure::new(ErrorCode::Internal, message))?;
+        }
+        let screen = SharedScreen {
+            vm: shared.vm_name,
+            gui: shared.gui_enabled,
+        };
+        state.vm.screens.open(params, Some(screen)).await?
+    } else {
         if actor.session.vm_exec().is_none() {
             return Err(Failure::new(
                 ErrorCode::InvalidParams,
                 "Phiên này không chạy trong máy ảo nên không mở được màn hình.",
             ));
         }
-        return state.vm.screens.open(params, None).await;
+        state.vm.screens.open(params, None).await?
     };
-    state
-        .vm
-        .screens
-        .check_shared(shared.vm_name.clone())
-        .await?;
-    if shared.gui_enabled {
-        // Máy vừa bật lại: nối lại phiên thì màn hình của nó mới được dựng.
-        let connected = state.vm_sessions.connected(state, &actor).await;
-        connected.map_err(|message| Failure::new(ErrorCode::Internal, message))?;
-    }
-    let screen = SharedScreen {
-        vm: shared.vm_name,
-        gui: shared.gui_enabled,
-    };
-    state.vm.screens.open(params, Some(screen)).await
+    // Keep host-side GUI input blocking aligned with the relay lease holder.
+    actor.session.set_gui_input_blocked(
+        (result.holder == VmDisplayLeaseHolder::Human).then(|| HUMAN_CONTROLS_REASON.to_string()),
+    );
+    Ok(result)
 }
 
 pub async fn display_close(

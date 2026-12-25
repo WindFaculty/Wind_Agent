@@ -1,5 +1,6 @@
 //! `vm/*`: máy ảo của phiên, của riêng nó hoặc máy dùng chung.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -48,7 +49,7 @@ async fn end(state: &Machines, id: &SessionId, force: bool) -> Result<VmState, F
         let killed = state.vm.shared.kill_session(vm_name, id.clone()).await;
         return killed.map_err(logged(what));
     }
-    let ended = state.vm.own.stop(id.clone(), force).await?;
+    let ended = state.vm.own.stop(id.clone(), force, None).await?;
     // Không còn màn hình nên không ai còn giữ quyền điều khiển nó.
     actor.session.set_gui_input_blocked(None);
     Ok(ended)
@@ -313,6 +314,31 @@ pub async fn log(state: &Arc<Machines>, params: VmLogParams) -> Result<VmLogResu
     }
 }
 
+fn status_or_error(
+    session_id: SessionId,
+    result: Result<VmStatusResult, Failure>,
+) -> Result<VmStatusResult, Failure> {
+    match result {
+        Ok(status) => Ok(status),
+        // Propagate service-wide outages; represent per-machine failures as Error rows.
+        Err(error) if error.code == ErrorCode::ServiceUnavailable => Err(error),
+        Err(error) => Ok(VmStatusResult {
+            session_id,
+            state: VmState::Error,
+            pid: None,
+            cpu_percent_x100: None,
+            ram_bytes: None,
+            scratch_used_bytes: None,
+            work_used_bytes: None,
+            preset: windagent_vm_api::VmNetworkPreset::Default,
+            root: false,
+            message: Some(error.message.into_string()),
+            conflicts: Vec::new(),
+            features: Vec::new(),
+        }),
+    }
+}
+
 /// Machines of the sessions of a workspace, newest first.
 pub async fn list(state: &Arc<Machines>, params: VmListParams) -> Result<VmListResult, Failure> {
     let _workspace = state.open_workspace(&params.workspace_id).await?;
@@ -330,34 +356,50 @@ pub async fn list(state: &Arc<Machines>, params: VmListParams) -> Result<VmListR
         .index
         .reader(move |reader: &IndexReader| reader.sessions(&workspace_id))
         .await?;
-    let mut sessions = Vec::new();
-    for row in rows {
-        if row.parent_session_id.is_some() {
-            continue;
-        }
-        let meta = crate::vm::session::read_proxy_metadata(Path::new(&row.log_path));
-        let status = if let Ok(Some(meta)) = meta {
-            let shared = &state.vm.shared;
-            shared
-                .session_status(meta.vm_name, row.id.clone(), meta.gui_enabled)
-                .await
-        } else {
-            let attached = loaded
-                .iter()
-                .any(|actor| *actor.session.id() == row.id && actor.session.vm_exec().is_some());
-            if !attached && state.vm.record(row.id.as_str()).is_none() {
+    let attached_ids: HashSet<SessionId> = loaded
+        .iter()
+        .filter(|actor| actor.session.vm_exec().is_some())
+        .map(|actor| actor.session.id().clone())
+        .collect();
+    let vm = Arc::clone(&state.vm);
+    let candidates = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for row in rows {
+            if row.parent_session_id.is_some() {
                 continue;
             }
-            state.vm.own.status(row.id.clone()).await
-        };
-        if let Ok(status) = status {
-            sessions.push(VmSessionSummary {
-                session_id: row.id,
-                title: (!row.title.is_empty()).then_some(row.title),
-                updated_ms: SafeU64::saturating(row.updated.max(0).cast_unsigned()),
-                status,
-            });
+            let meta = crate::vm::session::read_proxy_metadata(Path::new(&row.log_path))
+                .ok()
+                .flatten();
+            if let Some(meta) = meta {
+                out.push((row, Some((meta.vm_name, meta.gui_enabled))));
+            } else if attached_ids.contains(&row.id) || vm.record(row.id.as_str()).is_some() {
+                out.push((row, None));
+            }
         }
+        out
+    })
+    .await
+    .map_err(|_| ErrorCode::Internal)?;
+    let mut sessions = Vec::new();
+    for (row, shared) in candidates {
+        let status = match shared {
+            Some((vm_name, gui_enabled)) => {
+                state
+                    .vm
+                    .shared
+                    .session_status(vm_name, row.id.clone(), gui_enabled)
+                    .await
+            }
+            None => state.vm.own.status(row.id.clone()).await,
+        };
+        let status = status_or_error(row.id.clone(), status)?;
+        sessions.push(VmSessionSummary {
+            session_id: row.id,
+            title: (!row.title.is_empty()).then_some(row.title),
+            updated_ms: SafeU64::saturating(row.updated.max(0).cast_unsigned()),
+            status,
+        });
     }
     sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_ms.get()));
     Ok(VmListResult { sessions })
@@ -387,5 +429,24 @@ mod tests {
         assert_eq!(entry["event"], "vm_import_failed");
         assert_eq!(entry["method"], "vm/import");
         assert_eq!(entry["reason"], &reason[..2047]);
+    }
+
+    #[test]
+    fn list_status_propagates_service_unavailable_and_marks_broken_machine() {
+        let unavailable = status_or_error(
+            SessionId::from("s1"),
+            Err(Failure::from(ErrorCode::ServiceUnavailable)),
+        )
+        .expect_err("service unavailable must propagate");
+        assert_eq!(unavailable.code, ErrorCode::ServiceUnavailable);
+
+        let broken = status_or_error(
+            SessionId::from("s2"),
+            Err(Failure::new(ErrorCode::Internal, "vm.json hỏng")),
+        )
+        .expect("per-machine failure becomes VmState::Error");
+        assert_eq!(broken.session_id, SessionId::from("s2"));
+        assert_eq!(broken.state, VmState::Error);
+        assert_eq!(broken.message.as_deref(), Some("vm.json hỏng"));
     }
 }

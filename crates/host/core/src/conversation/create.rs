@@ -452,4 +452,379 @@ mod tests {
         state.shutdown.cancel();
         let _ = std::fs::remove_dir_all(root);
     }
+
+    struct StubScreens {
+        fail_prepare: bool,
+        open_holder: windagent_vm_api::VmDisplayLeaseHolder,
+    }
+
+    impl windagent_vm_api::Screens for StubScreens {
+        fn prepare(
+            &self,
+            _session: SessionId,
+        ) -> BoxFuture<'_, Result<windagent_vm_api::VmDisplayLeaseHolder, String>> {
+            let fail = self.fail_prepare;
+            let holder = self.open_holder;
+            Box::pin(async move {
+                if fail {
+                    Err("screen unavailable".to_string())
+                } else {
+                    Ok(holder)
+                }
+            })
+        }
+
+        fn start_gui(&self, _vm: String, _session: SessionId) -> BoxFuture<'_, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn check_shared(&self, _vm: String) -> BoxFuture<'_, Result<(), Failure>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn open(
+            &self,
+            params: windagent_vm_api::VmDisplayOpenParams,
+            _shared: Option<windagent_vm_api::SharedScreen>,
+        ) -> BoxFuture<'_, Result<windagent_vm_api::VmDisplayOpenResult, Failure>> {
+            let holder = self.open_holder;
+            Box::pin(async move {
+                Ok(windagent_vm_api::VmDisplayOpenResult {
+                    session_id: params.session_id,
+                    ws_url: "ws://127.0.0.1:1/?token=t".to_string(),
+                    state: windagent_vm_api::VmDisplayState::Connected,
+                    holder,
+                })
+            })
+        }
+
+        fn close(
+            &self,
+            _session: SessionId,
+            _shared: Option<String>,
+        ) -> BoxFuture<'_, Result<(), Failure>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn close_all(&self) -> BoxFuture<'_, Result<(), Failure>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn status(
+            &self,
+            session: SessionId,
+            _shared: Option<String>,
+        ) -> BoxFuture<'_, Result<windagent_vm_api::VmDisplayStatusResult, Failure>> {
+            let holder = self.open_holder;
+            Box::pin(async move {
+                Ok(windagent_vm_api::VmDisplayStatusResult {
+                    session_id: session,
+                    guest_connected: false,
+                    viewer_connected: false,
+                    holder,
+                })
+            })
+        }
+
+        fn ticket(
+            &self,
+            _session: SessionId,
+            _shared: Option<String>,
+        ) -> BoxFuture<'_, Result<String, Failure>> {
+            Box::pin(async { Ok("ws://127.0.0.1:1/?token=t".to_string()) })
+        }
+
+        fn set_holder(
+            &self,
+            _session: SessionId,
+            _shared: Option<String>,
+            holder: windagent_vm_api::VmDisplayLeaseHolder,
+        ) -> BoxFuture<'_, Result<windagent_vm_api::VmDisplayLeaseHolder, Failure>> {
+            Box::pin(async move { Ok(holder) })
+        }
+    }
+
+    struct DummyVmExec;
+
+    impl windagent_agent_api::vm_exec::VmExec for DummyVmExec {
+        fn exec<'a>(
+            &'a self,
+            _request: windagent_agent_api::vm_exec::VmExecRequest,
+            _cancel: tokio_util::sync::CancellationToken,
+        ) -> BoxFuture<'a, Result<windagent_agent_api::vm_exec::VmExecOutcome, String>> {
+            Box::pin(async { Err("unused".to_string()) })
+        }
+
+        fn guest_cwd(&self, _cwd_host: &std::path::Path) -> String {
+            "/tmp/work".to_string()
+        }
+    }
+
+    #[tokio::test]
+    async fn vm_host_introduce_configures_shared_closes_stale_ui_and_releases_doors() {
+        use windagent_host_machines::vm::host::VmHostSide;
+        use windagent_host_machines::vm::{Machines, Vm};
+        use windagent_host_sessions::sessions::Sessions;
+        use windagent_types::SafeU64;
+        use windagent_vm::VmRoot;
+        use windagent_vm_api::{AgentVmSettings, VmDisplayLeaseHolder, VmHost as _};
+        use windagent_vm_core::front::Front;
+        use windagent_vm_core::service::VmService;
+
+        let (root, state, ws_id) = setup_test_host("vm-introduce").await;
+        {
+            let mut settings = state.settings.write().expect("settings write");
+            settings.agent_vm = Some(AgentVmSettings {
+                processors: SafeU64::new(4),
+                memory_mib: SafeU64::new(8192),
+                ..AgentVmSettings::default()
+            });
+        }
+
+        let vm_root = VmRoot::new(root.join("vm-svc"));
+        let service = Arc::new(VmService::open(vm_root.clone(), None));
+        let vm_sessions = Arc::new(VmSessionManager::new());
+        let vm_host = VmHostSide::new(Arc::clone(&vm_sessions));
+        let front = Front::new(Arc::clone(&service), Arc::clone(&vm_host) as _);
+
+        service
+            .display()
+            .bind_session("own-1", None, true)
+            .await
+            .expect("bind own");
+        service.display().open("own-1").await.expect("open own");
+        service
+            .display()
+            .set_lease("own-1", VmDisplayLeaseHolder::Human)
+            .await
+            .expect("lease own");
+        service
+            .agent_vm()
+            .display()
+            .bind_session("shared-1", None, true)
+            .await
+            .expect("bind shared");
+        service
+            .agent_vm()
+            .display()
+            .open("shared-1")
+            .await
+            .expect("open shared");
+        service
+            .agent_vm()
+            .display()
+            .set_lease("shared-1", VmDisplayLeaseHolder::Human)
+            .await
+            .expect("lease shared");
+
+        // Before `attach`, `introduce` returns early without configuring `agent_vm`.
+        vm_host
+            .introduce(&*front, &*front, &*front, &*front)
+            .await
+            .expect("introduce before attach");
+        assert_eq!(service.agent_vm().configured_spec().processors, 2);
+        assert!(service.display().is_open("own-1"));
+
+        let sessions: &Arc<Sessions> = &state;
+        vm_host.attach(sessions);
+        vm_host
+            .introduce(&*front, &*front, &*front, &*front)
+            .await
+            .expect("introduce after attach");
+
+        assert_eq!(service.agent_vm().configured_spec().processors, 4);
+        assert_eq!(service.agent_vm().configured_spec().memory_mib, 8192);
+        assert!(!service.display().is_open("own-1"));
+        assert_eq!(
+            service.display().lease("own-1"),
+            VmDisplayLeaseHolder::Agent
+        );
+        assert!(!service.agent_vm().display().is_open("shared-1"));
+        assert_eq!(
+            service.agent_vm().display().lease("shared-1"),
+            VmDisplayLeaseHolder::Agent
+        );
+
+        let workspace = state.open_workspace(&ws_id).await.expect("workspace");
+        let actor = SessionActor::create(
+            Arc::clone(sessions),
+            workspace,
+            ModelRef::auto(),
+            None,
+            None,
+        )
+        .await
+        .expect("session");
+        let sid = actor.session.id().clone();
+        state.register_session(Arc::clone(&actor));
+        vm_host
+            .open_gateway(sid.clone())
+            .await
+            .expect("open gateway");
+        assert!(vm_host.has_door(&sid).await);
+
+        let machines = Arc::new(Machines {
+            layer: Arc::clone(sessions),
+            vm_activities: Arc::clone(&state.vm_activities),
+            vm: Vm::new(Arc::clone(&front), Arc::clone(&vm_host), vm_root),
+            vm_sessions,
+        });
+        machines.forget_own_machine(&sid).await;
+        assert!(
+            !vm_host.has_door(&sid).await,
+            "forget_own_machine must release the loopback door"
+        );
+
+        state.shutdown.cancel();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn open_session_rolls_back_proxy_and_metadata_when_show_screen_fails() {
+        use windagent_host_machines::vm::host::VmHostSide;
+        use windagent_host_machines::vm::session::has_proxy_metadata;
+        use windagent_host_machines::vm::{Machines, Vm};
+        use windagent_host_sessions::sessions::Sessions;
+        use windagent_vm::VmRoot;
+        use windagent_vm_api::VmDisplayLeaseHolder;
+        use windagent_vm_core::front::Front;
+        use windagent_vm_core::service::VmService;
+
+        let (root, state, ws_id) = setup_test_host("screen-fail").await;
+        let sessions: &Arc<Sessions> = &state;
+        let vm_root = VmRoot::new(root.join("vm-svc"));
+        let service = Arc::new(VmService::open(vm_root.clone(), None));
+        let vm_sessions = Arc::new(VmSessionManager::new());
+        let spawn_calls = Arc::new(AtomicUsize::new(0));
+        let init_calls = Arc::new(AtomicUsize::new(0));
+        vm_sessions.set_test_transport(Some(Arc::new(move |_sid, _vm| {
+            Ok(Arc::new(FakeGuestTransport {
+                spawn_calls: Arc::clone(&spawn_calls),
+                init_calls: Arc::clone(&init_calls),
+            }) as Arc<dyn GuestRuntimeTransport>)
+        })));
+        let vm_host = VmHostSide::new(Arc::clone(&vm_sessions));
+        vm_host.attach(sessions);
+        let front = Front::new(service, Arc::clone(&vm_host) as _);
+        let screens = Arc::new(StubScreens {
+            fail_prepare: true,
+            open_holder: VmDisplayLeaseHolder::Agent,
+        });
+        let vm = Vm::with(
+            Arc::clone(&front) as _,
+            Arc::clone(&front) as _,
+            screens,
+            Arc::clone(&front) as _,
+            vm_host,
+            vm_root,
+        );
+        let machines = Arc::new(Machines {
+            layer: Arc::clone(sessions),
+            vm_activities: Arc::clone(&state.vm_activities),
+            vm,
+            vm_sessions,
+        });
+
+        let workspace = state.open_workspace(&ws_id).await.expect("workspace");
+        let actor = SessionActor::create(
+            Arc::clone(sessions),
+            workspace,
+            ModelRef::auto(),
+            None,
+            None,
+        )
+        .await
+        .expect("session");
+        state.register_session(Arc::clone(&actor));
+
+        let err = machines
+            .vm_sessions
+            .create_session(&machines, &actor, &ModelRef::auto(), None)
+            .await
+            .err()
+            .expect("show_screen failure must fail create_session");
+        assert!(err.contains("screen unavailable"), "{err}");
+        assert!(
+            !machines.vm_sessions.is_loaded(actor.session.id()).await,
+            "failed proxy must be removed from vm_sessions"
+        );
+        assert!(
+            !has_proxy_metadata(actor.session.log_path()),
+            "failed session must not leave vm proxy metadata on disk"
+        );
+
+        state.shutdown.cancel();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn display_open_syncs_gui_input_blocked_with_holder() {
+        use windagent_host_machines::vm::host::VmHostSide;
+        use windagent_host_machines::vm::{Machines, Vm};
+        use windagent_host_sessions::sessions::Sessions;
+        use windagent_vm::VmRoot;
+        use windagent_vm_api::{VmDisplayLeaseHolder, VmDisplayOpenParams};
+        use windagent_vm_core::front::Front;
+        use windagent_vm_core::service::VmService;
+
+        let (root, state, ws_id) = setup_test_host("display-holder").await;
+        let sessions: &Arc<Sessions> = &state;
+        let vm_root = VmRoot::new(root.join("vm-svc"));
+        let service = Arc::new(VmService::open(vm_root.clone(), None));
+        let vm_sessions = Arc::new(VmSessionManager::new());
+        let vm_host = VmHostSide::new(Arc::clone(&vm_sessions));
+        vm_host.attach(sessions);
+        let front = Front::new(service, Arc::clone(&vm_host) as _);
+        let screens = Arc::new(StubScreens {
+            fail_prepare: false,
+            open_holder: VmDisplayLeaseHolder::Human,
+        });
+        let vm = Vm::with(
+            Arc::clone(&front) as _,
+            Arc::clone(&front) as _,
+            screens,
+            Arc::clone(&front) as _,
+            vm_host,
+            vm_root,
+        );
+        let machines = Arc::new(Machines {
+            layer: Arc::clone(sessions),
+            vm_activities: Arc::clone(&state.vm_activities),
+            vm,
+            vm_sessions,
+        });
+
+        let workspace = state.open_workspace(&ws_id).await.expect("workspace");
+        let actor = SessionActor::create(
+            Arc::clone(sessions),
+            workspace,
+            ModelRef::auto(),
+            None,
+            None,
+        )
+        .await
+        .expect("session");
+        actor.session.set_vm_exec(Arc::new(DummyVmExec));
+        state.register_session(Arc::clone(&actor));
+
+        assert!(actor.session.gui_input_blocked().is_none());
+        let opened = windagent_host_machines::vm::ops::display::display_open(
+            &machines,
+            VmDisplayOpenParams {
+                session_id: actor.session.id().clone(),
+                width: None,
+                height: None,
+            },
+        )
+        .await
+        .expect("display_open");
+        assert_eq!(opened.holder, VmDisplayLeaseHolder::Human);
+        assert_eq!(
+            actor.session.gui_input_blocked().as_deref(),
+            Some(windagent_agent_api::guest::HUMAN_CONTROLS_REASON)
+        );
+
+        state.shutdown.cancel();
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

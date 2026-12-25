@@ -40,6 +40,8 @@ service! {
             fn open(&self, params: VmDisplayOpenParams, shared: Option<SharedScreen>)
                 -> Result<VmDisplayOpenResult, Failure>;
             fn close(&self, session: SessionId, shared: Option<String>) -> Result<(), Failure>;
+            /// Closes every open screen of every session and resets input leases.
+            fn close_all(&self) -> Result<(), Failure>;
             fn status(&self, session: SessionId, shared: Option<String>)
                 -> Result<VmDisplayStatusResult, Failure>;
             /// An address for one more viewer; it works once.

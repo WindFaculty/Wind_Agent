@@ -180,7 +180,13 @@ impl VmSessionManager {
                 .write()
                 .await
                 .insert(session_id.clone(), Arc::clone(&proxy));
-            self.show_screen(state, &proxy).await?;
+            if let Err(error) = self.show_screen(state, &proxy).await {
+                // Roll back so a failed VM session never stays registered as connected.
+                self.proxies.write().await.remove(&session_id);
+                let _ = proxy.stop(false).await;
+                let _ = std::fs::remove_file(metadata_path_for(actor.session.log_path()));
+                return Err(error);
+            }
             return Ok(proxy);
         }
 
@@ -305,8 +311,17 @@ impl VmSessionManager {
         self.proxies
             .write()
             .await
-            .insert(session_id, Arc::clone(&proxy));
-        let holder = self.show_screen(state, &proxy).await?;
+            .insert(session_id.clone(), Arc::clone(&proxy));
+        let holder = match self.show_screen(state, &proxy).await {
+            Ok(holder) => holder,
+            Err(error) => {
+                // Roll back the half-initialized proxy and metadata on screen setup failure.
+                self.proxies.write().await.remove(&session_id);
+                let _ = proxy.stop(false).await;
+                let _ = std::fs::remove_file(metadata_path_for(actor.session.log_path()));
+                return Err(error);
+            }
+        };
         if let Err(error) = proxy.set_gui_lease(holder).await {
             eprintln!(
                 "windagent-runtime-host: gửi lease GUI cho phiên {} lỗi: {error}",
@@ -387,8 +402,16 @@ impl VmSessionManager {
         self.proxies
             .write()
             .await
-            .insert(session_id, Arc::clone(&proxy));
-        let holder = self.show_screen(state, &proxy).await?;
+            .insert(session_id.clone(), Arc::clone(&proxy));
+        let holder = match self.show_screen(state, &proxy).await {
+            Ok(holder) => holder,
+            Err(error) => {
+                // Detach host-side state only so the guest runtime stays alive for retry.
+                self.proxies.write().await.remove(&session_id);
+                proxy.detach_host_only().await;
+                return Err(error);
+            }
+        };
         if let Err(error) = proxy.set_gui_lease(holder).await {
             eprintln!(
                 "windagent-runtime-host: gửi lease GUI cho phiên {} lỗi: {error}",
