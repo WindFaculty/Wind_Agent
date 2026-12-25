@@ -5,7 +5,7 @@ experimental = ["setup-scripts"]
 # Host gọi các dịch vụ bằng tệp .exe nằm cạnh nó, mà nextest không build các tệp đó.
 # Không có bước này, test của host chạy với dịch vụ của lần build trước.
 [scripts.setup.services]
-command = "cargo build --locked -p windagent-code-service -p windagent-vm-service -p windagent-desktop-service -p windagent-gateway-service"
+command = "node scripts/build-services.mjs"
 
 [[profile.default.scripts]]
 filter = "package(windagent-runtime-host)"
@@ -26,3 +26,12 @@ threads-required = "num-test-threads"
 [profile.ci]
 retries = 1
 failure-output = "immediate-final"
+
+# Kho test mà job `build` của CI đóng cho các máy chạy test; thiếu dịch vụ nào thì báo lỗi ngay.
+[profile.ci.archive]
+include = [
+  { path = "debug/windagent-code-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-vm-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-desktop-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-gateway-service.exe", relative-to = "target", on-missing = "error" },
+]

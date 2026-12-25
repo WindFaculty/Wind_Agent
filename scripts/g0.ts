@@ -62,9 +62,12 @@ async function main() {
     case "test":
       await run([bun, "test", "apps/desktop/src", "apps/desktop/scripts", "./tests", "./packages", "./crates/edge/preview/tests"]);
       await frontend();
-      // The host starts its services from the programs beside it; cargo test does not build them.
-      await run(["cargo", "build", "--locked", ...packageArgs(PROGRAMS)]);
-      await run(["cargo", "test", "--workspace", "--locked", "--", "--nocapture"]);
+      // One build for the tests and the services the host starts from the programs beside it.
+      await run(["cargo", "build", "--workspace", "--tests", "--bins", "--locked"]);
+      env.WINDAGENT_SERVICES_READY = "1";
+      // nextest gives each test its own process: many tests set environment variables.
+      await run(["cargo", "nextest", "run", "--workspace", "--locked"]);
+      await run(["cargo", "test", "--workspace", "--locked", "--doc"]);
       break;
     case "build": {
       // Asked before the long build. Machines need this package and nothing downloads it.

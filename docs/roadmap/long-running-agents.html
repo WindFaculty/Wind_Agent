@@ -373,8 +373,8 @@
           rtk proxy cargo test --locked -p windagent-agent --test autonomous_gate --test submit --test finish_gate
           rtk proxy cargo test --locked -p windagent-agent --test compaction --test pinned_state --test load_resume
           rtk proxy cargo test --locked -p windagent-agent --test tool_choice --test memory --test skills
-          rtk proxy cargo test --locked -p windagent-runtime-host --test background_runs --test company_slice
-          rtk proxy cargo test --locked -p windagent-runtime-host --test skills_evals_rpc --test budget_park
+          rtk proxy cargo test --locked -p windagent-runtime-host --test it -- background_runs:: company_slice::
+          rtk proxy cargo test --locked -p windagent-runtime-host --test it -- skills_evals_rpc:: budget_park::
           rtk proxy bun test apps/desktop/src tests/security.test.ts tests/dev-inputs.test.ts
           rtk proxy bun run check
           rtk proxy bun run test</code></pre></figure>

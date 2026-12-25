@@ -32,6 +32,8 @@ if ($drive.Free -lt 10GB) { throw 'Reserve at least 10 GiB on the workspace driv
 $rust
 cargo -V
 if ($LASTEXITCODE -ne 0) { throw 'Cargo is required.' }
+cargo nextest --version | Select-Object -First 1
+if ($LASTEXITCODE -ne 0) { throw 'Install cargo-nextest: cargo install --locked cargo-nextest --version 0.9.146' }
 git --version
 if ($LASTEXITCODE -ne 0) { throw 'Git is required.' }
 [pscustomobject]@{

@@ -265,7 +265,7 @@
             </figure>
             <dl class="kv">
               <dt><code>check</code></dt><dd>Lockfile, <a href="#kien-truc">luật kiến trúc</a>, TypeScript, oxlint, <code>cargo fmt --check</code>, Clippy với <code>-D warnings</code>.</dd>
-              <dt><code>test</code></dt><dd>Test frontend, hợp đồng API v4, chính sách Tauri trong <code>tests/security.test.ts</code> và kiểm thử Rust (<code>cargo test --workspace</code>). Test của host gọi các dịch vụ bằng tệp chạy nằm cạnh nó: <code>bun run test</code>, <code>test:affected</code> và <code>cargo nextest</code> tự build năm binary Rust này trước; <code>cargo test</code> gọi thẳng thì không, nên có thể chạy với dịch vụ của lần build trước.</dd>
+              <dt><code>test</code></dt><dd>Test frontend, hợp đồng API v4, chính sách Tauri trong <code>tests/security.test.ts</code> và kiểm thử Rust bằng <code>cargo nextest</code>. Test của host gọi các dịch vụ bằng tệp chạy nằm cạnh nó: <code>bun run test</code>, <code>test:affected</code> và <code>cargo nextest</code> tự build các dịch vụ này trước. Đừng chạy cả bộ test của host bằng <code>cargo test</code>: lệnh đó không build dịch vụ, và chạy mọi test chung một tiến trình nên biến môi trường của test này ảnh hưởng test khác.</dd>
             </dl>
           </section>
 

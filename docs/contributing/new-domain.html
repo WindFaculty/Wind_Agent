@@ -294,7 +294,7 @@ cargo test -p windagent-goal</code></pre>
               <li><strong>Khai method và topic.</strong> Viết <code>crates/edge/api-v4/src/ns/x.rs</code>, thêm một dòng vào <code>ns/mod.rs</code>, rồi chạy <code>bun run gen:api</code>.</li>
               <li><strong>Nối method và sự kiện.</strong> Viết <code>crates/host/v4/src/x.rs</code> với hàm <code>register</code> (method) và <code>project</code> (đổi sự kiện của miền thành sự kiện v4). Gọi cả hai trong <code>crates/host/v4/src/lib.rs</code>.</li>
               <li><strong>Cấp tool cho agent.</strong> Cài <code>Tool</code> của <code>windagent-agent-api</code> trong <code>core</code>, rồi gọi <code>session.register_tool</code> trong <code>HostWiring::equip</code> ở <code>crates/host/core/src/wiring.rs</code>. Worker tự chủ có danh sách tool riêng, nên tool mới không tự có ở đó.</li>
-              <li><strong>Test qua host thật.</strong> Dùng <code>Client</code> trong <code>crates/apps/host/tests/common/v4.rs</code>. Tool thì để <code>MockProvider</code> gọi. Dữ liệu cần còn sau khi tắt thì đóng rồi mở lại host trên cùng hồ sơ.</li>
+              <li><strong>Test qua host thật.</strong> Dùng <code>Client</code> trong <code>crates/apps/host/tests/it/common/v4.rs</code>. Tool thì để <code>MockProvider</code> gọi. Dữ liệu cần còn sau khi tắt thì đóng rồi mở lại host trên cùng hồ sơ.</li>
             </ol>
           </section>
 
@@ -308,7 +308,7 @@ cargo test -p windagent-goal</code></pre>
               <li><strong>Cài <code>XHost</code> trong <code>crates/host/&lt;lớp&gt;/src/ports/x.rs</code>.</strong> Chọn lớp thấp nhất đủ dùng trong bảy lớp host (<code>base</code> → <code>sessions</code> → <code>machines</code> → <code>orchestration</code> → <code>schedules</code> → <code>core</code> → <code>v4</code>). Nếu lớp đó cũng giữ miền này, trực tiếp hay gián tiếp, thì giữ <code>Weak</code> để không tạo vòng sở hữu. Mở và nối miền trong <code>crates/host/core/src/boot/mod.rs</code>.</li>
               <li><strong>Đổi handler.</strong> Handler v4 trong <code>crates/host/v4/src/</code> đổi kiểu dữ liệu rồi gọi thẳng <code>X</code>. Không để logic trong handler.</li>
               <li><strong>Khai phụ thuộc.</strong> Thêm <code>windagent-x</code> vào <code>Cargo.toml</code> của lớp host tương ứng trong <code>crates/host/*</code> (tầng <code>host</code> đã được <code>arch.toml</code> cho phép dùng <code>crates/domains/*/*</code>).</li>
-              <li><strong>Chuyển test.</strong> Test chỉ kiểm nghiệp vụ của miền về <code>crates/domains/x/core/tests</code> với một host giả. Test đi qua RPC đặt ở <code>crates/host/v4/tests</code> hoặc <code>crates/apps/host/tests</code>.</li>
+              <li><strong>Chuyển test.</strong> Test chỉ kiểm nghiệp vụ của miền về <code>crates/domains/x/core/tests</code> với một host giả. Test đi qua RPC đặt ở <code>crates/host/v4/tests</code> hoặc <code>crates/apps/host/tests/it</code> (thêm tệp vào <code>main.rs</code>).</li>
             </ol>
           </section>
 
