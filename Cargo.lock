@@ -6681,11 +6681,12 @@ dependencies = [
  "windagent-session-store",
  "windagent-setting-api",
  "windagent-testkit",
+ "windagent-text",
  "windagent-trigger",
  "windagent-types",
  "windagent-vm",
  "windagent-vm-api",
- "windagent-vm-service",
+ "windagent-vm-core",
  "windagent-workspace",
  "windagent-workspace-api",
 ]
@@ -6731,7 +6732,6 @@ dependencies = [
  "windagent-vm",
  "windagent-vm-activity",
  "windagent-vm-api",
- "windagent-vm-service",
  "windagent-workspace",
  "windagent-workspace-api",
 ]
@@ -6937,6 +6937,7 @@ dependencies = [
  "windagent-host-orchestration",
  "windagent-host-schedules",
  "windagent-host-sessions",
+ "windagent-ipc",
  "windagent-memory-api",
  "windagent-note",
  "windagent-notification",
@@ -6964,7 +6965,6 @@ dependencies = [
  "windagent-vm-activity",
  "windagent-vm-api",
  "windagent-vm-metrics",
- "windagent-vm-service",
  "windagent-voice-call",
  "windagent-workspace",
  "windagent-workspace-api",
@@ -7303,7 +7303,7 @@ dependencies = [
  "windagent-types",
  "windagent-vm",
  "windagent-vm-api",
- "windagent-vm-service",
+ "windagent-vm-core",
  "windagent-workspace",
  "windagent-workspace-api",
  "windows-sys 0.61.2",
@@ -7378,6 +7378,7 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "windagent-text",
  "windagent-types",
 ]
 
@@ -7759,18 +7760,12 @@ version = "0.1.0"
 dependencies = [
  "schemars 1.2.3",
  "serde",
+ "windagent-service",
  "windagent-types",
 ]
 
 [[package]]
-name = "windagent-vm-metrics"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "windagent-vm-service"
+name = "windagent-vm-core"
 version = "0.1.0"
 dependencies = [
  "axum",
@@ -7785,11 +7780,33 @@ dependencies = [
  "tokio-util",
  "uuid",
  "windagent-guestd-proto",
+ "windagent-service",
  "windagent-text",
  "windagent-types",
  "windagent-vm",
  "windagent-vm-api",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "windagent-vm-metrics"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
+name = "windagent-vm-service"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "windagent-service",
+ "windagent-service-process",
+ "windagent-vm",
+ "windagent-vm-api",
+ "windagent-vm-core",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) async fn unpack_workspace_into_guest(
-    agent_vm: &AgentVmService,
+    shared: &dyn SharedMachines,
     vm_name: &str,
     session_id: &str,
     workspace_root: &Path,
@@ -15,49 +15,30 @@ pub(super) async fn unpack_workspace_into_guest(
     .map_err(|error| format!("tác vụ đóng gói workspace bị hủy: {error}"))?
     .map_err(|error| format!("Đóng gói workspace thất bại: {error}"))?;
 
-    let mut handle = agent_vm
-        .spawn_in_session_with_stdin(
-            vm_name,
-            session_id,
-            &cmd.argv,
-            &[],
-            true,
-            Some(format!("agent-vm-unpack:{session_id}")),
-        )
-        .await?;
-    let exec_id = handle.exec_id.clone();
-
-    if cmd.stdin_bytes.is_empty() {
-        agent_vm.write_stdin(vm_name, &exec_id, &[], true).await?;
-    } else {
-        let mut offset = 0usize;
-        while offset < cmd.stdin_bytes.len() {
-            let end = (offset + MAX_GUESTD_INPUT_BYTES).min(cmd.stdin_bytes.len());
-            let close = end == cmd.stdin_bytes.len();
-            agent_vm
-                .write_stdin(vm_name, &exec_id, &cmd.stdin_bytes[offset..end], close)
-                .await?;
-            offset = end;
-        }
-    }
+    let program = GuestProgram {
+        argv: cmd.argv,
+        stdin: true,
+        tag: format!("agent-vm-unpack:{session_id}"),
+    };
+    let mut events = shared.spawn(vm_name.to_string(), session_id.into(), program);
+    let exec_id = match events.next().await {
+        Some(Ok(GuestEvent::Started { exec_id })) => exec_id,
+        Some(Err(error)) => return Err(error),
+        _ => return Err("Kênh guestd đóng khi bắt đầu giải nén workspace".to_string()),
+    };
+    write_stdin(shared, vm_name, &exec_id, &cmd.stdin_bytes, true).await?;
 
     let mut stderr = Vec::new();
     let exit = tokio::time::timeout(WORKSPACE_UNPACK_TIMEOUT, async {
         loop {
-            match handle.next_event().await {
-                Some(ExecEvent::Output {
-                    stream: Stream::Stderr,
-                    data,
-                    ..
-                }) => {
+            match events.next().await {
+                Some(Ok(GuestEvent::Stderr(data))) => {
                     let room = (16 * 1024usize).saturating_sub(stderr.len());
-                    if room > 0 {
-                        stderr.extend_from_slice(&data[..data.len().min(room)]);
-                    }
+                    stderr.extend_from_slice(&data.0[..data.0.len().min(room)]);
                 }
-                Some(ExecEvent::Output { .. }) => {}
-                Some(ExecEvent::Exit(exit)) => return Ok(exit),
-                Some(ExecEvent::Lost { reason }) => {
+                Some(Ok(GuestEvent::Stdout(_) | GuestEvent::Started { .. })) => {}
+                Some(Ok(GuestEvent::Exit { code, .. })) => return Ok(code),
+                Some(Ok(GuestEvent::Lost(reason)) | Err(reason)) => {
                     return Err(format!(
                         "Mất kết nối daemon guest khi giải nén workspace: {reason}"
                     ));
@@ -76,10 +57,10 @@ pub(super) async fn unpack_workspace_into_guest(
         )
     })??;
 
-    if exit.code != Some(0) {
+    if exit != Some(0) {
         return Err(format!(
             "Giải nén workspace vào /agents/{session_id}/work lỗi (mã {:?}): {}",
-            exit.code,
+            exit,
             String::from_utf8_lossy(&stderr).trim()
         ));
     }
@@ -154,7 +135,7 @@ pub(super) fn map_gateway_protocol(protocol: Option<Protocol>) -> GuestGatewayPr
 
 pub(super) async fn acquire_guest_lease(
     state: &Models,
-    agent_vm: &AgentVmService,
+    shared: &dyn SharedMachines,
     vm_name: &str,
     session_id: &SessionId,
     model_ref: &ModelRef,
@@ -170,7 +151,9 @@ pub(super) async fn acquire_guest_lease(
         .await
         .map_err(|error| format!("Không cấp được lease loopback gateway: {error}"))?;
 
-    let bridge_port = agent_vm.set_gateway_target(vm_name, lease.port()).await?;
+    let bridge_port = shared
+        .open_gateway(vm_name.to_string(), lease.port())
+        .await?;
     let protocol = map_gateway_protocol(protocol_of(state, model_ref));
     let config = GuestGatewayConfig {
         base_url: format!("http://10.0.0.1:{bridge_port}/v1"),

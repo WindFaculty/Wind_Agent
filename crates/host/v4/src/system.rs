@@ -190,15 +190,6 @@ pub fn services(state: &HostState) -> Vec<ServiceStatus> {
         state: ServiceState::Ready,
         reason: None,
     };
-    let vm = state.vm.probe();
-    let vm = match vm.reason() {
-        None => ready(ServiceName::Vm),
-        Some(reason) => ServiceStatus {
-            name: ServiceName::Vm,
-            state: ServiceState::Disabled,
-            reason: Some(reason.to_owned()),
-        },
-    };
     // Without a process of its own a service runs inside this one.
     let of = |name: ServiceName, process: &str| {
         let status = state
@@ -207,6 +198,15 @@ pub fn services(state: &HostState) -> Vec<ServiceStatus> {
             .map(|service| service.status().borrow().clone())
             .find(|status| status.name == process);
         status.map_or_else(|| ready(name), |status| process_status(name, &status))
+    };
+    let vm = state.vm.probe();
+    let vm = match vm.reason() {
+        None => of(ServiceName::Vm, "vm"),
+        Some(reason) => ServiceStatus {
+            name: ServiceName::Vm,
+            state: ServiceState::Disabled,
+            reason: Some(reason.to_owned()),
+        },
     };
     vec![
         vm,

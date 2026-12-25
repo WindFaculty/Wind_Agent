@@ -4,17 +4,18 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use windagent_vm_service::service::VmService;
-
 use windagent_host_sessions::sessions::Sessions;
 
 pub mod activity;
 pub mod cleanup;
 pub mod folder;
+pub mod host;
 mod live;
 pub mod ops;
-mod port;
+mod service;
 pub mod session;
+
+pub use service::Vm;
 
 /// The virtual machines and everything below them.
 pub struct Machines {
@@ -22,7 +23,7 @@ pub struct Machines {
     /// Nhật ký hoạt động của máy chủ và các máy ảo trong hồ sơ này.
     pub vm_activities: Arc<windagent_vm_activity::ActivityStore>,
     /// Dịch vụ máy ảo agent (G6, ADR-G6-001).
-    pub vm: Arc<VmService>,
+    pub vm: Arc<Vm>,
     /// Proxy phía host cho các phiên chạy trong máy ảo dùng chung (G7 P5).
     pub vm_sessions: Arc<session::VmSessionManager>,
 }

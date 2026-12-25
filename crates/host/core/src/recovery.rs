@@ -420,17 +420,17 @@ impl HostState {
         }
         // Terminal PTY của mọi phiên phải được đóng trước khi host thoát (tổng
         // hạn ngắn, best-effort; terminal sót trong guest sẽ bị dọn khi nối lại).
-        let _ = tokio::time::timeout(
-            Duration::from_millis(1000),
-            self.vm.close_all_terminals_all_sessions(),
-        )
-        .await;
+        let _ =
+            tokio::time::timeout(Duration::from_millis(1000), self.vm.terminals.close_all()).await;
         // Nhả cổng listener guestd + cầu gateway của AgentVm mà không dừng OpenVMM.
-        let _ = tokio::time::timeout(
-            Duration::from_millis(1000),
-            self.vm.agent_vm().disconnect_all(),
-        )
-        .await;
+        // Dịch vụ có tiến trình riêng thì giữ chúng cho lần chạy sau của host.
+        if let Some(core) = &self.vm_core {
+            let _ = tokio::time::timeout(
+                Duration::from_millis(1000),
+                core.agent_vm().disconnect_all(),
+            )
+            .await;
+        }
         let _ = tokio::time::timeout(Duration::from_millis(500), self.browser.shutdown()).await;
         self.code.shutdown().await;
         for service in &self.services {

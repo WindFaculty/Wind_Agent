@@ -39,6 +39,8 @@ pub struct HostState {
     pub recovery: RwLock<RecoveryView>,
     /// Trợ lý ảo Gemini 4 Live.
     pub assistant: Arc<windagent_assistant::Assistant>,
+    /// The machine service, when it runs inside the host.
+    pub(crate) vm_core: Option<Arc<windagent_vm_core::service::VmService>>,
     /// Services that run in a process of their own.
     pub services: Vec<Arc<windagent_service_process::Service>>,
 }
@@ -54,6 +56,12 @@ impl Deref for HostState {
 }
 
 impl HostState {
+    /// For tests that look inside the machine service.
+    #[doc(hidden)]
+    pub fn vm_core(&self) -> &Arc<windagent_vm_core::service::VmService> {
+        self.vm_core.as_ref().expect("runs inside this host")
+    }
+
     pub fn recovery_view(&self) -> RecoveryView {
         self.recovery
             .read()

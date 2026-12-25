@@ -16,6 +16,7 @@ pub mod gui_session;
 pub mod gui_template;
 pub mod manager;
 pub mod manifest;
+pub mod memory;
 pub mod network;
 pub mod orphans;
 pub mod paths;

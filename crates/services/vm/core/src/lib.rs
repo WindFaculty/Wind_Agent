@@ -8,9 +8,9 @@
 pub mod autoscale;
 pub mod display;
 pub mod features;
+pub mod front;
 pub mod guestd;
 pub mod gui;
-mod memory;
 pub mod ports;
 pub mod service;
 pub mod shared;

@@ -1,19 +1,13 @@
 //! A workspace as the folder a machine shares.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
 use windagent_types::{SessionId, VersionToken};
-use windagent_vm_service::ports::{ChangeOrigin, FolderChange, FolderWrite, VmFolder};
+use windagent_vm_api::{ChangeOrigin, FolderChange, FolderWrite};
 use windagent_workspace::{ChangeSet, ChangeSetDraft, Edit, ReadResult, Workspace};
 use windagent_workspace_api::ChangeSource;
 
-pub fn folder(workspace: &Arc<Workspace>) -> Arc<dyn VmFolder> {
-    Arc::new(Folder(Arc::clone(workspace)))
-}
-
-struct Folder(Arc<Workspace>);
+pub(super) struct Folder(pub Arc<Workspace>);
 
 impl Folder {
     fn version_of(&self, path: &str) -> Result<VersionToken, String> {
@@ -39,67 +33,55 @@ impl Folder {
         .and_then(ChangeSetDraft::build)
         .map_err(|e| e.to_string())
     }
-}
-
-impl VmFolder for Folder {
-    fn root(&self) -> &Path {
-        self.0.root()
-    }
-
-    fn display_root(&self) -> &Path {
-        self.0.display_root()
-    }
-
-    fn revision(&self) -> u64 {
-        self.0.revision()
-    }
-
-    fn prepare(&self, path: &str, write: FolderWrite) -> Result<FolderChange, String> {
+    /// Checks a change without writing. The answer is the version it was
+    /// checked against.
+    pub(super) fn check(
+        &self,
+        path: String,
+        write: FolderWrite,
+    ) -> Result<Option<VersionToken>, String> {
         let version = match write {
             FolderWrite::Create(_) => None,
-            FolderWrite::Replace(_) | FolderWrite::Delete => Some(self.version_of(path)?),
+            FolderWrite::Replace(_) | FolderWrite::Delete => Some(self.version_of(&path)?),
         };
         let change = FolderChange {
-            path: path.to_string(),
+            path,
             write,
-            version,
+            version: version.clone(),
         };
-        self.draft(None, change.clone())?;
-        Ok(change)
+        self.draft(None, change)?;
+        Ok(version)
     }
 
-    fn commit<'a>(
-        &'a self,
+    pub(super) async fn commit(
+        &self,
         origin: ChangeOrigin,
         changes: Vec<FolderChange>,
-    ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move {
-            let mut whole: Option<ChangeSet> = None;
-            for change in changes {
-                let one = self.draft(Some(origin.session_id.clone()), change)?;
-                match whole.as_mut() {
-                    Some(whole) => whole.ops.extend(one.ops),
-                    None => whole = Some(one),
-                }
+    ) -> Result<(), String> {
+        let mut whole: Option<ChangeSet> = None;
+        for change in changes {
+            let one = self.draft(Some(origin.session_id.clone()), change)?;
+            match whole.as_mut() {
+                Some(whole) => whole.ops.extend(one.ops),
+                None => whole = Some(one),
             }
-            let mut whole = whole.ok_or("không có thay đổi")?;
-            if let Some(call) = origin.call {
-                whole.turn_id = Some(call.turn_id);
-                whole.tool_call_id = Some(call.tool_call_id);
-            }
-            self.0
-                .commit(whole)
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })
+        }
+        let mut whole = whole.ok_or("không có thay đổi")?;
+        if let Some(call) = origin.call {
+            whole.turn_id = Some(call.turn_id);
+            whole.tool_call_id = Some(call.tool_call_id);
+        }
+        let written = self.0.commit(whole).await;
+        written.map(|_| ()).map_err(|error| error.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use windagent_types::{ToolCallId, TurnId};
-    use windagent_vm_service::ports::CallOrigin;
+    use windagent_vm_api::CallOrigin;
 
     use super::*;
 
@@ -113,6 +95,15 @@ mod tests {
             .expect("open workspace")
     }
 
+    fn prepare(folder: &Folder, path: &str, write: FolderWrite) -> Result<FolderChange, String> {
+        let version = folder.check(path.to_string(), write.clone())?;
+        Ok(FolderChange {
+            path: path.to_string(),
+            write,
+            version,
+        })
+    }
+
     #[tokio::test]
     async fn files_from_the_guest_are_one_recorded_change_of_their_command() {
         let temp = tempfile::tempdir().expect("temp");
@@ -120,17 +111,11 @@ mod tests {
         let root = workspace.root().to_path_buf();
         std::fs::write(root.join("edit.txt"), "old").expect("write");
         std::fs::write(root.join("gone.txt"), "old").expect("write");
-        let folder = folder(&workspace);
+        let folder = Folder(Arc::clone(&workspace));
         let changes = vec![
-            folder
-                .prepare("edit.txt", FolderWrite::Replace("new".into()))
-                .expect("replace"),
-            folder
-                .prepare("made.txt", FolderWrite::Create("made".into()))
-                .expect("create"),
-            folder
-                .prepare("gone.txt", FolderWrite::Delete)
-                .expect("delete"),
+            prepare(&folder, "edit.txt", FolderWrite::Replace("new".into())).expect("replace"),
+            prepare(&folder, "made.txt", FolderWrite::Create("made".into())).expect("create"),
+            prepare(&folder, "gone.txt", FolderWrite::Delete).expect("delete"),
         ];
         assert_eq!(std::fs::read(root.join("edit.txt")).expect("read"), b"old");
         folder
@@ -163,15 +148,10 @@ mod tests {
         let file = workspace.root().join("a.txt");
         std::fs::write(&file, "old").expect("write");
         std::fs::write(workspace.root().join("raw.bin"), b"a\0b").expect("write");
-        let folder = folder(&workspace);
-        assert!(
-            folder
-                .prepare("raw.bin", FolderWrite::Replace("text".into()))
-                .is_err()
-        );
-        let change = folder
-            .prepare("a.txt", FolderWrite::Replace("guest".into()))
-            .expect("prepare");
+        let folder = Folder(Arc::clone(&workspace));
+        assert!(prepare(&folder, "raw.bin", FolderWrite::Replace("text".into())).is_err());
+        let change =
+            prepare(&folder, "a.txt", FolderWrite::Replace("guest".into())).expect("prepare");
         std::fs::write(&file, "typed by the user").expect("write");
         let origin = ChangeOrigin {
             session_id: SessionId::from("s1"),

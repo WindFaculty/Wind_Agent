@@ -40,8 +40,9 @@ use windagent_vm::{
     admission_decision, build_template, host_memory, memory_plan, saved::GUEST_WORK_TARGET,
 };
 use windagent_vm_api::{
-    AgentVmSettings, VmDiffResult, VmExecInfo, VmExecOutputResult, VmExecState, VmFeature,
-    VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry, VmSyncTrigger,
+    AgentVmSettings, AttachedMachine, VmDiffResult, VmExecInfo, VmExecOutputResult, VmExecState,
+    VmFeature, VmFileChange, VmFileChangeKind, VmSettings, VmSyncDirection, VmSyncEntry,
+    VmSyncTrigger,
 };
 
 use crate::autoscale::{
@@ -60,12 +61,12 @@ use crate::guestd::install::{
 use crate::guestd::{ExecEvent, GuestdBinding, GuestdError, GuestdHub};
 use crate::gui::{GuiPoll, GuiSessionOps, GuiSessionState};
 pub use crate::gui::{GuiTemplateInfo, GuiTemplateState};
-pub use crate::memory::default_memory_capacity_mib;
-use crate::memory::{align_memory_up_mib, host_total_memory_mib};
 use crate::ports::{
     CallOrigin, ChangeOrigin, CommandOutcome, CommandRequest, FolderChange, FolderWrite,
-    GatewayDoor, MachineCommands, OutputTail, ProgressListener, VmFolder, VmSession,
+    GatewayDoor, OutputTail, ProgressListener, VmFolder, VmSession,
 };
+pub use windagent_vm::memory::default_memory_capacity_mib;
+use windagent_vm::memory::{align_memory_up_mib, host_total_memory_mib};
 
 mod conflict;
 mod diff;
@@ -87,8 +88,7 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 
-use self::diff::map_preset;
-pub use self::diff::{protocol_preset, protocol_state};
+pub use self::diff::{map_preset, protocol_preset, protocol_state};
 use self::exec::{
     EXEC_CONTROL_TIMEOUT, EXEC_OUTPUT_LIMIT, EXEC_OUTPUT_QUIET, ExecRegistry, ExecRequest, NewExec,
     PendingReply,
@@ -98,10 +98,10 @@ use self::exec_output::{LiveTail, PROGRESS_INTERVAL, take_text};
 use self::guestd_setup::GuestdSessionState;
 pub use self::gui::GuiTemplateOps;
 use self::gui::RealGuiTemplateOps;
+pub use self::import::mirror_tree;
 use self::import::{
     ImportBuild, attach_sync_note, build_import, import_sync_note, is_reparse, safe_relative_path,
 };
-pub use self::import::{ImportReport, mirror_tree};
 pub use self::ports::GUEST_GATEWAY_HOST;
 use self::resources::{
     EXEC_RESOURCES_DEADLINE, VM_RESOURCES_LOCK_WAIT, VM_RESOURCES_OP_TIMEOUT,
@@ -111,6 +111,7 @@ pub use self::sync::{SyncConfig, SyncDecision, SyncState};
 use self::sync::{SyncLog, SyncOutcome, decide_sync, needs_push, sync_guest_to_work_with_counts};
 pub use self::terminal::TerminalReadChunk;
 use self::terminal::{TERMINAL_TAG, TerminalBuffer, TerminalSlot};
+pub use windagent_vm_api::ImportReport;
 
 /// Lỗi thao tác tài nguyên/dịch vụ VM giữ cả mã lỗi RPC lẫn thông điệp tiếng
 /// Việt sẵn sàng hiển thị (backend trả nguyên văn qua `RpcError`).
@@ -179,8 +180,6 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-type ProbeOverride = Arc<dyn Fn(&VmRoot) -> windagent_vm::runtime::ProbeResult + Send + Sync>;
-
 /// Dịch vụ máy ảo dùng chung cho toàn host.
 pub struct VmService {
     manager: Arc<VmManager>,
@@ -242,8 +241,8 @@ pub struct VmService {
     /// Máy ảo dùng chung nhiều agent (G7, ADR-G7-004): độc lập với VM theo
     /// phiên của G6 nhưng dùng chung một `root` dữ liệu.
     agent_vm: Arc<crate::shared::AgentVmService>,
-    /// Kết quả probe WHP giả do kiểm thử tiêm vào.
-    probe_override: StdMutex<Option<ProbeOverride>>,
+    /// What a session with a machine needs to run its commands there.
+    commands: StdMutex<HashMap<String, Arc<SessionCommands>>>,
 }
 
 impl VmService {
@@ -282,7 +281,7 @@ impl VmService {
             terminals: StdMutex::new(HashMap::new()),
             sync_states: Mutex::new(HashMap::new()),
             scan_seq: AtomicU64::new(0),
-            probe_override: StdMutex::new(None),
+            commands: StdMutex::default(),
         }
     }
 
@@ -298,66 +297,9 @@ impl VmService {
         self.sync_tx.subscribe()
     }
 
-    /// Kiểm tra WHP và gói nvx đã ghim (`manager.probe()`). Ở bản kiểm thử /
-    /// debug có thể giả lập không có WHP bằng biến môi trường
-    /// `WINDAGENT_TEST_DISABLE_WHP=1` (không có tác dụng ở bản phát hành).
+    /// Với cấu hình máy ảo dùng chung của host.
     #[must_use]
-    pub fn probe(&self) -> windagent_vm::runtime::ProbeResult {
-        #[cfg(any(test, debug_assertions))]
-        if std::env::var("WINDAGENT_TEST_DISABLE_WHP")
-            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-            .unwrap_or(false)
-        {
-            return windagent_vm::runtime::ProbeResult::Unavailable(
-                "Hypervisor Platform (WHP) bị tắt bởi WINDAGENT_TEST_DISABLE_WHP (kiểm thử)."
-                    .to_string(),
-            );
-        }
-        if let Some(override_fn) = self
-            .probe_override
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-        {
-            return override_fn(self.manager.root());
-        }
-        self.manager.probe()
-    }
-
-    /// Tiêm kết quả probe WHP giả cho kiểm thử của host (TC-G7-013).
-    #[doc(hidden)]
-    pub fn set_probe_override(&self, probe: Option<ProbeOverride>) {
-        *self
-            .probe_override
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = probe;
-    }
-
-    /// Dựng từ cấu hình host: `settings.vm.data_root/runtime_root` thắng,
-    /// đến biến môi trường `WINDAGENT_VM_DATA_ROOT`/`WINDAGENT_NVX_RUNTIME_ROOT`,
-    /// cuối cùng mặc định `<profile>/vm-data`.
-    #[must_use]
-    pub fn from_settings(
-        vm: Option<&VmSettings>,
-        shared: Option<&AgentVmSettings>,
-        profile_root: &Path,
-    ) -> Self {
-        let env_root = VmRoot::from_env();
-        let data_root = vm
-            .and_then(|s| s.data_root.clone())
-            .map(PathBuf::from)
-            .or_else(|| env_root.as_ref().map(|r| r.data_root.clone()))
-            .unwrap_or_else(|| profile_root.join("vm-data"));
-        let explicit_runtime = vm
-            .and_then(|s| s.runtime_root.clone())
-            .map(PathBuf::from)
-            .or_else(|| env_root.as_ref().map(|r| r.runtime_root.clone()));
-        // Không có runtime tường minh: để VmRoot tự tìm gói trong data_root
-        // (kể cả thư mục con theo tag của bản phát hành đã ghim).
-        let root = match explicit_runtime {
-            Some(runtime_root) => VmRoot::with_runtime_root(data_root, runtime_root),
-            None => VmRoot::new(data_root),
-        };
+    pub fn open(root: VmRoot, shared: Option<&AgentVmSettings>) -> Self {
         let agent_vm = Arc::new(crate::shared::AgentVmService::from_settings(&root, shared));
         let mut service = Self::new(root);
         service.agent_vm = agent_vm;
@@ -367,6 +309,12 @@ impl VmService {
     #[must_use]
     pub fn manager(&self) -> &Arc<VmManager> {
         &self.manager
+    }
+
+    /// Có máy ảo nào đang chạy không, kể cả máy dùng chung. Đọc đĩa.
+    #[must_use]
+    pub fn any_running(&self) -> bool {
+        self.manager.any_running() || self.agent_vm.any_running()
     }
 
     /// Dịch vụ máy ảo dùng chung nhiều agent (G7, ADR-G7-004).

@@ -4,15 +4,14 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use windagent_api_v4::error::{ApiError, ErrorCode, ErrorDetails};
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::{Cursor, Empty, JobAccepted, SafeU64};
 use windagent_rpc::Router;
-use windagent_vm::VmStatus as HostVmStatus;
-use windagent_vm::{ShareSpec, VmError, VmSpec, VmState};
+use windagent_vm_api::{VmState, VmStatusResult};
 
+use super::super::convert::num;
 use super::super::{Bridge, Result, error, session};
 use super::store::{CreateError, StandaloneMachine, host_machine, now, spec_of, standalone_key};
 use super::{convert, not_session, shared};
@@ -41,27 +40,6 @@ pub fn register(router: &mut Router<Bridge>) {
         .handle::<q::VmExport, _, _>(|bridge, params| async move { export(&bridge, params).await });
 }
 
-pub(super) fn vm_error_text(error: VmError) -> ApiError {
-    let code = match &error {
-        VmError::NotFound(_) => windagent_types::ErrorCode::NotFound,
-        VmError::InvalidConfig(_) | VmError::Unavailable(_) => {
-            windagent_types::ErrorCode::InvalidParams
-        }
-        VmError::Nvx {
-            kind: Some(kind), ..
-        } if kind == "timed_out" => windagent_types::ErrorCode::Timeout,
-        _ => windagent_types::ErrorCode::Internal,
-    };
-    let message = match &error {
-        VmError::Unavailable(reason) => format!(
-            "Máy ảo chưa chạy được trên máy này: {reason}. Hãy kiểm tra Hypervisor Platform (WHP) và gói máy ảo đã cài."
-        ),
-        VmError::InvalidConfig(reason) => format!("Cấu hình máy ảo không hợp lệ: {reason}"),
-        other => other.to_string(),
-    };
-    error::from_failure(windagent_types::Failure::new(code, message))
-}
-
 pub(super) fn invalid_state(message: &str, state: &str) -> ApiError {
     ApiError::new(ErrorCode::InvalidState, message).with_details(ErrorDetails {
         state: Some(state.to_owned()),
@@ -70,9 +48,9 @@ pub(super) fn invalid_state(message: &str, state: &str) -> ApiError {
 }
 
 async fn spec_info(bridge: &Bridge, vm_id: &str) -> convert::SpecInfo {
-    let manager = Arc::clone(bridge.state.vm.manager());
+    let state = Arc::clone(&bridge.state);
     let id = vm_id.to_owned();
-    let record = tokio::task::spawn_blocking(move || manager.record(&id).ok().flatten())
+    let record = tokio::task::spawn_blocking(move || state.vm.record(&id))
         .await
         .ok()
         .flatten();
@@ -83,28 +61,16 @@ async fn spec_info(bridge: &Bridge, vm_id: &str) -> convert::SpecInfo {
     })
 }
 
-fn vm_network(value: windagent_vm::VmNetworkPreset) -> q::VmNetworkPreset {
-    match value {
-        windagent_vm::VmNetworkPreset::Default => q::VmNetworkPreset::Default,
-        windagent_vm::VmNetworkPreset::ProxyOnly => q::VmNetworkPreset::ProxyOnly,
-        windagent_vm::VmNetworkPreset::Offline => q::VmNetworkPreset::Offline,
-    }
-}
-
 pub(super) async fn standalone_status(bridge: &Bridge, machine: &StandaloneMachine) -> q::VmStatus {
-    let manager = Arc::clone(bridge.state.vm.manager());
-    let key = standalone_key(&machine.name);
-    let status = tokio::task::spawn_blocking(move || manager.status(&key).ok())
-        .await
-        .ok()
-        .flatten();
+    let own = &bridge.state.vm.own;
+    let status = own.status(standalone_key(&machine.name)).await.ok();
     build_standalone_status(bridge, machine, status)
 }
 
 fn build_standalone_status(
     bridge: &Bridge,
     machine: &StandaloneMachine,
-    status: Option<HostVmStatus>,
+    status: Option<VmStatusResult>,
 ) -> q::VmStatus {
     let spec = spec_of(machine);
     let failed = bridge.vm.error(&machine.name).filter(|_| {
@@ -121,9 +87,6 @@ fn build_standalone_status(
                 VmState::Attaching => q::VmState::Attaching,
                 VmState::Stopped | VmState::NotCreated => q::VmState::Stopped,
             };
-            let cpu = status
-                .cpu_percent
-                .map(|percent| (percent.max(0.0) * 100.0) as u32);
             let state = if failed.is_some() {
                 q::VmState::Error
             } else {
@@ -132,11 +95,13 @@ fn build_standalone_status(
             let message = status.message.or_else(|| failed.clone());
             (
                 state,
-                status.pid,
-                cpu,
-                status.ram_bytes,
-                status.scratch_used_bytes,
-                status.work_used_bytes,
+                status.pid.and_then(|pid| u32::try_from(pid.get()).ok()),
+                status
+                    .cpu_percent_x100
+                    .and_then(|cpu| u32::try_from(cpu.get()).ok()),
+                status.ram_bytes.map(num),
+                status.scratch_used_bytes.map(num),
+                status.work_used_bytes.map(num),
                 message,
             )
         }
@@ -161,13 +126,13 @@ fn build_standalone_status(
         state,
         pid,
         cpu_percent_x100: cpu,
-        ram_bytes: ram.map(SafeU64::new),
+        ram_bytes: ram,
         cpus: Some(spec.processors),
         memory_mib: Some(SafeU64::new(machine.memory_mib)),
         disk_gib: Some(SafeU64::new(u64::from(machine.disk_gib))),
-        scratch_used_bytes: scratch.map(SafeU64::new),
-        work_used_bytes: work.map(SafeU64::new),
-        network: vm_network(spec.network),
+        scratch_used_bytes: scratch,
+        work_used_bytes: work,
+        network: convert::network(spec.network),
         root: false,
         message,
         conflicts: Vec::new(),
@@ -273,7 +238,7 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
         .into_iter()
         .map(|(id, _, _)| id)
         .collect();
-    let manager = Arc::clone(bridge.state.vm.manager());
+    let state = Arc::clone(&bridge.state);
     let (filtered, shared_used) = tokio::task::spawn_blocking(move || {
         let mut kept = Vec::new();
         let mut shared_used = None;
@@ -283,9 +248,7 @@ async fn list(bridge: &Bridge, params: q::VmListParams) -> Result<q::VmListResul
             });
             if in_shared {
                 shared_used = shared_used.max(Some(candidate.updated));
-            } else if loaded.contains(&candidate.id)
-                || manager.record(&candidate.id).ok().flatten().is_some()
-            {
+            } else if loaded.contains(&candidate.id) || state.vm.record(&candidate.id).is_some() {
                 kept.push(candidate);
             }
         }
@@ -424,13 +387,7 @@ async fn create(bridge: &Bridge, params: q::VmCreateParams) -> Result<q::VmStatu
             if session_machine {
                 return true;
             }
-            state
-                .vm
-                .manager()
-                .record(&conflict_name)
-                .ok()
-                .flatten()
-                .is_some()
+            state.vm.record(&conflict_name).is_some()
         })
     })
     .await
@@ -520,23 +477,14 @@ async fn start_standalone(bridge: &Arc<Bridge>, machine: StandaloneMachine) -> R
         return Err(invalid_state("Máy đang chạy.", "running"));
     }
     let key = standalone_key(&machine.name);
-    let spec: VmSpec = spec_of(&machine);
-    let manager = Arc::clone(bridge.state.vm.manager());
-    let key_for_boot = key.clone();
-    let boot = tokio::task::spawn_blocking(move || -> std::result::Result<(), VmError> {
-        let paths = manager.paths(&key_for_boot)?;
-        let shares = vec![ShareSpec::new(paths.work_dir(), "/work")];
-        manager.ensure_vm(&key_for_boot, &spec, &shares).map(|_| ())
-    })
-    .await
-    .map_err(error::internal)?;
+    let boot = bridge.state.vm.own.boot(key, spec_of(&machine)).await;
     if let Err(cause) = boot {
-        let message = cause.to_string();
+        let message = cause.message.to_string();
         bridge.vm.set_error(&machine.name, message);
         let failed = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &failed);
         super::machine_failed(bridge, &failed, "Máy ảo không khởi động được.");
-        return Err(vm_error_text(cause));
+        return Err(error::from_failure(cause));
     }
     bridge.vm.clear_error(&machine.name);
     bridge.vm.ensure_measured(bridge, &machine.name);
@@ -554,11 +502,8 @@ async fn stop(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
             return Err(invalid_state("Máy đã tắt.", "stopped"));
         }
         let key = standalone_key(&vm_id);
-        let manager = Arc::clone(bridge.state.vm.manager());
-        tokio::task::spawn_blocking(move || manager.stop(&key, Duration::from_secs(30)))
-            .await
-            .map_err(error::internal)?
-            .map_err(vm_error_text)?;
+        let own = &bridge.state.vm.own;
+        own.stop(key, false).await.map_err(error::from_failure)?;
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
@@ -589,11 +534,8 @@ async fn kill(bridge: &Arc<Bridge>, params: q::VmIdParams) -> Result<q::VmStatus
     let _busy = bridge.vm.begin(&vm_id);
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         let key = standalone_key(&vm_id);
-        let manager = Arc::clone(bridge.state.vm.manager());
-        tokio::task::spawn_blocking(move || manager.kill(&key))
-            .await
-            .map_err(error::internal)?
-            .map_err(vm_error_text)?;
+        let own = &bridge.state.vm.own;
+        own.stop(key, true).await.map_err(error::from_failure)?;
         let status = standalone_status(bridge, &machine).await;
         bridge.vm.publish_status(bridge, &status);
         return Ok(status);
@@ -623,12 +565,10 @@ async fn delete(bridge: &Arc<Bridge>, params: q::VmDeleteParams) -> Result<Empty
     let _busy = bridge.vm.begin(&vm_id);
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         let key = standalone_key(&vm_id);
-        let manager = Arc::clone(bridge.state.vm.manager());
-        let delete_data = params.delete_data;
-        tokio::task::spawn_blocking(move || manager.delete(&key, delete_data))
+        let own = &bridge.state.vm.own;
+        own.delete(key, params.delete_data)
             .await
-            .map_err(error::internal)?
-            .map_err(vm_error_text)?;
+            .map_err(error::from_failure)?;
         bridge.vm.machines.remove(&vm_id).map_err(error::internal)?;
         bridge.vm.metrics.remove(&vm_id);
         bridge.vm.forget_measured(&vm_id);

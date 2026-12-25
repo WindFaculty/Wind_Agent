@@ -26,7 +26,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
 use futures_util::future::BoxFuture;
+use futures_util::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
@@ -55,12 +57,14 @@ use windagent_agent_api::guest_worker::NOTIFY_HOST_CALL;
 use windagent_audit::{AuditKind, AuditRecord};
 use windagent_gateway::{AutoResolveInput, LoopbackLease, LoopbackRun};
 use windagent_gateway_api::Protocol;
-use windagent_guestd_proto::{ExecState, Stream};
 use windagent_session_api::{ContentBlock, SessionMode, SessionUpdate, TurnState};
 use windagent_setting_api::HostSettings;
 use windagent_types::{ErrorCode, ModelRef, SafeU64, SessionId, TurnId};
 use windagent_vm::VmRoot;
-use windagent_vm_api::{VmFileChange, VmFileChangeKind, VmSettings};
+use windagent_vm_api::{
+    GuestEvent, GuestProgram, SharedMachines, VmDisplayLeaseHolder, VmFileChange, VmFileChangeKind,
+    VmSettings, shared_machine_name,
+};
 use windagent_workspace::Workspace;
 
 use crate::guest_io::{
@@ -70,12 +74,6 @@ use crate::guest_io::{
 use windagent_host_base::models::Models;
 use windagent_host_base::models::{context_window_of, protocol_of};
 use windagent_host_sessions::sessions::{SessionActor, WorkspaceActor};
-use windagent_text::sha256_hex;
-use windagent_vm_service::display::DisplayLeaseHolder;
-use windagent_vm_service::guestd::ExecEvent;
-use windagent_vm_service::ports::ScreenWaiter;
-use windagent_vm_service::service::MAX_GUESTD_INPUT_BYTES;
-use windagent_vm_service::shared::AgentVmService;
 
 mod manager;
 mod metadata;
@@ -110,7 +108,9 @@ pub use self::transport::{
     AgentVmTransport, GuestConnection, GuestRuntimeTransport, GuestStreamWriter, TransportEvent,
 };
 
+use self::transport::write_stdin;
 use self::worker::LastTurn;
+use crate::vm::Vm;
 
 /// Biến môi trường chỉ định đường dẫn binary Linux musl `windagent-guest-runtime`.
 pub const GUEST_RUNTIME_BIN_ENV: &str = "WINDAGENT_GUEST_RUNTIME_BIN";
@@ -138,6 +138,9 @@ const RPC_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Hạn chờ giải nén tar workspace vào `/agents/<sid>/work`.
 const WORKSPACE_UNPACK_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Mỗi thông điệp stdin tới dịch vụ máy ảo (8 MiB).
+const STDIN_PART_BYTES: usize = 8 * 1024 * 1024;
 
 /// Giới hạn bộ đệm dòng stdout trước khi xả lỗi (32 MiB).
 const MAX_RPC_LINE_BYTES: usize = 32 * 1024 * 1024;

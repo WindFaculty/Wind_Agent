@@ -22,8 +22,8 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use windagent_host_core::state::HostState;
+use windagent_ipc::{new_token, token_matches};
 use windagent_text::encode_base64;
-use windagent_vm_service::display::{random_token, token_matches};
 
 /// Hạn của vé kết nối; khớp mẫu màn hình.
 pub const TICKET_TTL: Duration = Duration::from_secs(30);
@@ -192,7 +192,7 @@ impl AudioServer {
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port = listener.local_addr()?.port();
-        let token = random_token().map_err(std::io::Error::other)?;
+        let token = new_token().map_err(std::io::Error::other)?;
         let now_ms = epoch_ms();
         let (events, events_rx) = mpsc::unbounded_channel();
         let (ticket_changed, _) = watch::channel(0u64);
@@ -258,7 +258,7 @@ impl AudioServer {
 
     /// Cấp vé mới cho lần kết nối lại; vé cũ hết hiệu lực.
     pub fn reissue(&self, ttl: Duration) -> std::io::Result<(String, u64)> {
-        let token = random_token().map_err(std::io::Error::other)?;
+        let token = new_token().map_err(std::io::Error::other)?;
         let expires_ms = epoch_ms().saturating_add(duration_ms(ttl));
         let generation = {
             let mut ticket = self

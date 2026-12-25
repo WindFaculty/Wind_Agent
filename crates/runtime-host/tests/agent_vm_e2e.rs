@@ -28,8 +28,8 @@ use windagent_types::Profile;
 use windagent_types::SafeU64;
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
-use windagent_vm_service::guestd::{ExecEvent, ExecHandle};
-use windagent_vm_service::shared::{AgentTemplateState, AgentVmService};
+use windagent_vm_core::guestd::{ExecEvent, ExecHandle};
+use windagent_vm_core::shared::{AgentTemplateState, AgentVmService};
 
 const CHILD_ENV: &str = "WINDAGENT_AGENT_VM_E2E_CHILD";
 const VM_NAME_ENV: &str = "WINDAGENT_AGENT_VM_E2E_NAME";
@@ -183,7 +183,7 @@ async fn child_run(base: PathBuf, vm_name: String) {
     let root = VmRoot::with_runtime_root(base.join("data"), pkg.clone());
     let state = open_host(&base, &pkg).await;
     state.start_recovery();
-    let service = Arc::clone(state.vm.agent_vm());
+    let service = Arc::clone(state.vm_core().agent_vm());
 
     // 1) Boot AgentVm đĩa nhỏ 4 GiB.
     let started = Instant::now();
@@ -475,7 +475,7 @@ async fn agent_vm_dung_chung_poc_p0b_va_tc_g7_002_009() {
     // Giai đoạn 2: runtime-host mới mở lại cùng dữ liệu, gắn lại VM đang sống.
     let state = open_host(&base, &pkg).await;
     state.start_recovery();
-    let service = Arc::clone(state.vm.agent_vm());
+    let service = Arc::clone(state.vm_core().agent_vm());
     let reattach_started = Instant::now();
     let status = tokio::time::timeout(Duration::from_secs(120), service.ensure_running(&vm_name))
         .await

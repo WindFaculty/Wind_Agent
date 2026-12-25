@@ -39,7 +39,7 @@ use windagent_types::Profile;
 use windagent_types::{ModelId, ModelRef, ProviderId, SafeU64, TurnId, WorkspaceId};
 use windagent_vm::{VmManager, VmRoot};
 use windagent_vm_api::{AgentVmSettings, VmNetworkPreset, VmSettings};
-use windagent_vm_service::guestd::ExecEvent;
+use windagent_vm_core::guestd::ExecEvent;
 use windagent_workspace_api::StorageMode;
 
 const MOCK_PROVIDER_ID: &str = "e2e-mock";
@@ -285,7 +285,7 @@ async fn open_host(
 }
 
 async fn run_in_session(
-    service: &Arc<windagent_vm_service::shared::AgentVmService>,
+    service: &Arc<windagent_vm_core::shared::AgentVmService>,
     vm: &str,
     sid: &str,
     cmd: &str,
@@ -504,7 +504,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
 
     let (actor_a, sid_a, log_a) = create_shared_session(&state, &ws_a, &model, "sess-a").await;
     let (_actor_b, sid_b, _log_b) = create_shared_session(&state, &ws_b, &model, "sess-b").await;
-    let agent_vm = Arc::clone(state.vm.agent_vm());
+    let agent_vm = Arc::clone(state.vm_core().agent_vm());
     let boot_id_before = agent_vm
         .status(&vm_name)
         .await
@@ -514,12 +514,12 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
 
     // 1) Terminal phiên A: bash -l root, cwd /agents/<A>/work.
     let term = state
-        .vm
+        .vm_core()
         .shared_terminal_open(&vm_name, sid_a.as_str(), 80, 24)
         .await
         .expect("mở terminal phiên A");
     state
-        .vm
+        .vm_core()
         .terminal_write(sid_a.as_str(), &term, b"id -u; pwd\n")
         .await
         .expect("ghi lệnh terminal");
@@ -529,7 +529,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
     let mut screen = Vec::<u8>::new();
     while Instant::now() < deadline {
         let chunk = state
-            .vm
+            .vm_core()
             .terminal_read(sid_a.as_str(), &term, offset)
             .await
             .expect("đọc terminal");
@@ -555,7 +555,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
         "pwd terminal phải là {wanted}: {screen_text:?}"
     );
     state
-        .vm
+        .vm_core()
         .terminal_close(sid_a.as_str(), &term)
         .await
         .expect("đóng terminal A");
@@ -754,7 +754,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
         .expect("spawn loop B");
     tokio::time::sleep(Duration::from_millis(1200)).await;
     async fn count_lines(
-        agent_vm: &Arc<windagent_vm_service::shared::AgentVmService>,
+        agent_vm: &Arc<windagent_vm_core::shared::AgentVmService>,
         vm: &str,
         sid: &str,
         path: &str,
@@ -820,7 +820,7 @@ async fn vm_session_ops_shared_terminal_processes_autoscale_steer_kill() {
     drop(proxy_a);
     drop(actor_a);
     state
-        .vm
+        .vm_core()
         .agent_vm()
         .stop(&vm_name, false)
         .await

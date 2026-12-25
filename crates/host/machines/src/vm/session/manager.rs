@@ -44,12 +44,8 @@ impl VmSessionManager {
     /// Tên `AgentVm` mặc định từ `HostSettings.agent_vm.vm_name` (mặc định `"default"`).
     #[must_use]
     pub fn default_vm_name(settings: &HostSettings) -> String {
-        AgentVmService::resolve_name(
-            settings
-                .agent_vm
-                .as_ref()
-                .and_then(|cfg| cfg.vm_name.as_deref()),
-        )
+        let shared = settings.agent_vm.as_ref();
+        shared_machine_name(shared.and_then(|cfg| cfg.vm_name.as_deref()))
     }
 
     pub async fn get(&self, session_id: &SessionId) -> Option<Arc<VmSessionProxy>> {
@@ -184,33 +180,20 @@ impl VmSessionManager {
                 .write()
                 .await
                 .insert(session_id.clone(), Arc::clone(&proxy));
-            state
-                .vm
-                .agent_vm()
-                .display()
-                .bind_session(session_id.as_str(), None, true)
-                .await
-                .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
-            if gui_enabled {
-                state
-                    .vm
-                    .agent_vm()
-                    .start_gui_session(&vm_name, session_id.as_str(), Some(proxy.clone()))
-                    .await;
-            }
+            self.show_screen(state, &proxy).await?;
             return Ok(proxy);
         }
 
-        let agent_vm = Arc::clone(state.vm.agent_vm());
+        let shared = &state.vm.shared;
 
-        if let Err(error) = agent_vm.ensure_running(&vm_name).await {
+        if let Err(error) = shared.ensure_running(vm_name.clone()).await {
             eprintln!("windagent-runtime-host: khởi động AgentVm {vm_name} lỗi: {error}");
             return Err(format!(
                 "Không khởi động được máy ảo dùng chung {vm_name}: {error}"
             ));
         }
-        state.vm.start_agent_vm_autoscale(&vm_name).await;
-        if let Err(error) = agent_vm.attach_session(&vm_name, session_id.as_str()).await {
+        let attached = shared.attach_session(vm_name.clone(), session_id.clone());
+        if let Err(error) = attached.await {
             eprintln!(
                 "windagent-runtime-host: nạp phiên {session_id} vào AgentVm {vm_name} lỗi: {error}"
             );
@@ -218,12 +201,12 @@ impl VmSessionManager {
                 "Không nạp được phiên vào máy ảo dùng chung {vm_name}: {error}"
             ));
         }
-        if let Err(error) = ensure_guest_runtime_installed(&agent_vm, &vm_name).await {
+        if let Err(error) = ensure_guest_runtime_installed(&state.vm, &vm_name).await {
             eprintln!(
                 "windagent-runtime-host: cài/nâng cấp guest-runtime trong AgentVm {vm_name} lỗi: {error}"
             );
-            let _ = agent_vm
-                .detach_session(&vm_name, session_id.as_str(), false)
+            let _ = shared
+                .detach_session(vm_name.clone(), session_id, false)
                 .await;
             return Err(format!(
                 "Không cài đặt được windagent-guest-runtime trong máy ảo {vm_name}: {error}"
@@ -232,7 +215,7 @@ impl VmSessionManager {
 
         // Đóng gói workspace host và giải nén vào `/agents/<sid>/work` qua stdin.
         let pack_manifest = match unpack_workspace_into_guest(
-            &agent_vm,
+            &**shared,
             &vm_name,
             session_id.as_str(),
             workspace.display_root(),
@@ -244,8 +227,8 @@ impl VmSessionManager {
                 eprintln!(
                     "windagent-runtime-host: đưa workspace vào guest cho phiên {session_id} lỗi: {error}"
                 );
-                let _ = agent_vm
-                    .detach_session(&vm_name, session_id.as_str(), false)
+                let _ = shared
+                    .detach_session(vm_name.clone(), session_id, false)
                     .await;
                 return Err(format!("Không đưa được workspace vào máy ảo: {error}"));
             }
@@ -256,7 +239,7 @@ impl VmSessionManager {
             .map_err(|code| format!("Không xác định được model chạy trong máy ảo ({code:?})"))?;
         let (lease, gateway_cfg) = match acquire_guest_lease(
             state,
-            &agent_vm,
+            &**shared,
             &vm_name,
             &session_id,
             &concrete_model,
@@ -268,8 +251,8 @@ impl VmSessionManager {
                 eprintln!(
                     "windagent-runtime-host: cấp lease gateway cho phiên {session_id} lỗi: {error}"
                 );
-                let _ = agent_vm
-                    .detach_session(&vm_name, session_id.as_str(), false)
+                let _ = shared
+                    .detach_session(vm_name.clone(), session_id, false)
                     .await;
                 return Err(format!(
                     "Không cấp được cổng gateway loopback cho máy ảo: {error}"
@@ -278,10 +261,8 @@ impl VmSessionManager {
         };
 
         let guest_settings = guest_settings_from_host(state, &settings, &concrete_model);
-        let transport: Arc<dyn GuestRuntimeTransport> = Arc::new(AgentVmTransport::new(
-            Arc::clone(&agent_vm),
-            vm_name.clone(),
-        ));
+        let transport: Arc<dyn GuestRuntimeTransport> =
+            Arc::new(AgentVmTransport::new(Arc::clone(shared), vm_name.clone()));
 
         let title = actor.session.title().ok();
         let mode = actor.session.mode().ok();
@@ -312,8 +293,8 @@ impl VmSessionManager {
                 eprintln!(
                     "windagent-runtime-host: khởi chạy proxy guest-runtime cho phiên {session_id} lỗi: {error}"
                 );
-                let _ = agent_vm
-                    .detach_session(&vm_name, session_id.as_str(), false)
+                let _ = shared
+                    .detach_session(vm_name.clone(), session_id, false)
                     .await;
                 return Err(format!(
                     "Không khởi chạy được runtime agent trong máy ảo: {error}"
@@ -321,27 +302,34 @@ impl VmSessionManager {
             }
         };
 
-        agent_vm
-            .display()
-            .bind_session(session_id.as_str(), None, true)
-            .await
-            .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
         self.proxies
             .write()
             .await
-            .insert(session_id.clone(), Arc::clone(&proxy));
-        if gui_enabled {
-            agent_vm
-                .start_gui_session(&vm_name, session_id.as_str(), Some(proxy.clone()))
-                .await;
-        }
-        let lease_holder = agent_vm.display().lease(session_id.as_str());
-        if let Err(error) = proxy.set_gui_lease(lease_holder).await {
+            .insert(session_id, Arc::clone(&proxy));
+        let holder = self.show_screen(state, &proxy).await?;
+        if let Err(error) = proxy.set_gui_lease(holder).await {
             eprintln!(
-                "windagent-runtime-host: gửi lease GUI ban đầu cho phiên {session_id} lỗi: {error}"
+                "windagent-runtime-host: gửi lease GUI cho phiên {} lỗi: {error}",
+                proxy.session_id()
             );
         }
         Ok(proxy)
+    }
+
+    /// Chuẩn bị màn hình của phiên. Trả về ai đang điều khiển nó.
+    async fn show_screen(
+        &self,
+        state: &crate::vm::Machines,
+        proxy: &Arc<VmSessionProxy>,
+    ) -> Result<VmDisplayLeaseHolder, String> {
+        let screens = &state.vm.screens;
+        let id = proxy.session_id();
+        let holder = screens.prepare(id.clone()).await?;
+        if proxy.gui_enabled() {
+            let vm_name = proxy.vm_name().to_string();
+            screens.start_gui(vm_name, id.clone()).await?;
+        }
+        Ok(holder)
     }
 
     /// Gắn lại phiên máy ảo dùng chung sau khi host khởi động lại (`ensure_session`).
@@ -358,10 +346,9 @@ impl VmSessionManager {
             return Ok(None);
         }
         let settings = state.settings_snapshot();
-        let agent_vm = Arc::clone(state.vm.agent_vm());
-        agent_vm.ensure_running(&meta.vm_name).await?;
-        state.vm.start_agent_vm_autoscale(&meta.vm_name).await;
-        let _ = ensure_guest_runtime_installed(&agent_vm, &meta.vm_name).await;
+        let shared = &state.vm.shared;
+        shared.ensure_running(meta.vm_name.clone()).await?;
+        let _ = ensure_guest_runtime_installed(&state.vm, &meta.vm_name).await;
 
         let concrete_model = resolve_concrete_model(state, &meta.model_ref)
             .await
@@ -370,7 +357,7 @@ impl VmSessionManager {
             })?;
         let (lease, gateway_cfg) = acquire_guest_lease(
             state,
-            &agent_vm,
+            &**shared,
             &meta.vm_name,
             &session_id,
             &concrete_model,
@@ -379,7 +366,7 @@ impl VmSessionManager {
 
         let guest_settings = guest_settings_from_host(state, &settings, &concrete_model);
         let transport: Arc<dyn GuestRuntimeTransport> = Arc::new(AgentVmTransport::new(
-            Arc::clone(&agent_vm),
+            Arc::clone(shared),
             meta.vm_name.clone(),
         ));
         let workspace = Arc::clone(&actor.workspace);
@@ -397,24 +384,15 @@ impl VmSessionManager {
         )
         .await?;
 
-        agent_vm
-            .display()
-            .bind_session(session_id.as_str(), None, true)
-            .await
-            .map_err(|error| format!("Không cấp được màn hình cho phiên: {error}"))?;
         self.proxies
             .write()
             .await
-            .insert(session_id.clone(), Arc::clone(&proxy));
-        if proxy.gui_enabled() {
-            agent_vm
-                .start_gui_session(&meta.vm_name, session_id.as_str(), Some(proxy.clone()))
-                .await;
-        }
-        let lease_holder = agent_vm.display().lease(session_id.as_str());
-        if let Err(error) = proxy.set_gui_lease(lease_holder).await {
+            .insert(session_id, Arc::clone(&proxy));
+        let holder = self.show_screen(state, &proxy).await?;
+        if let Err(error) = proxy.set_gui_lease(holder).await {
             eprintln!(
-                "windagent-runtime-host: gửi lại lease GUI cho phiên {session_id} lỗi: {error}"
+                "windagent-runtime-host: gửi lease GUI cho phiên {} lỗi: {error}",
+                proxy.session_id()
             );
         }
         Ok(Some(proxy))
@@ -432,10 +410,9 @@ impl VmSessionManager {
             return Err(ErrorCode::NotFound);
         };
         let concrete_model = resolve_concrete_model(state, requested_model).await?;
-        let agent_vm = Arc::clone(state.vm.agent_vm());
         let (lease, gateway_cfg) = acquire_guest_lease(
             state,
-            &agent_vm,
+            &*state.vm.shared,
             proxy.vm_name(),
             session_id,
             &concrete_model,

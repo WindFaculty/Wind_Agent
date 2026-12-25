@@ -181,7 +181,7 @@ async fn child(base: PathBuf) {
         .expect("lệnh boot trong VM");
     assert_eq!(boot.exit_code, Some(0), "lệnh boot lỗi: {boot:?}");
     assert!(
-        state.vm.guestd_connected(&sid),
+        state.vm_core().guestd_connected(&sid),
         "guestd phải nối trước khi chạy lệnh dài"
     );
     let long_vm = Arc::clone(&vm);
@@ -204,7 +204,7 @@ async fn child(base: PathBuf) {
     });
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let execs = state.vm.list_execs_all(&sid).await;
+        let execs = state.vm_core().list_execs_all(&sid).await;
         if execs
             .iter()
             .any(|exec| exec.command.contains("reattach-late-ok"))
@@ -311,13 +311,13 @@ async fn vm_guestd_gan_lai_sau_khi_host_khoi_dong_lai() {
         .expect("gắn lại VM");
     eprintln!("gắn lại VM sau {:?}", started.elapsed());
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !state.vm.guestd_connected(&sid) {
+    while !state.vm_core().guestd_connected(&sid) {
         assert!(Instant::now() < deadline, "guestd không nối lại host mới");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
     // Lệnh cũ vẫn sống (dịch vụ guestd không bị chạy lại) và hiện là detached.
-    let execs = state.vm.list_execs_all(&sid).await;
+    let execs = state.vm_core().list_execs_all(&sid).await;
     let orphan = execs
         .iter()
         .find(|exec| exec.command.contains("reattach-late-ok"))
@@ -334,7 +334,7 @@ async fn vm_guestd_gan_lai_sau_khi_host_khoi_dong_lai() {
     let deadline = Instant::now() + Duration::from_secs(60);
     let output = loop {
         let output = state
-            .vm
+            .vm_core()
             .exec_output(&sid, &orphan.exec_id, 4096)
             .await
             .expect("đọc output lệnh mồ côi");
@@ -351,13 +351,13 @@ async fn vm_guestd_gan_lai_sau_khi_host_khoi_dong_lai() {
     assert!(output.text.contains("reattach-late-ok"), "{output:?}");
     assert!(
         state
-            .vm
+            .vm_core()
             .exec_forget(&sid, &orphan.exec_id)
             .await
             .expect("forget"),
         "forget phải trả true"
     );
-    let execs = state.vm.list_execs_all(&sid).await;
+    let execs = state.vm_core().list_execs_all(&sid).await;
     assert!(
         !execs.iter().any(|exec| exec.exec_id == orphan.exec_id),
         "lệnh đã forget vẫn còn: {execs:?}"

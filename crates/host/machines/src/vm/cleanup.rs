@@ -3,16 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use windagent_types::SessionId;
-use windagent_vm::VmState;
-use windagent_vm_service::shared::{
-    AgentVmDiskUsage, CleanupCandidate, SessionChangeSetState, plan_session_cleanup,
-};
+use windagent_vm_api::{CleanupCandidate, GuestFolder, SessionChangeSetState};
 use windagent_workspace::review::ReviewState;
 
 use super::Machines;
 use super::session::VmSessionManager;
+
+/// Chu kỳ dọn thư mục phiên trong máy ảo dùng chung.
+pub const INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Một ChangeSet đang mở trong workspace của host.
 struct OpenChangeset {
@@ -32,42 +33,34 @@ struct IndexCleanupSnapshot {
 pub async fn run_host_cleanup_pass(state: &Machines, now_ms: i64) -> Result<u64, String> {
     let settings = state.settings_snapshot();
     let vm_name = VmSessionManager::default_vm_name(&settings);
-    let agent_vm = state.vm.agent_vm();
-    let status = agent_vm.status(&vm_name).await?;
-    if status.state != VmState::Running {
+    let shared = &state.vm.shared;
+    let Some(folders) = shared.folders(vm_name.clone()).await? else {
+        return Ok(0);
+    };
+    if folders.is_empty() {
         return Ok(0);
     }
-    let disk = agent_vm.disk_usage(&vm_name).await?;
-    if disk.sessions.is_empty() {
-        return Ok(0);
-    }
-    let mtimes = agent_vm.session_mtimes(&vm_name).await.unwrap_or_default();
-    let candidates = collect_host_cleanup_candidates(state, &disk, &mtimes).await;
-    let plan = plan_session_cleanup(&candidates, disk.total_bytes, disk.free_bytes, now_ms);
-    if plan.to_remove.is_empty() {
-        return Ok(0);
-    }
-    let removed = agent_vm
-        .cleanup_finished_sessions(&vm_name, &plan.to_remove)
+    let candidates = collect_host_cleanup_candidates(state, folders).await;
+    let report = shared
+        .cleanup_folders(vm_name.clone(), candidates, now_ms)
         .await?;
-    if removed > 0 {
+    if report.removed > 0 {
         state.log.log(
             "agent_vm_cleanup",
             serde_json::json!({
                 "vm": vm_name,
-                "removed": removed,
-                "early_low_disk": plan.early_low_disk,
-                "sessions": plan.to_remove,
+                "removed": report.removed,
+                "early_low_disk": report.early_low_disk,
+                "sessions": report.sessions,
             }),
         );
     }
-    Ok(removed)
+    Ok(report.removed)
 }
 
 async fn collect_host_cleanup_candidates(
     state: &Machines,
-    disk: &AgentVmDiskUsage,
-    mtimes: &HashMap<String, i64>,
+    folders: Vec<GuestFolder>,
 ) -> Vec<CleanupCandidate> {
     // 1. Gom trạng thái ChangeSet từ các workspace đang mở trong bộ nhớ.
     let mut mem_pending: HashSet<String> = HashSet::new();
@@ -85,17 +78,16 @@ async fn collect_host_cleanup_candidates(
     }
 
     // 2. Đọc SQLite index (nếu đã sẵn sàng) để lấy ChangeSet và mốc cập nhật phiên bền vững.
-    let sids: Vec<String> = disk
-        .sessions
+    let sids: Vec<String> = folders
         .iter()
-        .map(|entry| entry.session_id.clone())
+        .map(|folder| folder.session_id.0.clone())
         .collect();
     let index_snapshot = index_snapshot(state, sids).await;
 
-    let mut candidates = Vec::with_capacity(disk.sessions.len());
-    for entry in &disk.sessions {
-        let sid = &entry.session_id;
-        let session_id = SessionId::from(sid.clone());
+    let mut candidates = Vec::with_capacity(folders.len());
+    for folder in folders {
+        let session_id = folder.session_id;
+        let sid = &session_id.0;
         let proxy_loaded = state.vm_sessions.is_loaded(&session_id).await;
         let active_host_turn = host_turn_active(state, &session_id);
         let (idx_updated, idx_running) = index_snapshot
@@ -119,10 +111,7 @@ async fn collect_host_cleanup_candidates(
             (None, Some(b)) => Some(b),
             (None, None) => None,
         };
-        let finished_at_ms = match (
-            (idx_updated > 0).then_some(idx_updated),
-            mtimes.get(sid).copied(),
-        ) {
+        let finished_at_ms = match ((idx_updated > 0).then_some(idx_updated), folder.modified_ms) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (Some(a), None) => Some(a),
             (None, Some(b)) => Some(b),
@@ -142,7 +131,7 @@ async fn collect_host_cleanup_candidates(
             running,
             finished_at_ms,
             changeset,
-            used_bytes: entry.used_bytes,
+            used_bytes: folder.used_bytes,
         });
     }
     candidates

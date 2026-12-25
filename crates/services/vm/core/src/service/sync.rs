@@ -255,13 +255,13 @@ impl VmService {
     /// Đồng bộ đầu lượt: hợp nhất ba chiều host↔`work\` theo manifest (H1 —
     /// thay đổi tạo trong VM ở lượt trước không bị bản host cũ đè), rồi
     /// đồng bộ `work\` → `/tmp/work` trong guest.
-    pub async fn sync_turn_start(&self, session: &dyn VmSession) {
-        if !session.has_commands() {
+    pub async fn sync_turn_start(&self, session_id: &str) {
+        let Some(commands) = self.session_commands(session_id) else {
             return;
-        }
-        let folder = session.folder();
+        };
+        let folder = &commands.folder;
         let ws_root = folder.root();
-        let sid = session.id().as_str().to_string();
+        let sid = session_id.to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
         let result = if self.guestd_connected(&sid) {
@@ -276,7 +276,7 @@ impl VmService {
                 // Đầu lượt luôn toàn phần: mốc khớp theo revision hiện tại
                 // và đếm lại exec từ đây (fast path chỉ nằm giữa các lượt).
                 let mut sync = self.sync_state_snapshot(&sid).await;
-                sync.host_rev = folder.revision();
+                sync.host_rev = folder.revision().await;
                 sync.execs = 0;
                 sync.last_full = Instant::now();
                 sync.force_full = false;
@@ -293,11 +293,11 @@ impl VmService {
 
     /// Đồng bộ cuối lượt: `/tmp/work` → `work\` để host có diff mới nhất
     /// cho `vm/status`/`vm/import`.
-    pub async fn sync_turn_end(&self, session: &dyn VmSession) {
-        if !session.has_commands() {
+    pub async fn sync_turn_end(&self, session_id: &str) {
+        if self.session_commands(session_id).is_none() {
             return;
         }
-        let sid = session.id().as_str().to_string();
+        let sid = session_id.to_string();
         let lock = self.vm_lock(&sid).await;
         let _guard = lock.lock().await;
         let result = if self.guestd_connected(&sid) {

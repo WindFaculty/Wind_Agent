@@ -33,6 +33,8 @@ use windagent_host_base::models::{Models, test_credentials_enabled};
 use windagent_host_base::settings_check::validate_settings;
 use windagent_host_machines::ports::memory::MemoryPort;
 use windagent_host_machines::vm::Machines;
+use windagent_host_machines::vm::host::VmHostSide;
+use windagent_host_machines::vm::session::VmSessionManager;
 use windagent_host_orchestration::desktop::worker::{WindowsDesktop, WorkerDesktop};
 use windagent_host_orchestration::orchestration::Orchestrator;
 use windagent_host_orchestration::ports::assistant::AssistantPort;
@@ -109,11 +111,6 @@ impl HostState {
             profile_root.clone(),
             Arc::clone(&audit),
         ));
-        let vm_service = Arc::new(windagent_vm_service::service::VmService::from_settings(
-            settings.vm.as_ref(),
-            settings.agent_vm.as_ref(),
-            profile_root.root(),
-        ));
         let checkpoints = Arc::new(windagent_checkpoint::CheckpointManager::new(
             profile_root.clone(),
             Arc::clone(&audit),
@@ -168,6 +165,9 @@ impl HostState {
             supervisor: &supervisor,
             processes: Vec::new(),
         };
+        let vm_sessions = Arc::new(VmSessionManager::new());
+        let vm_host = VmHostSide::new(Arc::clone(&vm_sessions));
+        let (vm, vm_core) = services.vm(Arc::clone(&vm_host), &settings);
         let code = services.code(
             CodeFiles::new(
                 Arc::clone(&registry),
@@ -207,11 +207,12 @@ impl HostState {
             startup: Default::default(),
         });
         extension_port.attach(&sessions);
+        vm_host.attach(&sessions);
         let machines = Arc::new(Machines {
             layer: sessions,
             vm_activities,
-            vm: vm_service,
-            vm_sessions: Arc::new(windagent_host_machines::vm::session::VmSessionManager::new()),
+            vm,
+            vm_sessions,
         });
         let runs = Arc::new(Runs {
             layer: machines,
@@ -282,6 +283,7 @@ impl HostState {
             maintenance: Arc::new(windagent_host_machines::maintenance::MaintenanceService::new()),
             recovery: RwLock::new(RecoveryView::default()),
             assistant: Arc::new(assistant),
+            vm_core,
             services,
         });
 

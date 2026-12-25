@@ -1,15 +1,11 @@
 //! Nhật ký, console treo, máy ảo mồ côi và template GUI của máy ảo.
 
-use std::sync::Arc;
-
 use windagent_api_v4::ns::vm as q;
 use windagent_api_v4::value::Empty;
 use windagent_rpc::Router;
-use windagent_vm::VmManager;
 
 use super::super::{Bridge, Result, error};
 use super::convert;
-use super::core::vm_error_text;
 use super::shared;
 use super::store::standalone_key;
 use windagent_host_machines::vm::ops as vm_ops;
@@ -34,12 +30,9 @@ async fn log(bridge: &Bridge, params: q::VmLogParams) -> Result<q::VmLogResult> 
     let vm_id = params.vm_id.0;
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         let key = standalone_key(&machine.name);
-        let manager: Arc<VmManager> = Arc::clone(bridge.state.vm.manager());
-        let tail = params.tail_lines.map(|n| n as usize).unwrap_or(200);
-        let lines = tokio::task::spawn_blocking(move || manager.log_tail(&key, tail))
-            .await
-            .map_err(error::internal)?
-            .map_err(vm_error_text)?;
+        let tail = params.tail_lines.map_or(200, u64::from);
+        let log = bridge.state.vm.own.log(key, tail).await;
+        let lines = log.map_err(error::from_failure)?.lines;
         return Ok(q::VmLogResult { lines });
     }
     if vm_id == "host" || shared::is_machine_name(&bridge.state, &vm_id) {
@@ -68,16 +61,15 @@ async fn console(bridge: &Bridge, params: q::VmConsoleParams) -> Result<q::VmTex
         .max_bytes
         .map(u64::from)
         .unwrap_or(64 * 1024)
-        .min(128 * 1024) as usize;
+        .min(128 * 1024);
     if let Some(machine) = bridge.vm.machines.find(&vm_id) {
         let key = standalone_key(&machine.name);
-        let manager: Arc<VmManager> = Arc::clone(bridge.state.vm.manager());
-        let (text, truncated) =
-            tokio::task::spawn_blocking(move || manager.console_tail(&key, max_bytes))
-                .await
-                .map_err(error::internal)?
-                .map_err(vm_error_text)?;
-        return Ok(q::VmText { text, truncated });
+        let console = bridge.state.vm.own.console(key, max_bytes).await;
+        let console = console.map_err(error::from_failure)?;
+        return Ok(q::VmText {
+            text: console.text,
+            truncated: console.truncated,
+        });
     }
     if vm_id == "host" {
         return Err(error::unsupported(
@@ -86,18 +78,18 @@ async fn console(bridge: &Bridge, params: q::VmConsoleParams) -> Result<q::VmTex
         ));
     }
     if shared::is_machine_name(&bridge.state, &vm_id) {
-        let agent_vm = bridge.state.vm.agent_vm();
-        let (text, truncated) = agent_vm
-            .console_tail(&vm_id, max_bytes)
-            .await
-            .map_err(error::internal)?;
-        return Ok(q::VmText { text, truncated });
+        let console = bridge.state.vm.shared.console(vm_id, max_bytes).await;
+        let console = console.map_err(error::internal)?;
+        return Ok(q::VmText {
+            text: console.text,
+            truncated: console.truncated,
+        });
     }
     let result: windagent_vm_api::VmConsoleResult = vm_ops::exec::console(
         &bridge.state,
         windagent_vm_api::VmConsoleParams {
             session_id: vm_id.as_str().into(),
-            max_bytes: Some(windagent_types::SafeU64::saturating(max_bytes as u64)),
+            max_bytes: Some(windagent_types::SafeU64::saturating(max_bytes)),
         },
     )
     .await

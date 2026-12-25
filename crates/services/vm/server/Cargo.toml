@@ -1,0 +1,17 @@
+[package]
+name = "windagent-vm-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The machine service as a program of its own. It outlives the host while machines run."
+
+[dependencies]
+serde_json.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+windagent-service.workspace = true
+windagent-service-process.workspace = true
+windagent-vm.workspace = true
+windagent-vm-api = { path = "../api" }
+windagent-vm-core.workspace = true

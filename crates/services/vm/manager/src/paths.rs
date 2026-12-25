@@ -97,6 +97,21 @@ impl VmRoot {
         }
     }
 
+    /// Thứ tự: thư mục người dùng đặt, biến môi trường (xem [`Self::from_env`]),
+    /// rồi `<profile>/vm-data`. Không có gói tường minh thì tìm trong thư mục dữ
+    /// liệu, kể cả thư mục con theo tag của bản phát hành đã ghim.
+    #[must_use]
+    pub fn choose(data: Option<PathBuf>, runtime: Option<PathBuf>, profile_root: &Path) -> Self {
+        let env = Self::from_env();
+        let data = data
+            .or_else(|| env.as_ref().map(|root| root.data_root.clone()))
+            .unwrap_or_else(|| profile_root.join("vm-data"));
+        match runtime.or_else(|| env.map(|root| root.runtime_root)) {
+            Some(runtime) => Self::with_runtime_root(data, runtime),
+            None => Self::new(data),
+        }
+    }
+
     #[must_use]
     pub fn sessions_dir(&self) -> PathBuf {
         self.data_root.join("sessions")

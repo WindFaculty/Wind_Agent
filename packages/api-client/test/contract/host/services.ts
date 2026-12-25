@@ -11,7 +11,7 @@ import { devTarget, makeWorkspace, spawnHost, stop, writeProfile } from "./open"
 const WAIT_MS = 20_000;
 
 /** Process ids of a program that the host started. */
-async function children(host: number, program: string): Promise<number[]> {
+export async function children(host: number, program: string): Promise<number[]> {
   const query = `Get-CimInstance Win32_Process -Filter "ParentProcessId = ${host} AND Name = '${program}.exe'" | ForEach-Object ProcessId`;
   const run = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query], {
     stdout: "pipe",
@@ -21,7 +21,7 @@ async function children(host: number, program: string): Promise<number[]> {
   return output.split(/\s+/).filter(Boolean).map(Number);
 }
 
-async function until<T>(what: string, look: () => Promise<T | undefined>): Promise<T> {
+export async function until<T>(what: string, look: () => Promise<T | undefined>): Promise<T> {
   const end = Date.now() + WAIT_MS;
   for (;;) {
     const found = await look();

@@ -143,7 +143,7 @@ pub(super) fn diff_result_from_sides(rel: &str, host: DiffSide, guest: DiffSide)
     }
 }
 
-pub(super) fn map_preset(p: windagent_vm_api::VmNetworkPreset) -> VmNetworkPreset {
+pub fn map_preset(p: windagent_vm_api::VmNetworkPreset) -> VmNetworkPreset {
     match p {
         windagent_vm_api::VmNetworkPreset::Default => VmNetworkPreset::Default,
         windagent_vm_api::VmNetworkPreset::ProxyOnly => VmNetworkPreset::ProxyOnly,

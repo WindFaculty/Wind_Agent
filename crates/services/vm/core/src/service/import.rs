@@ -65,7 +65,7 @@ pub(super) fn is_reparse(meta: &std::fs::Metadata) -> bool {
 /// Ghi chú đồng bộ cho model sau một lần nhập (None khi không có gì đổi).
 pub(super) fn import_sync_note(imported: Result<ImportReport, String>) -> Option<String> {
     match imported {
-        Ok(report) => report.sync_note(),
+        Ok(report) => sync_note(&report),
         Err(error) => {
             eprintln!("windagent-runtime-host: nhập thay đổi VM lỗi: {error}");
             Some(format!(
@@ -93,38 +93,28 @@ pub(super) fn attach_sync_note(
     }
 }
 
-#[derive(Debug)]
-pub struct ImportReport {
-    pub copied: u64,
-    pub deleted: u64,
-    pub conflicts: Vec<String>,
-    pub reasons: std::collections::BTreeMap<String, String>,
-}
-
-impl ImportReport {
-    pub(super) fn sync_note(&self) -> Option<String> {
-        if self.copied == 0 && self.deleted == 0 && self.conflicts.is_empty() {
-            return None;
-        }
-        let mut note = format!(
-            "[windagent] VM sync: đã nhập {} tệp mới hoặc sửa, xóa {} tệp",
-            self.copied, self.deleted
-        );
-        if let Some(path) = self.conflicts.first() {
-            let reason = self
-                .reasons
-                .get(path)
-                .map(String::as_str)
-                .unwrap_or("host và guest cùng thay đổi");
-            let detail = format!("{path} ({reason})");
-            note.push_str(&format!(
-                "; {} xung đột: {} — hãy đọc lại tệp",
-                self.conflicts.len(),
-                windagent_text::truncate_bytes(&detail, 400).0
-            ));
-        }
-        Some(note)
+pub(super) fn sync_note(report: &ImportReport) -> Option<String> {
+    if report.copied == 0 && report.deleted == 0 && report.conflicts.is_empty() {
+        return None;
     }
+    let mut note = format!(
+        "[windagent] VM sync: đã nhập {} tệp mới hoặc sửa, xóa {} tệp",
+        report.copied, report.deleted
+    );
+    if let Some(path) = report.conflicts.first() {
+        let reason = report
+            .reasons
+            .get(path)
+            .map(String::as_str)
+            .unwrap_or("host và guest cùng thay đổi");
+        let detail = format!("{path} ({reason})");
+        note.push_str(&format!(
+            "; {} xung đột: {} — hãy đọc lại tệp",
+            report.conflicts.len(),
+            windagent_text::truncate_bytes(&detail, 400).0
+        ));
+    }
+    Some(note)
 }
 
 /// Kết quả dựng lần nhập (các thay đổi đã kiểm, chưa ghi + danh sách đã áp).

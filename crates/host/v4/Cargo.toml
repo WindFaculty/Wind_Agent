@@ -50,13 +50,13 @@ windagent-session-store.workspace = true
 windagent-setting-api = { path = "../../domains/setting/api" }
 windagent-skill.workspace = true
 windagent-text.workspace = true
+windagent-ipc.workspace = true
 windagent-tools-gui.workspace = true
 windagent-types.workspace = true
 windagent-vm.workspace = true
 windagent-vm-activity.workspace = true
 windagent-vm-api = { path = "../../services/vm/api" }
 windagent-vm-metrics.workspace = true
-windagent-vm-service.workspace = true
 windagent-voice-call.workspace = true
 windagent-workspace.workspace = true
 windagent-workspace-api = { path = "../../domains/workspace/api" }

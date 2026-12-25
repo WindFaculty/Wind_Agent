@@ -332,10 +332,7 @@ fn config(
 }
 
 fn execution(bridge: &Bridge, id: &windagent_types::SessionId, log_path: &Path) -> Execution {
-    let own_machine = || {
-        let record = bridge.state.vm.manager().record(id.as_str());
-        record.is_ok_and(|record| record.is_some())
-    };
+    let own_machine = || bridge.state.vm.record(id.as_str()).is_some();
     if windagent_host_machines::vm::session::has_proxy_metadata(log_path) || own_machine() {
         Execution::Vm
     } else {
