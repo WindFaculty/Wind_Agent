@@ -347,11 +347,7 @@ fn a_model_turn_is_recorded_as_a_usage_event() {
     )
     .expect("write catalog");
     let workspace = common::WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    // Opening a workspace is still a v3 call; the session and turn are v4.
-    let mut opener = common::HostProcess::spawn(&profile);
-    opener.initialize();
-    let workspace_id = opener.open_workspace(workspace.path());
-    assert!(opener.shutdown().success());
+    let workspace_id = common::v4::open_workspace(&profile, &workspace);
     let (mut client, _) = Client::open(&profile);
     let listed = client.call("model.list", json!({}));
     let since = listed["watermark"].clone();

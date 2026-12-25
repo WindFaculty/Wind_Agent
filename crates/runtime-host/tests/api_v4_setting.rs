@@ -5,8 +5,8 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::v4::Client;
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
+use common::v4::{Client, open_workspace};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 
 fn provider_profile(mock: &MockProvider, auth: &str) -> ProfileFixture {
@@ -36,14 +36,6 @@ fn provider_profile(mock: &MockProvider, auth: &str) -> ProfileFixture {
     )
     .expect("write catalog");
     profile
-}
-
-fn open_workspace_v3(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> String {
-    let mut opener = HostProcess::spawn(profile);
-    opener.initialize();
-    let workspace_id = opener.open_workspace(workspace.path());
-    assert!(opener.shutdown().success());
-    workspace_id
 }
 
 fn wait_idle(client: &mut Client, session_id: &Value) {
@@ -270,7 +262,7 @@ fn a_failing_provider_warns_once_and_clears_when_it_recovers() {
     let mock = MockProvider::start(vec![MockStep::Error("hỏng".to_owned())]);
     let profile = provider_profile(&mock, "none");
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let workspace_id = open_workspace_v3(&profile, &workspace);
+    let workspace_id = open_workspace(&profile, &workspace);
     let (mut client, _) = Client::open(&profile);
     let models = client.call("model.list", json!({}));
     client.call(
@@ -342,7 +334,7 @@ fn failed_notifications_follow_the_notification_setting() {
     ]);
     let profile = provider_profile(&mock, "none");
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let workspace_id = open_workspace_v3(&profile, &workspace);
+    let workspace_id = open_workspace(&profile, &workspace);
     let (mut client, _) = Client::open(&profile);
     let current = client.call("setting.get", json!({}));
     let updated = client.call(

@@ -4,8 +4,8 @@ mod common;
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use common::v4::Client;
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
+use common::v4::{Client, open_workspace};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 
 fn now_ms() -> u64 {
@@ -50,21 +50,12 @@ fn profile_with_provider(mock: &MockProvider, auth: &str) -> ProfileFixture {
     profile
 }
 
-/// Opens a workspace through v3 so the v4 run has one to start sessions in.
-fn open_workspace_v3(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> String {
-    let mut opener = HostProcess::spawn(profile);
-    opener.initialize();
-    let workspace_id = opener.open_workspace(workspace.path());
-    assert!(opener.shutdown().success());
-    workspace_id
-}
-
 #[test]
 fn a_turn_is_in_the_summary_and_the_call_list() {
     let mock = MockProvider::start(vec![MockStep::Text("Chào bạn.".to_owned())]);
     let profile = profile_with_provider(&mock, "none");
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let workspace_id = open_workspace_v3(&profile, &workspace);
+    let workspace_id = open_workspace(&profile, &workspace);
     let (mut client, _) = Client::open(&profile);
 
     let listed = client.call("model.list", json!({}));
@@ -291,7 +282,7 @@ fn a_failed_provider_call_keeps_its_error_code_in_the_ledger() {
     let mock = MockProvider::start(vec![MockStep::Error("provider down".to_owned())]);
     let profile = profile_with_provider(&mock, "none");
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let workspace_id = open_workspace_v3(&profile, &workspace);
+    let workspace_id = open_workspace(&profile, &workspace);
     let (mut client, _) = Client::open(&profile);
     let created = client.call(
         "session.create",
