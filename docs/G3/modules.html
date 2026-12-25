@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -274,10 +274,10 @@
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row"><code>crates/edge/{api-v4,rpc}</code></th>
-                    <td><code>windagent-api-v4</code>, <code>windagent-rpc</code></td>
+                    <th scope="row"><code>crates/edge/{api-v4,api-macros,preview,rpc}</code></th>
+                    <td><code>windagent-api-v4</code>, <code>windagent-api-macros</code>, <code>windagent-preview</code>, <code>windagent-rpc</code></td>
                     <td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td>
-                    <td>Hợp đồng API v4 (kiểu, metadata, sinh schema) và bộ định tuyến RPC</td>
+                    <td>Hợp đồng API v4 (kiểu, macro, metadata, sinh schema), xem trước tệp cục bộ và bộ định tuyến RPC</td>
                     <td><code>edge/*</code> chỉ dùng <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td>
                   </tr>
                   <tr>
@@ -309,8 +309,8 @@
                     <td><code>policy/api</code> chỉ dùng <code>foundation</code> cơ bản; <code>policy/core</code> dùng <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/services/gateway/{api,core,routing}</code></th>
-                    <td><code>windagent-gateway-api</code>, <code>windagent-gateway</code>, <code>windagent-model-routing</code></td>
+                    <th scope="row"><code>crates/services/gateway/{api,core,routing,server}</code></th>
+                    <td><code>windagent-gateway-api</code>, <code>windagent-gateway</code>, <code>windagent-model-routing</code>, <code>windagent-gateway-service</code></td>
                     <td><a href="../G1/module-charters.html#MOD-MODEL-001">MOD-MODEL-001</a></td>
                     <td>Kiểu model chuẩn, adapter các giao thức, bộ dịch 3×3, cổng loopback, bộ lập lịch/failover, danh mục model, ngân sách và định tuyến tự động</td>
                     <td><code>services/gateway/*</code> chỉ dùng nội bộ dịch vụ và <code>foundation/*</code></td>
@@ -323,7 +323,7 @@
                     <td>Mỗi crate chỉ dùng <code>domains/agent/*</code>, <code>*/api</code> và <code>foundation/*</code></td>
                   </tr>
                   <tr>
-                    <th scope="row"><code>crates/domains/{memory,extension,run,schedule,orchestration,company,assistant,note,notification,setting}/*</code> và <code>crates/services/{code,vm,desktop}/*</code></th>
+                    <th scope="row"><code>crates/domains/{memory,extension,run,schedule,orchestration,company,assistant,note,notification,setting,voice}/*</code> và <code>crates/services/{code,vm,desktop}/*</code></th>
                     <td>Các cặp <code>api</code> + <code>core</code> theo miền và <code>api</code> + <code>core</code> (+ <code>server</code>) theo service</td>
                     <td>Mở rộng sau M1</td>
                     <td>Các miền nghiệp vụ mở rộng (memory, skill/MCP/hook, lịch chạy, orchestration, company, trợ lý) và dịch vụ tách lớp (code graph + LSP, VM, browser + desktop control)</td>

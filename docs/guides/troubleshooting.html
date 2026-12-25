@@ -20,7 +20,7 @@
       <ol>
         <li><a href="../index.html">Tài liệu</a></li>
         <li><a href="../index.html">Bắt đầu</a></li>
-        <li aria-current="page">Tra lỗi runtime probe</li>
+        <li aria-current="page">Tra lỗi runtime host</li>
       </ol>
     </nav>
     <!-- /winddoc:sync crumbs -->
@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="troubleshooting.html" aria-current="page">Tra lỗi runtime probe</a></li>
+        <li><a href="troubleshooting.html" aria-current="page">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -243,8 +243,8 @@
       <article id="DOC-GUIDE-003" data-type="document" data-status="approved">
         <header class="page-head">
           <p class="kicker">Hướng dẫn</p>
-          <h1>Tra lỗi runtime probe</h1>
-          <p class="lede">Ý nghĩa và cách xử lý các mã lỗi khi Desktop không giao tiếp được với runtime probe.</p>
+          <h1>Tra lỗi runtime host</h1>
+          <p class="lede">Ý nghĩa và cách xử lý các câu báo khi Desktop không giao tiếp được với runtime host hoặc dịch vụ nền.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-GUIDE-003</code></dd></div>
@@ -265,7 +265,7 @@
                 <caption id="loi-caption">Câu báo khi không nối được host</caption>
                 <thead><tr><th scope="col">Câu báo</th><th scope="col">Nguyên nhân thường gặp</th><th scope="col">Cách xử lý</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">Không mở được Wind Agent: …</th><td>Host không chạy được lúc mở app. Phần sau dấu hai chấm là lý do</td><td>Kiểm tra <code>windagent-runtime-host.exe</code> nằm cạnh <code>windagent-desktop.exe</code>; build lại hoặc cài lại.</td></tr>
+                  <tr><th scope="row">Không mở được Wind Agent: …</th><td>Host không chạy được lúc mở app. Phần sau dấu hai chấm là lý do</td><td>Kiểm tra <code>windagent-runtime-host.exe</code> và bốn binary dịch vụ (<code>windagent-*-service.exe</code>) nằm cạnh <code>windagent-desktop.exe</code>; build lại hoặc cài lại.</td></tr>
                   <tr><th scope="row">Mất kết nối, đang nối lại</th><td>Host dừng giữa chừng</td><td>App tự nối lại. Nếu câu này còn mãi, thoát hẳn ở khay rồi mở lại.</td></tr>
                   <tr><th scope="row">Đã ngắt kết nối</th><td>Giao diện và host build từ hai revision khác nhau</td><td>Build lại cả hai từ cùng checkout, hoặc cài lại cùng một installer.</td></tr>
                 </tbody>

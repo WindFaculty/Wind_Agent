@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -338,11 +338,11 @@
           
           <section aria-labelledby="quy-dinh-cua-gate-hien-hanh">
             <h2 id="quy-dinh-cua-gate-hien-hanh">Quy định theo gate</h2>
-            <p>Giữ thay đổi trong phạm vi gate được giao. Trạng thái từng gate nằm trên <a href="../index.html">trang chủ tài liệu</a>; phạm vi G0 trong <a href="../G0/plan.html">kế hoạch G0</a> và <a href="../G0/gate.html">quyết định exit gate</a>, kiến trúc G1 trong <a href="../G1/index.html">tổng quan G1</a>.</p>
+            <p>Giữ thay đổi trong phạm vi gate được giao. Trạng thái từng gate nằm trên <a href="../index.html">trang chủ tài liệu</a>; phạm vi G0 trong <a href="../G0/plan.html">kế hoạch G0</a> và <a href="../G0/gate.html">quyết định exit gate</a>, kiến trúc hiện tại trong <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>, <a href="../adr/ADR-BE-002-api-v4.html">ADR-BE-002</a> và <code>arch.toml</code>.</p>
             <ul>
               <li>Chạy lệnh Bun từ thư mục gốc của repo. Khi thay đổi dependency, đưa <code>bun.lock</code> và <code>Cargo.lock</code> vào cùng commit.</li>
               <li>Tách định danh và vùng lưu trữ của Dev và Production. Chỉ bổ sung quyền truy cập hệ điều hành cho frontend khi đã tài liệu hóa trường hợp sử dụng.</li>
-              <li>Giới hạn runtime probe trong hợp đồng stdio có phiên bản. Log chỉ chứa metadata có cấu trúc.</li>
+              <li>Giữ giao tiếp giữa Desktop và <code>windagent-runtime-host</code> trong hợp đồng API v4 qua stdio. Log chỉ chứa metadata có cấu trúc.</li>
             </ul>
           </section>
           

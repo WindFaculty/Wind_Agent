@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -244,7 +244,7 @@
         <header class="page-head">
           <p class="kicker">Bản đồ dự án</p>
           <h1>Luồng chạy từng bước</h1>
-          <p class="lede">Điều gì xảy ra, theo thứ tự, khi mở ứng dụng, giao một mục tiêu, bấm hủy và đóng ứng dụng; cùng vòng đời đầy đủ của một tác vụ.</p>
+          <p class="lede">Điều gì xảy ra, theo thứ tự, khi mở ứng dụng, giao một mục tiêu, bấm hủy và đóng ứng dụng; cùng vòng đời đầy đủ của một lượt.</p>
           <!-- winddoc:sync meta -->
           <dl class="page-meta">
             <div><dt>Document ID</dt><dd><code>DOC-ATLAS-002</code></dd></div>
@@ -415,7 +415,7 @@
                   </g>
                   <g class="dg-node" data-kind="component">
                     <a href="../G1/module-charters.html#MOD-TOOL-001">
-                      <title>Mặc định từ chối, kiểm đường dẫn, xin người duyệt.</title>
+                      <title>Kiểm mức quyền, giữ đường dẫn trong workspace, xin người duyệt khi rủi ro.</title>
                       <rect x="617" y="16" width="129.3" height="44" rx="8"/>
                       <text class="dg-title" x="681.7" y="42" text-anchor="middle">Công cụ và policy</text>
                     </a>
@@ -452,8 +452,8 @@
                   </g>
                   <g class="dg-note">
                     <rect x="591.7" y="358" width="180" height="59" rx="4"/>
-                    <text x="681.7" y="374" text-anchor="middle">Policy mặc định từ chối.</text>
-                    <text x="681.7" y="389" text-anchor="middle">Đường dẫn phải nằm trong</text>
+                    <text x="681.7" y="374" text-anchor="middle">Policy kiểm mức quyền hiện</text>
+                    <text x="681.7" y="389" text-anchor="middle">hành và giữ đường dẫn trong</text>
                     <text x="681.7" y="404" text-anchor="middle">workspace đã cấp.</text>
                   </g>
                   <g class="dg-msg" data-kind="event">
@@ -506,7 +506,7 @@
                 <li>Cổng mô hình → Tiến trình lõi: Từng đoạn trả lời <small>(sự kiện)</small></li>
                 <li>Tiến trình lõi → Giao diện: item.text <small>(sự kiện)</small></li>
                 <li>Tiến trình lõi → Công cụ và policy: Yêu cầu chạy công cụ</li>
-                <li class="dg-alt-note"><em>Policy mặc định từ chối. Đường dẫn phải nằm trong workspace đã cấp.</em></li>
+                <li class="dg-alt-note"><em>Policy kiểm mức quyền hiện hành và giữ đường dẫn trong workspace đã cấp.</em></li>
                 <li>Công cụ và policy → Giao diện: approval.requested: cần người dùng duyệt <small>(sự kiện)</small></li>
                 <li>Người dùng → Giao diện: Cho phép một lần</li>
                 <li>Giao diện → Tiến trình lõi: approval.decide(approval_id, decision)</li>
@@ -560,7 +560,7 @@
                   </g>
                   <g class="dg-node" data-kind="component">
                     <a href="../G1/module-charters.html#MOD-TOOL-001">
-                      <title>Mặc định từ chối, kiểm đường dẫn, xin người duyệt.</title>
+                      <title>Kiểm mức quyền, giữ đường dẫn trong workspace, xin người duyệt khi rủi ro.</title>
                       <rect x="589.2" y="16" width="129.3" height="44" rx="8"/>
                       <text class="dg-title" x="653.8" y="42" text-anchor="middle">Công cụ và policy</text>
                     </a>

@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="../guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="../guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="../guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -309,6 +309,7 @@
 <h3 id="evidence">Bằng chứng và liên quan</h3>
 <ul>
   <li>Số đo và bản đồ chuyển mã: <a href="../roadmap/backend-restructure.html">kế hoạch tổ chức lại backend</a>.</li>
+  <li>Hiện trạng sau BE8 (25/12/2026): phần lắp ráp của host lớn hơn dự kiến nên nằm trong bảy crate xếp một chiều ở <code>crates/host</code>, còn <code>crates/apps/host</code> chỉ là điểm vào. Luật tầng đang áp dụng nằm trong <code>arch.toml</code>.</li>
   <li>Giữ nguyên monorepo theo <a data-ref="ADR-G0-001" href="ADR-G0-001-stack-and-monorepo.html#ADR-G0-001">ADR-G0-001</a>; mở rộng ADR-G5-001.</li>
   <li><code>guest-runtime</code> (<a data-ref="ADR-G7-005" href="ADR-G7-005-guest-agent-runtime.html#ADR-G7-005">ADR-G7-005</a>) là mẫu có sẵn cho việc chạy một phần lõi ở tiến trình khác.</li>
   <li>Ảnh hưởng tới đóng gói ở <a data-ref="ADR-G0-004" href="ADR-G0-004-packaging.html#ADR-G0-004">ADR-G0-004</a> và cổng gateway ở <a data-ref="ADR-G4-001" href="ADR-G4-001-loopback-gateway-translation.html#ADR-G4-001">ADR-G4-001</a>.</li>

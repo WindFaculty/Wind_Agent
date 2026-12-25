@@ -33,7 +33,7 @@
         <li><a href="../README.html">Giới thiệu dự án</a></li>
         <li><a href="guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -287,17 +287,17 @@
                 <p>M2 đã triển khai F0–F11 và nghiệm thu; đã merge vào <code>main</code>. Các trang G4 chờ chủ dự án duyệt.</p>
                 <span class="chip" data-state="in-review">Đã nghiệm thu, chờ duyệt</span>
               </li>
-              <li data-state="draft">
+              <li data-state="in-review">
                 <span class="track-id">G5</span>
-                <h3><a href="G5/oss-research.html">Kiến trúc M3</a></h3>
-                <p>Khảo sát thị trường, câu hỏi và nghiên cứu OSS cho M3a đã có; PoC, ADR-G5, thiết kế và kế hoạch chưa viết.</p>
-                <span class="chip" data-state="draft">Nghiên cứu xong, đang PoC/ADR</span>
+                <h3><a href="G5/index.html">Kiến trúc M3</a></h3>
+                <p>Đã triển khai M3a và M3b: skills, MCP, hooks, plan, memory, LSP, checkpoint, agent manager, lịch chạy và ACP. Xem <a href="G5/implementation-report-m3b.html">báo cáo M3b</a>.</p>
+                <span class="chip" data-state="in-review">M3a + M3b đã triển khai</span>
               </li>
-              <li data-state="draft">
+              <li data-state="in-review">
                 <span class="track-id">G6</span>
-                <h3><a href="G6/vm-poc-plan.html">Máy ảo agent (NVX)</a></h3>
-                <p>Mỗi phiên agent một microVM NVX: toàn quyền bên trong, thư mục Root_Agent riêng, sống lâu, mở Internet và chặn LAN. Kế hoạch PoC đã có, WHP đã bật, gói NVX đã ghim; chờ chạy P1.</p>
-                <span class="chip" data-state="draft">Kế hoạch PoC</span>
+                <h3><a href="G6/agent-vm-report.html">Máy ảo agent (NVX)</a></h3>
+                <p>Đã triển khai máy ảo agent Linux trên OpenVMM (V1–V5), cắm nóng tài nguyên và màn hình trực tiếp. Xem <a href="G6/implementation-report.html">báo cáo V1–V5</a>.</p>
+                <span class="chip" data-state="in-review">V1–V5 đã triển khai</span>
               </li>
               <li data-state="in-review">
                 <span class="track-id">G7</span>
@@ -305,12 +305,18 @@
                 <p>Đã triển khai P0–P8 và P7a: máy ảo dùng chung mặc định (<code>AgentVm</code> + <code>guest-runtime</code> + <code>VmSessionProxy</code>), rơi về Host tự động khi không có WHP, bộ phán xét an toàn (Ollama + gateway API) và lịch dọn Q-G7-18. 12/13 REQ đạt; còn mở REQ-G7-006 và P7b xóa đường VM cũ. Xem <a href="G7/index.html">kiến trúc</a>.</p>
                 <span class="chip" data-state="in-review">P0–P8 + P7a xong · chờ P7b</span>
               </li>
+              <li data-state="in-review">
+                <span class="track-id">BE · UI</span>
+                <h3><a href="roadmap/backend-restructure.html">Tổ chức lại backend và giao diện mới</a></h3>
+                <p>94 crate Rust theo tầng, bốn tiến trình dịch vụ (<code>gateway</code>, <code>code</code>, <code>desktop</code>, <code>vm</code>), <a href="roadmap/api-v4.html">API v4</a> (251 method), giao diện mới trong <code>apps/desktop</code> và bộ cài kèm gói máy ảo. BE0–BE8 đã xong; BE9 đang hoàn tất nghiệm thu.</p>
+                <span class="chip" data-state="in-review">BE0–BE8 xong · BE9 đang làm</span>
+              </li>
             </ol>
           </section>
 
           <section id="bat-dau">
             <h2>Bắt đầu theo mục đích</h2>
-            <p>Tính năng kế tiếp được mô tả trong <a href="product/agent-workbench.html">đặc tả ứng dụng lập trình đa model</a>, gồm màn hình workspace, lịch sử và năm ca nghiệm thu.</p>
+            <p>Kiến trúc hiện tại nằm ở <a href="roadmap/backend-restructure.html">kế hoạch tổ chức lại backend</a>, <a href="roadmap/api-v4.html">hợp đồng API v4</a> và <a href="atlas/architecture.html">sơ đồ kiến trúc</a>.</p>
             <ul class="cards">
               <li class="card">
                 <h3><a href="atlas/index.html">Xem bằng sơ đồ</a></h3>
@@ -323,9 +329,9 @@
                 <div class="card-foot"><span class="uid">DOC-GUIDE-001</span></div>
               </li>
               <li class="card">
-                <h3><a href="G1/system-architecture.html">Hiểu kiến trúc</a></h3>
-                <p>4 ranh giới tin cậy, DAG 7 module và các luồng runtime cốt lõi.</p>
-                <div class="card-foot"><span class="uid">DOC-G1-001</span><span class="chip" data-state="approved">Approved</span></div>
+                <h3><a href="atlas/architecture.html">Hiểu kiến trúc</a></h3>
+                <p>Bốn ranh giới tin cậy, bốn tiến trình dịch vụ, cây 94 crate theo tầng và các luồng API v4.</p>
+                <div class="card-foot"><span class="uid">DOC-ATLAS-001</span></div>
               </li>
               <li class="card">
                 <h3><a href="contributing/style-guide.html">Viết tài liệu</a></h3>

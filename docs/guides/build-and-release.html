@@ -35,7 +35,7 @@
         <li><a href="../../README.html">Giới thiệu dự án</a></li>
         <li><a href="getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="build-and-release.html" aria-current="page">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -265,7 +265,7 @@
             </figure>
             <dl class="kv">
               <dt><code>check</code></dt><dd>Lockfile, <a href="#kien-truc">luật kiến trúc</a>, TypeScript, oxlint, <code>cargo fmt --check</code>, Clippy với <code>-D warnings</code>.</dd>
-              <dt><code>test</code></dt><dd>Contract frontend, chính sách Tauri trong <code>tests/security.test.ts</code>, probe thật và các ca lỗi giao tiếp (<code>cargo test --workspace</code>). Test của host gọi các dịch vụ bằng tệp chạy nằm cạnh nó: <code>bun run test</code>, <code>test:affected</code> và <code>cargo nextest</code> tự build các tệp này trước; <code>cargo test</code> gọi thẳng thì không, nên có thể chạy với dịch vụ của lần build trước.</dd>
+              <dt><code>test</code></dt><dd>Test frontend, hợp đồng API v4, chính sách Tauri trong <code>tests/security.test.ts</code> và kiểm thử Rust (<code>cargo test --workspace</code>). Test của host gọi các dịch vụ bằng tệp chạy nằm cạnh nó: <code>bun run test</code>, <code>test:affected</code> và <code>cargo nextest</code> tự build năm binary Rust này trước; <code>cargo test</code> gọi thẳng thì không, nên có thể chạy với dịch vụ của lần build trước.</dd>
             </dl>
           </section>
 
@@ -313,7 +313,7 @@ bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
               <pre><code>$env:WINDAGENT_NVX_RUNTIME_ROOT = 'D:\duong\dan\toi\goi-nvx'
 bun run build</code></pre>
             </figure>
-            <p>Bộ cài mang sẵn gói máy ảo, nên lệnh cần biến trên trỏ tới thư mục gói nvx, cùng <code>cargo-zigbuild</code> và <code>ziglang</code> của Python để dựng hai chương trình Linux. Tệp nào khác mã băm đã ghim thì lệnh dừng. Danh sách tệp và cách đổi gói nằm trong <code>tools/vm-package/README.md</code>.</p>
+            <p>Bộ cài gồm <code>windagent-desktop.exe</code>, năm binary Rust (<code>windagent-runtime-host</code>, <code>windagent-gateway-service</code>, <code>windagent-code-service</code>, <code>windagent-desktop-service</code>, <code>windagent-vm-service</code>) và gói máy ảo <code>vm/</code> (OpenVMM, nhân Linux, ảnh Ubuntu và hai chương trình Linux <code>windagent-guest-runtime</code>, <code>windagent-guestd</code>). Lệnh cần biến trên trỏ tới thư mục gói nvx, cùng <code>cargo-zigbuild</code> và <code>ziglang</code> của Python để dựng hai chương trình Linux. Tệp nào khác mã băm đã ghim thì lệnh dừng. Danh sách tệp và cách đổi gói nằm trong <code>tools/vm-package/README.md</code>.</p>
             <p>Installer NSIS x64 nằm trong <code>target/x86_64-pc-windows-msvc/release/bundle/nsis/</code>. Bản thử nghiệm cài theo người dùng hiện tại, chưa ký Authenticode và cần sẵn WebView2 Evergreen x64 (<a href="../adr/ADR-G0-004-packaging.html">ADR-G0-004</a>).</p>
             <ul>
               <li>Mở <strong>WindAgent V2</strong> từ Start Menu hoặc chạy <code>windagent-desktop.exe</code> trong thư mục cài. Giao diện và host tự khởi động.</li>
@@ -339,7 +339,7 @@ bun run smoke                                   # chỉ thử bản vừa build,
         <!-- winddoc:sync pager -->
         <nav class="pager" aria-label="Trang trước và sau">
           <a class="prev" href="getting-started.html"><span>← Trước</span>Cài đặt và chạy Dev</a>
-          <a class="next" href="troubleshooting.html"><span>Tiếp →</span>Tra lỗi runtime probe</a>
+          <a class="next" href="troubleshooting.html"><span>Tiếp →</span>Tra lỗi runtime host</a>
         </nav>
         <footer class="doc-foot"><code>DOC-GUIDE-002</code> · rev 2 · Nguồn: <code>docs/guides/build-and-release.html</code> · Khung trang sinh bởi <code>winddoc sync</code></footer>
         <!-- /winddoc:sync pager -->

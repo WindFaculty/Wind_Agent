@@ -35,7 +35,7 @@
         <li><a href="README.html" aria-current="page">Giới thiệu dự án</a></li>
         <li><a href="docs/guides/getting-started.html">Cài đặt và chạy Dev</a></li>
         <li><a href="docs/guides/build-and-release.html">Kiểm tra, build và cài đặt</a></li>
-        <li><a href="docs/guides/troubleshooting.html">Tra lỗi runtime probe</a></li>
+        <li><a href="docs/guides/troubleshooting.html">Tra lỗi runtime host</a></li>
       </ul>
       <h2>Bản đồ dự án</h2>
       <ul>
@@ -256,7 +256,7 @@
           <!-- /winddoc:sync meta -->
         </header>
         <div class="prose">
-          <p>WindAgent V2 là ứng dụng desktop Windows x64 xây trên Tauri 2, React và Rust. Mã Desktop gọi một runtime host chạy riêng tiến trình qua hợp đồng stdio có phiên bản. Repo dùng chung cho người và coding agent: mã, kiểm thử và tài liệu HTML đi cùng một commit.</p>
+          <p>WindAgent V2 là ứng dụng desktop Windows x64 xây trên Tauri 2, React và Rust. Mã Desktop gọi tiến trình lõi <code>windagent-runtime-host</code> qua API v4 trên stdio; lõi điều phối bốn tiến trình dịch vụ (<code>gateway</code>, <code>code</code>, <code>desktop</code>, <code>vm</code>). Repo dùng chung cho người và coding agent: mã, kiểm thử và tài liệu HTML đi cùng một commit.</p>
 
           <section id="chay-nhanh">
             <h2>Chạy nhanh</h2>
@@ -279,9 +279,9 @@
                 <tbody>
                   <tr><th scope="row"><code>apps/desktop/</code></th><td>Giao diện React và Tauri shell (<code>src-tauri/</code>)</td></tr>
                   <tr><th scope="row"><code>crates/foundation/</code></th><td>Thư viện nền dùng chung: kiểu dữ liệu, đĩa, SQLite, lọc đỏ, audit, sự kiện, IPC, khung service, Win32 platform</td></tr>
-                  <tr><th scope="row"><code>crates/domains/</code></th><td>Các miền nghiệp vụ tách <code>api</code> và <code>core</code> (agent, workspace, policy, session, memory, extension, schedule, run, orchestration, assistant, company, note, notification, setting)</td></tr>
+                  <tr><th scope="row"><code>crates/domains/</code></th><td>Các miền nghiệp vụ tách <code>api</code> và <code>core</code> (agent, assistant, company, extension, memory, note, notification, orchestration, policy, run, schedule, scm, session, setting, voice, workspace)</td></tr>
                   <tr><th scope="row"><code>crates/services/</code></th><td>Các dịch vụ lõi và tiến trình tách riêng: gateway, code (codegraph/LSP), vm, desktop (browser/control)</td></tr>
-                  <tr><th scope="row"><code>crates/edge/</code></th><td>Hợp đồng và bộ máy RPC cho API v4 (<code>api-v4</code>, <code>rpc</code>)</td></tr>
+                  <tr><th scope="row"><code>crates/edge/</code></th><td>Hợp đồng, macro, xem trước và bộ máy RPC cho API v4 (<code>api-v4</code>, <code>api-macros</code>, <code>preview</code>, <code>rpc</code>)</td></tr>
                   <tr><th scope="row"><code>crates/host/</code></th><td>Bảy crate xếp lớp của host: <code>base</code>, <code>sessions</code>, <code>machines</code>, <code>orchestration</code>, <code>schedules</code>, <code>core</code>, <code>v4</code></td></tr>
                   <tr><th scope="row"><code>crates/apps/</code></th><td>Các tiến trình chạy phụ: <code>guestd</code>, <code>guest-runtime</code>, <code>context-lab</code></td></tr>
                   <tr><th scope="row"><code>crates/apps/host/</code></th><td>Binary <code>windagent-runtime-host</code>: tiến trình lõi, nói API v4 qua stdio; và các test chạy qua host thật</td></tr>
