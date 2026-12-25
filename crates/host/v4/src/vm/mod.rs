@@ -18,6 +18,7 @@ mod store;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::broadcast;
@@ -46,6 +47,10 @@ pub struct Vm {
     measured: Mutex<HashSet<String>>,
     /// Trạng thái đã phát gần nhất của từng máy.
     snapshots: Mutex<HashMap<String, q::VmStatus>>,
+    /// Số lần xóa máy, tăng dưới khóa `snapshots`. Bộ theo dõi đọc số này
+    /// trước khi hỏi trạng thái: số đổi nghĩa là câu trả lời có thể nói về một
+    /// máy đã xóa.
+    deletions: AtomicU64,
     shared_snapshot: Mutex<Option<q::SharedVmStatus>>,
     /// Số lệnh đang chạy trên từng máy: bộ theo dõi không báo tắt đột ngột
     /// khi lệnh tắt máy chạy xen giữa.
@@ -103,6 +108,7 @@ impl Vm {
             metrics,
             measured: Mutex::new(HashSet::new()),
             snapshots: Mutex::new(HashMap::new()),
+            deletions: AtomicU64::new(0),
             shared_snapshot: Mutex::new(None),
             busy: Mutex::new(HashMap::new()),
             execs: Mutex::new(HashMap::new()),
@@ -217,17 +223,30 @@ impl Vm {
     }
 
     /// So với ảnh chụp trước (bỏ số đo) rồi lưu và phát dưới cùng một khóa.
-    /// Trả `Some(previous)` khi đã phát.
+    /// Trả `Some(previous)` khi đã phát. `deletions` là số lần xóa đọc trước
+    /// khi hỏi trạng thái.
     fn publish_changed_status(
         &self,
         bridge: &Bridge,
         status: &q::VmStatus,
+        deletions: u64,
     ) -> Option<Option<q::VmStatus>> {
         let mut snapshots = self
             .snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.is_busy(status.vm_id.as_str()) {
+        let previous = self.keep_changed(&mut snapshots, status, deletions)?;
+        emit_status(bridge, status);
+        Some(previous)
+    }
+
+    fn keep_changed(
+        &self,
+        snapshots: &mut HashMap<String, q::VmStatus>,
+        status: &q::VmStatus,
+        deletions: u64,
+    ) -> Option<Option<q::VmStatus>> {
+        if self.is_busy(status.vm_id.as_str()) || self.deletions() != deletions {
             return None;
         }
         let previous = snapshots.get(status.vm_id.as_str()).cloned();
@@ -238,8 +257,16 @@ impl Vm {
             return None;
         }
         snapshots.insert(status.vm_id.0.clone(), status.clone());
-        emit_status(bridge, status);
         Some(previous)
+    }
+
+    fn deletions(&self) -> u64 {
+        self.deletions.load(Ordering::Acquire)
+    }
+
+    fn forget_status(&self, snapshots: &mut HashMap<String, q::VmStatus>, vm_id: &str) {
+        snapshots.remove(vm_id);
+        self.deletions.fetch_add(1, Ordering::AcqRel);
     }
 
     pub(super) fn publish_deleted(&self, bridge: &Bridge, vm_id: &str) {
@@ -247,7 +274,7 @@ impl Vm {
             .snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        snapshots.remove(vm_id);
+        self.forget_status(&mut snapshots, vm_id);
         bridge.hub.publish::<q::VmsTopic>(
             None,
             &q::VmsEvent::VmDeleted {
@@ -679,6 +706,7 @@ fn session_updated(actor: &windagent_host_sessions::sessions::SessionActor) -> u
 }
 
 async fn watch_machines(bridge: &Bridge) {
+    let deletions = bridge.vm.deletions();
     let mut ids: Vec<String> = bridge
         .vm
         .machines
@@ -698,7 +726,7 @@ async fn watch_machines(bridge: &Bridge) {
         if status.state == q::VmState::Running {
             let _ = own.clear_intentional_stop(id.as_str().into()).await;
         }
-        if let Some(previous) = bridge.vm.publish_changed_status(bridge, &status)
+        if let Some(previous) = bridge.vm.publish_changed_status(bridge, &status, deletions)
             && let Some(old) = previous
             && unexpected_stop(
                 old.state,
@@ -939,6 +967,7 @@ mod tests {
             metrics: Arc::new(Recorder::new(RecorderOptions::default())),
             measured: Mutex::new(HashSet::new()),
             snapshots: Mutex::new(HashMap::new()),
+            deletions: AtomicU64::new(0),
             shared_snapshot: Mutex::new(None),
             busy: Mutex::new(HashMap::new()),
             execs: Mutex::new(HashMap::new()),
@@ -1037,6 +1066,25 @@ mod tests {
         assert!(vm.is_busy("m"));
         drop(second);
         assert!(!vm.is_busy("m"));
+    }
+
+    #[test]
+    fn a_status_read_before_a_deletion_does_not_bring_the_machine_back() {
+        let tmp = tempfile::tempdir().expect("temp");
+        let vm = test_vm(tmp.path());
+        let mut snapshots = HashMap::from([("m".to_owned(), status("m"))]);
+        let before = vm.deletions();
+        let mut stale = status("m");
+        stale.state = q::VmState::Stopped;
+
+        let busy = vm.begin("m");
+        vm.forget_status(&mut snapshots, "m");
+        drop(busy);
+
+        assert!(vm.keep_changed(&mut snapshots, &stale, before).is_none());
+        assert!(snapshots.is_empty());
+        let again = vm.deletions();
+        assert!(vm.keep_changed(&mut snapshots, &stale, again).is_some());
     }
 
     #[test]
