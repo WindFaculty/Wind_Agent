@@ -91,17 +91,26 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
         update,
     }) = event.get()
     {
-        // Updates of a session that is being deleted have no reader.
-        let Some(actor) = bridge.state.session(session_id) else {
+        let actor = bridge.state.session(session_id);
+        let mut open = bridge.sessions.0.lock().await;
+        // A closed session can still have updates on the way here. They belong
+        // in a history that is open; without one, the log is read when asked.
+        if actor.is_none() && !open.histories.contains_key(session_id.as_str()) {
             return;
-        };
+        }
         let spoken = bridge
             .assistant
             .spoken
             .recognise(session_id.as_str(), update);
         let seq = seq.get();
-        let mut open = bridge.sessions.0.lock().await;
-        let Ok(history) = open.history(bridge, &actor).await else {
+        let history = match &actor {
+            Some(actor) => open.history(bridge, actor).await.ok(),
+            None => open
+                .histories
+                .get_mut(session_id.as_str())
+                .map(|used| &mut used.history),
+        };
+        let Some(history) = history else {
             return;
         };
         if seq <= history.last_seq {
@@ -111,11 +120,13 @@ pub async fn project(bridge: &Bridge, event: &AnyEvent) {
         history.spoken.extend(spoken);
         history.apply(seq, convert::now_ms(), update.clone(), &mut events);
         publish(bridge, session_id.as_str(), &events);
-        if matches!(
-            update,
-            windagent_session_api::SessionUpdate::TurnStarted { .. }
-        ) {
-            refresh(bridge, history, &actor);
+        if let Some(actor) = &actor
+            && matches!(
+                update,
+                windagent_session_api::SessionUpdate::TurnStarted { .. }
+            )
+        {
+            refresh(bridge, history, actor);
         }
     } else if let Some(update) = event.get::<windagent_orchestration_api::OrchUpdateNotification>()
     {

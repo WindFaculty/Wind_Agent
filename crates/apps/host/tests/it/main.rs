@@ -24,6 +24,7 @@ mod api_v4_orchestration;
 mod api_v4_overview;
 mod api_v4_ported;
 mod api_v4_run;
+mod api_v4_session_closed;
 mod api_v4_setting;
 mod api_v4_system;
 mod api_v4_usage;
