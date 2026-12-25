@@ -2,17 +2,9 @@
 
 mod common;
 
-use common::v4::Client;
-use common::{HostProcess, ProfileFixture, WorkspaceFixture};
+use common::v4::{Client, open_workspace};
+use common::{ProfileFixture, WorkspaceFixture};
 use serde_json::json;
-
-fn open_workspace(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> String {
-    let mut opener = HostProcess::spawn(profile);
-    opener.initialize();
-    let workspace_id = opener.open_workspace(workspace.path());
-    assert!(opener.shutdown().success());
-    workspace_id
-}
 
 fn skill_file(name: &str, description: &str) -> String {
     format!("---\nname: {name}\ndescription: {description}\n---\n\nNội dung skill.\n")

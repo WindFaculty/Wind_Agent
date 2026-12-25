@@ -263,3 +263,11 @@ pub fn talk(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> (String, 
     client.close();
     (workspace_id, session_id)
 }
+
+/// Opens a workspace in a host of its own, as an earlier run would have.
+pub fn open_workspace(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> String {
+    let (mut client, _) = Client::open(profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    client.close();
+    workspace_id
+}
