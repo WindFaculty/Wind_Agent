@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use common::v4::{Client, open_workspace};
@@ -208,6 +209,7 @@ fn upkeep_reports_are_stored_and_paginated() {
     assert_eq!(no_workspace["code"], "invalid_params", "{no_workspace}");
 
     let mut upkeep_ids = Vec::new();
+    let mut jobs = Vec::new();
     for _ in 0..2 {
         let started = client.call("memory.upkeep.run", json!({ "scope": "user" }));
         assert!(started["job_id"].is_string(), "{started}");
@@ -232,6 +234,7 @@ fn upkeep_reports_are_stored_and_paginated() {
         assert!(report["diff"].is_array(), "{report}");
         assert!(report["undone"].is_boolean(), "{report}");
         upkeep_ids.push(report["upkeep_id"].clone());
+        jobs.push(job);
     }
 
     let first = client.call("memory.upkeep.list", json!({ "scope": "user", "limit": 1 }));
@@ -264,5 +267,45 @@ fn upkeep_reports_are_stored_and_paginated() {
     assert_eq!(bad_cursor["code"], "invalid_params", "{bad_cursor}");
     let all = client.call("memory.upkeep.list", json!({ "limit": 10 }));
     assert_eq!(all["items"].as_array().map(Vec::len), Some(2), "{all}");
+
+    let listed_jobs = client.call("job.list", json!({}));
+    let listed_items = listed_jobs["items"].as_array().expect("job items");
+    for job in &jobs {
+        let found = listed_items
+            .iter()
+            .find(|item| item["job_id"] == job["job_id"])
+            .unwrap_or_else(|| panic!("job missing from job.list: {listed_jobs}"));
+        assert_eq!(found, job, "{listed_jobs}");
+    }
+
+    let mut paged_jobs = Vec::new();
+    let mut seen_ids = HashSet::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let params = match &cursor {
+            Some(cursor) => json!({ "limit": 1, "cursor": cursor }),
+            None => json!({ "limit": 1 }),
+        };
+        let page = client.call("job.list", params);
+        let items = page["items"].as_array().expect("job page items");
+        assert_eq!(items.len(), 1, "{page}");
+        let job_id = items[0]["job_id"]
+            .as_str()
+            .expect("paged job_id")
+            .to_owned();
+        assert!(seen_ids.insert(job_id), "duplicate job in job.list: {page}");
+        paged_jobs.push(items[0].clone());
+        if let Some(next) = page["next_cursor"].as_str() {
+            cursor = Some(next.to_owned());
+        } else {
+            assert!(page.get("next_cursor").is_none_or(Value::is_null), "{page}");
+            break;
+        }
+    }
+    assert!(paged_jobs.len() >= jobs.len(), "{paged_jobs:?}");
+    assert_eq!(paged_jobs, *listed_items, "{listed_jobs}");
+
+    let bad_job_cursor = client.error("job.list", json!({ "cursor": "khong-phai" }));
+    assert_eq!(bad_job_cursor["code"], "invalid_params", "{bad_job_cursor}");
     client.close();
 }

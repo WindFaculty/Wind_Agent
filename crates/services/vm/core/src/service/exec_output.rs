@@ -74,10 +74,7 @@ impl VmService {
         max_bytes: usize,
     ) -> Result<VmExecOutputResult, VmOperationError> {
         if !self.guestd_connected(owner_session_id) {
-            return Err(VmOperationError::new(
-                ErrorCode::InvalidParams,
-                "Daemon guest chưa kết nối.",
-            ));
+            return Err(self.exec_out_of_reach(owner_session_id, exec_id));
         }
         let records = self
             .guestd_list_execs(owner_session_id)

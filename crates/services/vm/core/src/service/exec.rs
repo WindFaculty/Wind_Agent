@@ -302,6 +302,25 @@ impl VmService {
         execs
     }
 
+    /// Vì sao không đọc được một lệnh khi daemon guest chưa nối: lệnh host còn
+    /// theo dõi thì phải chờ máy ảo, lệnh khác thì không còn.
+    pub(super) fn exec_out_of_reach(
+        &self,
+        owner_session_id: &str,
+        exec_id: &str,
+    ) -> VmOperationError {
+        let followed = self
+            .exec_registry
+            .list(owner_session_id)
+            .iter()
+            .any(|exec| exec.exec_id == exec_id);
+        if followed {
+            VmOperationError::new(ErrorCode::LifecycleConflict, "Máy ảo chưa kết nối.")
+        } else {
+            VmOperationError::new(ErrorCode::NotFound, "Không tìm thấy lệnh trong máy ảo.")
+        }
+    }
+
     /// Bỏ một exec đã kết thúc khỏi sổ guestd (chỉ exec đã thoát).
     pub async fn exec_forget(
         &self,
@@ -309,10 +328,7 @@ impl VmService {
         exec_id: &str,
     ) -> Result<bool, VmOperationError> {
         if !self.guestd_connected(owner_session_id) {
-            return Err(VmOperationError::new(
-                ErrorCode::InvalidParams,
-                "Daemon guest chưa kết nối.",
-            ));
+            return Err(self.exec_out_of_reach(owner_session_id, exec_id));
         }
         let records = self
             .guestd_list_execs(owner_session_id)
@@ -331,7 +347,7 @@ impl VmService {
         };
         if matches!(record.state, ExecState::Running) {
             return Err(VmOperationError::new(
-                ErrorCode::InvalidParams,
+                ErrorCode::LifecycleConflict,
                 "Lệnh đang chạy, chỉ bỏ được lệnh đã kết thúc.",
             ));
         }

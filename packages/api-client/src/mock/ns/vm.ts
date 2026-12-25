@@ -50,6 +50,7 @@ interface Machine {
   vmId: string;
   title: string;
   workspaceId?: string;
+  standalone?: boolean;
   running: boolean;
   cpus: number;
   memoryMib: number;
@@ -427,8 +428,17 @@ export function seedMachines(store: Store): void {
 
 function execOf(world: Machines, { vm_id, exec_id }: MethodTypes["vm.exec.cancel"]["params"]): Exec {
   const entry = world.execs.get(exec_id);
-  if (!entry || entry.vmId !== vm_id) fail("not_found", "Không tìm thấy lệnh.");
-  return entry;
+  if (entry && entry.vmId === vm_id) return entry;
+  if (vm_id === HOST_ID || vm_id === SHARED_NAME || world.machines.get(vm_id)?.standalone) {
+    fail(
+      "unsupported",
+      vm_id === SHARED_NAME
+        ? "Lệnh, tiến trình và terminal trong máy ảo dùng chung thuộc về từng phiên; hãy dùng mã phiên."
+        : "Máy ảo này chưa hỗ trợ thao tác đó; hãy dùng máy ảo của một phiên.",
+      { field: "vm_id" },
+    );
+  }
+  fail("not_found", "Không tìm thấy lệnh.");
 }
 
 export const vmHandlers = {
@@ -472,6 +482,7 @@ export const vmHandlers = {
     const machine = world.add({
       vmId: title,
       title,
+      standalone: true,
       running: false,
       cpus: vcpus,
       memoryMib: memory_mib,

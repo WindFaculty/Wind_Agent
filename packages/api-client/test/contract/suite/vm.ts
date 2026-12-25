@@ -1,7 +1,7 @@
 /** Shared rules for machines: create, size, measure and remove. */
 import { expect } from "bun:test";
 
-import type { Scenario } from "../suite";
+import { newSession, type Scenario } from "../suite";
 
 const until = async (condition: () => boolean, label: string): Promise<void> => {
   const end = Date.now() + 10_000;
@@ -120,6 +120,45 @@ export const vmScenarios: Scenario[] = [
       await expect(api.vm.delete({ vm_id, delete_data: true })).rejects.toMatchObject({
         code: "unsupported",
       });
+    },
+  },
+  {
+    name: "máy ảo: đầu ra và hủy lệnh trả đúng mã lỗi",
+    needs: ["session.create", "vm.create", "vm.delete", "vm.exec.output", "vm.exec.cancel"],
+    async run(context) {
+      const { api } = context;
+      const absent = { code: "not_found" };
+      const unsupported = { code: "unsupported", details: { field: "vm_id" } };
+
+      await expect(
+        api.vm.exec.output({ vm_id: "contract-none", exec_id: "exec_khong_co" }),
+      ).rejects.toMatchObject(absent);
+      await expect(
+        api.vm.exec.cancel({ vm_id: "contract-none", exec_id: "exec_khong_co" }),
+      ).rejects.toMatchObject(absent);
+
+      const standalone = "contract-exec-vm";
+      await api.vm.create({ name: standalone, vcpus: 2, memory_mib: 1024, disk_gib: 4 });
+      try {
+        for (const vm_id of ["host", "default", standalone]) {
+          await expect(
+            api.vm.exec.output({ vm_id, exec_id: "exec_khong_co" }),
+          ).rejects.toMatchObject(unsupported);
+          await expect(
+            api.vm.exec.cancel({ vm_id, exec_id: "exec_khong_co" }),
+          ).rejects.toMatchObject(unsupported);
+        }
+      } finally {
+        await api.vm.delete({ vm_id: standalone, delete_data: true });
+      }
+
+      const session_id = await newSession(context);
+      await expect(
+        api.vm.exec.cancel({ vm_id: session_id, exec_id: "exec_khong_co" }),
+      ).rejects.toMatchObject(absent);
+      await expect(
+        api.vm.exec.output({ vm_id: session_id, exec_id: "exec_khong_co" }),
+      ).rejects.toMatchObject(absent);
     },
   },
 ];

@@ -541,7 +541,12 @@ async fn guestd_exec_detached_hien_trong_list_doc_output_va_forget() {
         .exec_forget(sid, "e-running")
         .await
         .expect_err("lệnh đang chạy không được bỏ");
-    assert_eq!(error.code, ErrorCode::InvalidParams, "{}", error.message);
+    assert_eq!(
+        error.code,
+        ErrorCode::LifecycleConflict,
+        "{}",
+        error.message
+    );
     assert!(service.exec_forget(sid, "e-exited").await.expect("forget"));
     guest.await.expect("guest không panic");
     service.guestd.unregister_session(sid).await;
