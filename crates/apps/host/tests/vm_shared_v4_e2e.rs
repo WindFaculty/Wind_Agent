@@ -47,6 +47,7 @@ const CUT_OFF: &str = "rm -f /opt/windagent/gui-installed; \
     chmod +x /opt/cua-driver/cua-driver; sync; echo wa-cut-off";
 /// Lần đầu máy phải tải và cài gói màn hình.
 const INSTALL: Duration = Duration::from_secs(1200);
+const ALLOW: &str = r#"{"verdict":"allow","category":"test","reason":"Cho phép trong test."}"#;
 
 struct Machine(VmRoot);
 
@@ -188,6 +189,8 @@ struct SharedVm {
     _machine: Machine,
     profile: ProfileFixture,
     env: Vec<(&'static str, String)>,
+    /// Model chấm an toàn luôn cho phép, thay cho Ollama trên máy chạy test.
+    judge: MockProvider,
 }
 
 /// Test hỏng thì in phần cuối nhật ký các phiên trước khi hồ sơ bị xóa.
@@ -225,6 +228,11 @@ impl Drop for SharedVm {
 }
 
 impl SharedVm {
+    fn write_catalog(&self, providers: &[(&str, u16)]) {
+        let judge = ("judge", self.judge.port);
+        write_open_catalog(&self.profile, &[providers, &[judge]].concat());
+    }
+
     fn prepare(settings_on_top: Value) -> Self {
         let shipped = ShippedPackage::open(host_program().with_file_name("vm"));
         let env = if shipped.is_some() {
@@ -256,6 +264,9 @@ impl SharedVm {
         if shipped.is_none() {
             settings["vm"]["runtime_root"] = json!(pkg);
         }
+        settings["safety_judge"]["backend"] = json!("api");
+        settings["safety_judge"]["api_model"] =
+            json!({ "provider_id": "judge", "model_id": "judge" });
         settings["agent_vm"] = json!({
             "processors": 2, "memory_mib": 4096, "disk_gib": 8, "vm_name": VM,
             "shared_sessions": true, "autoscale_cpu": false, "autoscale_memory": false,
@@ -267,6 +278,7 @@ impl SharedVm {
         std::fs::create_dir_all(&config).expect("config");
         std::fs::write(config.join("settings.json"), settings.to_string()).expect("settings.json");
         Self {
+            judge: MockProvider::start(vec![MockStep::Text(ALLOW.to_owned()); 200]),
             _machine: machine,
             profile,
             env,
@@ -304,7 +316,7 @@ fn may_dung_chung_co_nhat_ky_so_lieu_man_hinh_va_tu_sua_goi_hong() {
         )]),
         MockStep::Text("Đã xong.".to_owned()),
     ]);
-    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
+    shared.write_catalog(&[("mock", mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
     let mut client = shared.open("windagent-vm-shared-v4-e2e.log");
@@ -495,7 +507,7 @@ fn update_app(installer: &std::ffi::OsStr) {
 fn may_ao_song_qua_mot_lan_host_bi_giet() {
     let shared = SharedVm::prepare(json!({}));
     let mock = MockProvider::start(vec![MockStep::Text("chưa dùng".to_owned())]);
-    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
+    shared.write_catalog(&[("mock", mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
     let mut client = shared.open("windagent-vm-survives-1.log");
@@ -596,10 +608,7 @@ fn worker_giao_lai_vao_may_ao_lam_xong_viec() {
         Arc::clone(&old_reply),
         "worker cũ".to_owned(),
     )]);
-    write_open_catalog(
-        &shared.profile,
-        &[("coord", coordinator.port), ("worker", worker_model.port)],
-    );
+    shared.write_catalog(&[("coord", coordinator.port), ("worker", worker_model.port)]);
     let workspace = windagent_testkit::git_repo(&[("README.md", "demo\n")]);
     let mut client = shared.open("windagent-vm-worker-v4-e2e.log");
     let opened = client.call(
@@ -825,7 +834,7 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
         ]),
         MockStep::WaitFor(Arc::clone(&release_turn), "Đã xong.".to_owned()),
     ]);
-    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
+    shared.write_catalog(&[("mock", mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "ban-dau\n")]);
 
     let mut client = shared.open("windagent-vm-shared-ops-v4-e2e.log");
