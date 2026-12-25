@@ -106,6 +106,114 @@ impl Client {
             .expect("the host stops after system.shutdown");
         assert!(status.success(), "{status}");
     }
+
+    pub fn reply_with_request_id(
+        &mut self,
+        method: &str,
+        params: Value,
+        request_id: &str,
+    ) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.host.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": method, "params": params,
+            "request_id": request_id,
+        }));
+        self.host
+            .wait_for(Duration::from_secs(60), |message| message["id"] == id)
+            .unwrap_or_else(|| panic!("no reply to {method}"))
+    }
+
+    pub fn subscribe(&mut self, topics: &[&str]) -> Value {
+        let list: Vec<Value> = topics
+            .iter()
+            .map(|topic| json!({ "topic": topic }))
+            .collect();
+        self.call("event.subscribe", json!({ "topics": list }))
+    }
+
+    pub fn open_workspace(&mut self, path: &std::path::Path) -> String {
+        let opened = self.call("workspace.open", json!({ "path": path.to_string_lossy() }));
+        opened["workspace_id"]
+            .as_str()
+            .expect("workspace id")
+            .to_string()
+    }
+
+    pub fn new_session(&mut self, workspace_id: &str, model: &str) -> String {
+        let created = self.call(
+            "session.create",
+            json!({
+                "workspace_id": workspace_id,
+                "model_ref": { "provider_id": model, "model_id": model },
+            }),
+        );
+        created["session"]["session_id"]
+            .as_str()
+            .expect("session id")
+            .to_string()
+    }
+
+    pub fn prompt(&mut self, session_id: &str, text: &str) -> String {
+        let started = self.call(
+            "turn.start",
+            json!({
+                "session_id": session_id,
+                "content": [{ "type": "text", "text": text }],
+            }),
+        );
+        started["turn"]["turn_id"]
+            .as_str()
+            .expect("turn id")
+            .to_string()
+    }
+
+    pub fn event_where_within(
+        &mut self,
+        topic: &str,
+        kind: &str,
+        timeout: Duration,
+        wanted: impl Fn(&Value) -> bool,
+    ) -> Value {
+        let data = self
+            .host
+            .wait_for(timeout, |message| {
+                message["method"] == "event"
+                    && message["params"]["topic"] == topic
+                    && message["params"]["type"] == kind
+                    && wanted(&message["params"]["data"])
+            })
+            .unwrap_or_else(|| panic!("no matching {kind} on {topic}"));
+        data["params"]["data"].clone()
+    }
+
+    pub fn wait_for_turn_end(
+        &mut self,
+        session_id: &str,
+        turn_id: &str,
+        timeout: Duration,
+    ) -> Value {
+        let topic = format!("session:{session_id}");
+        self.event_where_within(&topic, "turn.updated", timeout, |data| {
+            data["turn_id"] == turn_id
+                && matches!(
+                    data["state"].as_str(),
+                    Some("completed" | "cancelled" | "failed" | "interrupted")
+                )
+        })
+    }
+
+    pub fn topic_events(&self, topic: &str) -> Vec<Value> {
+        self.host
+            .received_frames()
+            .into_iter()
+            .filter(|message| {
+                message.get("method").and_then(Value::as_str) == Some("event")
+                    && message["params"]["topic"].as_str() == Some(topic)
+            })
+            .map(|message| message["params"].clone())
+            .collect()
+    }
 }
 
 /// Runs one turn over v3 and returns the workspace and the session.

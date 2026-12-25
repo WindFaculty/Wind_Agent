@@ -10,11 +10,13 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use common::{HostProcess, ProfileFixture, error_code};
+use common::ProfileFixture;
+use common::v4::Client;
 use serde_json::{Value, json};
 use windagent_clock::Clock;
 use windagent_company::demo::{demo_departments, demo_employees};
 use windagent_company_api::{CompanySettings, TaskKind};
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
 use windagent_policy_api::PermissionCategory;
 use windagent_run_api::PendingApproval;
@@ -100,10 +102,7 @@ fn org() -> (Arc<Scheduler>, tempfile::TempDir) {
     (scheduler, dir)
 }
 
-fn host_with(
-    company: Option<CompanySettings>,
-    budgets: Vec<Budget>,
-) -> (HostProcess, ProfileFixture) {
+fn host_with(company: Option<CompanySettings>, budgets: Vec<Budget>) -> (Client, ProfileFixture) {
     let profile = ProfileFixture::new();
     let mut settings = windagent_runtime_host::base::settings::default_settings();
     settings.budgets = budgets;
@@ -115,17 +114,13 @@ fn host_with(
         serde_json::to_string(&settings).unwrap(),
     )
     .unwrap();
-    profile.write_catalog(&[]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    (host, profile)
+    profile.write_catalog_no_auth(&[]);
+    let (client, _) = Client::open(&profile);
+    (client, profile)
 }
 
-fn start(host: &mut HostProcess) -> Value {
-    host.request(
-        "company/start",
-        json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
-    )
+fn start_params() -> Value {
+    json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" })
 }
 
 fn enabled_company() -> CompanySettings {
@@ -143,15 +138,16 @@ fn a_refused_start_leaves_nothing_behind() {
         // On, but without the background budget it asks for.
         Some(enabled_company()),
     ] {
-        let (mut host, _profile) = host_with(company, Vec::new());
+        let (mut client, _profile) = host_with(company, Vec::new());
         let workspace = tempfile::tempdir().unwrap();
-        host.open_workspace(workspace.path());
-        assert_eq!(error_code(&start(&mut host)), "invalid_params");
-        let org = host.request("company/org/get", json!({}))["result"].clone();
+        client.open_workspace(workspace.path());
+        let refused = client.error("company.start", start_params());
+        assert_eq!(refused["code"], "invalid_params", "{refused}");
+        let org = client.call("company.org.get", json!({}));
         for part in ["departments", "employees", "goals", "projects"] {
             assert_eq!(org[part], json!([]), "{part}: {org}");
         }
-        assert_eq!(host.shutdown().code(), Some(0));
+        client.close();
     }
 }
 
@@ -167,36 +163,46 @@ fn a_start_creates_the_org_its_project_the_plan_task_and_a_schedule_each() {
     };
     // Nothing runs while the background budget is spent on nothing: the CEO
     // schedule fires at once, but there is no model to call.
-    let (mut host, _profile) = host_with(Some(enabled_company()), vec![budget]);
+    let (mut client, profile) = host_with(Some(enabled_company()), vec![budget]);
     let workspace = tempfile::tempdir().unwrap();
-    host.open_workspace(workspace.path());
-    let started = start(&mut host);
-    let goal_id = started["result"]["goal_id"].clone();
+    client.open_workspace(workspace.path());
+    let started = client.call("company.start", start_params());
+    let goal_id = started["goal_id"].clone();
     assert!(goal_id.is_string(), "{started}");
 
-    let org = host.request("company/org/get", json!({}))["result"].clone();
+    let org = client.call("company.org.get", json!({}));
     assert_eq!(org["departments"].as_array().map(Vec::len), Some(3));
     assert_eq!(org["employees"].as_array().map(Vec::len), Some(4));
-    assert_eq!(org["goals"][0]["id"], goal_id);
+    assert_eq!(org["goals"][0]["goal_id"], goal_id);
     assert_eq!(org["goals"][0]["state"], "active");
     let project = &org["projects"][0];
-    assert_eq!(project["goal_id"], goal_id);
-    assert_eq!(project["name"], "Ship it");
+    assert_eq!(project["spec"]["goal_id"], goal_id);
+    assert_eq!(project["spec"]["name"], "Ship it");
 
-    let tasks = host.request("company/task/list", json!({}))["result"]["tasks"].clone();
+    let tasks = client.call("company.task.list", json!({}))["items"].clone();
     assert_eq!(tasks.as_array().map(Vec::len), Some(1), "{tasks}");
     assert_eq!(tasks[0]["kind"], "synthesis");
     assert_eq!(tasks[0]["assignee"], "ceo");
-    assert_eq!(tasks[0]["project_id"], project["id"]);
+    assert_eq!(tasks[0]["project_id"], project["project_id"]);
 
-    let listed = host.request("schedule/list", json!({}))["result"]["schedules"].clone();
-    let mut kinds: Vec<(String, Value)> = listed
-        .as_array()
-        .unwrap()
-        .iter()
+    let listed = client.call("schedule.list", json!({}))["items"].clone();
+    assert_eq!(listed.as_array().map(Vec::len), Some(4), "{listed}");
+    client.close();
+
+    // v4 `Schedule` omits `employee_id` and `task_kinds`; verify them in the work store.
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open profile work store");
+    let mut kinds: Vec<(String, Value)> = store
+        .schedules()
+        .list(None)
+        .expect("list schedules")
+        .into_iter()
         .map(|schedule| {
-            let employee = schedule["employee_id"].as_str().expect("employee");
-            (employee.to_string(), schedule["task_kinds"].clone())
+            let employee = schedule.employee_id.expect("employee").as_str().to_string();
+            (
+                employee,
+                serde_json::to_value(&schedule.task_kinds).expect("task kinds"),
+            )
         })
         .collect();
     kinds.sort_by(|a, b| a.0.cmp(&b.0));
@@ -209,7 +215,6 @@ fn a_start_creates_the_org_its_project_the_plan_task_and_a_schedule_each() {
         };
         assert_eq!(kinds, expected, "{employee}");
     }
-    assert_eq!(host.shutdown().code(), Some(0));
 }
 
 #[test]

@@ -77,6 +77,38 @@ impl ProfileFixture {
         )
         .expect("write catalog");
     }
+
+    /// Writes `catalog/models.user.json` with `"auth": "none"` so v4 stdio
+    /// tests can talk to loopback mocks without v3's `debug/set_test_credential`.
+    pub fn write_catalog_no_auth(&self, providers: &[(String, u16)]) {
+        let mut provider_entries = Vec::new();
+        let mut model_entries = Vec::new();
+        for (id, port) in providers {
+            provider_entries.push(json!({
+                "id": id,
+                "name": format!("Mock {id}"),
+                "protocol": "openai_chat",
+                "base_url": format!("http://127.0.0.1:{port}/v1"),
+                "auth": "none",
+                "include_usage": false,
+            }));
+            model_entries.push(json!({
+                "provider_id": id,
+                "model_id": id,
+                "display_name": format!("Mock {id}"),
+                "context_window": 128000,
+                "max_output_tokens": 4096,
+                "supports_tools": true,
+                "supports_reasoning": false,
+            }));
+        }
+        let catalog = json!({ "providers": provider_entries, "models": model_entries });
+        fs::write(
+            self.root().join("catalog").join("models.user.json"),
+            serde_json::to_vec_pretty(&catalog).expect("encode catalog"),
+        )
+        .expect("write catalog");
+    }
 }
 
 pub struct WorkspaceFixture {

@@ -8,40 +8,69 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, error_code, tool};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, tool};
 use serde_json::{Value, json};
 use windagent_testkit::git::{
     git_repo_on_main as git_repo, output as git_allow_fail, stdout as git,
 };
 
-fn set_mock_credential(host: &mut HostProcess) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-test-key" }),
-    );
-    assert!(res.get("error").is_none(), "{res}");
+fn read_blob(client: &mut Client, blob_id: &Value) -> String {
+    client.call("blob.read", json!({ "blob_id": blob_id }))["data"]
+        .as_str()
+        .expect("blob text")
+        .to_string()
 }
 
-fn enable_git_ai(host: &mut HostProcess, orchestration: bool) {
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["git_ai"] = json!({
-        "enabled": true,
-        "model_ref": { "provider_id": "mock", "model_id": "mock" }
+fn wait_session_turn_completed(
+    client: &mut Client,
+    session_id: &str,
+    turn_id: &str,
+    timeout: Duration,
+) -> Value {
+    let loaded = client.call("session.get", json!({ "session_id": session_id }));
+    if let Some(turn) = loaded["turns"].as_array().and_then(|turns| {
+        turns.iter().find(|turn| {
+            turn["turn_id"] == turn_id
+                && matches!(
+                    turn["state"].as_str(),
+                    Some("completed" | "cancelled" | "failed" | "interrupted")
+                )
+        })
+    }) {
+        return turn.clone();
+    }
+    let topic = format!("session:{session_id}");
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": topic, "since": loaded["watermark"] }] }),
+    );
+    client.wait_for_turn_end(session_id, turn_id, timeout)
+}
+
+fn enable_git_ai(client: &mut Client, orchestration: bool) {
+    let current = client.call("setting.get", json!({}));
+    let mut git_ai = current["setting"]["git_ai"].clone();
+    git_ai["enabled"] = json!(true);
+    git_ai["model_ref"] = json!({ "provider_id": "mock", "model_id": "mock" });
+    let mut patch = json!({
+        "expected_revision": current["setting"]["revision"],
+        "git_ai": git_ai,
     });
     if orchestration {
-        settings["orchestration"] = json!({ "enabled": true, "min_free_disk_gb": 0 });
+        let mut orch = current["setting"]["orchestration"].clone();
+        orch["enabled"] = json!(true);
+        orch["min_free_disk_gb"] = json!(0);
+        patch["orchestration"] = orch;
     }
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
+    client.call("setting.update", patch);
 }
 
-fn spawn_host(profile: &ProfileFixture, workspace: &Path) -> (HostProcess, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    set_mock_credential(&mut host);
-    let workspace_id = host.open_workspace(workspace);
-    enable_git_ai(&mut host, false);
-    (host, workspace_id)
+fn spawn_host(profile: &ProfileFixture, workspace: &Path) -> (Client, String) {
+    let (mut client, _) = Client::open(profile);
+    let workspace_id = client.open_workspace(workspace);
+    enable_git_ai(&mut client, false);
+    (client, workspace_id)
 }
 
 #[test]
@@ -66,7 +95,7 @@ fn f19_1_hook_failure_opens_fix_session_with_context_and_policy_blocks_commit_pu
         MockStep::Text("Fixed the hook issue.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let repo = git_repo(&[("README.md", "hello\n")]);
     let root = repo.path();
     let hooks_dir = root.join(".git").join("hooks");
@@ -80,41 +109,31 @@ fn f19_1_hook_failure_opens_fix_session_with_context_and_policy_blocks_commit_pu
     git(root, &["add", "work.txt"]);
     let head_before = git(root, &["rev-parse", "HEAD"]).trim().to_string();
 
-    let (mut host, workspace_id) = spawn_host(&profile, root);
-    let commit = host.request(
-        "git/commit",
+    let (mut client, workspace_id) = spawn_host(&profile, root);
+    let commit = client.call(
+        "git.commit.create",
         json!({ "workspace_id": workspace_id, "message": "feat: test hook failure" }),
     );
-    assert!(commit.get("error").is_none(), "{commit}");
-    let result = &commit["result"];
-    assert_eq!(result["ok"], false, "{commit}");
-    assert_eq!(result["hook_failed"], true, "{commit}");
-    assert_eq!(result["failure_saved"], true, "{commit}");
-    let output = result["output"].as_str().expect("output");
+    assert_eq!(commit["ok"], false, "{commit}");
+    assert_eq!(commit["hook_failed"], true, "{commit}");
+    assert_eq!(commit["failure_saved"], true, "{commit}");
+    let output = read_blob(&mut client, &commit["output"]);
     assert!(output.contains("HOOK_FIXTURE_LINE_1"), "{output}");
     assert!(output.contains("HOOK_FIXTURE_LINE_2"), "{output}");
     assert!(
-        result["staged_files"]
+        commit["staged_files"]
             .as_array()
             .is_some_and(|files| files.iter().any(|file| file["path"] == "work.txt")),
         "{commit}"
     );
 
-    let status = host.request("git/status", json!({ "workspace_id": workspace_id }));
-    assert!(status.get("error").is_none(), "{status}");
-    assert!(status["result"]["commit_failure"].is_object(), "{status}");
+    let status = client.call("git.status", json!({ "workspace_id": workspace_id }));
+    assert!(status["commit_failure"].is_object(), "{status}");
 
-    let fix = host.request(
-        "git/fix_commit_failure",
-        json!({ "workspace_id": workspace_id }),
-    );
-    assert!(fix.get("error").is_none(), "{fix}");
-    let fix_result = &fix["result"];
-    let session_id = fix_result["session_id"]
-        .as_str()
-        .expect("session id")
-        .to_string();
-    let prompt = fix_result["prompt"].as_str().expect("prompt");
+    let fix = client.call("git.fix.commit", json!({ "workspace_id": workspace_id }));
+    let session_id = fix["session_id"].as_str().expect("session id").to_string();
+    let turn_id = fix["turn_id"].as_str().expect("turn id").to_string();
+    let prompt = fix["prompt"].as_str().expect("prompt");
     assert!(prompt.contains("HOOK_FIXTURE_LINE_1"), "{prompt}");
     assert!(prompt.contains("HOOK_FIXTURE_LINE_2"), "{prompt}");
     assert!(prompt.contains("feat: test hook failure"), "{prompt}");
@@ -127,17 +146,14 @@ fn f19_1_hook_failure_opens_fix_session_with_context_and_policy_blocks_commit_pu
         !prompt.contains("git push"),
         "prompt must not contain git push"
     );
-    assert!(!fix_result["turn_id"].as_str().unwrap_or("").is_empty());
+    assert!(!turn_id.is_empty());
 
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
+    let completed =
+        wait_session_turn_completed(&mut client, &session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(completed["state"], "completed", "{completed}");
 
     // The first user message recorded in the new session carries the full hook output.
-    let loaded = host.request("session/load", json!({ "session_id": session_id }));
-    assert!(loaded.get("error").is_none(), "{loaded}");
+    let loaded = client.call("session.get", json!({ "session_id": session_id }));
     let loaded_text = loaded.to_string();
     assert!(loaded_text.contains("HOOK_FIXTURE_LINE_1"), "{loaded_text}");
     assert!(
@@ -161,24 +177,22 @@ fn f19_1_hook_failure_opens_fix_session_with_context_and_policy_blocks_commit_pu
         "work.txt"
     );
 
-    let sessions = host.request("session/list", json!({ "workspace_id": workspace_id }));
+    let sessions = client.call("session.list", json!({ "workspace_id": workspace_id }));
     assert!(
-        sessions["result"]["sessions"]
-            .as_array()
-            .is_some_and(|list| list
-                .iter()
-                .any(|session| session["session_id"] == session_id)),
+        sessions["items"].as_array().is_some_and(|list| list
+            .iter()
+            .any(|session| session["session_id"] == session_id)),
         "{sessions}"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
 fn f19_2_push_rejected_when_branch_behind_and_force_requires_confirm() {
     let mock = MockProvider::start(vec![MockStep::Text("ok".to_string())]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
 
     let remote_dir = tempfile::tempdir().expect("remote temp");
     let remote = remote_dir.path().join("origin.git");
@@ -211,19 +225,17 @@ fn f19_2_push_rejected_when_branch_behind_and_force_requires_confirm() {
         .trim()
         .to_string();
 
-    let (mut host, workspace_id) = spawn_host(&profile, local_root);
-    let push = host.request("git/push", json!({ "workspace_id": workspace_id }));
-    assert!(push.get("error").is_none(), "{push}");
-    let result = &push["result"];
-    assert_eq!(result["ok"], false, "{push}");
-    assert_eq!(result["rejected"], true, "{push}");
-    assert_eq!(result["mode"], "normal", "{push}");
-    let output = result["output"].as_str().unwrap_or("").to_ascii_lowercase();
+    let (mut client, workspace_id) = spawn_host(&profile, local_root);
+    let push = client.call("git.push", json!({ "workspace_id": workspace_id }));
+    assert_eq!(push["ok"], false, "{push}");
+    assert_eq!(push["rejected"], true, "{push}");
+    assert_eq!(push["mode"], "normal", "{push}");
+    let output = read_blob(&mut client, &push["output"]).to_ascii_lowercase();
     assert!(
         output.contains("rejected")
             || output.contains("non-fast-forward")
             || output.contains("fetch first"),
-        "{push}"
+        "{push}: {output}"
     );
     assert_eq!(
         git(&remote, &["rev-parse", "refs/heads/main"]).trim(),
@@ -231,30 +243,26 @@ fn f19_2_push_rejected_when_branch_behind_and_force_requires_confirm() {
     );
 
     // Explicit force-with-lease requires confirm=true; without it nothing happens.
-    let no_confirm = host.request(
-        "git/push",
+    let no_confirm = client.error(
+        "git.push",
         json!({ "workspace_id": workspace_id, "mode": "force_with_lease" }),
     );
-    assert_eq!(error_code(&no_confirm), "invalid_params", "{no_confirm}");
+    assert_eq!(no_confirm["code"], "invalid_params", "{no_confirm}");
     assert_eq!(
         git(&remote, &["rev-parse", "refs/heads/main"]).trim(),
         remote_head
     );
-    let false_confirm = host.request(
-        "git/push",
+    let false_confirm = client.error(
+        "git.push",
         json!({ "workspace_id": workspace_id, "mode": "force_with_lease", "confirm": false }),
     );
-    assert_eq!(
-        error_code(&false_confirm),
-        "invalid_params",
-        "{false_confirm}"
-    );
+    assert_eq!(false_confirm["code"], "invalid_params", "{false_confirm}");
     assert_eq!(
         git(&remote, &["rev-parse", "refs/heads/main"]).trim(),
         remote_head
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -267,7 +275,7 @@ fn f19_3_merge_conflict_status_ai_session_policy_and_user_continue() {
         MockStep::Text("Resolved conflict.txt.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let repo = git_repo(&[("conflict.txt", "base\n")]);
     let root = repo.path();
     git(root, &["checkout", "-q", "-b", "feature"]);
@@ -281,55 +289,49 @@ fn f19_3_merge_conflict_status_ai_session_policy_and_user_continue() {
     let merge = git_allow_fail(root, &["merge", "feature"]);
     assert!(!merge.status.success(), "merge should conflict");
 
-    let (mut host, workspace_id) = spawn_host(&profile, root);
-    let status = host.request("git/status", json!({ "workspace_id": workspace_id }));
-    assert!(status.get("error").is_none(), "{status}");
-    assert_eq!(status["result"]["operation"], "merge", "{status}");
-    let conflicts = status["result"]["conflicts"].as_array().expect("conflicts");
+    let (mut client, workspace_id) = spawn_host(&profile, root);
+    let status = client.call("git.status", json!({ "workspace_id": workspace_id }));
+    assert_eq!(status["operation"], "merge", "{status}");
+    let conflicts = status["conflicts"].as_array().expect("conflicts");
     assert_eq!(conflicts.len(), 1, "{status}");
     assert_eq!(conflicts[0]["path"], "conflict.txt", "{status}");
     assert_eq!(conflicts[0]["kind"], "both_modified", "{status}");
 
-    let blocked = host.request("git/continue", json!({ "workspace_id": workspace_id }));
-    assert_eq!(error_code(&blocked), "invalid_params", "{blocked}");
+    let blocked = client.error("git.continue", json!({ "workspace_id": workspace_id }));
+    assert_eq!(blocked["code"], "invalid_state", "{blocked}");
+    assert_eq!(blocked["details"]["state"], "conflicts", "{blocked}");
 
-    let resolve = host.request(
-        "git/resolve_conflicts",
-        json!({ "workspace_id": workspace_id }),
-    );
-    assert!(resolve.get("error").is_none(), "{resolve}");
-    let session_id = resolve["result"]["session_id"]
+    let resolve = client.call("git.fix.conflict", json!({ "workspace_id": workspace_id }));
+    let session_id = resolve["session_id"]
         .as_str()
         .expect("session id")
         .to_string();
-    let prompt = resolve["result"]["prompt"].as_str().expect("prompt");
+    let turn_id = resolve["turn_id"].as_str().expect("turn id").to_string();
+    let prompt = resolve["prompt"].as_str().expect("prompt");
     assert!(prompt.contains("merge"), "{prompt}");
     assert!(prompt.contains("conflict.txt"), "{prompt}");
     assert!(!prompt.contains("git merge --continue"), "{prompt}");
 
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
-    let loaded = host.request("session/load", json!({ "session_id": session_id }));
+    let completed =
+        wait_session_turn_completed(&mut client, &session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(completed["state"], "completed", "{completed}");
+    let loaded = client.call("session.get", json!({ "session_id": session_id }));
     assert!(
         loaded.to_string().contains("chính sách PH19"),
         "continue must be blocked by policy: {loaded}"
     );
-    let after_ai = host.request("git/status", json!({ "workspace_id": workspace_id }));
-    assert_eq!(after_ai["result"]["operation"], "merge", "{after_ai}");
+    let after_ai = client.call("git.status", json!({ "workspace_id": workspace_id }));
+    assert_eq!(after_ai["operation"], "merge", "{after_ai}");
 
     // The user resolves and stages manually, then clicks Continue.
     fs::write(root.join("conflict.txt"), "resolved\n").expect("resolve file");
     git(root, &["add", "conflict.txt"]);
-    let continued = host.request("git/continue", json!({ "workspace_id": workspace_id }));
-    assert!(continued.get("error").is_none(), "{continued}");
-    assert_eq!(continued["result"]["ok"], true, "{continued}");
-    assert_eq!(continued["result"]["completed"], true, "{continued}");
-    assert!(continued["result"]["operation"].is_null(), "{continued}");
+    let continued = client.call("git.continue", json!({ "workspace_id": workspace_id }));
+    assert_eq!(continued["ok"], true, "{continued}");
+    assert_eq!(continued["completed"], true, "{continued}");
+    assert!(continued["operation"].is_null(), "{continued}");
     assert_eq!(
-        continued["result"]["conflicts"].as_array().map(Vec::len),
+        continued["conflicts"].as_array().map(Vec::len),
         Some(0),
         "{continued}"
     );
@@ -338,14 +340,13 @@ fn f19_3_merge_conflict_status_ai_session_policy_and_user_continue() {
         "resolved\n"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
-fn wait_for_orch_completion(host: &mut HostProcess, run_id: &str, timeout: Duration) -> Value {
+fn wait_for_orch_completion(client: &mut Client, run_id: &str, timeout: Duration) -> Value {
     let deadline = Instant::now() + timeout;
     loop {
-        let response = host.request("orch/run.get", json!({ "run_id": run_id }));
-        let result = response["result"].clone();
+        let result = client.call("orchestration.run.get", json!({ "run_id": run_id }));
         if result["tasks"][0]["state"] == "completed" {
             return result;
         }
@@ -380,7 +381,7 @@ fn f19_4_failed_ci_run_logs_and_creates_worker_task() {
         )]),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let repo = git_repo(&[("README.md", "hello\n")]);
     let bin = tempfile::tempdir().expect("fake bin");
     let script = bin.path().join("gh.cmd");
@@ -391,49 +392,43 @@ fn f19_4_failed_ci_run_logs_and_creates_worker_task() {
     .expect("write fake gh");
     let system_path = std::env::var("PATH").unwrap_or_default();
     let path = format!("{};{}", bin.path().display(), system_path);
-    let mut host = HostProcess::spawn_with_env(&profile, true, &[("PATH", path)]);
-    host.initialize();
-    set_mock_credential(&mut host);
-    let workspace_id = host.open_workspace(repo.path());
-    enable_git_ai(&mut host, true);
+    let (mut client, _) = Client::open_with_env(&profile, &[("PATH", path)]);
+    let workspace_id = client.open_workspace(repo.path());
+    enable_git_ai(&mut client, true);
 
-    let failures = host.request("git/ci_failures", json!({ "workspace_id": workspace_id }));
-    assert!(failures.get("error").is_none(), "{failures}");
-    assert_eq!(failures["result"]["available"], true, "{failures}");
-    let runs = failures["result"]["runs"].as_array().expect("runs");
+    let failures = client.call("git.ci.list", json!({ "workspace_id": workspace_id }));
+    assert_eq!(failures["available"], true, "{failures}");
+    let runs = failures["items"].as_array().expect("items");
     assert_eq!(runs.len(), 1, "{failures}");
     assert_eq!(runs[0]["run_id"], "12345", "{failures}");
     assert_eq!(runs[0]["conclusion"], "failure", "{failures}");
 
-    let log = host.request(
-        "git/ci_log",
+    let log = client.call(
+        "git.ci.log",
         json!({ "workspace_id": workspace_id, "run_id": "12345" }),
     );
-    assert!(log.get("error").is_none(), "{log}");
-    assert_eq!(log["result"]["ok"], true, "{log}");
+    assert_eq!(log["ok"], true, "{log}");
+    let log_output = read_blob(&mut client, &log["output"]);
     assert!(
-        log["result"]["output"]
-            .as_str()
-            .is_some_and(|text| text.contains("FAIL_FIXTURE_MARKER")),
-        "{log}"
+        log_output.contains("FAIL_FIXTURE_MARKER"),
+        "{log}: {log_output}"
     );
 
-    let task = host.request(
-        "git/ci_fix_task",
+    let task = client.call(
+        "git.ci.fix",
         json!({ "workspace_id": workspace_id, "run_id": "12345" }),
     );
-    assert!(task.get("error").is_none(), "{task}");
-    let run_id = task["result"]["run_id"]
-        .as_str()
-        .expect("run id")
-        .to_string();
-    assert!(task["result"]["session_id"].as_str().is_some(), "{task}");
-    assert!(task["result"]["task_id"].as_str().is_some(), "{task}");
-    assert!(task["result"]["dispatch_id"].as_str().is_some(), "{task}");
+    let run_id = task["run_id"].as_str().expect("run id").to_string();
+    assert!(task["session_id"].as_str().is_some(), "{task}");
+    assert!(task["task_id"].as_str().is_some(), "{task}");
+    assert!(task["worker_id"].as_str().is_some(), "{task}");
 
-    let detail = wait_for_orch_completion(&mut host, &run_id, Duration::from_secs(60));
+    let detail = wait_for_orch_completion(&mut client, &run_id, Duration::from_secs(60));
     assert_eq!(detail["tasks"][0]["state"], "completed", "{detail}");
-    assert_eq!(detail["dispatches"][0]["state"], "completed", "{detail}");
+    assert_eq!(
+        detail["tasks"][0]["workers"][0]["state"], "succeeded",
+        "{detail}"
+    );
     let requests = mock.requests();
     assert!(!requests.is_empty());
     let first_worker_request = requests[0].to_string();
@@ -458,7 +453,7 @@ fn f19_4_failed_ci_run_logs_and_creates_worker_task() {
         .unwrap_or_default();
     assert!(leftovers.is_empty(), "orphan worktree: {leftovers:?}");
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -467,7 +462,7 @@ fn f19_5_ai_generates_commit_and_pr_with_template_variables_and_warnings() {
         "feat: add widget\n\nAdds the widget module.".to_string(),
     )]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let repo = git_repo(&[("README.md", "hello\n")]);
     let root = repo.path();
     git(root, &["checkout", "-q", "-b", "feature/widget"]);
@@ -477,36 +472,32 @@ fn f19_5_ai_generates_commit_and_pr_with_template_variables_and_warnings() {
     fs::write(root.join("widget.txt"), "widget v2\n").expect("widget edit");
     git(root, &["add", "widget.txt"]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_mock_credential(&mut host);
-    let workspace_id = host.open_workspace(root);
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["git_ai"] = json!({
-        "enabled": true,
-        "model_ref": { "provider_id": "mock", "model_id": "mock" },
-        "commit_message_template": "CUSTOM COMMIT {basePrompt}\nbranch={branch}\nissue={linkedIssue}\nmissing={unknownVar}",
-        "pull_request_template": "{basePrompt}\nbase={baseBranch} branch={branch} issue={linkedIssue} title={currentTitle}"
-    });
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-
-    let generated = host.request(
-        "git/generate_commit",
-        json!({ "workspace_id": workspace_id }),
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(root);
+    let current = client.call("setting.get", json!({}));
+    client.call(
+        "setting.update",
+        json!({
+            "expected_revision": current["setting"]["revision"],
+            "git_ai": {
+                "enabled": true,
+                "model_ref": { "provider_id": "mock", "model_id": "mock" },
+                "commit_message_template": "CUSTOM COMMIT {basePrompt}\nbranch={branch}\nissue={linkedIssue}\nmissing={unknownVar}",
+                "pull_request_template": "{basePrompt}\nbase={baseBranch} branch={branch} issue={linkedIssue} title={currentTitle}"
+            }
+        }),
     );
-    assert!(generated.get("error").is_none(), "{generated}");
+
+    let generated = client.call("git.commit.draft", json!({ "workspace_id": workspace_id }));
     assert_eq!(
-        generated["result"]["message"], "feat: add widget\n\nAdds the widget module.",
+        generated["message"], "feat: add widget\n\nAdds the widget module.",
         "{generated}"
     );
-    let prompt = generated["result"]["prompt"].as_str().expect("prompt");
+    let prompt = generated["prompt"].as_str().expect("prompt");
     assert!(prompt.contains("CUSTOM COMMIT"), "{prompt}");
     assert!(prompt.contains("branch=feature/widget"), "{prompt}");
     assert!(prompt.contains("widget.txt"), "{prompt}");
-    let warnings = generated["result"]["warnings"]
-        .as_array()
-        .expect("warnings");
+    let warnings = generated["warnings"].as_array().expect("warnings");
     let warning_text = format!("{warnings:?}");
     assert!(warning_text.contains("linkedIssue"), "{generated}");
     assert!(warning_text.contains("unknownVar"), "{generated}");
@@ -520,8 +511,8 @@ fn f19_5_ai_generates_commit_and_pr_with_template_variables_and_warnings() {
         "```json\n{\"title\": \"Add widget\", \"body\": \"Adds widget and tests.\"}\n```"
             .to_string(),
     )]);
-    let pr = host.request(
-        "git/generate_pr",
+    let pr = client.call(
+        "git.pr.draft",
         json!({
             "workspace_id": workspace_id,
             "base": "main",
@@ -529,15 +520,14 @@ fn f19_5_ai_generates_commit_and_pr_with_template_variables_and_warnings() {
             "current_body": "Draft body"
         }),
     );
-    assert!(pr.get("error").is_none(), "{pr}");
-    assert_eq!(pr["result"]["title"], "Add widget", "{pr}");
-    assert_eq!(pr["result"]["body"], "Adds widget and tests.", "{pr}");
-    let pr_prompt = pr["result"]["prompt"].as_str().expect("prompt");
+    assert_eq!(pr["title"], "Add widget", "{pr}");
+    assert_eq!(pr["body"], "Adds widget and tests.", "{pr}");
+    let pr_prompt = pr["prompt"].as_str().expect("prompt");
     assert!(pr_prompt.contains("base=main"), "{pr_prompt}");
     assert!(pr_prompt.contains("title=Draft"), "{pr_prompt}");
     assert!(pr_prompt.contains("feat: base widget"), "{pr_prompt}");
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -568,7 +558,7 @@ fn f19_6_hook_fix_blocks_file_mutations_in_git_hooks_husky_and_hooks_path() {
         MockStep::Text("Done.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let repo = git_repo(&[("README.md", "hello\n")]);
     let root = repo.path();
     let git_hook = root.join(".git").join("hooks").join("pre-commit");
@@ -585,34 +575,24 @@ fn f19_6_hook_fix_blocks_file_mutations_in_git_hooks_husky_and_hooks_path() {
     fs::write(root.join("work.txt"), "staged\n").expect("work");
     git(root, &["add", "work.txt"]);
 
-    let (mut host, workspace_id) = spawn_host(&profile, root);
-    let commit = host.request(
-        "git/commit",
+    let (mut client, workspace_id) = spawn_host(&profile, root);
+    let commit = client.call(
+        "git.commit.create",
         json!({ "workspace_id": workspace_id, "message": "feat: custom hook" }),
     );
-    assert!(commit.get("error").is_none(), "{commit}");
-    assert_eq!(commit["result"]["ok"], false, "{commit}");
+    assert_eq!(commit["ok"], false, "{commit}");
+    let commit_output = read_blob(&mut client, &commit["output"]);
     assert!(
-        commit["result"]["output"]
-            .as_str()
-            .is_some_and(|output| output.contains("CUSTOM_HOOK_FAIL")),
-        "{commit}"
+        commit_output.contains("CUSTOM_HOOK_FAIL"),
+        "{commit}: {commit_output}"
     );
 
-    let fix = host.request(
-        "git/fix_commit_failure",
-        json!({ "workspace_id": workspace_id }),
-    );
-    assert!(fix.get("error").is_none(), "{fix}");
-    let session_id = fix["result"]["session_id"]
-        .as_str()
-        .expect("session id")
-        .to_string();
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
+    let fix = client.call("git.fix.commit", json!({ "workspace_id": workspace_id }));
+    let session_id = fix["session_id"].as_str().expect("session id").to_string();
+    let turn_id = fix["turn_id"].as_str().expect("turn id").to_string();
+    let completed =
+        wait_session_turn_completed(&mut client, &session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(completed["state"], "completed", "{completed}");
 
     // Protected hook files were not modified by write_file or rm.
     assert_eq!(
@@ -633,7 +613,7 @@ fn f19_6_hook_fix_blocks_file_mutations_in_git_hooks_husky_and_hooks_path() {
         "ok\n"
     );
 
-    let loaded = host.request("session/load", json!({ "session_id": session_id }));
+    let loaded = client.call("session.get", json!({ "session_id": session_id }));
     let text = loaded.to_string();
     let denial_count = text.matches("đường dẫn bảo vệ hook").count();
     assert!(
@@ -641,5 +621,5 @@ fn f19_6_hook_fix_blocks_file_mutations_in_git_hooks_husky_and_hooks_path() {
         "expected guard denials for .git, .husky, custom-hooks and rm (got {denial_count}): {text}"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
