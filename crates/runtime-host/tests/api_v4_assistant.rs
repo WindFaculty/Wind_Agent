@@ -104,3 +104,69 @@ fn voice_calls_refuse_unknown_sessions_and_roll_back_a_failed_assistant_start() 
     assert_eq!(stopped, json!({}), "{stopped}");
     client.close();
 }
+
+#[test]
+fn a_silent_assistant_names_what_is_wrong_and_watches_nothing() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+    let code = |client: &mut Client, method: &str, params: Value| {
+        client.error(method, params)["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+
+    // Âm thanh cần một cuộc trò chuyện; tin gõ tay thì tự mở, và ở đây thiếu khóa.
+    assert_eq!(
+        code(
+            &mut client,
+            "assistant.audio.send",
+            json!({ "pcm16k_base64": "AAAA" })
+        ),
+        "invalid_state"
+    );
+    assert_eq!(
+        code(
+            &mut client,
+            "assistant.text.send",
+            json!({ "text": "Chào" })
+        ),
+        "provider_auth"
+    );
+    for (method, params) in [
+        ("assistant.text.send", json!({ "text": "  " })),
+        ("assistant.task.run", json!({ "text": "  " })),
+        ("assistant.transcribe", json!({ "pcm16k_base64": "không" })),
+        ("assistant.transcribe", json!({ "pcm16k_base64": "" })),
+    ] {
+        let found = code(&mut client, method, params.clone());
+        assert_eq!(found, "invalid_params", "{method} {params}");
+    }
+    let history = client.call("assistant.history.list", json!({}));
+    assert_eq!(history["items"], json!([]), "{history}");
+
+    // Cửa sổ đã mất không được thay bằng cửa sổ khác.
+    for mode in ["window", "screen"] {
+        let found = code(
+            &mut client,
+            "assistant.capture.set",
+            json!({ "mode": mode, "target_id": "không-có" }),
+        );
+        assert_eq!(found, "not_found", "{mode}");
+    }
+    let status = client.call("assistant.capture.set", json!({ "mode": "off" }));
+    assert_eq!(status["capture"]["mode"], "off", "{status}");
+
+    let sources = client.call("assistant.source.list", json!({}));
+    for source in sources["items"].as_array().expect("sources") {
+        assert!(
+            source["kind"] == "screen" || source["kind"] == "window",
+            "{source}"
+        );
+    }
+    let status = client.call("assistant.context.set", json!({}));
+    assert_eq!(status["state"], "error", "{status}");
+    let status = client.call("assistant.task.stop", json!({}));
+    assert_eq!(status["tasks"], json!([]), "{status}");
+    client.close();
+}

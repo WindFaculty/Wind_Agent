@@ -16,7 +16,7 @@ use windagent_assistant_api::{
 };
 use windagent_platform::screen_capture::{list_screens, list_windows};
 use windagent_text::clip_chars;
-use windagent_types::SafeU64;
+use windagent_types::{ErrorCode, Failure, SafeU64};
 
 use crate::capture::{capture_raw, encode_preview_frame, resolve_capture_config, run_capture_loop};
 use crate::frames::LiveCommand;
@@ -80,10 +80,13 @@ impl Assistant {
     pub async fn run_task(
         &self,
         params: AssistantRunTaskParams,
-    ) -> Result<AssistantRunTaskResult, String> {
+    ) -> Result<AssistantRunTaskResult, Failure> {
         let text = params.text.trim().to_string();
         if text.is_empty() {
-            return Err("Nội dung tác vụ đang trống.".to_string());
+            return Err(Failure::new(
+                ErrorCode::InvalidParams,
+                "Nội dung tác vụ đang trống.",
+            ));
         }
         if let Some(mode) = params.mode {
             self.set_mode(mode).await;
@@ -94,15 +97,14 @@ impl Assistant {
                 if let Some(handle) = guard.as_ref()
                     && !handle.task.is_finished()
                 {
-                    return Err(
-                        "Trợ lý đang chạy một tác vụ khác. Hãy dừng tác vụ hiện tại trước."
-                            .to_string(),
-                    );
+                    return Err(refused(
+                        "Trợ lý đang chạy một tác vụ khác. Hãy dừng tác vụ hiện tại trước.",
+                    ));
                 }
                 guard.take()
             };
             // One holder of the desktop: refused while a worker controls it.
-            let desktop = self.deps.host.claim_desktop()?;
+            let desktop = self.deps.host.claim_desktop().map_err(refused)?;
             if let Some(previous) = rerun {
                 previous.cancel.cancel();
                 let _ = tokio::time::timeout(Duration::from_millis(800), previous.task).await;
@@ -186,7 +188,7 @@ impl Assistant {
     }
 
     /// Transcribes a push-to-talk PCM16k base64 clip via STT.
-    pub async fn transcribe(&self, pcm16k_base64: String) -> Result<String, String> {
+    pub async fn transcribe(&self, pcm16k_base64: String) -> Result<String, Failure> {
         let model = self.config_snapshot().stt_model;
         stt::transcribe_pcm(&*self.deps.models, model.as_deref(), &pcm16k_base64).await
     }
@@ -225,8 +227,18 @@ impl Assistant {
         &self,
         mode: AssistantCaptureMode,
         target_id: Option<String>,
-    ) -> Result<(AssistantCaptureMode, Option<String>, Option<String>), String> {
-        let resolved = resolve_capture_config(mode, target_id).await;
+    ) -> Result<(AssistantCaptureMode, Option<String>, Option<String>), Failure> {
+        let resolved = resolve_capture_config(mode, target_id.clone()).await;
+        // Another window must not be watched in place of the one that is gone.
+        if mode != AssistantCaptureMode::Off
+            && target_id.is_some()
+            && resolved.target_id != target_id
+        {
+            return Err(Failure::new(
+                ErrorCode::NotFound,
+                "Không tìm thấy màn hình hoặc cửa sổ này.",
+            ));
+        }
         {
             if let Ok(mut snap) = self.snapshot.write() {
                 snap.capture = resolved.clone();
@@ -386,7 +398,7 @@ impl Assistant {
         self.settle(AssistantState::Idle, None);
     }
 
-    pub async fn send_audio(&self, pcm16k_base64: String) -> Result<(), String> {
+    pub async fn send_audio(&self, pcm16k_base64: String) -> Result<(), Failure> {
         if pcm16k_base64.is_empty() {
             return Ok(());
         }
@@ -395,14 +407,23 @@ impl Assistant {
             guard.as_ref().map(|s| s.cmd_tx.clone())
         };
         let Some(tx) = tx else {
-            return Err("Phiên Trợ lý ảo chưa được bật.".to_string());
+            return Err(refused("Phiên Trợ lý ảo chưa được bật."));
         };
         // Drop oldest/overflow gracefully for live audio rather than stalling RPC callers.
         let _ = tx.try_send(LiveCommand::Audio(pcm16k_base64));
         Ok(())
     }
 
-    pub async fn send_text(&self, text: String) -> Result<(), String> {
+    /// Whether a conversation is open and still takes messages.
+    pub async fn is_talking(&self) -> bool {
+        self.running
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|session| !session.live_task.is_finished())
+    }
+
+    pub async fn send_text(&self, text: String) -> Result<(), Failure> {
         let trimmed = text.trim().to_string();
         if trimmed.is_empty() {
             return Ok(());
@@ -412,10 +433,15 @@ impl Assistant {
             guard.as_ref().map(|s| s.cmd_tx.clone())
         };
         let Some(tx) = tx else {
-            return Err("Phiên Trợ lý ảo chưa được bật.".to_string());
+            return Err(refused("Phiên Trợ lý ảo chưa được bật."));
         };
         tx.send(LiveCommand::Text(trimmed))
             .await
-            .map_err(|_| "Kết nối Trợ lý ảo đã đóng.".to_string())
+            .map_err(|_| refused("Kết nối Trợ lý ảo đã đóng."))
     }
+}
+
+/// The assistant is not in a state to do this now.
+fn refused(message: impl Into<Box<str>>) -> Failure {
+    Failure::new(ErrorCode::LifecycleConflict, message)
 }

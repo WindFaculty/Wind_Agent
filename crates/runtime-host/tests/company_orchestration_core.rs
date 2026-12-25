@@ -730,3 +730,91 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     }
     client.close();
 }
+
+#[test]
+fn pausing_the_company_stops_its_work_and_projects_and_switches_survive_a_restart() {
+    // The CEO's model never answers, so its run is still going at the pause.
+    let ceo_mock = MockProvider::start(vec![MockStep::ToolCallsWhen(Arc::new(Mutex::new(None)))]);
+    let profile = ProfileFixture::new();
+    profile.write_catalog_no_auth(&[
+        ("mock-ceo".to_string(), ceo_mock.port),
+        ("mock-eng".to_string(), ceo_mock.port),
+        ("mock-reviewer".to_string(), ceo_mock.port),
+    ]);
+    write_settings(&profile, |_| {});
+    let repo = git_repo(&[("README.md", "base\n")]);
+    let (mut client, _) = Client::open(&profile);
+    client.open_workspace(repo.path());
+    seed_org(&mut client);
+    let goal = client.call(
+        "company.start",
+        json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
+    );
+    wait_until("the CEO asks its model", Duration::from_secs(60), || {
+        (!ceo_mock.requests().is_empty()).then_some(())
+    });
+
+    let project = client.call(
+        "company.project.upsert",
+        json!({ "spec": {
+            "goal_id": goal["goal_id"],
+            "name": "Web",
+            "instructions_path": "docs/web.md",
+            "state": "active",
+        } }),
+    );
+    let project_id = project["project_id"].as_str().expect("project id");
+    let mut spec = project["spec"].clone();
+    spec["state"] = json!("paused");
+    client.call(
+        "company.project.upsert",
+        json!({ "project_id": project_id, "spec": spec }),
+    );
+    spec["goal_id"] = json!("goal_khong_co");
+    let refused = client.error("company.project.upsert", json!({ "spec": spec }));
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
+
+    let off = client.call(
+        "company.employee.enabled.set",
+        json!({ "employee_id": "eng-1", "enabled": false }),
+    );
+    assert_eq!(off["spec"]["enabled"], false, "{off}");
+    let missing = client.error(
+        "company.employee.enabled.set",
+        json!({ "employee_id": "emp_khong_co", "enabled": false }),
+    );
+    assert_eq!(missing["code"], "not_found", "{missing}");
+
+    let paused = client.call("company.pause", json!({}));
+    assert_eq!(paused["cancelled_runs"], 1, "{paused}");
+    let run_id = client.call("orchestration.run.list", json!({}))["items"][0]["run_id"].clone();
+    wait_until("the CEO stops", Duration::from_secs(30), || {
+        let run = client.call("orchestration.run.get", json!({ "run_id": run_id }));
+        (run["tasks"][0]["workers"][0]["state"] == "stopped").then_some(())
+    });
+    client.close();
+
+    let (mut client, _) = Client::open(&profile);
+    let projects = client.call(
+        "company.project.list",
+        json!({ "goal_id": goal["goal_id"] }),
+    );
+    assert_eq!(projects["items"][0]["project_id"], project_id, "{projects}");
+    assert_eq!(
+        projects["items"][0]["spec"]["state"], "paused",
+        "{projects}"
+    );
+    let org = client.call("company.org.get", json!({}));
+    let engineer = org["employees"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["employee_id"] == "eng-1"))
+        .unwrap_or_else(|| panic!("{org}"));
+    assert_eq!(engineer["spec"]["enabled"], false, "{engineer}");
+    let schedules = client.call("schedule.list", json!({}));
+    let schedules = schedules["items"].as_array().expect("schedules");
+    assert!(!schedules.is_empty());
+    for schedule in schedules {
+        assert_eq!(schedule["paused"], true, "{schedule}");
+    }
+    client.close();
+}

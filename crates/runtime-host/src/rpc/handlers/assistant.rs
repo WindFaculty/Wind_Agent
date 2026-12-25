@@ -66,10 +66,10 @@ pub(crate) fn register(router: &mut Router) {
     });
 }
 
-fn detailed_error(code: ErrorCode, message: String) -> RpcError {
+fn detailed_error(code: ErrorCode, message: impl Into<String>) -> RpcError {
     RpcError {
         code: code.rpc_code(),
-        message,
+        message: message.into(),
         data: code,
     }
 }
@@ -114,7 +114,7 @@ async fn send_audio(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcEr
         .assistant
         .send_audio(params.pcm16k_base64)
         .await
-        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+        .map_err(|failure| detailed_error(failure.code, failure.message))?;
     to_value(AssistantSendAudioResult {}).map_err(RpcError::from_code)
 }
 
@@ -124,7 +124,7 @@ async fn send_text(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcErr
         .assistant
         .send_text(params.text)
         .await
-        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+        .map_err(|failure| detailed_error(failure.code, failure.message))?;
     to_value(AssistantSendTextResult {}).map_err(RpcError::from_code)
 }
 
@@ -135,7 +135,7 @@ async fn set_capture(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcE
         .assistant
         .set_capture(params.mode, params.target_id)
         .await
-        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+        .map_err(|failure| detailed_error(failure.code, failure.message))?;
     to_value(AssistantSetCaptureResult {
         capture_mode,
         capture_target_id,
@@ -166,7 +166,7 @@ async fn run_task(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcErro
         .assistant
         .run_task(params)
         .await
-        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+        .map_err(|failure| detailed_error(failure.code, failure.message))?;
     to_value(result).map_err(RpcError::from_code)
 }
 
@@ -198,7 +198,7 @@ async fn transcribe(ctx: Arc<HostContext>, params: Value) -> Result<Value, RpcEr
         .assistant
         .transcribe(params.pcm16k_base64)
         .await
-        .map_err(|msg| detailed_error(ErrorCode::Internal, msg))?;
+        .map_err(|failure| detailed_error(failure.code, failure.message))?;
     to_value(AssistantTranscribeResult { text }).map_err(RpcError::from_code)
 }
 

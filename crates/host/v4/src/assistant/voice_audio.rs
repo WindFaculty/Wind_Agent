@@ -34,6 +34,7 @@ const MAX_BATCH_BYTES: usize = 16 * 1024;
 const MIN_OUTPUT_BATCH: usize = 2048;
 const OUTPUT_COALESCE_WAIT: Duration = Duration::from_millis(10);
 const INPUT_BATCH_BYTES: usize = 4096;
+const TYPING_QUIET: Duration = Duration::from_secs(5 * 60);
 const INPUT_COALESCE_WAIT: Duration = Duration::from_millis(20);
 
 /// Thay đổi của kênh âm thanh mà lớp cuộc gọi cần biết.
@@ -50,6 +51,11 @@ pub(super) fn ticket_ttl() -> Duration {
 
 pub(super) fn reconnect_grace() -> Duration {
     test_ms("WINDAGENT_TEST_VOICE_DISCONNECT_MS").unwrap_or(RECONNECT_GRACE)
+}
+
+/// Trợ lý được bật vì một tin gõ tay nghỉ sau chừng này không ai gõ.
+pub(super) fn typing_quiet() -> Duration {
+    test_ms("WINDAGENT_TEST_ASSISTANT_QUIET_MS").unwrap_or(TYPING_QUIET)
 }
 
 /// Bản debug cho test rút ngắn các khoảng chờ của cuộc gọi.

@@ -119,3 +119,37 @@ fn shutdown_completes_within_deadline_and_exits_zero() {
         "shutdown took {elapsed:?}"
     );
 }
+
+#[test]
+fn a_topic_that_is_left_is_quiet_and_catches_up_when_followed_again() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+    let since = client.call("assistant.status", json!({}))["watermark"].clone();
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [
+            { "topic": "assistant", "since": since },
+            { "topic": "setting" },
+        ] }),
+    );
+    client.call("event.unsubscribe", json!({ "topics": ["assistant"] }));
+    client.call("assistant.mode.set", json!({ "mode": "guide" }));
+    let settings = client.call("setting.get", json!({}));
+    client.call(
+        "setting.update",
+        json!({
+            "expected_revision": settings["setting"]["revision"],
+            "voice": { "voice": "Kore", "read_aloud": true },
+        }),
+    );
+    client.event("setting", "setting.updated");
+    assert!(client.topic_events("assistant").is_empty());
+
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "assistant", "since": since }] }),
+    );
+    let missed = client.event("assistant", "status.changed");
+    assert_eq!(missed["mode"], "guide", "{missed}");
+    client.close();
+}

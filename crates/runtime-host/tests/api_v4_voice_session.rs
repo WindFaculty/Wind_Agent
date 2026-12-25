@@ -1145,3 +1145,51 @@ fn assistant_history_keeps_each_sentence_once_without_a_finished_mark() {
     assert_eq!(lines, wanted);
     client.close();
 }
+
+#[test]
+fn a_typed_message_wakes_the_assistant_without_a_call_until_nobody_types() {
+    let fake = FakeLive::start();
+    let profile = ProfileFixture::new();
+    write_catalog(&profile, 1, fake.port);
+    let (mut client, _) = Client::open_with_env(
+        &profile,
+        &[
+            (
+                "WINDAGENT_TEST_GEMINI_BASE_URL",
+                format!("http://127.0.0.1:{}", fake.port),
+            ),
+            ("WINDAGENT_TEST_ASSISTANT_QUIET_MS", "1500".to_string()),
+        ],
+    );
+    client.subscribe(&["assistant", "voice"]);
+
+    client.call("assistant.text.send", json!({ "text": "Mấy giờ rồi?" }));
+    fake.wait_for("typed message", |value| {
+        value.to_string().contains("Mấy giờ rồi?")
+    });
+    let asked = client.event("assistant", "history.added");
+    assert_eq!(asked["speaker"], "user", "{asked}");
+    assert_eq!(asked["spoken"], false, "{asked}");
+    fake.send_json(json!({
+        "serverContent": {
+            "outputTranscription": { "text": "Chín giờ." },
+            "turnComplete": true,
+        }
+    }));
+    let answer = client.event("assistant", "history.added");
+    assert_eq!(answer["speaker"], "assistant", "{answer}");
+    assert_eq!(answer["text"], "Chín giờ.", "{answer}");
+    let call = client.call("voice.call.get", json!({}));
+    assert!(call["active"].is_null(), "{call}");
+
+    client.event_where("assistant", "status.changed", |status| {
+        status["state"] == "idle"
+    });
+    assert!(client.topic_events("voice").is_empty());
+    // Gõ tiếp thì trợ lý thức dậy lần nữa.
+    client.call("assistant.text.send", json!({ "text": "Còn đó không?" }));
+    fake.wait_for("second message", |value| {
+        value.to_string().contains("Còn đó không?")
+    });
+    client.close();
+}

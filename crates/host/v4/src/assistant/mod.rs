@@ -241,22 +241,17 @@ pub fn register(router: &mut Router<Bridge>) {
             .assistant
             .send_audio(params.pcm16k_base64)
             .await
-            .map_err(told)?;
+            .map_err(error::from_failure)?;
         Ok(Empty {})
     });
     router.handle::<q::AssistantTextSend, _, _>(|bridge, params| async move {
-        let text = params.text.clone();
-        bridge
-            .state
-            .assistant
-            .send_text(text.clone())
-            .await
-            .map_err(told)?;
-        if !text.trim().is_empty() {
-            bridge
-                .assistant
-                .add_history(&bridge, q::AssistantSpeaker::User, text, false);
+        if params.text.trim().is_empty() {
+            return Err(error::invalid("text", "Tin nhắn trống."));
         }
+        voice::say(&bridge, params.text.clone()).await?;
+        bridge
+            .assistant
+            .add_history(&bridge, q::AssistantSpeaker::User, params.text, false);
         Ok(Empty {})
     });
     router.handle::<q::AssistantCaptureSet, _, _>(|bridge, params| async move {
@@ -266,7 +261,7 @@ pub fn register(router: &mut Router<Bridge>) {
             .assistant
             .set_capture(mode, params.target_id)
             .await
-            .map_err(told)?;
+            .map_err(error::from_failure)?;
         bridge.settled().await;
         Ok(status_of(&bridge))
     });
@@ -320,7 +315,7 @@ pub fn register(router: &mut Router<Bridge>) {
                 mode: params.mode.map(domain_mode),
             })
             .await
-            .map_err(told)?;
+            .map_err(error::from_failure)?;
         Ok(task(result.task))
     });
     router.handle::<q::AssistantTaskStop, _, _>(|bridge, _| async move {
@@ -348,7 +343,7 @@ pub fn register(router: &mut Router<Bridge>) {
             .assistant
             .transcribe(params.pcm16k_base64)
             .await
-            .map_err(told)?;
+            .map_err(error::from_failure)?;
         Ok(q::AssistantTranscript { text })
     });
     voice::register(router);
@@ -364,13 +359,8 @@ async fn start_service(bridge: &Bridge) -> Result<()> {
                 message,
             ));
         }
-        told(message)
+        ApiError::new(ErrorCode::ProviderError, message)
     })
-}
-
-/// The assistant explains its own failures to the user.
-fn told(message: String) -> ApiError {
-    error::from_failure(Failure::new(windagent_types::ErrorCode::Internal, message))
 }
 
 fn status_of(bridge: &Bridge) -> q::AssistantStatus {

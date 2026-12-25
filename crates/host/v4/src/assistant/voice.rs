@@ -21,7 +21,7 @@ use super::super::convert;
 use super::super::{Bridge, Result, error};
 use windagent_text::decode_base64;
 
-use super::voice_audio::{AudioEvent, AudioServer, reconnect_grace, ticket_ttl};
+use super::voice_audio::{AudioEvent, AudioServer, reconnect_grace, ticket_ttl, typing_quiet};
 use super::voice_live::{self, LiveCommand, SessionLive};
 
 struct CallAudio {
@@ -32,6 +32,8 @@ struct CallAudio {
 struct Inner {
     machine: CallMachine,
     audio: HashMap<String, CallAudio>,
+    /// Lần gõ gần nhất cho trợ lý.
+    typed_at: tokio::time::Instant,
 }
 
 /// Trạng thái các cuộc gọi thoại trong một tiến trình host. Mọi lệnh
@@ -55,6 +57,7 @@ impl Voice {
             inner: Mutex::new(Inner {
                 machine: CallMachine::new(),
                 audio: HashMap::new(),
+                typed_at: tokio::time::Instant::now(),
             }),
         }
     }
@@ -388,6 +391,46 @@ async fn start_assistant(bridge: &Arc<Bridge>) -> Result<()> {
 async fn stop_assistant(bridge: &Arc<Bridge>) {
     bridge.state.assistant.stop().await;
     super::flush_pending_transcript(bridge);
+}
+
+/// Gửi một tin gõ tay cho trợ lý. Không có cuộc gọi thì host tự bật trợ lý và
+/// tự tắt sau một lúc không ai gõ nữa.
+pub(super) async fn say(bridge: &Arc<Bridge>, text: String) -> Result<()> {
+    let _ops = bridge.voice.ops.lock().await;
+    let assistant = &bridge.state.assistant;
+    if !assistant.is_talking().await {
+        start_assistant(bridge).await?;
+        tokio::spawn(leave_when_quiet(Arc::clone(bridge)));
+    }
+    bridge.voice.lock().typed_at = tokio::time::Instant::now();
+    assistant.send_text(text).await.map_err(error::from_failure)
+}
+
+async fn leave_when_quiet(bridge: Arc<Bridge>) {
+    let quiet = typing_quiet();
+    loop {
+        let until = bridge.voice.lock().typed_at + quiet;
+        tokio::select! {
+            () = bridge.stop.cancelled() => return,
+            () = tokio::time::sleep_until(until) => {}
+        }
+        let _ops = bridge.voice.ops.lock().await;
+        let (typed_at, in_a_call) = {
+            let inner = bridge.voice.lock();
+            let active = inner.machine.active();
+            (
+                inner.typed_at,
+                active.is_some_and(|call| matches!(call.target, Target::Assistant)),
+            )
+        };
+        if in_a_call {
+            return;
+        }
+        if typed_at + quiet <= tokio::time::Instant::now() {
+            stop_assistant(&bridge).await;
+            return;
+        }
+    }
 }
 
 async fn start(

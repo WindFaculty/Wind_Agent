@@ -487,7 +487,8 @@ async fn a_task_waits_for_the_worker_that_holds_the_desktop() {
         mode: None,
     };
     let refused = stage.assistant.run_task(params).await.unwrap_err();
-    assert_eq!(refused, "Worker đang dùng máy.");
+    assert_eq!(&*refused.message, "Worker đang dùng máy.");
+    assert_eq!(refused.code, windagent_types::ErrorCode::LifecycleConflict);
     assert!(stage.assistant.status().tasks.is_empty());
 }
 

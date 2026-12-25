@@ -6,7 +6,7 @@ use std::time::Duration;
 use windagent_assistant_api::DEFAULT_ASSISTANT_STT_MODEL;
 use windagent_gateway_api::ModelService;
 use windagent_text::{clip_chars, decode_base64};
-use windagent_types::ProviderId;
+use windagent_types::{ErrorCode, Failure, ProviderId, SafeU64};
 
 const MAX_CLIP_BYTES: usize = 60 * 16_000 * 2;
 const SAPI_SCRIPT: &str = r#"Add-Type -AssemblyName System.Speech
@@ -51,14 +51,15 @@ pub async fn transcribe_pcm(
     models: &dyn ModelService,
     model: Option<&str>,
     pcm16k_base64: &str,
-) -> Result<String, String> {
+) -> Result<String, Failure> {
+    let refused = |message: &str| Failure::new(ErrorCode::InvalidParams, message);
     let decoded = decode_base64(pcm16k_base64.trim())
-        .map_err(|_| "Dữ liệu ghi âm không phải base64 hợp lệ.".to_string())?;
+        .map_err(|_| refused("Dữ liệu ghi âm không phải base64 hợp lệ."))?;
     if decoded.is_empty() {
-        return Err("Đoạn ghi âm rỗng.".to_string());
+        return Err(refused("Đoạn ghi âm rỗng."));
     }
     if decoded.len() > MAX_CLIP_BYTES {
-        return Err("Đoạn ghi âm quá dài (tối đa 60 giây).".to_string());
+        return Err(refused("Đoạn ghi âm quá dài (tối đa 60 giây)."));
     }
     let pcm = if decoded.len() % 2 == 0 {
         decoded
@@ -88,9 +89,11 @@ pub async fn transcribe_pcm(
         Ok(_) => errors.push("Windows SAPI không nhận dạng được nội dung".to_string()),
         Err(error) => errors.push(format!("Windows SAPI: {error}")),
     }
-    Err(format!(
-        "Không nhận dạng được giọng nói ({}).",
-        errors.join("; ")
+    Err(Failure::new(
+        ErrorCode::ProviderError {
+            status: SafeU64::saturating(0),
+        },
+        format!("Không nhận dạng được giọng nói ({}).", errors.join("; ")),
     ))
 }
 
