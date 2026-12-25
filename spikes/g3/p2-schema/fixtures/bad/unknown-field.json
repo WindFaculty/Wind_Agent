@@ -1,9 +1,0 @@
-{
-  "session_id": "sess-1",
-  "seq": 3,
-  "update": {
-    "type": "agent_message_chunk",
-    "text": "unexpected field follows",
-    "unexpected": true
-  }
-}

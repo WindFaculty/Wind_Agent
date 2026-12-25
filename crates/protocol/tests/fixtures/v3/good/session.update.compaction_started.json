@@ -1,8 +1,0 @@
-{
-  "session_id": "ses-demo-0001",
-  "seq": 14,
-  "update": {
-    "type": "compaction_started",
-    "tokens_before": 120000
-  }
-}

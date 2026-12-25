@@ -1,8 +1,0 @@
-{
-  "session_id": "sess-1",
-  "seq": 1,
-  "update": {
-    "type": "agent_message_chunk",
-    "text": "Hello from Rust"
-  }
-}
