@@ -882,7 +882,7 @@
                   <tr><th scope="row"><code>crates/edge/*</code></th><td>Biên giao thức và bộ định tuyến RPC.</td><td><code>api-v4</code>, <code>rpc</code></td></tr>
                   <tr><th scope="row"><code>crates/host/*</code></th><td>Bảy lớp lắp ráp một chiều. Lớp sau chỉ dùng lớp trước; handler <code>v4</code> gọi thẳng miền.</td><td><code>base</code> → <code>sessions</code> → <code>machines</code> → <code>orchestration</code> → <code>schedules</code> → <code>core</code> → <code>v4</code></td></tr>
                   <tr><th scope="row"><code>crates/apps/*</code>, <code>apps/desktop/src-tauri</code></th><td>Điểm vào đóng gói, guest trong VM và cầu Tauri. Không chứa logic nghiệp vụ.</td><td><code>guestd</code>, <code>guestd-proto</code>, <code>guest-runtime</code>, <code>windagent-desktop</code></td></tr>
-                  <tr><th scope="row">Lớp tương thích cũ</th><td>Giữ giao thức v3 và tiến trình host cũ trong giai đoạn chuyển tiếp.</td><td><code>crates/protocol</code>, <code>crates/runtime-host</code></td></tr>
+                  <tr><th scope="row"><code>crates/runtime-host</code></th><td>Chương trình của tiến trình host: khóa hồ sơ, mở host rồi nói API v4 qua stdio.</td><td><code>windagent-runtime-host</code></td></tr>
                 </tbody>
               </table>
             </div>

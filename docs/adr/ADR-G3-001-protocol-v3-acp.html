@@ -263,6 +263,9 @@
               <div><dt>Trạng thái</dt><dd><span class="chip" data-state="approved">Đã duyệt</span> · chủ dự án, 08/12/2026 (hướng quyết định chốt 07/12/2026)</dd></div>
               <div><dt>Phạm vi áp dụng</dt><dd><code>MOD-PROTO-001</code>, <code>MOD-HOST-001</code>, <code>MOD-SHELL-001</code></dd></div>
             </dl>
+            <div class="callout">
+              <p><strong>Đề nghị thay thế.</strong> <a data-ref="ADR-BE-002" href="ADR-BE-002-api-v4.html#ADR-BE-002">ADR-BE-002</a> thay hợp đồng v3 bằng API v4. Từ BE8, host không còn nói v3. Khung độ dài, JSON-RPC 2.0 và các khái niệm phiên, lượt, tool call được giữ lại. Trạng thái trang này giữ nguyên cho tới khi chủ dự án duyệt.</p>
+            </div>
 
             <h3 id="context">Bối cảnh</h3>
             <p>IPC v2 theo ADR-G1-001 chỉ có thực thể Task; M1 cần phiên hội thoại, lượt, stream, tool call, approval và sub-agent — các khái niệm chưa có trong hợp đồng hiện tại. Trên đường IPC, nghiên cứu nền ghi nhận bốn khoảng trống: <code>seq_no</code> chỉ có ở một loại sự kiện và version/capability thương lượng không được thực thi (GAP-09/14); <code>FrameTransport</code> của ADR-G1-001 không được dùng (GAP-21); DTO lệch bảng API-IPC-001 (GAP-26).</p>

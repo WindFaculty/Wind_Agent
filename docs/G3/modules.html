@@ -274,11 +274,11 @@
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row"><code>crates/edge/{api-v4,rpc}</code> và <code>crates/protocol</code> (cũ)</th>
-                    <td><code>windagent-api-v4</code>, <code>windagent-rpc</code>, <code>windagent-protocol</code></td>
+                    <th scope="row"><code>crates/edge/{api-v4,rpc}</code></th>
+                    <td><code>windagent-api-v4</code>, <code>windagent-rpc</code></td>
                     <td><a href="../G1/module-charters.html#MOD-PROTO-001">MOD-PROTO-001</a></td>
-                    <td>Hợp đồng API v4 và bộ định tuyến RPC; <code>crates/protocol</code> giữ DTO v3, codec khung, bộ capability và binary <code>gen-schema</code> cho tới BE8</td>
-                    <td><code>edge/*</code> chỉ dùng <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code>; <code>protocol</code> là crate cũ (<code>[legacy]</code>)</td>
+                    <td>Hợp đồng API v4 (kiểu, metadata, sinh schema) và bộ định tuyến RPC</td>
+                    <td><code>edge/*</code> chỉ dùng <code>domains/*/api</code>, <code>services/*/api</code>, <code>foundation/*</code></td>
                   </tr>
                   <tr>
                     <th scope="row"><code>crates/foundation/platform</code> (cùng các crate <code>crates/foundation/*</code>)</th>
@@ -333,7 +333,7 @@
                     <th scope="row"><code>crates/host/{base,sessions,machines,orchestration,schedules,core,v4}</code> và <code>crates/runtime-host</code></th>
                     <td><code>windagent-host-*</code>, <code>windagent-runtime-host</code></td>
                     <td><a href="../G1/module-charters.html#MOD-HOST-001">MOD-HOST-001</a></td>
-                    <td>Bảy lớp host xếp một chiều từ <code>base</code> tới <code>v4</code>, nối miền và dịch vụ; <code>crates/runtime-host</code> là binary chạy host và giữ lớp tương thích v3 tới BE8</td>
+                    <td>Bảy lớp host xếp một chiều từ <code>base</code> tới <code>v4</code>, nối miền và dịch vụ; <code>crates/runtime-host</code> là binary chạy host</td>
                     <td><code>host/*</code> dùng <code>domains/*</code>, <code>services/*</code>, <code>edge/*</code>, <code>foundation/*</code> theo thứ tự lớp</td>
                   </tr>
                   <tr>
@@ -346,8 +346,8 @@
                 </tbody>
               </table>
             </div>
-            <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, Monaco 0.58.0 ESM, zustand 5 cho trạng thái) gồm <code>src/generated/protocol.ts</code> (sinh ra, được commit), <code>src/ipc/</code> (client có kiểu), <code>src/state/</code> (các store), <code>src/features/{workspace,editor,chat,review,models,settings}/</code> và <code>src/i18n/vi.ts</code>. Giao diện mới phát triển riêng ở <code>apps/desktop-next</code> dùng SDK <code>packages/api-client</code> sinh từ <code>crates/edge/api-v4</code>.</p>
-            <p>Artefact sinh tự động gồm <code>crates/protocol/schema/protocol.v3.schema.json</code> và <code>apps/desktop/src/generated/protocol.ts</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>) và kiểm luật phụ thuộc qua <code>scripts/check-arch.ts</code>.</p>
+            <p>Frontend <code>apps/desktop</code> (Bun 1.4.5, Vite 8, React 19, TypeScript, zustand 5 cho trạng thái) chia lớp <code>app</code>, <code>pages</code>, <code>features</code>, <code>entities</code>, <code>shared</code> và dùng SDK <code>packages/api-client</code> sinh từ <code>crates/edge/api-v4</code>.</p>
+            <p>Artefact sinh tự động là schema và SDK TypeScript của API v4 trong <code>packages/api-client/src/generated</code>; lệnh <code>bun run check</code> chạy kiểm tra lệch (<a data-ref="POC-G3-002" data-relation="references" href="poc-results.html#POC-G3-002">POC-G3-002 · Kiểu Rust → JSON Schema → TypeScript</a>) và kiểm luật phụ thuộc qua <code>scripts/check-arch.ts</code>.</p>
             <p>Đồ thị phụ thuộc là DAG một chiều theo tầng trong <code>arch.toml</code>: <code>foundation</code> ở đáy, các miền chỉ nhìn thấy <code>api</code> của nhau, và bảy lớp <code>crates/host/*</code> xếp từ <code>base</code> tới <code>v4</code>.</p>
             <figure class="code">
               <figcaption>Tầng phụ thuộc hiện tại của workspace Rust (xem chi tiết ở <code>arch.toml</code>)</figcaption>

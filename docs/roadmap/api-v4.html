@@ -323,14 +323,14 @@ await api.turn.start({
     <thead><tr><th scope="col">Loại</th><th scope="col">Ý nghĩa</th><th scope="col">SDK xử lý</th></tr></thead>
     <tbody>
       <tr><th scope="row">Đọc</th><td>Không đổi trạng thái</td><td>Tự thử lại khi mất kết nối; gộp các lời gọi trùng đang chờ</td></tr>
-      <tr><th scope="row">Lệnh</th><td>Đổi trạng thái, trả kết quả ngay</td><td>Tự gắn <code>request_id</code>; gửi lại cùng mã thì backend trả kết quả cũ, không làm hai lần</td></tr>
+      <tr><th scope="row">Lệnh</th><td>Đổi trạng thái, trả kết quả ngay</td><td>Tự gắn <code>request_id</code>; gửi lại cùng mã thì backend trả đúng câu trả lời cũ, kể cả khi đó là lỗi. Muốn làm lại thật thì dùng mã mới</td></tr>
       <tr><th scope="row">Tác vụ</th><td>Chạy lâu, trả <code>job_id</code> ngay</td><td>Theo dõi bằng topic <code>job:&lt;id&gt;</code>, có <code>job.get</code> và <code>job.cancel</code></td></tr>
     </tbody>
   </table>
 </div>
 <h3 id="du-lieu">Dữ liệu</h3>
 <ul>
-  <li>Danh sách luôn trả <code>{ items, next_cursor }</code> và nhận <code>{ cursor, limit }</code>. Bản v3 hiện trộn <code>limit</code>, <code>offset</code>, <code>before</code>, <code>after_seq</code>.</li>
+  <li>Danh sách luôn trả <code>{ items, next_cursor }</code> và nhận <code>{ cursor, limit }</code>. Bản v3 trước đây trộn <code>limit</code>, <code>offset</code>, <code>before</code>, <code>after_seq</code>.</li>
   <li>Đối tượng sửa được có <code>revision</code>. Lệnh sửa gửi <code>expected_revision</code>; lệch thì trả lỗi <code>conflict</code> kèm bản mới nhất. Tệp trên đĩa dùng <code>expected_version</code>, tính từ nội dung.</li>
   <li>Tin nhắn là danh sách khối: chữ, tệp, ảnh và đoạn trích người dùng chọn từ một tệp.</li>
   <li>Thời gian là mili giây Unix, tên kết thúc bằng <code>_ms</code>. Số nguyên không vượt 2^53 − 1. Trường tùy chọn thì bỏ hẳn, không gửi <code>null</code> (giữ theo <a data-ref="ADR-G3-009" href="../adr/ADR-G3-009-schema-and-ts-types.html#ADR-G3-009">ADR-G3-009</a>).</li>
@@ -350,7 +350,7 @@ await api.turn.start({
 </figure>
 <p><code>code</code> ổn định để giao diện rẽ nhánh, <code>message</code> là tiếng Việt để hiện thẳng, <code>details</code> có kiểu theo từng <code>code</code>. Ba mã mới so với v3: <code>service_unavailable</code> (một service đang khởi động lại), <code>resync_required</code> và <code>job_not_cancellable</code>.</p>
 <h3 id="bat-tay">Bắt tay</h3>
-<p><code>system.handshake</code> trả phiên bản API, build ID, danh sách năng lực, giới hạn khung và trạng thái bốn service. Giao diện ẩn tính năng dựa trên năng lực, không dựa trên số phiên bản. Trong v4 chỉ được thêm method, trường tùy chọn và loại sự kiện; đổi nghĩa hoặc xóa phải lên v5.</p>
+<p><code>system.handshake</code> trả phiên bản API, build ID, danh sách năng lực, giới hạn khung và trạng thái bốn service. Host chỉ nói API v4 và từ chối mọi lời gọi trước bước này. Giao diện ẩn tính năng dựa trên năng lực, không dựa trên số phiên bản. Trong v4 chỉ được thêm method, trường tùy chọn và loại sự kiện; đổi nghĩa hoặc xóa phải lên v5.</p>
 </section>
 <section id="su-kien">
 <h2>Sự kiện</h2>
