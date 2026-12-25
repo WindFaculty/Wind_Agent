@@ -32,7 +32,7 @@ fn codex_is_a_builtin_and_never_inherits_an_openai_api_key() {
 
 /// Puts a signed-out Codex stand-in on the host's PATH.
 fn codex_fixture(profile: &ProfileFixture) -> [(&'static str, String); 3] {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let file = profile
         .root()
         .join(format!("codex{}", std::env::consts::EXE_SUFFIX));
@@ -41,7 +41,7 @@ fn codex_fixture(profile: &ProfileFixture) -> [(&'static str, String); 3] {
         .args([
             "build",
             "--compile",
-            "crates/runtime-host/tests/fixtures/codex-server.js",
+            "crates/apps/host/tests/fixtures/codex-server.js",
             "--outfile",
         ])
         .arg(&file)

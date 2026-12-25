@@ -178,7 +178,7 @@ fn build_gateway() -> Result<Gateway, Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/safety-eval");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools/safety-eval");
     let mut local_model = None;
     let mut backend = SafetyBackend::Local;
     let mut api_model = None;

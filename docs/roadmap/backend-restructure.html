@@ -396,7 +396,7 @@ packages/
   api-client    SDK TypeScript, bản giả lập, kiểu sinh tự động</code></pre>
 </figure>
 <h3 id="luat">Luật phụ thuộc</h3>
-<p>Bảng dưới khớp với <code>arch.toml</code> hiện tại và được <code>scripts/check-arch.ts</code> kiểm tự động. Ngoài các tầng chính, khối <code>[legacy]</code> trong <code>arch.toml</code> chỉ còn khóa danh sách phụ thuộc của hai crate cũ <code>windagent-protocol</code> và <code>windagent-runtime-host</code>.</p>
+<p>Bảng dưới khớp với <code>arch.toml</code> hiện tại và được <code>scripts/check-arch.ts</code> kiểm tự động. Mọi crate đều thuộc một tầng trong bảng; không còn danh sách ngoại lệ cho crate cũ.</p>
 <div class="table-wrap" role="region" tabindex="0" aria-labelledby="bang-5">
   <table>
     <caption id="bang-5">Tầng nào được dùng tầng nào (theo <code>arch.toml</code> hiện tại)</caption>

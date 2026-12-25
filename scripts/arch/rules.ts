@@ -23,11 +23,6 @@ export interface Layer {
 
 export interface Config {
   layer: Layer[];
-  /**
-   * Crate chưa chuyển sang cây mới: danh sách phụ thuộc bị đóng băng. Tầng nền
-   * và các crate `api` thì dùng tự do, không cần liệt kê.
-   */
-  legacy: Record<string, string[]>;
   exception?: { from: string; to: string; reason: string }[];
 }
 
@@ -53,11 +48,6 @@ const fill = (pattern: string, values: Record<string, string>) =>
 export function checkDependencies(crates: Crate[], config: Config): string[] {
   const errors: string[] = [];
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
-  const open = config.layer.filter((layer) => ["foundation", "domain-api", "service-api"].includes(layer.name));
-  const shared = (name: string) => {
-    const path = byName.get(name)?.path;
-    return path !== undefined && open.some((layer) => layer.paths.some((pattern) => matchPath(pattern, path)));
-  };
   const usedExceptions = new Set<string>();
   const excepted = (from: string, to: string) => {
     if (!config.exception?.some((e) => e.from === from && e.to === to && e.reason.trim())) return false;
@@ -68,18 +58,6 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
   for (const crate of crates) {
     const dependencies = [...new Set(crate.internal)].filter((name) => name !== crate.name).sort();
     const testOnly = new Set(crate.dev);
-    const frozen = config.legacy[crate.name];
-    if (frozen) {
-      const product = dependencies.filter((name) => !testOnly.has(name));
-      for (const name of product)
-        if (!frozen.includes(name) && !shared(name) && !excepted(crate.name, name))
-          errors.push(`${crate.name} -> ${name}: phụ thuộc mới của crate cũ. Danh sách ở [legacy] chỉ được ngắn đi.`);
-      for (const name of frozen)
-        if (!product.includes(name))
-          errors.push(`${crate.name} -> ${name}: không còn dùng, hãy xóa khỏi [legacy] trong arch.toml.`);
-      continue;
-    }
-
     let layer: Layer | undefined;
     let values: Record<string, string> = {};
     for (const candidate of config.layer) {
@@ -97,7 +75,6 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
       const target = byName.get(name);
       const ok =
         target !== undefined &&
-        config.legacy[name] === undefined &&
         [...layer.allow, ...(testOnly.has(name) ? (layer.allow_dev ?? []) : [])].some((pattern) => matchPath(fill(pattern, values), target.path) !== null);
       if (!ok && !excepted(crate.name, name))
         errors.push(`${crate.name} -> ${name}: tầng "${layer.name}" không được phụ thuộc ${target?.path ?? name}.`);
@@ -107,8 +84,6 @@ export function checkDependencies(crates: Crate[], config: Config): string[] {
         errors.push(`${crate.name} -> ${name}: tầng "${layer.name}" không được dùng thư viện này.`);
   }
 
-  for (const name of Object.keys(config.legacy))
-    if (!byName.has(name)) errors.push(`${name}: crate không còn, hãy xóa khỏi [legacy] trong arch.toml.`);
   for (const e of config.exception ?? [])
     if (!usedExceptions.has(`${e.from} -> ${e.to}`))
       errors.push(`${e.from} -> ${e.to}: ngoại lệ thừa hoặc thiếu lý do, hãy xóa hoặc bổ sung.`);

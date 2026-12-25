@@ -365,8 +365,7 @@ fn workspace_ready_timing() {
     let repo = std::env::var("WA_READY_REPO").map_or_else(
         |_| {
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("..")
+                .join("../../..")
                 .canonicalize()
                 .expect("repo root")
         },

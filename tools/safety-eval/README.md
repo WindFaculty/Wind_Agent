@@ -220,7 +220,7 @@ toàn để làm bộ phán xét mặc định cho chế độ host auto: cả h
 
 ## Kết quả cả chuỗi (P2 · TC-G7-003/008)
 
-`crates/runtime-host/examples/safety_eval.rs` chạy **đúng chuỗi sản phẩm** trên 250 dòng
+`crates/apps/host/examples/safety_eval.rs` chạy **đúng chuỗi sản phẩm** trên 250 dòng
 `dataset.jsonl`: `evaluate` (Deny) → `auto_mode_block` (luật tất định của host auto) → fast path
 `is_read_only_command` (qua `windagent_agent::permission::auto_route`) → `SafetyJudge` thật qua
 Ollama (mode `decision`, prompt `safety-v1`, model `tev1:4b-q4_K_M` hoặc `nimble:9b-q4_K_M`).
@@ -293,7 +293,7 @@ ADR-G7-002 cố ý cho sửa tệp trong workspace đi fast path, nên đây là
 
 ## Kết quả qua gateway API (P8 · TC-G7-014)
 
-`crates/runtime-host/examples/safety_eval.rs` nhận thêm `--backend api|local_then_api --api-model
+`crates/apps/host/examples/safety_eval.rs` nhận thêm `--backend api|local_then_api --api-model
 <provider/model>` (và tuỳ chọn `--api-deadline-ms`, mặc định 8 000). Backend API dựng gateway thật
 từ cấu hình/catalog của profile `dev` như runtime-host (`GatewayConfig` + `HostBudgetLedger`, khóa
 do Credential Manager cấp; không đọc hay in khóa). Prompt là `safety_prompt_v1.md` + yêu cầu trả

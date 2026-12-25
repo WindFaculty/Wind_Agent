@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swe  # noqa: E402
 
 BENCH = swe.BENCH
-# Built test binary of crates/runtime-host/tests/bench_swebench.rs (see README.md).
+# Built test binary of crates/apps/host/tests/bench_swebench.rs (see README.md).
 WA_TEST = Path(os.environ.get("WA_SWE_TEST", ""))
 # Custom OpenAI-compatible providers (registered as user providers in the WindAgent profile).
 CUSTOM_PROVIDERS = {

@@ -67,21 +67,3 @@ forbid_external = ["tauri"]
 name = "apps"
 paths = ["crates/apps/*", "apps/desktop/src-tauri"]
 allow = ["crates/*/*", "crates/*/*/*"]
-
-# Crate chưa chuyển sang cây mới. Danh sách phụ thuộc bị đóng băng và chỉ được
-# ngắn đi; crate mới không được phụ thuộc các crate này.
-[legacy]
-windagent-runtime-host = [
-  "windagent-host-base",
-  "windagent-host-core",
-  "windagent-host-machines",
-  "windagent-host-orchestration",
-  "windagent-host-schedules",
-  "windagent-host-sessions",
-  "windagent-host-v4",
-  "windagent-api-v4",
-  "windagent-rpc",
-  "windagent-code",
-  "windagent-gateway",
-  "windagent-platform",
-]

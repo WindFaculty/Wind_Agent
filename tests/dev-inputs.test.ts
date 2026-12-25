@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { watchDevInputs } from "../scripts/dev-inputs";
 
-const source = join("crates/runtime-host/src", "rpc", "session.rs");
+const source = join("crates/apps/host/src", "rpc", "session.rs");
 let root: string;
 let changes: string[];
 let close: () => void;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "wind-dev-watch-"));
-  for (const dir of ["apps/desktop/src-tauri/src", "apps/desktop/src-tauri/capabilities", "crates/runtime-host/src/rpc", "crates/runtime-host/tests"]) {
+  for (const dir of ["apps/desktop/src-tauri/src", "apps/desktop/src-tauri/capabilities", "crates/apps/host/src/rpc", "crates/apps/host/tests"]) {
     mkdirSync(join(root, dir), { recursive: true });
   }
   writeFileSync(join(root, source), "fn a() {}");
@@ -68,7 +68,7 @@ test("adding and deleting a capability rebuilds even when other files are only r
 test("dev config and unrelated files do not automatically relaunch Desktop", async () => {
   writeFileSync(join(root, "apps/desktop/src-tauri/tauri.dev.conf.json"), "{}");
   writeFileSync(join(root, "note.txt"), "draft");
-  writeFileSync(join(root, "crates/runtime-host/tests/chat.rs"), "fn t() {}");
+  writeFileSync(join(root, "crates/apps/host/tests/chat.rs"), "fn t() {}");
   await Bun.sleep(450);
   expect(changes).toEqual([]);
 });

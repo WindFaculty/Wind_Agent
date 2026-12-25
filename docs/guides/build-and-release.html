@@ -284,7 +284,7 @@ bun run test:affected     # chỉ chạy test của các crate đó</code></pre>
                 <thead><tr><th scope="col">Thông báo</th><th scope="col">Cách xử lý</th></tr></thead>
                 <tbody>
                   <tr><th scope="row">Tầng không được phụ thuộc</th><td>Gọi qua crate <code>api</code> của miền kia, hoặc chuyển phần dùng chung xuống <code>foundation</code>. Luật nằm trong <code>arch.toml</code>, lý do ở <a href="../adr/ADR-BE-001-modular-backend.html">ADR-BE-001</a>.</td></tr>
-                  <tr><th scope="row">Phụ thuộc mới của crate cũ</th><td>Không thêm vào <code>[legacy]</code> cho qua. Chỉ thêm khi đang nối một crate mới vào, và nêu lý do trong commit.</td></tr>
+                  <tr><th scope="row">Phụ thuộc mới giữa hai tầng</th><td>Không nới <code>arch.toml</code> cho qua. Chỉ đổi luật tầng khi thiết kế thật sự thay đổi, và nêu lý do trong commit.</td></tr>
                   <tr><th scope="row">Vòng module mới</th><td>Thông báo có tệp và dòng tạo ra vòng. Đảo chiều phụ thuộc bằng trait hoặc truyền dữ liệu vào.</td></tr>
                   <tr><th scope="row">Đã hết vòng</th><td>Chạy <code>bun run arch:update</code>. Lệnh này chỉ xóa cạnh khỏi <code>arch-baseline.json</code>, không bao giờ thêm.</td></tr>
                 </tbody>

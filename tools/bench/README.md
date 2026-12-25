@@ -15,7 +15,7 @@ Design: `docs/G5/agent-quality-m3a.html#DES-G5-214`; results: `docs/G5/baseline-
 | `report.py` | Per-instance table and retention; `--wa=<label>` picks a WindAgent run, `--exclude=` drops instances |
 | `netcheck.py` | Contamination check: lists agent commands that tried the network and whether they got data |
 | `sympy27.txt` | The 27 validated sympy instances used for the M3a baseline |
-| `crates/runtime-host/tests/bench_swebench.rs` | WindAgent side: one task through the real host (ignored test) |
+| `crates/apps/host/tests/bench_swebench.rs` | WindAgent side: one task through the real host (ignored test) |
 
 ## Data directory (`SWE_BENCH_HOME`)
 

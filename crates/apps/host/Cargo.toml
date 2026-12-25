@@ -32,39 +32,39 @@ windagent-agent.workspace = true
 windagent-audit.workspace = true
 windagent-code-api.workspace = true
 windagent-codegraph.workspace = true
-windagent-company-api = { path = "../domains/company/api" }
+windagent-company-api = { path = "../../domains/company/api" }
 windagent-company.workspace = true
-windagent-desktop-api = { path = "../services/desktop/api" }
+windagent-desktop-api = { path = "../../services/desktop/api" }
 windagent-disk.workspace = true
 windagent-events.workspace = true
-windagent-extension-api = { path = "../domains/extension/api" }
+windagent-extension-api = { path = "../../domains/extension/api" }
 windagent-extension.workspace = true
-windagent-gateway-api = { path = "../services/gateway/api" }
-windagent-guestd-proto = { path = "../services/vm/guestd-proto" }
-windagent-memory-api = { path = "../domains/memory/api" }
+windagent-gateway-api = { path = "../../services/gateway/api" }
+windagent-guestd-proto = { path = "../../services/vm/guestd-proto" }
+windagent-memory-api = { path = "../../domains/memory/api" }
 windagent-memory.workspace = true
-windagent-orchestration-api = { path = "../domains/orchestration/api" }
+windagent-orchestration-api = { path = "../../domains/orchestration/api" }
 windagent-orchestration.workspace = true
-windagent-policy-api = { path = "../domains/policy/api" }
+windagent-policy-api = { path = "../../domains/policy/api" }
 windagent-policy.workspace = true
-windagent-run-api = { path = "../domains/run/api" }
+windagent-run-api = { path = "../../domains/run/api" }
 windagent-run.workspace = true
-windagent-schedule-api = { path = "../domains/schedule/api" }
+windagent-schedule-api = { path = "../../domains/schedule/api" }
 windagent-schedule.workspace = true
-windagent-scm-api = { path = "../domains/scm/api" }
-windagent-session-api = { path = "../domains/session/api" }
+windagent-scm-api = { path = "../../domains/scm/api" }
+windagent-session-api = { path = "../../domains/session/api" }
 windagent-session-store.workspace = true
-windagent-setting-api = { path = "../domains/setting/api" }
+windagent-setting-api = { path = "../../domains/setting/api" }
 windagent-skill.workspace = true
 windagent-testkit.workspace = true
 windagent-text.workspace = true
 windagent-tools-gui.workspace = true
 windagent-tools-verify.workspace = true
 windagent-toolset.workspace = true
-windagent-vm-api = { path = "../services/vm/api" }
+windagent-vm-api = { path = "../../services/vm/api" }
 windagent-vm-core.workspace = true
 windagent-vm.workspace = true
-windagent-workspace-api = { path = "../domains/workspace/api" }
+windagent-workspace-api = { path = "../../domains/workspace/api" }
 windagent-workspace.workspace = true
 axum = { workspace = true, features = ["ws"] }
 futures-util.workspace = true

@@ -9,7 +9,7 @@ import { checkTables } from "../scripts/arch/tables";
 import { output, root } from "../scripts/arch/workspace";
 
 const config = Bun.TOML.parse(await Bun.file(join(root, "arch.toml")).text()) as unknown as Config;
-const rules: Config = { layer: config.layer, legacy: {} };
+const rules: Config = { layer: config.layer };
 const crate = (path: string, internal: string[] = [], external: string[] = []): Crate => ({
   name: path.replace("crates/", "").replaceAll("/", "-"),
   path,
@@ -58,17 +58,6 @@ test("only test code may use the real cores of other domains", () => {
 test("api crates stay free of heavy libraries and unknown paths are rejected", () => {
   expect(checkDependencies([crate("crates/domains/memory/api", [], ["serde", "rusqlite"])], rules)).toHaveLength(1);
   expect(checkDependencies([crate("crates/misc")], rules)[0]).toContain("không thuộc tầng nào");
-});
-
-test("legacy crates cannot gain dependencies, keep stale ones or be used by new crates", () => {
-  const old = { ...rules, legacy: { "agent": ["policy"], "policy": [] } };
-  const policy = crate("crates/policy");
-  expect(checkDependencies([...base, crate("crates/agent", ["policy"]), policy], old)).toEqual([]);
-  expect(checkDependencies([...base, crate("crates/agent", ["policy", "domains-run-core"]), policy], old)[0]).toContain("phụ thuộc mới");
-  expect(checkDependencies([...base, crate("crates/agent", ["policy", "domains-run-api", "foundation-types"]), policy], old)).toEqual([]);
-  expect(checkDependencies([...base, crate("crates/agent"), policy], old)[0]).toContain("không còn dùng");
-  const domain = crate("crates/domains/memory/core", ["policy"]);
-  expect(checkDependencies([...base, crate("crates/agent", ["policy"]), policy, domain], old)).toHaveLength(1);
 });
 
 test("an exception needs a reason and must still be in use", () => {
