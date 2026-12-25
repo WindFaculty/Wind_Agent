@@ -9,7 +9,8 @@ mod common;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, ProfileFixture};
+use common::ProfileFixture;
+use common::v4::{Client, turn_is_terminal};
 use serde_json::{Value, json};
 
 #[test]
@@ -52,13 +53,14 @@ fn swebench_one_instance() {
         std::fs::write(catalog.join("models.user.json"), user_catalog.to_string())
             .expect("user catalog");
     }
-    let mut host = HostProcess::spawn_live(&profile);
-    host.initialize();
+    let (mut host, _) = Client::open_live(&profile);
     let workspace_id = host.open_workspace(Path::new(&workspace));
     let session_id = host.new_session_with(
         &workspace_id,
         json!({ "provider_id": provider, "model_id": model_id }),
     );
+    let topic = format!("session:{session_id}");
+    host.subscribe(&[&topic, "approval"]);
     let started = Instant::now();
     let turn_id = host.prompt(&session_id, &prompt);
     let deadline = started + Duration::from_secs(timeout);
@@ -66,20 +68,23 @@ fn swebench_one_instance() {
     let mut permissions = 0u32;
     while Instant::now() < deadline {
         let left = deadline.saturating_duration_since(Instant::now());
-        let Some(message) = host.wait_for_session_update(&session_id, left, |update| {
-            update["type"] == "permission_requested" || update["type"] == "turn_completed"
+        let Some(message) = host.next_event(&[&topic, "approval"], left, |event| {
+            let data = &event["data"];
+            (event["type"] == "approval.requested" && data["source"]["session_id"] == session_id)
+                || (event["type"] == "turn.updated"
+                    && data["turn_id"] == turn_id
+                    && turn_is_terminal(data))
         }) else {
             break;
         };
-        let update = &message["params"]["update"];
-        if update["type"] == "permission_requested" {
+        let update = &message["data"];
+        if message["type"] == "approval.requested" {
             permissions += 1;
-            host.request(
-                "permission/respond",
+            host.reply(
+                "approval.decide",
                 json!({
-                    "request_id": update["request_id"],
-                    "approval_token": update["approval_token"],
-                    "decision": "allow_once",
+                    "approval_id": update["approval_id"],
+                    "decision": "allow",
                 }),
             );
             continue;
@@ -91,9 +96,12 @@ fn swebench_one_instance() {
     }
     let elapsed = started.elapsed().as_secs_f64();
     if state == Value::String("timeout".into()) {
-        let _ = host.request("session/cancel", json!({ "session_id": session_id }));
+        let _ = host.reply(
+            "turn.cancel",
+            json!({ "session_id": session_id, "turn_id": turn_id }),
+        );
     }
-    let _ = host.shutdown();
+    host.close();
 
     let out = Path::new(&out);
     std::fs::create_dir_all(out).expect("out dir");

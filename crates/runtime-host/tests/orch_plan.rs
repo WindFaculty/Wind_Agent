@@ -2,20 +2,9 @@
 
 mod common;
 
-use std::time::Duration;
-
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
-};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::json;
-
-fn set_mock_credential(host: &mut HostProcess) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-test-key" }),
-    );
-    assert!(res.get("error").is_none(), "{res}");
-}
 
 #[test]
 fn orchestrate_session_orch_plan_creates_three_task_dag() {
@@ -34,18 +23,17 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
         MockStep::Text("Đã lập kế hoạch.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
+    let mut host = Client::in_process(&profile);
     let workspace_id = host.open_workspace(workspace.path());
 
     // While orchestration is off, Orchestrate mode is rejected on both
-    // session/new and session/set_mode.
+    // session.create and session.mode.set.
     host.set_orchestration(false);
-    let disabled = host.request(
-        "session/new",
+    let disabled = host.error(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -53,17 +41,16 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
             "execution": "host"
         }),
     );
-    assert_eq!(error_code(&disabled), "invalid_params", "{disabled}");
+    assert_eq!(disabled["code"], "invalid_params", "{disabled}");
     assert!(
-        disabled["error"]["message"]
+        disabled["message"]
             .as_str()
             .is_some_and(|message| message.contains("orchestration.enabled=false")),
         "{disabled}"
     );
 
-    set_mock_credential(&mut host);
-    let normal = host.request(
-        "session/new",
+    let normal = host.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -71,22 +58,17 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
             "execution": "host"
         }),
     );
-    assert!(normal.get("error").is_none(), "{normal}");
-    let normal_id = normal["result"]["session_id"]
+    let normal_id = normal["session"]["session_id"]
         .as_str()
         .expect("normal session id")
         .to_string();
-    let disabled_mode = host.request(
-        "session/set_mode",
+    let disabled_mode = host.error(
+        "session.mode.set",
         json!({ "session_id": normal_id, "mode": "orchestrate" }),
     );
-    assert_eq!(
-        error_code(&disabled_mode),
-        "invalid_params",
-        "{disabled_mode}"
-    );
+    assert_eq!(disabled_mode["code"], "invalid_params", "{disabled_mode}");
     assert!(
-        disabled_mode["error"]["message"]
+        disabled_mode["message"]
             .as_str()
             .is_some_and(|message| message.contains("orchestration.enabled=false")),
         "{disabled_mode}"
@@ -94,16 +76,15 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
 
     host.set_orchestration(true);
     // Switching an existing session to Orchestrate attaches the coordinator service.
-    let switched = host.request(
-        "session/set_mode",
+    let switched = host.call(
+        "session.mode.set",
         json!({ "session_id": normal_id, "mode": "orchestrate" }),
     );
-    assert!(switched.get("error").is_none(), "{switched}");
-    assert_eq!(switched["result"]["mode"], "orchestrate", "{switched}");
+    assert_eq!(switched["mode"], "orchestrate", "{switched}");
 
     // Orchestrate mode is rejected on VM execution with a clear Vietnamese message.
-    let rejected = host.request(
-        "session/new",
+    let rejected = host.error(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -111,17 +92,17 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
             "execution": "vm"
         }),
     );
-    assert_eq!(error_code(&rejected), "invalid_params", "{rejected}");
+    assert_eq!(rejected["code"], "invalid_params", "{rejected}");
     assert!(
-        rejected["error"]["message"]
+        rejected["message"]
             .as_str()
             .is_some_and(|message| message.contains("Chế độ Điều phối")),
         "{rejected}"
     );
 
     // The coordinator runs as a host session.
-    let created = host.request(
-        "session/new",
+    let created = host.call(
+        "session.create",
         json!({
             "workspace_id": workspace_id,
             "model_ref": { "provider_id": "mock", "model_id": "mock" },
@@ -129,31 +110,27 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
             "execution": "host"
         }),
     );
-    assert!(created.get("error").is_none(), "{created}");
-    let session_id = created["result"]["session_id"]
+    let session_id = created["session"]["session_id"]
         .as_str()
         .expect("session id")
         .to_string();
 
-    host.prompt(&session_id, "Chia việc thành ba task.");
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
+    let completed = host.talk(&session_id, "Chia việc thành ba task.");
+    assert_eq!(completed["state"], "completed", "{completed}");
 
     // Read RPCs expose the Run, its three tasks, deps and states.
-    let runs = host.request("orch/run.list", json!({}));
-    assert!(runs.get("error").is_none(), "{runs}");
-    let runs_array = runs["result"]["runs"].as_array().expect("runs");
+    let runs = host.call("orchestration.run.list", json!({}));
+    let runs_array = runs["items"].as_array().expect("runs");
     assert_eq!(runs_array.len(), 1, "{runs}");
-    let run_id = runs_array[0]["id"].as_str().expect("run id").to_string();
+    let run_id = runs_array[0]["run_id"]
+        .as_str()
+        .expect("run id")
+        .to_string();
     assert_eq!(runs_array[0]["objective"], "Xây DAG ba task");
     assert_eq!(runs_array[0]["coordinator_session_id"], session_id);
 
-    let detail = host.request("orch/run.get", json!({ "run_id": run_id }));
-    assert!(detail.get("error").is_none(), "{detail}");
-    let tasks = detail["result"]["tasks"].as_array().expect("tasks");
+    let detail = host.call("orchestration.run.get", json!({ "run_id": run_id }));
+    let tasks = detail["tasks"].as_array().expect("tasks");
     assert_eq!(tasks.len(), 3, "{detail}");
     let by_title = |title: &str| {
         tasks
@@ -165,32 +142,34 @@ fn orchestrate_session_orch_plan_creates_three_task_dag() {
     let a = by_title("Task A");
     let b = by_title("Task B");
     let c = by_title("Task C");
-    let a_id = a["id"].as_str().expect("task a id");
+    let a_id = a["task_id"].as_str().expect("task a id");
     assert_eq!(a["state"], "ready", "{detail}");
     assert_eq!(b["state"], "pending", "{detail}");
     assert_eq!(c["state"], "pending", "{detail}");
     assert_eq!(b["deps"], json!([a_id]), "{detail}");
     assert_eq!(c["deps"], json!([a_id]), "{detail}");
-    assert_eq!(a["attempt"], 0, "{detail}");
+    let task = host
+        .host
+        .state
+        .work
+        .get_orch_task(&windagent_types::OrchTaskId::from(a_id))
+        .unwrap()
+        .expect("task A in store");
+    assert_eq!(task.attempt.get(), 0, "{detail}");
 
-    let ready = host.request(
-        "orch/task.list",
+    let ready = host.call(
+        "orchestration.task.list",
         json!({ "run_id": run_id, "state": "ready" }),
     );
+    assert_eq!(ready["items"].as_array().map(Vec::len), Some(1), "{ready}");
+    let messages = host.call("orchestration.message.list", json!({ "run_id": run_id }));
     assert_eq!(
-        ready["result"]["tasks"].as_array().map(Vec::len),
-        Some(1),
-        "{ready}"
-    );
-    let messages = host.request("orch/message.list", json!({ "run_id": run_id }));
-    assert!(messages.get("error").is_none(), "{messages}");
-    assert_eq!(
-        messages["result"]["messages"].as_array().map(Vec::len),
+        messages["items"].as_array().map(Vec::len),
         Some(0),
         "{messages}"
     );
-    let missing = host.request("orch/run.get", json!({ "run_id": "run_missing" }));
-    assert_eq!(error_code(&missing), "not_found", "{missing}");
+    let missing = host.error("orchestration.run.get", json!({ "run_id": "run_missing" }));
+    assert_eq!(missing["code"], "not_found", "{missing}");
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    host.close();
 }
