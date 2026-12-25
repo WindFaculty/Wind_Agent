@@ -286,6 +286,18 @@ cargo test -p windagent-goal</code></pre>
             <p>Lệnh sinh <code>core</code>, sinh <code>api</code> nếu chưa có, và khai cả hai vào <code>Cargo.toml</code>. Khung biên dịch và qua test ngay.</p>
           </section>
 
+          <section id="mien-moi">
+            <h2>Nối một miền mới vào ứng dụng</h2>
+            <p>Miền viết mới chỉ chạm các chỗ dưới đây. Lần thử với miền <code>goal</code> (1 bảng, 3 method, 1 sự kiện, 1 tool) cần 18 dòng viết tay ở tệp có sẵn; phần còn lại là tệp mới hoặc tệp sinh ra.</p>
+            <ol class="steps">
+              <li><strong>Mở miền.</strong> Trong <code>crates/host/core/src/boot/mod.rs</code>, gọi <code>X::open</code> với đường dẫn trong <code>data-v4/</code> và một bản sao của <code>Events</code>. Giữ <code>Arc&lt;X&gt;</code> trong <code>crates/host/core/src/state.rs</code>. Miền không cần hỏi gì bên ngoài thì bỏ <code>core/src/host.rs</code>, không cần <code>XHost</code> hay <code>ports/x.rs</code>.</li>
+              <li><strong>Khai method và topic.</strong> Viết <code>crates/edge/api-v4/src/ns/x.rs</code>, thêm một dòng vào <code>ns/mod.rs</code>, rồi chạy <code>bun run gen:api</code>.</li>
+              <li><strong>Nối method và sự kiện.</strong> Viết <code>crates/host/v4/src/x.rs</code> với hàm <code>register</code> (method) và <code>project</code> (đổi sự kiện của miền thành sự kiện v4). Gọi cả hai trong <code>crates/host/v4/src/lib.rs</code>.</li>
+              <li><strong>Cấp tool cho agent.</strong> Cài <code>Tool</code> của <code>windagent-agent-api</code> trong <code>core</code>, rồi gọi <code>session.register_tool</code> trong <code>HostWiring::equip</code> ở <code>crates/host/core/src/wiring.rs</code>. Worker tự chủ có danh sách tool riêng, nên tool mới không tự có ở đó.</li>
+              <li><strong>Test qua host thật.</strong> Dùng <code>Client</code> trong <code>crates/runtime-host/tests/common/v4.rs</code>. Tool thì để <code>MockProvider</code> gọi. Dữ liệu cần còn sau khi tắt thì đóng rồi mở lại host trên cùng hồ sơ.</li>
+            </ol>
+          </section>
+
           <section id="doi-ma">
             <h2>Dời mã</h2>
             <ol class="steps">
@@ -302,13 +314,13 @@ cargo test -p windagent-goal</code></pre>
 
           <section id="du-lieu">
             <h2>Dữ liệu của miền</h2>
-            <p>Dữ liệu nằm trong thư mục <code>data-v4/</code> của hồ sơ. Mỗi miền có tệp SQLite riêng hoặc tiền tố bảng riêng trong tệp dùng chung, mở bằng <code>windagent-db</code> (xem <code>crates/domains/memory/core/src/reports.rs</code>). Một bảng chỉ có đúng một miền được ghi; quy tắc này được <code>scripts/check-arch.ts</code> kiểm tự động. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở trực tiếp bảng đó.</p>
+            <p>Dữ liệu nằm trong thư mục <code>data-v4/</code> của hồ sơ. Mỗi miền có tệp SQLite riêng hoặc tiền tố bảng riêng trong tệp dùng chung, mở bằng <code>windagent-db</code> (xem <code>crates/domains/memory/core/src/reports.rs</code>). Một bảng chỉ có đúng một miền được ghi; quy tắc này được <code>scripts/check-arch.ts</code> kiểm tự động. Miền khác cần đọc thì hỏi qua <code>XHost</code>, không mở trực tiếp bảng đó. <code>Db::migrate</code> tự thêm bảng <code>schema_version</code> để nhớ phiên bản.</p>
           </section>
 
           <section id="su-kien">
             <h2>Báo việc đã xảy ra</h2>
             <p>Miền khai báo sự kiện là một <code>struct</code> trong crate <code>api</code>, thêm <code>impl Event for ReportStored {}</code>, rồi phát bằng <code>events.emit(ReportStored { … }).await</code>. <code>Events</code> nằm ở crate <code>windagent-events</code>; host đưa cho miền một bản sao khi mở miền.</p>
-            <p>Nơi nghe hỏi sự kiện theo kiểu: <code>event.get::&lt;ReportStored&gt;()</code>. Thêm một loại sự kiện không phải sửa enum hay crate chung nào. Các sự kiện tới nơi nghe đúng thứ tự phát.</p>
+            <p>Nơi nghe hỏi sự kiện theo kiểu: <code>event.get::&lt;ReportStored&gt;()</code>. Thêm một loại sự kiện không phải sửa enum hay crate chung nào. Một nơi phát tuần tự thì sự kiện tới nơi nghe đúng thứ tự đó. Nhiều nơi cùng ghi mà cần đúng thứ tự ghi thì miền giữ khóa từ lúc ghi tới lúc phát xong.</p>
             <p>Sự kiện chỉ kể việc đã xong. Cần câu trả lời, hoặc cần việc đó chạy thì miền mới đúng, thì gọi một hàm của <code>XHost</code>.</p>
           </section>
 
@@ -334,6 +346,8 @@ bun scripts/check-protocol-drift.ts
 cargo nextest run -p windagent-goal
 bun run test:affected</code></pre>
             </figure>
+            <p>Sửa <code>Cargo.toml</code> hoặc <code>Cargo.lock</code> làm <code>test:affected</code> chạy cả workspace. Khi máy đang bận, chạy <code>cargo nextest run -p &lt;crate&gt;</code> cho từng crate đã sửa.</p>
+            <p><code>bun scripts/measure-rebuild.ts goal</code> cho biết một lần sửa trong miền làm crate nào biên dịch lại và sau bao lâu thì test chạy được.</p>
             <p>Miền được coi là tách xong khi:</p>
             <ul>
               <li>test của <code>core</code> chạy mà không dựng host;</li>
@@ -358,6 +372,7 @@ bun run test:affected</code></pre>
       <ul>
         <li><a href="#cau-truc">Một miền gồm những gì</a></li>
         <li><a href="#tao-khung">Tạo khung</a></li>
+        <li><a href="#mien-moi">Nối một miền mới vào ứng dụng</a></li>
         <li><a href="#doi-ma">Dời mã</a></li>
         <li><a href="#du-lieu">Dữ liệu của miền</a></li>
         <li><a href="#su-kien">Báo việc đã xảy ra</a></li>
