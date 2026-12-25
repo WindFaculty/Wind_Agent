@@ -38,7 +38,7 @@ function Output({ vmId, execId, running }: { vmId: string; execId: string; runni
   }, [vm, vmId, execId, running]);
   return (
     <pre className={css.output}>
-      {state.cut && "(chỉ hiện phần cuối)\n"}
+      {state.cut && "(chỉ hiện một phần)\n"}
       {state.text ?? (state.error ? "" : "Đang đọc kết quả…")}
       {state.error && `Không đọc được kết quả: ${state.error}`}
     </pre>

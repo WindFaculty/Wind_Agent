@@ -326,7 +326,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
 <ul>
   <li>Năm tầng mã, luật phụ thuộc, bộ màu, font đóng gói sẵn.</li>
   <li>Thanh trên, thanh bên, thanh trạng thái, thông báo.</li>
-  <li>Trò chuyện, hội thoại, đính kèm ảnh, nhắn thêm khi đang chạy, dừng.</li>
+  <li>Trò chuyện, hội thoại, đính kèm ảnh, nhắn thêm khi đang chạy, dừng. Đầu khung ghi hội thoại chạy trên máy của bạn hay trong máy ảo. Khi điều phối bật, agent chính luôn chạy trên máy của bạn; khi tắt thì theo cài đặt chung, và nếu host phải chuyển hội thoại khỏi máy ảo thì khung chat hiện lý do.</li>
   <li>Khung kế hoạch: yêu cầu quyền, các bước, kết quả, cấu hình.</li>
   <li>Khung xem: kế hoạch, đầu ra của lệnh, tệp và so sánh khi có <code>file.*</code>.</li>
 </ul>
@@ -462,6 +462,7 @@ shared/     thành phần giao diện, màu, định dạng, cửa ra API</code>
   <li>Thoát khi có việc đang chạy thì hỏi lại; thoát xong không còn host nào.</li>
 </ul>
 <p><strong>Dữ liệu mới của backend</strong> (<code>data-v4/</code>) đã thử trên host thật tại <code>3c9048d3</code>, hồ sơ có tệp của bản cũ: dự án đã mở vẫn còn, hội thoại và lịch chạy trống; khi chưa có dự án thì app chỉ cách mở; hội thoại nhớ từ trước được báo là không còn; hội thoại mới gửi và trả lời được; tệp của bản cũ giữ nguyên. Trang Gateway mở được khi chưa có dự án.</p>
+<p><strong>Hồ sơ mới tinh</strong> đã thử trên host thật tại <code>b05731d4</code>, không ghi sẵn cài đặt nào về nơi chạy, quyền và điều phối: tin nhắn đầu tiên có trả lời khi có và khi không có gói máy ảo. Trước đó host từ chối tin đầu tiên, vì mặc định chạy trong máy ảo còn điều phối chỉ chạy trên máy của bạn. Bộ cài chưa kèm gói máy ảo.</p>
 <p><strong>Chưa thử</strong>: kéo thả model, micro, màn hình máy ảo và hộp chọn thư mục trong bản đóng gói; thông báo Windows hiện trên màn hình thật.</p>
 <p><strong>Xong khi</strong></p>
 <ul>
