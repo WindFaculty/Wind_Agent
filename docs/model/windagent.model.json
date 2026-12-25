@@ -12,6 +12,11 @@
     { "key": "ui", "kind": "container", "title": "Giao diện", "tech": "React 19 · WebView", "summary": "Hiển thị trạng thái, dòng sự kiện, hộp thoại duyệt. Không có quyền shell hay tệp.", "ref": "MOD-SHELL-001" },
     { "key": "bridge", "kind": "container", "title": "Rust Bridge", "tech": "Rust · Tauri 2", "summary": "Kiểm capability, xác thực token duyệt, quản lý tiến trình Host.", "ref": "MOD-SHELL-001" },
     { "key": "host", "kind": "container", "title": "Runtime Host", "tech": "Rust · tiến trình riêng", "summary": "Nhận khung JSON-RPC qua stdio, giữ vòng đời, phục hồi sau sập.", "ref": "MOD-HOST-001" },
+    { "key": "core", "kind": "container", "title": "Tiến trình lõi", "tech": "windagent-runtime-host", "summary": "Phục vụ API v4 qua stdio, giữ phiên, điều phối, lịch chạy và dữ liệu.", "ref": "ADR-BE-001" },
+    { "key": "svc-gateway", "kind": "container", "title": "Cổng mô hình", "tech": "windagent-gateway-service", "summary": "Đọc khóa API, gọi nhà cung cấp, đếm token và giới hạn." },
+    { "key": "svc-code", "kind": "container", "title": "Hiểu mã nguồn", "tech": "windagent-code-service", "summary": "Đồ thị mã nguồn và language server." },
+    { "key": "svc-desktop", "kind": "container", "title": "Trình duyệt và màn hình", "tech": "windagent-desktop-service", "summary": "Edge ẩn, chụp màn hình, chuột và bàn phím." },
+    { "key": "svc-vm", "kind": "container", "title": "Máy ảo", "tech": "windagent-vm-service", "summary": "Chạy máy ảo Linux; sống tiếp khi tiến trình lõi khởi động lại." },
     { "key": "exec", "kind": "component", "title": "Điều phối tác vụ", "summary": "Máy trạng thái tác vụ và lan truyền lệnh hủy.", "ref": "MOD-EXEC-001" },
     { "key": "model", "kind": "component", "title": "Cổng mô hình", "summary": "Gọi nhà cung cấp, giới hạn token và số lần thử.", "ref": "MOD-MODEL-001" },
     { "key": "tool", "kind": "component", "title": "Công cụ và policy", "summary": "Mặc định từ chối, kiểm đường dẫn, xin người duyệt.", "ref": "MOD-TOOL-001" },
@@ -37,7 +42,15 @@
     { "from": "model", "to": "llm", "label": "HTTPS" },
     { "from": "model", "to": "windows", "label": "Lấy khóa API", "kind": "data" },
     { "from": "tool", "to": "workspace", "label": "Đọc, ghi trong root", "kind": "data" },
-    { "from": "tool", "to": "procs", "label": "Chạy trong Job Object" }
+    { "from": "tool", "to": "procs", "label": "Chạy trong Job Object" },
+    { "from": "bridge", "to": "core", "label": "API v4 qua stdio", "ref": "ADR-BE-002" },
+    { "from": "core", "to": "bridge", "label": "Sự kiện có số thứ tự", "kind": "event" },
+    { "from": "core", "to": "svc-gateway", "label": "Gọi mô hình" },
+    { "from": "core", "to": "svc-code", "label": "Hỏi về mã" },
+    { "from": "core", "to": "svc-desktop", "label": "Mở trang, thao tác" },
+    { "from": "core", "to": "svc-vm", "label": "Bật máy, chạy lệnh" },
+    { "from": "svc-gateway", "to": "llm", "label": "HTTPS" },
+    { "from": "svc-gateway", "to": "windows", "label": "Đọc khóa API", "kind": "data" }
   ],
   "views": [
     {
@@ -61,6 +74,13 @@
       ]
     },
     {
+      "key": "processes",
+      "type": "layered",
+      "title": "Các tiến trình của backend",
+      "caption": "Mỗi dịch vụ là một tiến trình riêng: sập thì lõi vẫn trả lời và dịch vụ tự chạy lại. Lõi nói chuyện với dịch vụ qua named pipe chỉ người dùng hiện tại mở được.",
+      "rows": [["ui"], ["bridge"], ["core"], ["svc-gateway", "svc-code", "svc-desktop", "svc-vm"], ["llm", "windows"]]
+    },
+    {
       "key": "modules",
       "type": "modules",
       "title": "Bảy module và chiều phụ thuộc",
@@ -81,118 +101,107 @@
     {
       "key": "flow-startup",
       "type": "sequence",
-      "title": "Khởi động và bắt tay giao thức",
-      "caption": "Bridge mở Runtime Host, hai bên chọn phiên bản giao thức, Host dọn tác vụ còn treo từ lần chạy trước.",
-      "ref": "DES-ARCH-003",
-      "participants": ["ui", "bridge", "host", "mem"],
+      "title": "Khởi động và bắt tay",
+      "caption": "Bridge mở tiến trình lõi, giao diện bắt tay API v4, lõi đánh dấu lượt còn dở từ lần chạy trước.",
+      "ref": "ADR-BE-002",
+      "participants": ["ui", "bridge", "core", "mem"],
       "steps": [
-        { "from": "bridge", "to": "host", "label": "Khởi chạy windagent-runtime-host trong Job Object", "ref": "ADR-G1-001" },
-        { "from": "bridge", "to": "host", "label": "handshake: supported_versions [1, 2]", "ref": "API-PROTO-001" },
-        { "from": "host", "to": "mem", "label": "Đối soát phiên trước: tác vụ dở → Interrupted" },
-        { "from": "host", "to": "bridge", "label": "Phiên bản đã chọn, trần kích thước khung", "kind": "return" },
-        { "from": "ui", "to": "bridge", "label": "health_check", "ref": "API-IPC-001" },
-        { "from": "bridge", "to": "ui", "label": "Health { status, handshakeMs }", "kind": "return" },
+        { "from": "bridge", "to": "core", "label": "Khởi chạy windagent-runtime-host trong Job Object", "ref": "ADR-G1-001" },
+        { "from": "core", "to": "mem", "label": "Lượt còn dở → interrupted" },
+        { "from": "ui", "to": "core", "label": "system.handshake: api_version 4" },
+        { "from": "core", "to": "ui", "label": "Danh sách method, khả năng và giới hạn", "kind": "return" },
+        { "from": "ui", "to": "core", "label": "session.list, event.subscribe từ watermark" },
+        { "from": "core", "to": "ui", "label": "Ảnh chụp, rồi sự kiện nối tiếp", "kind": "event" },
         { "section": "Nếu lệch phiên bản" },
-        { "note": "Bridge hủy handshake. UI hiện DEGRADED kèm VERSION_MISMATCH và không chạy tác vụ nào.", "over": ["bridge", "host"] }
+        { "note": "Lõi trả lỗi version_mismatch. Giao diện báo cần cập nhật và không gọi method nào khác.", "over": ["ui", "core"] }
       ]
     },
     {
       "key": "flow-goal",
       "type": "sequence",
       "title": "Chạy một mục tiêu có bước cần duyệt",
-      "caption": "Sự kiện từ Host đi qua Bridge rồi mới tới UI; sơ đồ vẽ tắt thẳng tới UI cho gọn.",
-      "ref": "DES-ARCH-003",
-      "participants": ["user", "ui", "bridge", "exec", "model", "tool"],
+      "caption": "Mọi lệnh và sự kiện đi qua Bridge; sơ đồ vẽ thẳng cho gọn.",
+      "ref": "ADR-BE-002",
+      "participants": ["user", "ui", "core", "svc-gateway", "tool"],
       "steps": [
         { "from": "user", "to": "ui", "label": "Nhập mục tiêu" },
-        { "from": "ui", "to": "bridge", "label": "start_task(goalPrompt, workspaceId, …)", "ref": "API-IPC-001" },
-        { "from": "bridge", "to": "exec", "label": "Chuyển qua Runtime Host bằng stdio", "ref": "API-PROTO-001" },
-        { "from": "exec", "to": "exec", "label": "Lưu tác vụ: Queued → Running" },
-        { "from": "exec", "to": "ui", "label": "TaskStateChanged: Running", "kind": "event", "ref": "EVT-EXEC-001" },
-        { "from": "exec", "to": "model", "label": "Gọi mô hình" },
-        { "from": "model", "to": "ui", "label": "ModelStreamChunk: từng đoạn trả lời", "kind": "event", "ref": "EVT-MODEL-001" },
-        { "from": "exec", "to": "tool", "label": "Yêu cầu chạy công cụ", "ref": "API-TOOL-001" },
+        { "from": "ui", "to": "core", "label": "turn.start(session_id, content)" },
+        { "from": "core", "to": "ui", "label": "turn.updated: running", "kind": "event" },
+        { "from": "core", "to": "svc-gateway", "label": "Gọi mô hình" },
+        { "from": "svc-gateway", "to": "core", "label": "Từng đoạn trả lời", "kind": "event" },
+        { "from": "core", "to": "ui", "label": "item.text", "kind": "event" },
+        { "from": "core", "to": "tool", "label": "Yêu cầu chạy công cụ" },
         { "note": "Policy mặc định từ chối. Đường dẫn phải nằm trong workspace đã cấp.", "over": ["tool"] },
-        { "from": "tool", "to": "ui", "label": "ApprovalRequested: cần người dùng duyệt", "kind": "event", "ref": "EVT-TOOL-001" },
+        { "from": "tool", "to": "ui", "label": "approval.requested: cần người dùng duyệt", "kind": "event" },
         { "from": "user", "to": "ui", "label": "Cho phép một lần" },
-        { "from": "ui", "to": "bridge", "label": "submit_approval(approvalId, allow_once)", "ref": "API-IPC-001" },
-        { "from": "bridge", "to": "tool", "label": "Token duyệt dùng một lần, qua Host" },
-        { "from": "tool", "to": "exec", "label": "Kết quả gắn nhãn untrusted", "kind": "return" },
-        { "from": "exec", "to": "ui", "label": "TaskStateChanged: Completed", "kind": "event", "ref": "EVT-EXEC-001" }
+        { "from": "ui", "to": "core", "label": "approval.decide(approval_id, decision)" },
+        { "from": "tool", "to": "core", "label": "Kết quả gắn nhãn untrusted", "kind": "return" },
+        { "from": "core", "to": "ui", "label": "turn.updated: completed", "kind": "event" }
       ]
     },
     {
       "key": "flow-cancel",
       "type": "sequence",
-      "title": "Hủy một tác vụ đang chạy",
-      "caption": "Hủy là hợp tác: Host dừng mô hình và cây tiến trình con trong grace period rồi mới báo xong.",
+      "title": "Dừng một lượt đang chạy",
+      "caption": "Lõi dừng lượt gọi mô hình và cây tiến trình con rồi mới báo xong.",
       "ref": "ADR-G1-002",
-      "participants": ["user", "ui", "bridge", "exec", "model", "tool"],
+      "participants": ["user", "ui", "core", "svc-gateway", "tool"],
       "steps": [
-        { "from": "user", "to": "ui", "label": "Bấm Hủy" },
-        { "from": "ui", "to": "bridge", "label": "cancel_task(taskId)", "ref": "API-IPC-001" },
-        { "from": "bridge", "to": "exec", "label": "cancel_task qua stdio" },
-        { "from": "exec", "to": "exec", "label": "Running → CancelRequested" },
-        { "from": "exec", "to": "model", "label": "Hủy lượt gọi mô hình" },
-        { "from": "exec", "to": "tool", "label": "Dừng cây tiến trình con" },
-        { "from": "exec", "to": "ui", "label": "TaskCancelAcknowledged", "kind": "event", "ref": "EVT-EXEC-002" },
-        { "from": "exec", "to": "exec", "label": "→ Cancelled, hoặc FailedCleanup nếu không dọn được" },
-        { "from": "exec", "to": "ui", "label": "TaskCancelAcknowledged: Cancelled", "kind": "event", "ref": "EVT-EXEC-002" },
-        { "note": "Gọi cancel_task lần nữa trả cùng kết quả (lũy đẳng).", "over": ["bridge", "exec"] }
+        { "from": "user", "to": "ui", "label": "Bấm Dừng" },
+        { "from": "ui", "to": "core", "label": "turn.cancel(turn_id)" },
+        { "from": "core", "to": "ui", "label": "turn.updated: cancelling", "kind": "event" },
+        { "from": "core", "to": "svc-gateway", "label": "Hủy lượt gọi mô hình" },
+        { "from": "core", "to": "tool", "label": "Dừng cây tiến trình con" },
+        { "from": "core", "to": "ui", "label": "turn.updated: cancelled", "kind": "event" },
+        { "note": "Gửi lại cùng request_id thì nhận lại đúng câu trả lời đầu.", "over": ["ui", "core"] }
       ]
     },
     {
       "key": "flow-shutdown",
       "type": "sequence",
       "title": "Đóng ứng dụng và dọn tiến trình",
-      "caption": "Nếu Host không tự thoát kịp, Windows dọn toàn bộ cây tiến trình khi Bridge đóng Job Object.",
+      "caption": "Nếu lõi không tự thoát kịp, Windows dọn cây tiến trình khi Bridge đóng Job Object. Riêng dịch vụ máy ảo được sống tiếp khi còn máy đang chạy.",
       "ref": "DES-ARCH-003",
-      "participants": ["ui", "bridge", "host", "windows"],
+      "participants": ["ui", "bridge", "core", "svc-vm", "windows"],
       "steps": [
         { "from": "ui", "to": "bridge", "label": "Đóng cửa sổ" },
-        { "from": "bridge", "to": "host", "label": "shutdown kèm deadline", "ref": "API-PROTO-001" },
-        { "from": "host", "to": "bridge", "label": "Đã dọn, thoát", "kind": "return" },
-        { "section": "Nếu quá deadline" },
-        { "from": "bridge", "to": "host", "label": "Đóng stdin" },
+        { "from": "bridge", "to": "core", "label": "system.shutdown" },
+        { "from": "core", "to": "svc-vm", "label": "Báo lõi đóng: tự dừng nếu không còn máy nào chạy" },
+        { "from": "core", "to": "bridge", "label": "Đã dọn, thoát", "kind": "return" },
+        { "section": "Nếu quá hạn" },
+        { "from": "bridge", "to": "core", "label": "Đóng stdin" },
         { "from": "bridge", "to": "windows", "label": "Đóng handle Job Object" },
-        { "from": "windows", "to": "host", "label": "Kết thúc Host và mọi tiến trình con" }
+        { "from": "windows", "to": "core", "label": "Kết thúc lõi và mọi tiến trình con" }
       ]
     },
     {
       "key": "task-states",
       "type": "state",
-      "title": "Vòng đời một tác vụ",
-      "caption": "Mọi tác vụ bắt đầu ở Queued và dừng ở đúng một trạng thái viền đôi. Host chỉ chấp nhận các mũi tên dưới đây.",
-      "ref": "ADR-G1-002",
-      "source": "crates/runtime-host/src/memory.rs · is_valid_transition",
+      "title": "Vòng đời một lượt",
+      "caption": "Mỗi lượt chat bắt đầu ở Queued và dừng ở một trạng thái viền đôi. Lượt bị ngắt có thể chạy tiếp bằng session.resume.",
+      "ref": "ADR-BE-002",
+      "source": "crates/edge/api-v4/src/ns/turn.rs · TurnState",
       "states": [
         { "key": "failed", "title": "Failed", "col": 1, "row": 0, "tone": "err", "final": true },
         { "key": "queued", "title": "Queued", "col": 0, "row": 1, "initial": true },
         { "key": "running", "title": "Running", "col": 1, "row": 1, "tone": "info" },
         { "key": "completed", "title": "Completed", "col": 3, "row": 1, "tone": "ok", "final": true },
-        { "key": "cancel-requested", "title": "CancelRequested", "col": 1, "row": 2, "tone": "warn" },
-        { "key": "cancel-ack", "title": "CancelAcknowledged", "col": 2, "row": 2, "tone": "warn" },
+        { "key": "cancelling", "title": "Cancelling", "col": 1, "row": 2, "tone": "warn" },
         { "key": "cancelled", "title": "Cancelled", "col": 0, "row": 3, "final": true },
-        { "key": "failed-cleanup", "title": "FailedCleanup", "col": 1, "row": 3, "tone": "err", "final": true },
-        { "key": "interrupted", "title": "Interrupted", "col": 3, "row": 3, "tone": "err", "final": true }
+        { "key": "interrupted", "title": "Interrupted", "col": 3, "row": 3, "tone": "err" }
       ],
       "groups": [
-        { "key": "live", "title": "Chưa kết thúc", "states": ["queued", "running", "cancel-requested", "cancel-ack"] }
+        { "key": "live", "title": "Chưa kết thúc", "states": ["queued", "running", "cancelling"] }
       ],
       "transitions": [
         { "from": "queued", "to": "running", "label": "bắt đầu" },
         { "from": "queued", "to": "failed", "label": "lỗi" },
         { "from": "running", "to": "failed", "label": "lỗi" },
         { "from": "running", "to": "completed", "label": "hoàn tất" },
-        { "from": "queued", "to": "cancel-requested", "label": "yêu cầu hủy" },
         { "from": "queued", "to": "cancelled", "label": "hủy ngay" },
-        { "from": "running", "to": "cancel-requested", "label": "yêu cầu hủy" },
-        { "from": "cancel-requested", "to": "cancel-ack", "label": "Host xác nhận" },
-        { "from": "cancel-requested", "to": "cancelled", "label": "dừng ngay" },
-        { "from": "cancel-requested", "to": "failed-cleanup", "label": "dọn lỗi" },
-        { "from": "cancel-ack", "to": "cancelled", "label": "dọn xong" },
-        { "from": "cancel-ack", "to": "failed-cleanup", "label": "quá grace period" },
-        { "from": "live", "to": "interrupted", "label": "Host sập rồi khởi động lại" }
+        { "from": "running", "to": "cancelling", "label": "yêu cầu dừng" },
+        { "from": "cancelling", "to": "cancelled", "label": "dọn xong" },
+        { "from": "live", "to": "interrupted", "label": "lõi khởi động lại" }
       ]
     },
     {
