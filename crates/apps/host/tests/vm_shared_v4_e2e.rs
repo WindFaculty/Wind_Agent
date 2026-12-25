@@ -248,8 +248,11 @@ impl SharedVm {
         settings["vm"] = json!({
             "processors": 2, "ram_mib": 4096, "scratch_gib": 8, "root_workload": true,
             "network": "default", "gui": true,
-            "data_root": data_root, "runtime_root": shipped.is_none().then_some(pkg),
+            "data_root": data_root,
         });
+        if shipped.is_none() {
+            settings["vm"]["runtime_root"] = json!(pkg);
+        }
         settings["agent_vm"] = json!({
             "processors": 2, "memory_mib": 4096, "disk_gib": 8, "vm_name": VM,
             "shared_sessions": true, "autoscale_cpu": false, "autoscale_memory": false,
@@ -791,6 +794,7 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
 
     let mut client = shared.open("windagent-vm-shared-ops-v4-e2e.log");
     let workspace_id = client.open_workspace(workspace.path());
+    let asked = Instant::now();
     let created = client.reply_within(
         "session.create",
         json!({
@@ -801,6 +805,7 @@ fn shared_machine_session_supports_terminal_processes_exec_sync_logs_and_display
         }),
         Duration::from_secs(600),
     );
+    eprintln!("[E2E] hội thoại đầu tiên mở sau {:?}", asked.elapsed());
     assert!(created.get("error").is_none(), "{created}");
     assert!(
         created["result"].get("fallback_reason").is_none(),
