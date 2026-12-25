@@ -1,4 +1,4 @@
-//! `codegraph/*` through the real host process.
+//! `code.graph.*` through the real host process.
 
 #![cfg(windows)]
 
@@ -9,7 +9,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{HostProcess, ProfileFixture, WorkspaceFixture};
+use common::v4::Client;
+use common::{ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -25,31 +26,25 @@ fn run(program: &str, args: &[&str], directory: &Path) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn start(profile: &ProfileFixture) -> HostProcess {
-    let mut host = HostProcess::spawn(profile);
-    let response = host.request(
-        "initialize",
-        json!({
-            "protocol_versions": [3],
-            "client_info": { "name": "e2e", "version": "0.1.0" },
-            "requested_capabilities": ["workspace", "codegraph"],
-        }),
-    );
-    assert!(response.get("error").is_none(), "{response}");
-    host
+fn start(profile: &ProfileFixture) -> Client {
+    Client::open(profile).0
 }
 
-fn result(host: &mut HostProcess, method: &str, params: Value) -> Value {
-    let response = host.request(method, params);
-    assert!(response.get("error").is_none(), "{method}: {response}");
-    response["result"].clone()
+fn open_and_subscribe(client: &mut Client, path: &Path) -> String {
+    let id = client.open_workspace(path);
+    client.subscribe(&[&format!("workspace:{id}")]);
+    id
 }
 
-fn wait_ready(host: &mut HostProcess, workspace: &str) -> Value {
+fn result(client: &mut Client, method: &str, params: Value) -> Value {
+    client.call(method, params)
+}
+
+fn wait_ready(client: &mut Client, workspace: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let params = json!({ "workspace_id": workspace });
-        let status = result(host, "codegraph/status", params);
+        let status = result(client, "code.graph.status", params);
         if status["state"] == "ready" {
             return status;
         }
@@ -58,16 +53,31 @@ fn wait_ready(host: &mut HostProcess, workspace: &str) -> Value {
     }
 }
 
-/// The next `codegraph_changed` that names `file`.
-fn wait_changed(host: &mut HostProcess, file: &str) {
-    let found = host.wait_for(Duration::from_secs(10), |message| {
-        let update = &message["params"]["update"];
-        update["type"] == "codegraph_changed"
-            && update["changed_files"]
+/// The next `code_graph.changed` that names `file`.
+fn wait_changed(client: &mut Client, workspace: &str, file: &str) {
+    let topic = format!("workspace:{workspace}");
+    client.event_where_within(
+        &topic,
+        "code_graph.changed",
+        Duration::from_secs(10),
+        |data| {
+            data["changed_files"]
                 .as_array()
                 .is_some_and(|files| files.iter().any(|f| f == file))
-    });
-    assert!(found.is_some(), "no change published for {file}");
+        },
+    );
+}
+
+fn wait_job(client: &mut Client, job_id: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let job = result(client, "job.get", json!({ "job_id": job_id }));
+        if job["state"] != "running" && job["state"] != "queued" {
+            return job;
+        }
+        assert!(Instant::now() < deadline, "job still running: {job}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -95,29 +105,29 @@ fn queries_run_on_the_indexed_workspace_and_follow_edits() {
         run("git", args, workspace.path());
     }
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(workspace.path());
-    let status = wait_ready(&mut host, &id);
+    let mut client = start(&profile);
+    let id = open_and_subscribe(&mut client, workspace.path());
+    let status = wait_ready(&mut client, &id);
     assert_eq!(status["semantic"], "idle");
     assert_eq!(status["languages"][0]["files"], 2);
 
-    let map = result(&mut host, "codegraph/map", json!({ "workspace_id": id }));
+    let map = result(&mut client, "code.graph.map", json!({ "workspace_id": id }));
     assert_eq!(map["files"].as_array().map(Vec::len), Some(2));
     let hits = result(
-        &mut host,
-        "codegraph/search",
+        &mut client,
+        "code.graph.search",
         json!({ "workspace_id": id, "query": "save" }),
     );
     assert_eq!(hits["hits"][0]["node"]["symbol_id"], "src/store.rs#save");
     let inspect = result(
-        &mut host,
-        "codegraph/inspect",
+        &mut client,
+        "code.graph.inspect",
         json!({ "workspace_id": id, "target": "src/store.rs#save" }),
     );
     assert_eq!(inspect["incoming_total"], 1);
     let neighbors = result(
-        &mut host,
-        "codegraph/neighbors",
+        &mut client,
+        "code.graph.neighbors",
         json!({ "workspace_id": id, "target": "src/lib.rs#handle", "direction": "out" }),
     );
     assert_eq!(
@@ -125,20 +135,28 @@ fn queries_run_on_the_indexed_workspace_and_follow_edits() {
         "src/store.rs#save"
     );
     let flow = result(
-        &mut host,
-        "codegraph/flow",
+        &mut client,
+        "code.graph.flow",
         json!({ "workspace_id": id, "entry": "src/lib.rs#handle" }),
     );
     assert_eq!(flow["steps"][0]["node"]["name"], "save");
-    let clean = result(&mut host, "codegraph/impact", json!({ "workspace_id": id }));
+    let clean = result(
+        &mut client,
+        "code.graph.impact",
+        json!({ "workspace_id": id }),
+    );
     assert_eq!(clean["total"], 0);
 
     workspace.write(
         "src/store.rs",
         "pub fn save() {\n    let _changed = 1;\n}\n",
     );
-    wait_changed(&mut host, "src/store.rs");
-    let impact = result(&mut host, "codegraph/impact", json!({ "workspace_id": id }));
+    wait_changed(&mut client, &id, "src/store.rs");
+    let impact = result(
+        &mut client,
+        "code.graph.impact",
+        json!({ "workspace_id": id }),
+    );
     assert!(
         impact["items"]
             .as_array()
@@ -146,14 +164,12 @@ fn queries_run_on_the_indexed_workspace_and_follow_edits() {
         "{impact}"
     );
 
-    let unknown = host.request(
-        "codegraph/inspect",
+    let unknown = client.error(
+        "code.graph.inspect",
         json!({ "workspace_id": id, "target": "src/store.rs#sav" }),
     );
-    assert_eq!(
-        unknown["error"]["data"]["code"], "invalid_params",
-        "{unknown}"
-    );
+    assert_eq!(unknown["code"], "invalid_params", "{unknown}");
+    client.close();
 }
 
 #[test]
@@ -168,11 +184,15 @@ fn impact_without_targets_works_in_a_folder_of_a_repository_without_commits() {
     run("git", &["init", "-q"], repository.path());
     run("git", &["add", "."], repository.path());
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(&repository.path().join("app"));
-    wait_ready(&mut host, &id);
+    let mut client = start(&profile);
+    let id = client.open_workspace(&repository.path().join("app"));
+    wait_ready(&mut client, &id);
 
-    let impact = result(&mut host, "codegraph/impact", json!({ "workspace_id": id }));
+    let impact = result(
+        &mut client,
+        "code.graph.impact",
+        json!({ "workspace_id": id }),
+    );
 
     let changed: Vec<_> = impact["changed"]
         .as_array()
@@ -182,6 +202,7 @@ fn impact_without_targets_works_in_a_folder_of_a_repository_without_commits() {
         .collect();
     assert!(!changed.is_empty(), "{impact}");
     assert!(changed.iter().all(|file| *file == "src/lib.rs"), "{impact}");
+    client.close();
 }
 
 /// The whole path of a type check, on a crate small enough to be cheap. Needs
@@ -202,13 +223,13 @@ fn a_type_check_settles_calls_that_names_cannot() {
         ),
     ]);
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(workspace.path());
-    wait_ready(&mut host, &id);
+    let mut client = start(&profile);
+    let id = client.open_workspace(workspace.path());
+    wait_ready(&mut client, &id);
     let params = json!({ "workspace_id": id });
-    let calls = |host: &mut HostProcess| {
+    let calls = |client: &mut Client| {
         let params = json!({ "workspace_id": id, "target": "src/lib.rs#run", "direction": "out" });
-        let edges = result(host, "codegraph/neighbors", params)["edges"].clone();
+        let edges = result(client, "code.graph.neighbors", params)["edges"].clone();
         edges
             .as_array()
             .expect("edges")
@@ -217,14 +238,17 @@ fn a_type_check_settles_calls_that_names_cannot() {
             .cloned()
             .collect::<Vec<_>>()
     };
-    println!("by syntax: {:?}", calls(&mut host));
+    println!("by syntax: {:?}", calls(&mut client));
 
-    let answer = result(&mut host, "codegraph/semantic_refresh", params.clone());
-    let message = result(&mut host, "codegraph/status", params.clone())["message"].clone();
-    assert_eq!(answer["semantic"], "running", "{message}");
+    let accepted = result(&mut client, "code.graph.refresh", params.clone());
+    let job_id = accepted["job_id"].as_str().expect("job id");
+    let job = wait_job(&mut client, job_id);
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let message = result(&mut client, "code.graph.status", params.clone())["message"].clone();
+    assert_eq!(job["result"]["semantic"], "running", "{message}");
     let deadline = Instant::now() + Duration::from_secs(240);
     let status = loop {
-        let status = result(&mut host, "codegraph/status", params.clone());
+        let status = result(&mut client, "code.graph.status", params.clone());
         if status["semantic"] != "running" {
             break status;
         }
@@ -233,7 +257,7 @@ fn a_type_check_settles_calls_that_names_cannot() {
     };
     assert_eq!(status["semantic"], "ready", "{status}");
 
-    let edges = calls(&mut host);
+    let edges = calls(&mut client);
     assert_eq!(edges.len(), 1, "{edges:?}");
     assert_eq!(edges[0]["to"]["symbol_id"], "src/lib.rs#B.save");
     assert_eq!(edges[0]["basis"], "semantic");
@@ -242,6 +266,7 @@ fn a_type_check_settles_calls_that_names_cannot() {
         .filter_map(Result::ok)
         .any(|entry| entry.path().join("semantic.json").is_file());
     assert!(cache, "the result was not saved");
+    client.close();
 }
 
 #[test]
@@ -263,14 +288,14 @@ fn manifests_connect_crates_and_editing_one_rebuilds() {
         ("two/src/lib.rs", "pub fn save() {}\n"),
     ]);
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(workspace.path());
-    wait_ready(&mut host, &id);
+    let mut client = start(&profile);
+    let id = open_and_subscribe(&mut client, workspace.path());
+    wait_ready(&mut client, &id);
     // `(target, status)` of the calls out of `handle`.
-    let callees = |host: &mut HostProcess| {
+    let callees = |client: &mut Client| {
         let params =
             json!({ "workspace_id": id, "target": "one/src/lib.rs#handle", "direction": "out" });
-        result(host, "codegraph/neighbors", params)["edges"]
+        result(client, "code.graph.neighbors", params)["edges"]
             .as_array()
             .expect("edges")
             .iter()
@@ -282,16 +307,17 @@ fn manifests_connect_crates_and_editing_one_rebuilds() {
             .collect::<Vec<_>>()
     };
     // Without the dependency the call cannot reach the other crate.
-    assert_eq!(callees(&mut host), []);
+    assert_eq!(callees(&mut client), []);
 
     workspace.write(
         "one/Cargo.toml",
         &manifest("stock = { path = \"../two\" }\n"),
     );
-    wait_changed(&mut host, "one/Cargo.toml");
+    wait_changed(&mut client, &id, "one/Cargo.toml");
 
     let save = ("two/src/lib.rs#save".to_string(), "resolved".to_string());
-    assert_eq!(callees(&mut host), [save]);
+    assert_eq!(callees(&mut client), [save]);
+    client.close();
 }
 
 fn percentiles(mut times: Vec<Duration>) -> String {
@@ -326,12 +352,12 @@ fn measure_the_host_on_a_real_repository() {
     let copy =
         std::path::PathBuf::from(std::env::var("WINDAGENT_CG_COPY").expect("WINDAGENT_CG_COPY"));
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(&copy);
+    let mut client = start(&profile);
+    let id = open_and_subscribe(&mut client, &copy);
     println!("memory before indexing: {}", host_memory_mib(&profile));
 
     let started = Instant::now();
-    let status = wait_ready(&mut host, &id);
+    let status = wait_ready(&mut client, &id);
     println!("first scan: {:?}", started.elapsed());
     println!("status: edges {}, {}", status["edges"], status["languages"]);
     println!("memory after indexing: {}", host_memory_mib(&profile));
@@ -345,7 +371,7 @@ fn measure_the_host_on_a_real_repository() {
         text.push_str(&format!("\nfn probe_{n}() {{}}\n"));
         let started = Instant::now();
         std::fs::write(&path, text).expect("save");
-        wait_changed(&mut host, file);
+        wait_changed(&mut client, &id, file);
         saves.push(started.elapsed());
     }
     println!(
@@ -373,7 +399,7 @@ fn measure_the_host_on_a_real_repository() {
         let mut times = Vec::new();
         for _ in 0..20 {
             let started = Instant::now();
-            result(&mut host, &format!("codegraph/{name}"), params.clone());
+            result(&mut client, &format!("code.graph.{name}"), params.clone());
             times.push(started.elapsed());
             // Past the stat interval now and then, as real use would be.
             std::thread::sleep(Duration::from_millis(300));
@@ -386,14 +412,19 @@ fn measure_the_host_on_a_real_repository() {
         return;
     }
     let started = Instant::now();
-    let answer = result(
-        &mut host,
-        "codegraph/semantic_refresh",
+    let accepted = result(
+        &mut client,
+        "code.graph.refresh",
         json!({ "workspace_id": id }),
     );
-    println!("semantic_refresh: {answer}");
+    let job = wait_job(&mut client, accepted["job_id"].as_str().expect("job id"));
+    println!("semantic_refresh: {job}");
     let status = loop {
-        let status = result(&mut host, "codegraph/status", json!({ "workspace_id": id }));
+        let status = result(
+            &mut client,
+            "code.graph.status",
+            json!({ "workspace_id": id }),
+        );
         if status["semantic"] != "running" {
             break status;
         }
@@ -401,7 +432,7 @@ fn measure_the_host_on_a_real_repository() {
     };
     println!("type check: {:?}: {status}", started.elapsed());
     std::thread::sleep(Duration::from_secs(3));
-    let status = wait_ready(&mut host, &id);
+    let status = wait_ready(&mut client, &id);
     println!(
         "after: semantic {}, files {}, {}",
         status["semantic"], status["semantic_files"], status["languages"]
@@ -448,14 +479,14 @@ fn measure_a_repository_without_writing_to_it() {
     const GIVE_UP_MIB: u64 = 6_000;
     let repository = std::env::var("WINDAGENT_CG_READONLY").expect("WINDAGENT_CG_READONLY");
     let profile = ProfileFixture::new();
-    let mut host = start(&profile);
-    let id = host.open_workspace(Path::new(&repository));
+    let mut client = start(&profile);
+    let id = client.open_workspace(Path::new(&repository));
     let pid = host_pid(&profile);
     let params = json!({ "workspace_id": id });
 
     let started = Instant::now();
     let status = loop {
-        let status = result(&mut host, "codegraph/status", params.clone());
+        let status = result(&mut client, "code.graph.status", params.clone());
         if status["state"] != "indexing" {
             break status;
         }
@@ -477,7 +508,7 @@ fn measure_a_repository_without_writing_to_it() {
     );
     println!("languages: {}", status["languages"]);
 
-    let response = host.request("codegraph/map", params.clone());
+    let response = client.reply("code.graph.map", params.clone());
     let map = &response["result"];
     println!(
         "map: {} bytes, {} of {} files, {} links, truncated {}, error {}",
@@ -493,8 +524,8 @@ fn measure_a_repository_without_writing_to_it() {
         .map(str::to_string)
         .unwrap_or_else(|| {
             let hits = result(
-                &mut host,
-                "codegraph/search",
+                &mut client,
+                "code.graph.search",
                 json!({ "workspace_id": id, "query": "config" }),
             );
             hits["hits"][0]["node"]["file"]
@@ -517,7 +548,7 @@ fn measure_a_repository_without_writing_to_it() {
         let mut bytes = 0;
         for _ in 0..12 {
             let started = Instant::now();
-            let response = host.request(&format!("codegraph/{name}"), params.clone());
+            let response = client.reply(&format!("code.graph.{name}"), params.clone());
             times.push(started.elapsed());
             bytes = bytes.max(response.to_string().len());
             std::thread::sleep(Duration::from_millis(1100));

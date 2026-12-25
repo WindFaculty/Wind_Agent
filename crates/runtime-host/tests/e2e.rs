@@ -6,14 +6,34 @@ mod common;
 
 use std::time::Duration;
 
+use common::v4::Client;
 use common::{
     HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
     wait_until,
 };
 use serde_json::{Value, json};
 
-fn prompt_turn(host: &mut HostProcess, session_id: &str, text: &str) -> String {
-    host.prompt(session_id, text)
+fn prompt_turn(client: &mut Client, session_id: &str, text: &str) -> String {
+    client.prompt(session_id, text)
+}
+
+fn find_session_log(root: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
+    let target = format!("{session_id}.jsonl");
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|name| name.to_str()) == Some(target.as_str()) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 #[test]
@@ -48,86 +68,80 @@ fn tc_m1_003_changeset_round_trip_and_revert() {
         MockStep::Text("Đã xong.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[
         ("README.md", "TODO: demo\n"),
         ("alpha.txt", alpha),
         ("beta.txt", beta),
     ]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    let canary = format!("wa-canary-{}", uuid::Uuid::new_v4());
-    let credential = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": canary }),
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    let workspace_topic = format!("workspace:{workspace_id}");
+    client.subscribe(&[&session_topic, &workspace_topic]);
+
+    let turn_id = prompt_turn(&mut client, &session_id, "Hãy đọc README rồi sửa hai tệp.");
+    let completed = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    assert_eq!(completed["state"], "completed", "{completed}");
+    assert!(
+        completed.get("error").is_none_or(Value::is_null),
+        "{completed}"
     );
-    assert!(credential.get("error").is_none(), "{credential}");
 
-    prompt_turn(&mut host, &session_id, "Hãy đọc README rồi sửa hai tệp.");
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    let update = &completed["params"]["update"];
-    assert_eq!(update["state"], "completed", "{completed}");
-    assert_eq!(update["stop_reason"], "end_turn", "{completed}");
-
-    let updates = host.session_updates(&session_id);
+    let updates = client.topic_events(&session_topic);
     let sequences: Vec<u64> = updates
         .iter()
         .map(|params| params["seq"].as_u64().expect("seq"))
         .collect();
+    assert!(!sequences.is_empty(), "expected session events");
     assert!(
         sequences.windows(2).all(|pair| pair[0] < pair[1]),
         "session seq must be strictly increasing: {sequences:?}"
     );
     assert!(
         updates.iter().any(|params| {
-            params["update"]["type"] == "tool_call" && params["update"]["tool"] == "read_file"
+            params["type"] == "item.added"
+                && params["data"]["body"]["type"] == "tool_call"
+                && params["data"]["body"]["tool"] == "read_file"
         }),
         "read_file tool call not observed"
     );
     assert!(
         updates.iter().any(|params| {
-            params["update"]["type"] == "tool_call" && params["update"]["tool"] == "grep"
+            params["type"] == "item.added"
+                && params["data"]["body"]["type"] == "tool_call"
+                && params["data"]["body"]["tool"] == "grep"
         }),
         "grep tool call not observed"
     );
-    assert!(
-        updates
-            .iter()
-            .any(|params| params["update"]["type"] == "changeset_applied"),
-        "changeset_applied not observed"
-    );
     let applied = updates
         .iter()
-        .find(|params| params["update"]["type"] == "changeset_applied")
-        .expect("changeset_applied");
-    assert_eq!(applied["update"]["source"], "agent");
-    assert_eq!(applied["update"]["files"].as_array().map(Vec::len), Some(2));
-
-    let workspace_updates = host.workspace_updates(&workspace_id);
-    assert!(
-        workspace_updates.iter().any(|params| {
-            params["update"]["type"] == "files_changed"
-                && params["update"]["source"] == "agent"
-                && params["update"]["paths"]
-                    .as_array()
-                    .is_some_and(|paths| paths.iter().any(|path| path == "alpha.txt"))
-        }),
-        "workspace/update files_changed not observed: {workspace_updates:?}"
+        .find(|params| params["type"] == "item.added" && params["data"]["body"]["type"] == "change")
+        .expect("change item not observed");
+    assert_eq!(
+        applied["data"]["body"]["files"].as_array().map(Vec::len),
+        Some(2)
     );
 
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changesets = list["result"]["changesets"]
-        .as_array()
-        .expect("changeset list");
-    assert_eq!(changesets.len(), 1, "{list}");
-    assert_eq!(changesets[0]["review_state"], "unreviewed");
-    assert_eq!(changesets[0]["files"], 2);
-    let changeset_id = changesets[0]["changeset_id"].as_str().expect("id");
+    let files_changed = client.event_where(&workspace_topic, "files.changed", |data| {
+        data["source"] == "agent"
+            && data["paths"]
+                .as_array()
+                .is_some_and(|paths| paths.iter().any(|path| path == "alpha.txt"))
+    });
+    assert_eq!(files_changed["external"], false, "{files_changed}");
 
-    let detail = host.request("changeset/get", json!({ "changeset_id": changeset_id }));
-    let files = detail["result"]["files"].as_array().expect("files");
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let changes = list["items"].as_array().expect("change list");
+    assert_eq!(changes.len(), 1, "{list}");
+    assert_eq!(changes[0]["review_state"], "unreviewed");
+    assert_eq!(changes[0]["source"], "agent");
+    assert_eq!(changes[0]["files"].as_array().map(Vec::len), Some(2));
+    let change_id = changes[0]["change_id"].as_str().expect("id").to_string();
+
+    let detail = client.call("change.get", json!({ "change_id": change_id }));
+    let files = detail["files"].as_array().expect("files");
     assert_eq!(files.len(), 2, "{detail}");
     for file in files {
         assert!(
@@ -136,41 +150,38 @@ fn tc_m1_003_changeset_round_trip_and_revert() {
                 .is_some_and(|hunks| !hunks.is_empty()),
             "get must expose hunks: {detail}"
         );
-        assert!(file["pre_content_ref"].is_string(), "{detail}");
-        assert!(file["post_content_ref"].is_string(), "{detail}");
+        assert!(file["before"].is_string(), "{detail}");
+        assert!(file["after"].is_string(), "{detail}");
     }
     let alpha_file = files
         .iter()
         .find(|file| file["path"] == "alpha.txt")
         .expect("alpha file");
-    let blob = host.request(
-        "blob/read",
+    let blob = client.call(
+        "blob.read",
         json!({
-            "ref": alpha_file["pre_content_ref"],
+            "blob_id": alpha_file["before"],
             "offset": 0,
-            "len": 4096,
+            "max_bytes": 4096,
         }),
     );
-    assert!(blob.get("error").is_none(), "blob/read failed: {blob}");
     assert!(
-        blob["result"]["content"]
+        blob["data"]
             .as_str()
             .is_some_and(|content| content.contains("alpha one")),
         "{blob}"
     );
 
-    let reviewed = host.request(
-        "changeset/review",
+    let reviewed = client.call(
+        "change.review",
         json!({
-            "changeset_id": changeset_id,
-            "scope": "file",
-            "targets": ["alpha.txt"],
+            "change_id": change_id,
+            "target": { "kind": "files", "paths": ["alpha.txt"] },
             "action": "revert",
         }),
     );
-    assert!(reviewed.get("error").is_none(), "{reviewed}");
     assert!(
-        reviewed["result"]["reverted"]
+        reviewed["reverted"]
             .as_array()
             .is_some_and(|reverted| reverted.iter().any(|path| path == "alpha.txt")),
         "{reviewed}"
@@ -181,8 +192,7 @@ fn tc_m1_003_changeset_round_trip_and_revert() {
     );
     assert_ne!(String::from_utf8(workspace.read("beta.txt")).unwrap(), beta);
 
-    let status = host.shutdown();
-    assert_eq!(status.code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -198,52 +208,51 @@ fn apply_patch_move_reports_old_path_and_revert_restores_the_original() {
         MockStep::Text("Đã xong.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("old.txt", original)]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    let credential = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-rename-key-123456" }),
-    );
-    assert!(credential.get("error").is_none(), "{credential}");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
 
-    host.prompt(&session_id, "Đổi tên old.txt thành new.txt.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let turn_id = client.prompt(&session_id, "Đổi tên old.txt thành new.txt.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
     assert!(!workspace.path().join("old.txt").exists());
     assert_eq!(
         String::from_utf8(workspace.read("new.txt")).unwrap(),
         original
     );
 
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let change_id = list["items"][0]["change_id"]
         .as_str()
-        .expect("changeset id")
+        .expect("change id")
         .to_string();
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
+    let (mut restarted, _) = Client::open(&profile);
     restarted.open_workspace(workspace.path());
-    let detail = restarted.request("changeset/get", json!({ "changeset_id": changeset_id }));
-    let file = &detail["result"]["files"][0];
+    let detail = restarted.call("change.get", json!({ "change_id": change_id }));
+    let file = &detail["files"][0];
     assert_eq!(file["path"], "new.txt", "{detail}");
     assert_eq!(file["old_path"], "old.txt", "{detail}");
-    assert_eq!(file["status"], "renamed", "{detail}");
+    assert_eq!(file["kind"], "renamed", "{detail}");
 
-    let reviewed = restarted.request(
-        "changeset/review",
+    let reviewed = restarted.call(
+        "change.review",
         json!({
-            "changeset_id": changeset_id,
-            "scope": "file",
-            "targets": ["new.txt"],
+            "change_id": change_id,
+            "target": { "kind": "files", "paths": ["new.txt"] },
             "action": "revert",
         }),
     );
-    assert!(reviewed.get("error").is_none(), "{reviewed}");
+    assert!(
+        reviewed["reverted"]
+            .as_array()
+            .is_some_and(|reverted| reverted.iter().any(|path| path == "new.txt")),
+        "{reviewed}"
+    );
     assert!(
         !workspace.path().join("new.txt").exists(),
         "revert must remove the renamed destination"
@@ -252,34 +261,31 @@ fn apply_patch_move_reports_old_path_and_revert_restores_the_original() {
         String::from_utf8(workspace.read("old.txt")).unwrap(),
         original
     );
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
 }
 
 #[test]
 fn session_list_search_uses_item_previews() {
     let mock = MockProvider::start(vec![MockStep::Text("Xin chào.".to_string())]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-search-key-123456" }),
-    );
-    host.prompt(&session_id, "Nội dung về máy học lượng tử.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Nội dung về máy học lượng tử.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
     // The SQLite index is a projection updated after the event log, so the
-    // item preview may land shortly after turn_completed on a loaded machine.
+    // item preview may land shortly after turn completion on a loaded machine.
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let found = loop {
-        let found = host.request(
-            "session/list",
+        let found = client.call(
+            "session.list",
             json!({ "workspace_id": workspace_id, "query": "lượng tử" }),
         );
-        let listed = found["result"]["sessions"]
+        let listed = found["items"]
             .as_array()
             .expect("sessions")
             .iter()
@@ -289,22 +295,19 @@ fn session_list_search_uses_item_previews() {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    let sessions = found["result"]["sessions"].as_array().expect("sessions");
+    let sessions = found["items"].as_array().expect("sessions");
     assert!(
         sessions
             .iter()
             .any(|session| session["session_id"].as_str() == Some(session_id.as_str())),
         "{found}"
     );
-    let missing = host.request(
-        "session/list",
+    let missing = client.call(
+        "session.list",
         json!({ "workspace_id": workspace_id, "query": "không-tồn-tại-xyz" }),
     );
-    assert_eq!(
-        missing["result"]["sessions"].as_array().map(Vec::len),
-        Some(0)
-    );
-    assert_eq!(host.shutdown().code(), Some(0));
+    assert_eq!(missing["items"].as_array().map(Vec::len), Some(0));
+    client.close();
 }
 
 #[test]
@@ -323,51 +326,41 @@ fn git_bash_default_asks_before_each_command_and_deny_blocks_execution() {
         MockStep::Text("Xong.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("src/two words.txt", "hai tiếng\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({
-            "provider_id": "mock", "value": "wa-test-key-123456"
-        }),
-    );
-    host.prompt(&session_id, "Đọc nội dung bằng Bash.");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic, "approval"]);
+    let turn_id = client.prompt(&session_id, "Đọc nội dung bằng Bash.");
     let result = workspace.path().join("src/result.txt");
-    for (line, decision) in [(command, "allow_once"), (denied, "deny")] {
-        let request = host
-            .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-                update["type"] == "permission_requested" && update["command"] == line
-            })
-            .expect("Bash requires approval for this command");
-        let update = &request["params"]["update"];
-        assert_eq!(update["category"], "bash_job_only", "{update}");
+    for (line, decision) in [(command, "allow"), (denied, "deny")] {
+        let approval = client.event_where("approval", "approval.requested", |data| {
+            data["source"]["session_id"] == session_id.as_str() && data["command"] == line
+        });
+        assert_eq!(approval["category"], "command", "{approval}");
         // The card says what the command may do, not the name of the sandbox.
         assert!(
-            update["summary"]
+            approval["summary"]
                 .as_str()
                 .is_some_and(|text| text.contains("có thể sửa cả tệp ngoài thư mục dự án")),
-            "{update}"
+            "{approval}"
         );
         if line == command {
-            assert_eq!(update["paths"][0], "cwd = src");
+            assert_eq!(approval["paths"][0], "cwd = src");
             assert!(!result.exists());
         }
-        let response = host.request(
-            "permission/respond",
+        client.call(
+            "approval.decide",
             json!({
-                "request_id": update["request_id"],
-                "approval_token": update["approval_token"],
+                "approval_id": approval["approval_id"],
                 "decision": decision,
             }),
         );
-        assert!(response.get("error").is_none(), "{response}");
     }
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(completed["params"]["update"]["state"], "completed");
+    let completed = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(30));
+    assert_eq!(completed["state"], "completed", "{completed}");
     assert_eq!(std::fs::read_to_string(result).unwrap().trim(), "ba tiếng");
     assert!(!workspace.path().join("denied.txt").exists());
     let requests = mock.requests();
@@ -402,7 +395,7 @@ fn git_bash_default_asks_before_each_command_and_deny_blocks_execution() {
     ] {
         assert!(output.contains(expected), "missing {expected}");
     }
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -421,7 +414,7 @@ fn a_listed_read_runs_without_asking_until_the_repository_can_start_a_program() 
         MockStep::Text("Đã dừng.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("src/two words.txt", "hai tiếng\n")]);
     let created = std::os::windows::process::CommandExt::creation_flags(
         &mut std::process::Command::new("git"),
@@ -433,19 +426,16 @@ fn a_listed_read_runs_without_asking_until_the_repository_can_start_a_program() 
     .expect("git init");
     assert!(created.success());
     std::fs::write(workspace.path().join("new.txt"), "mới").expect("untracked file");
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-test-key-123456" }),
-    );
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic, "approval"]);
 
     // An unanswered question would keep the turn open until this times out.
-    host.prompt(&session_id, "Xem trạng thái.");
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(completed["params"]["update"]["state"], "completed");
+    let turn1 = client.prompt(&session_id, "Xem trạng thái.");
+    let completed = client.wait_for_turn_end(&session_id, &turn1, Duration::from_secs(30));
+    assert_eq!(completed["state"], "completed", "{completed}");
     let output = mock.requests()[1]["messages"].to_string();
     for expected in ["?? new.txt", "?? src/", "hai tiếng", "exit code: 0"] {
         assert!(output.contains(expected), "missing {expected}: {output}");
@@ -455,24 +445,19 @@ fn a_listed_read_runs_without_asking_until_the_repository_can_start_a_program() 
     let mut text = std::fs::read_to_string(&config).expect("git config");
     text.push_str("[core]\n\tfsmonitor = echo\n");
     std::fs::write(&config, text).expect("git config");
-    host.prompt(&session_id, "Xem lại.");
-    let request = host
-        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-            update["type"] == "permission_requested" && update["command"] == read
-        })
-        .expect("a repository that can start a program is asked about");
-    let update = &request["params"]["update"];
-    let response = host.request(
-        "permission/respond",
+    let turn2 = client.prompt(&session_id, "Xem lại.");
+    let approval = client.event_where("approval", "approval.requested", |data| {
+        data["source"]["session_id"] == session_id.as_str() && data["command"] == read
+    });
+    client.call(
+        "approval.decide",
         json!({
-            "request_id": update["request_id"],
-            "approval_token": update["approval_token"],
+            "approval_id": approval["approval_id"],
             "decision": "deny",
         }),
     );
-    assert!(response.get("error").is_none(), "{response}");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.wait_for_turn_end(&session_id, &turn2, Duration::from_secs(30));
+    client.close();
 }
 
 #[test]
@@ -485,43 +470,38 @@ fn tc_m1_005_permission_is_single_use() {
         MockStep::Text("Đã kiểm tra.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-test-key-123456" }),
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic, "approval"]);
+
+    let turn_id = client.prompt(&session_id, "Cài gói giúp tôi.");
+    let approval = client.event_where("approval", "approval.requested", |data| {
+        data["source"]["session_id"] == session_id.as_str()
+    });
+    assert_eq!(approval["category"], "install_or_download", "{approval}");
+    let approval_id = approval["approval_id"]
+        .as_str()
+        .expect("approval id")
+        .to_string();
+
+    client.call(
+        "approval.decide",
+        json!({ "approval_id": approval_id, "decision": "allow" }),
     );
+    let completed = client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    assert_eq!(completed["state"], "completed", "{completed}");
 
-    host.prompt(&session_id, "Cài gói giúp tôi.");
-    let request = host
-        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-            update["type"] == "permission_requested"
-        })
-        .expect("permission requested");
-    let update = &request["params"]["update"];
-    assert_eq!(update["category"], "install_or_download", "{update}");
-    let request_id = update["request_id"].as_str().expect("request id");
-    let token = update["approval_token"].as_str().expect("token");
-
-    let allowed = host.request(
-        "permission/respond",
-        json!({ "request_id": request_id, "approval_token": token, "decision": "allow_once" }),
+    let replay = client.error(
+        "approval.decide",
+        json!({ "approval_id": approval_id, "decision": "allow" }),
     );
-    assert!(allowed.get("error").is_none(), "{allowed}");
-    let completed = host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    assert_eq!(completed["params"]["update"]["state"], "completed");
+    assert_eq!(replay["code"], "approval_expired", "{replay}");
 
-    let replay = host.request(
-        "permission/respond",
-        json!({ "request_id": request_id, "approval_token": token, "decision": "allow_once" }),
-    );
-    assert_eq!(error_code(&replay), "approval_invalid", "{replay}");
-
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -537,48 +517,40 @@ fn tc_m1_006_cancel_stream_and_command_tree() {
         }),
     )])]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("stall".to_string(), stall.port),
         ("sleep".to_string(), sleep.port),
     ]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "stall", "value": "wa-stall-key-123456" }),
-    );
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "sleep", "value": "wa-sleep-key-123456" }),
-    );
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
 
-    let stream_session = host.new_session(&workspace_id, "stall");
-    let stream_turn = host.prompt(&stream_session, "Hãy trả lời.");
-    host.wait_for_session_update(&stream_session, Duration::from_secs(30), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("first streamed chunk");
-    host.request(
-        "session/cancel",
+    let stream_session = client.new_session(&workspace_id, "stall");
+    let stream_topic = format!("session:{stream_session}");
+    client.subscribe(&[&stream_topic]);
+    let stream_turn = client.prompt(&stream_session, "Hãy trả lời.");
+    client.event(&stream_topic, "item.text");
+    client.call(
+        "turn.cancel",
         json!({ "session_id": stream_session, "turn_id": stream_turn }),
     );
-    let completed = host.wait_for_turn_completed(&stream_session, Duration::from_secs(30));
-    assert_eq!(completed["params"]["update"]["state"], "cancelled");
-    assert_eq!(completed["params"]["update"]["stop_reason"], "cancelled");
-    let again = host.request(
-        "session/cancel",
+    let completed =
+        client.wait_for_turn_end(&stream_session, &stream_turn, Duration::from_secs(30));
+    assert_eq!(completed["state"], "cancelled", "{completed}");
+    let again = client.reply(
+        "turn.cancel",
         json!({ "session_id": stream_session, "turn_id": stream_turn }),
     );
     assert!(
         again.get("error").is_none(),
-        "double cancel must be idempotent"
+        "double cancel must be idempotent: {again}"
     );
 
     // B: cancel a running command; the Job Object kills the process tree.
-    let command_session = host.new_session(&workspace_id, "sleep");
-    let command_turn = host.prompt(&command_session, "Chạy lệnh dài.");
+    let command_session = client.new_session(&workspace_id, "sleep");
+    let command_topic = format!("session:{command_session}");
+    client.subscribe(&[&command_topic]);
+    let command_turn = client.prompt(&command_session, "Chạy lệnh dài.");
     let pid_path = workspace.path().join("pid.txt");
     let mut pid: Option<u32> = None;
     // The command may still hold the file open right after creating it.
@@ -596,12 +568,13 @@ fn tc_m1_006_cancel_stream_and_command_tree() {
         windagent_platform::job::is_process_alive(pid),
         "command process should be alive"
     );
-    host.request(
-        "session/cancel",
+    client.call(
+        "turn.cancel",
         json!({ "session_id": command_session, "turn_id": command_turn }),
     );
-    let completed = host.wait_for_turn_completed(&command_session, Duration::from_secs(30));
-    assert_eq!(completed["params"]["update"]["state"], "cancelled");
+    let completed =
+        client.wait_for_turn_end(&command_session, &command_turn, Duration::from_secs(30));
+    assert_eq!(completed["state"], "cancelled", "{completed}");
     assert!(
         wait_until(Duration::from_secs(10), || {
             !windagent_platform::job::is_process_alive(pid)
@@ -609,30 +582,24 @@ fn tc_m1_006_cancel_stream_and_command_tree() {
         "cancelled command process is still alive"
     );
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
 fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
     let mock = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("victim.txt", "original\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-crash-key-123456" }),
-    );
-    let turn_id = host.prompt(&session_id, "Bắt đầu một lượt dài.");
-    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("turn started");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Bắt đầu một lượt dài.");
+    client.event(&session_topic, "item.text");
     std::thread::sleep(Duration::from_millis(600));
-    host.kill();
+    client.host.kill();
 
     // Craft an unfinished ChangeSet journal: the target holds the post-image
     // but no `committed` record, so startup recovery must restore the
@@ -678,27 +645,17 @@ fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
 
     // Restart with the same profile and a text answer for the resume turn.
     mock.set_steps(vec![MockStep::Text("Tiếp tục xong.".to_string())]);
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
-    restarted.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-crash-key-123456" }),
-    );
-    let loaded = restarted.request(
-        "session/load",
+    let (mut restarted, _) = Client::open(&profile);
+    let loaded = restarted.call(
+        "session.get",
         json!({ "session_id": session_id, "limit": 500 }),
     );
-    assert!(
-        loaded.get("error").is_none(),
-        "session/load failed: {loaded}"
-    );
-    let items = loaded["result"]["items"].as_array().expect("items");
-    let interrupted = items.iter().find(|item| {
-        item["update"]["type"] == "turn_completed"
-            && item["update"]["turn_id"].as_str() == Some(turn_id.as_str())
-    });
-    let interrupted = interrupted.unwrap_or_else(|| panic!("interrupted turn not found: {loaded}"));
-    assert_eq!(interrupted["update"]["state"], "interrupted");
+    let turns = loaded["turns"].as_array().expect("turns");
+    let interrupted = turns
+        .iter()
+        .find(|turn| turn["turn_id"].as_str() == Some(turn_id.as_str()))
+        .unwrap_or_else(|| panic!("interrupted turn not found: {loaded}"));
+    assert_eq!(interrupted["state"], "interrupted", "{loaded}");
 
     assert_eq!(
         String::from_utf8(workspace.read("victim.txt")).unwrap(),
@@ -706,66 +663,68 @@ fn tc_m1_007_crash_recovery_interrupted_resume_and_journal_rollback() {
         "recovery must roll back the half-committed file"
     );
 
-    let resumed = restarted.request(
-        "session/resume",
-        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    restarted.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": session_topic, "since": loaded["watermark"] }] }),
     );
-    assert!(resumed.get("error").is_none(), "resume failed: {resumed}");
-    let new_turn = resumed["result"]["turn_id"]
+    let resumed = restarted.call(
+        "session.resume",
+        json!({ "session_id": session_id, "turn_id": turn_id }),
+    );
+    let new_turn = resumed["turn"]["turn_id"]
         .as_str()
         .expect("resumed turn id")
         .to_string();
     assert_ne!(new_turn, turn_id);
-    let started = restarted
-        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-            update["type"] == "turn_started"
-                && update["turn_id"].as_str() == Some(new_turn.as_str())
-        })
-        .expect("resumed turn_started");
-    assert_eq!(
-        started["params"]["update"]["parent_turn_id"],
-        turn_id.as_str()
-    );
-    let completed = restarted
-        .wait_for_session_update(&session_id, Duration::from_secs(60), |update| {
-            update["type"] == "turn_completed"
-                && update["turn_id"].as_str() == Some(new_turn.as_str())
-        })
-        .expect("resumed turn_completed");
-    assert_eq!(
-        completed["params"]["update"]["state"], "completed",
-        "{completed}"
-    );
+    let completed = restarted.wait_for_turn_end(&session_id, &new_turn, Duration::from_secs(60));
+    assert_eq!(completed["state"], "completed", "{completed}");
 
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
+
+    // v4 `Turn` omits `parent_turn_id` on the wire; verify the link in the flushed session log.
+    let log_path = find_session_log(
+        &profile.root().join("data-v4").join("sessions"),
+        &session_id,
+    )
+    .expect("session log file");
+    let log_raw = std::fs::read_to_string(&log_path).expect("read session log");
+    let started_record = log_raw
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|record| {
+            record["type"] == "turn_started"
+                && record["payload"]["turn_id"].as_str() == Some(new_turn.as_str())
+        })
+        .unwrap_or_else(|| panic!("resumed turn_started missing from log: {log_raw}"));
+    assert_eq!(
+        started_record["payload"]["parent_turn_id"],
+        turn_id.as_str(),
+        "{started_record}"
+    );
 }
 
 #[test]
 fn tc_m1_012_workspace_storage_survives_index_rebuild() {
     let mock = MockProvider::start(vec![MockStep::Text("Xin chào.".to_string())]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let storage = host.request(
-        "workspace/set_storage",
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    client.call(
+        "workspace.storage.set",
         json!({ "workspace_id": workspace_id, "mode": "workspace" }),
     );
-    assert!(storage.get("error").is_none(), "{storage}");
     assert_eq!(
         std::fs::read_to_string(workspace.path().join(".windagent").join(".gitignore"))
             .expect("gitignore"),
         "*\n"
     );
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-storage-key-123456" }),
-    );
-    host.prompt(&session_id, "Chào.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Chào.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
     let log_path = workspace
         .path()
         .join(".windagent")
@@ -798,14 +757,14 @@ fn tc_m1_012_workspace_storage_survives_index_rebuild() {
 
     // The usage row is indexed after the session row, so once it is there the
     // list is complete too.
-    let before_usage = wait_usage(&mut host);
-    let before_sessions = host.request(
-        "session/list",
+    let before_usage = wait_usage(&mut client);
+    let mut before_sessions = client.call(
+        "session.list",
         json!({ "workspace_id": workspace_id, "limit": 50 }),
-    )["result"]["sessions"]
+    )["items"]
         .clone();
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
     for suffix in ["", "-wal", "-shm"] {
         let path = profile
             .root()
@@ -814,46 +773,53 @@ fn tc_m1_012_workspace_storage_survives_index_rebuild() {
         let _ = std::fs::remove_file(path);
     }
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
-    let after_sessions = restarted.request(
-        "session/list",
+    let (mut restarted, _) = Client::open(&profile);
+    let mut after_sessions = restarted.call(
+        "session.list",
         json!({ "workspace_id": workspace_id, "limit": 50 }),
-    )["result"]["sessions"]
+    )["items"]
         .clone();
+    // Live v4 session projection stamps `updated_ms` at projection time while
+    // index rebuild reads the event log timestamp; verify both are numeric and
+    // assert exact equality on every other field.
+    for list in [&mut before_sessions, &mut after_sessions] {
+        for session in list.as_array_mut().expect("session list items") {
+            assert!(session["updated_ms"].as_u64().is_some(), "{session}");
+            session
+                .as_object_mut()
+                .expect("session object")
+                .remove("updated_ms");
+        }
+    }
     assert_eq!(
         after_sessions, before_sessions,
-        "session/list after rebuild"
+        "session.list after rebuild"
     );
     let after_usage = wait_usage(&mut restarted);
-    assert_eq!(after_usage, before_usage, "usage/summary after rebuild");
-    let loaded = restarted.request(
-        "session/load",
+    assert_eq!(after_usage, before_usage, "usage.summary after rebuild");
+    let loaded = restarted.call(
+        "session.get",
         json!({ "session_id": session_id, "limit": 500 }),
     );
     assert!(
-        loaded.get("error").is_none(),
-        "session/load after rebuild: {loaded}"
-    );
-    assert!(
-        loaded["result"]["items"]
+        loaded["items"]
             .as_array()
             .is_some_and(|items| !items.is_empty()),
         "{loaded}"
     );
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
 }
 
-fn wait_usage(host: &mut HostProcess) -> Value {
+fn wait_usage(client: &mut Client) -> Value {
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let usage = host.request(
-            "usage/summary",
-            json!({ "from": 0, "to": 9_007_199_254_740_991u64, "group_by": "provider" }),
+        let usage = client.call(
+            "usage.summary",
+            json!({ "from_ms": 0, "to_ms": 9_007_199_254_740_991u64 }),
         );
-        let groups = usage["result"]["groups"].clone();
-        if groups.as_array().is_some_and(|groups| !groups.is_empty()) {
-            return groups;
+        let providers = usage["providers"].clone();
+        if providers.as_array().is_some_and(|rows| !rows.is_empty()) {
+            return providers;
         }
         assert!(
             std::time::Instant::now() < deadline,
@@ -908,50 +874,41 @@ fn tc_m1_018_key_never_leaks_to_disk_or_frames() {
 fn fs_write_is_rejected_while_a_turn_runs() {
     let mock = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-busy-key-123456" }),
-    );
-    let turn_id = host.prompt(&session_id, "Bắt đầu.");
-    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("turn started");
-    let blocked = host.request(
-        "fs/write",
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    let workspace_topic = format!("workspace:{workspace_id}");
+    client.subscribe(&[&session_topic, &workspace_topic]);
+    let turn_id = client.prompt(&session_id, "Bắt đầu.");
+    client.event(&session_topic, "item.text");
+    let blocked = client.error(
+        "file.write",
         json!({
             "workspace_id": workspace_id,
             "path": "README.md",
-            "base_version": { "sha256": "0".repeat(64), "size": 0, "mtime_ms": 0 },
+            "expected_version": { "sha256": "0".repeat(64), "size": 0, "mtime_ms": 0 },
             "content": "changed\n",
         }),
     );
-    assert_eq!(error_code(&blocked), "workspace_busy", "{blocked}");
+    assert_eq!(blocked["code"], "workspace_busy", "{blocked}");
     // The desktop shows the edit lock from this notification (WB-10).
-    let lock = host
-        .workspace_updates(&workspace_id)
-        .into_iter()
-        .find(|update| update["update"]["type"] == "lock_changed");
-    let lock = lock.expect("lock_changed is sent while a turn runs");
-    assert_eq!(lock["update"]["locked"], true, "{lock}");
-    assert_eq!(lock["update"]["by_turn_id"], turn_id.as_str(), "{lock}");
+    let lock = client.event_where(&workspace_topic, "lock.changed", |data| {
+        data["locked"] == true
+    });
+    assert_eq!(lock["by_turn_id"], turn_id.as_str(), "{lock}");
     assert_eq!(
-        blocked
-            .pointer("/error/data/turn_id")
-            .and_then(Value::as_str),
-        Some(turn_id.as_str())
+        blocked["details"]["turn_id"].as_str(),
+        Some(turn_id.as_str()),
+        "{blocked}"
     );
-    let _ = host.request(
-        "session/cancel",
+    let _ = client.reply(
+        "turn.cancel",
         json!({ "session_id": session_id, "turn_id": turn_id }),
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -966,104 +923,175 @@ fn review_survives_a_host_restart() {
         MockStep::Text("Xong.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("note.txt", original)]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-review-key-123456" }),
-    );
-    host.prompt(&session_id, "Sửa note.txt.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Sửa note.txt.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let change_id = list["items"][0]["change_id"]
         .as_str()
-        .expect("changeset id")
+        .expect("change id")
         .to_string();
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
+    let (mut restarted, _) = Client::open(&profile);
     restarted.open_workspace(workspace.path());
-    let list = restarted.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changesets = list["result"]["changesets"].as_array().expect("changesets");
-    assert_eq!(changesets.len(), 1, "{list}");
-    assert_eq!(changesets[0]["review_state"], "unreviewed");
-    let detail = restarted.request("changeset/get", json!({ "changeset_id": changeset_id }));
+    let list = restarted.call("change.list", json!({ "workspace_id": workspace_id }));
+    let changes = list["items"].as_array().expect("changes");
+    assert_eq!(changes.len(), 1, "{list}");
+    assert_eq!(changes[0]["review_state"], "unreviewed");
+    let detail = restarted.call("change.get", json!({ "change_id": change_id }));
     assert!(
-        detail["result"]["files"][0]["hunks"]
+        detail["files"][0]["hunks"]
             .as_array()
             .is_some_and(|hunks| !hunks.is_empty()),
         "hunks must be rebuilt from CAS: {detail}"
     );
-    let reviewed = restarted.request(
-        "changeset/review",
-        json!({ "changeset_id": changeset_id, "scope": "all", "targets": [], "action": "revert" }),
+    restarted.call(
+        "change.review",
+        json!({
+            "change_id": change_id,
+            "target": { "kind": "all" },
+            "action": "revert",
+        }),
     );
-    assert!(reviewed.get("error").is_none(), "{reviewed}");
     assert_eq!(
         String::from_utf8(workspace.read("note.txt")).unwrap(),
         original
     );
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
 }
 
 #[test]
 fn disabled_models_survive_restart_and_can_be_reenabled() {
     let profile = ProfileFixture::new();
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    let disabled = json!([{"provider_id":"openrouter", "model_id":"example/model"}]);
-    settings["disabled_models"] = disabled.clone();
-    let paid = json!([{"provider_id":"openrouter", "model_id":"example/paid"}]);
-    settings["enabled_paid_models"] = paid.clone();
-    let updated = host.request("settings/update", json!({ "settings": settings }));
-    assert!(updated.get("error").is_none(), "{updated}");
-    assert_eq!(host.shutdown().code(), Some(0));
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let mut saved = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    assert_eq!(saved["disabled_models"], disabled);
-    assert_eq!(saved["enabled_paid_models"], paid);
-    saved["disabled_models"] = json!([]);
-    let updated = host.request("settings/update", json!({ "settings": saved }));
-    assert!(updated.get("error").is_none(), "{updated}");
-    let result = host.request("settings/get", json!({}));
-    assert!(
-        result["result"]["settings"]
-            .get("disabled_models")
-            .is_none()
+    let (mut client, _) = Client::open(&profile);
+    let free_provider = "openrouter";
+    let free_model = "recursive/flint-v1.1:free";
+    let paid_provider = "opencode-go";
+    let paid_model = "kimi-k3";
+
+    let disabled = client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": free_provider,
+            "models": [{ "model_id": free_model, "enabled": false }],
+        }),
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    assert!(
+        disabled["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|model| model["model_id"] == free_model && model["enabled"] == false),
+        "{disabled}"
+    );
+    let enabled_paid = client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": paid_provider,
+            "models": [{ "model_id": paid_model, "enabled": true }],
+        }),
+    );
+    assert!(
+        enabled_paid["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|model| model["model_id"] == paid_model && model["enabled"] == true),
+        "{enabled_paid}"
+    );
+    client.close();
+
+    let (mut client, _) = Client::open(&profile);
+    let openrouter_models = client.call("model.list", json!({ "provider_id": free_provider }));
+    assert!(
+        openrouter_models["items"]
+            .as_array()
+            .expect("openrouter models")
+            .iter()
+            .any(|model| model["model_id"] == free_model && model["enabled"] == false),
+        "disabled model must survive restart: {openrouter_models}"
+    );
+    let paid_models = client.call("model.list", json!({ "provider_id": paid_provider }));
+    assert!(
+        paid_models["items"]
+            .as_array()
+            .expect("paid models")
+            .iter()
+            .any(|model| model["model_id"] == paid_model && model["enabled"] == true),
+        "enabled paid model must survive restart: {paid_models}"
+    );
+
+    let reenabled = client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": free_provider,
+            "models": [{ "model_id": free_model, "enabled": true }],
+        }),
+    );
+    assert!(
+        reenabled["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .any(|model| model["model_id"] == free_model && model["enabled"] == true),
+        "{reenabled}"
+    );
+    let after = client.call("model.list", json!({ "provider_id": free_provider }));
+    assert!(
+        after["items"]
+            .as_array()
+            .expect("openrouter models")
+            .iter()
+            .any(|model| model["model_id"] == free_model && model["enabled"] == true),
+        "{after}"
+    );
+    client.close();
 }
 
 #[test]
 fn settings_get_update_persists_and_validates() {
     let profile = ProfileFixture::new();
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let initial = host.request("settings/get", json!({}));
-    assert_eq!(initial["result"]["settings"]["max_steps"], 200, "{initial}");
-    let mut settings = initial["result"]["settings"].clone();
-    settings["max_steps"] = json!(350);
-    settings["command_timeout_s"] = json!(60);
-    let updated = host.request("settings/update", json!({ "settings": settings }));
-    assert!(updated.get("error").is_none(), "{updated}");
-    let read_back = host.request("settings/get", json!({}));
-    assert_eq!(read_back["result"]["settings"]["max_steps"], 350);
+    let (mut client, _) = Client::open(&profile);
+    let initial = client.call("setting.get", json!({}));
+    assert_eq!(initial["setting"]["agent"]["max_steps"], 200, "{initial}");
+    let mut agent = initial["setting"]["agent"].clone();
+    agent["max_steps"] = json!(350);
+    agent["command_timeout_ms"] = json!(60_000);
+    let updated = client.call(
+        "setting.update",
+        json!({
+            "expected_revision": initial["setting"]["revision"],
+            "agent": agent,
+        }),
+    );
+    assert_eq!(updated["agent"]["max_steps"], 350, "{updated}");
+    let read_back = client.call("setting.get", json!({}));
+    assert_eq!(
+        read_back["setting"]["agent"]["max_steps"], 350,
+        "{read_back}"
+    );
     let persisted = std::fs::read_to_string(profile.root().join("config").join("settings.json"))
         .expect("settings file");
     assert!(persisted.contains("350"), "{persisted}");
 
-    let mut invalid = read_back["result"]["settings"].clone();
+    let mut invalid = read_back["setting"]["agent"].clone();
     invalid["max_steps"] = json!(0);
-    let rejected = host.request("settings/update", json!({ "settings": invalid }));
-    assert_eq!(error_code(&rejected), "invalid_params", "{rejected}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    let rejected = client.error(
+        "setting.update",
+        json!({
+            "expected_revision": read_back["setting"]["revision"],
+            "agent": invalid,
+        }),
+    );
+    assert_eq!(rejected["code"], "invalid_params", "{rejected}");
+    client.close();
 }
 
 #[test]
@@ -1188,26 +1216,27 @@ fn models_refresh_merges_the_provider_list() {
 fn shutdown_with_a_running_turn_finishes_within_deadline() {
     let mock = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-shutdown-key-123456" }),
-    );
-    let turn_id = host.prompt(&session_id, "Bắt đầu.");
-    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("stream started");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Bắt đầu.");
+    client.event(&session_topic, "item.text");
 
     let started = std::time::Instant::now();
-    let response = host.request("shutdown", json!({}));
-    assert!(response.get("error").is_none(), "{response}");
-    let status = host
+    client.call("system.shutdown", json!({}));
+    // Closing the app is not a user cancel: the turn stays resumable (WB-04).
+    let finished = client.event_where_within(
+        &session_topic,
+        "turn.updated",
+        Duration::from_millis(2500),
+        |data| data["turn_id"] == turn_id.as_str() && data["state"] == "interrupted",
+    );
+    let status = client
+        .host
         .wait_for_exit(Duration::from_millis(2500))
         .expect("host exits after shutdown");
     assert_eq!(status.code(), Some(0));
@@ -1216,27 +1245,18 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
         "shutdown took {:?}",
         started.elapsed()
     );
-    // Closing the app is not a user cancel: the turn stays resumable (WB-04).
-    let finished = host
-        .session_updates(&session_id)
-        .into_iter()
-        .find(|params| {
-            params["update"]["type"] == "turn_completed"
-                && params["update"]["turn_id"].as_str() == Some(turn_id.as_str())
-        })
-        .expect("turn_completed before exit");
-    assert_eq!(finished["update"]["state"], "interrupted", "{finished}");
-    assert_eq!(finished["update"]["stop_reason"], "shutdown", "{finished}");
+    assert_eq!(finished["state"], "interrupted", "{finished}");
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
-    let resumed = restarted.request(
-        "session/resume",
-        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    let (mut restarted, _) = Client::open(&profile);
+    let resumed = restarted.call(
+        "session.resume",
+        json!({ "session_id": session_id, "turn_id": turn_id }),
     );
-    assert!(resumed.get("error").is_none(), "{resumed}");
-    let _ = restarted.request("session/cancel", json!({ "session_id": session_id }));
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    let _ = restarted.reply(
+        "turn.cancel",
+        json!({ "session_id": session_id, "turn_id": resumed["turn"]["turn_id"] }),
+    );
+    restarted.close();
 }
 
 /// Runs the shutdown-while-index-pending scenario: create a session + stalled
@@ -1245,28 +1265,20 @@ fn shutdown_with_a_running_turn_finishes_within_deadline() {
 /// the bounded wait for the index or through the rebuild marker.
 fn shutdown_while_index_pending(profile: &ProfileFixture, delay_ms: &str) {
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn_with_env(
+    let (mut client, _) = Client::open_with_env(
         profile,
-        true,
         &[("WINDAGENT_TEST_INDEX_DELAY_MS", delay_ms.to_string())],
     );
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    let cred = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-shutdown-key-123456" }),
-    );
-    assert!(cred.get("error").is_none(), "{cred}");
-    let turn_id = host.prompt(&session_id, "Bắt đầu.");
-    host.wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-        update["type"] == "agent_message_chunk"
-    })
-    .expect("stream started");
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Bắt đầu.");
+    client.event(&session_topic, "item.text");
     let started = std::time::Instant::now();
-    let response = host.request("shutdown", json!({}));
-    assert!(response.get("error").is_none(), "{response}");
-    let status = host
+    client.call("system.shutdown", json!({}));
+    let status = client
+        .host
         .wait_for_exit(Duration::from_millis(2500))
         .expect("host exits after shutdown");
     assert_eq!(status.code(), Some(0));
@@ -1276,30 +1288,30 @@ fn shutdown_while_index_pending(profile: &ProfileFixture, delay_ms: &str) {
         started.elapsed()
     );
 
-    let mut restarted = HostProcess::spawn(profile);
-    restarted.initialize();
-    let resumed = restarted.request(
-        "session/resume",
-        json!({ "session_id": session_id, "interrupted_turn_id": turn_id }),
+    let (mut restarted, _) = Client::open(profile);
+    let resumed = restarted.call(
+        "session.resume",
+        json!({ "session_id": session_id, "turn_id": turn_id }),
     );
-    assert!(resumed.get("error").is_none(), "{resumed}");
-    let _ = restarted.request("session/cancel", json!({ "session_id": session_id }));
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    let _ = restarted.reply(
+        "turn.cancel",
+        json!({ "session_id": session_id, "turn_id": resumed["turn"]["turn_id"] }),
+    );
+    restarted.close();
 }
 
 #[test]
 fn shutdown_persists_session_created_while_index_is_pending() {
     let mock = MockProvider::start(vec![MockStep::Stall]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     // First run creates a valid index database for the profile so the next
     // starts do not rebuild it (`needs_rebuild` is false).
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut first = HostProcess::spawn(&profile);
-    first.initialize();
+    let (mut first, _) = Client::open(&profile);
     let first_ws = first.open_workspace(workspace.path());
     let _ = first.new_session(&first_ws, "mock");
-    assert_eq!(first.shutdown().code(), Some(0));
+    first.close();
 
     // Index becomes ready within the shutdown budget (600 ms delay).
     shutdown_while_index_pending(&profile, "600");
@@ -1320,118 +1332,112 @@ fn review_notes_add_list_resolve_update_delete_and_survive_restart() {
         MockStep::Text("Xong.".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[("mock".to_string(), mock.port)]);
+    profile.write_catalog_no_auth(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("note.txt", original)]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    let cred = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-review-note-key-123456" }),
-    );
-    assert!(cred.get("error").is_none(), "{cred}");
-    // The loopback fixture has no price metadata. Opt in only in this test profile.
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-    host.prompt(&session_id, "Sửa note.txt.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    let list = host.request("changeset/list", json!({ "workspace_id": workspace_id }));
-    let changeset_id = list["result"]["changesets"][0]["changeset_id"]
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Sửa note.txt.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
+    let list = client.call("change.list", json!({ "workspace_id": workspace_id }));
+    let change_id = list["items"][0]["change_id"]
         .as_str()
-        .expect("changeset id")
+        .expect("change id")
         .to_string();
 
     let add_body = json!({
-        "changeset_id": changeset_id,
+        "workspace_id": workspace_id,
+        "change_id": change_id,
         "path": "note.txt",
-        "start_line": 2,
-        "end_line": 2,
-        "side": "new",
+        "anchor": { "kind": "line", "range": { "start_line": 2, "end_line": 2 } },
         "body": "Giải thích dòng hai.",
-        "request_id": "req-add-1"
     });
-    let added = host.request("review/note.add", add_body.clone());
+    let added = client.reply_with_request_id("change.note.add", add_body.clone(), "req-add-1");
     assert!(added.get("error").is_none(), "{added}");
-    let note_id = added["result"]["note"]["id"]
+    let note_id = added["result"]["note_id"]
         .as_str()
         .expect("note id")
         .to_string();
     assert!(note_id.starts_with("note_"), "{note_id}");
-    assert_eq!(added["result"]["note"]["anchor"]["line_text"], "two");
-    assert_eq!(added["result"]["note"]["anchor"]["outdated"], false);
-    assert_eq!(added["result"]["note"]["resolved"], false);
+    assert_eq!(
+        added["result"]["anchor"]["range"]["start_line"], 2,
+        "{added}"
+    );
+    assert_eq!(added["result"]["outdated"], false, "{added}");
+    assert_eq!(added["result"]["resolved"], false, "{added}");
 
     // Same request_id + same payload replays the stored receipt.
-    let replay = host.request("review/note.add", add_body);
+    let replay = client.reply_with_request_id("change.note.add", add_body, "req-add-1");
     assert_eq!(
-        replay["result"]["note"]["id"].as_str(),
+        replay["result"]["note_id"].as_str(),
         Some(note_id.as_str()),
         "{replay}"
     );
-    // Same request_id + different payload is a conflict.
-    let conflict = host.request(
-        "review/note.add",
+    // Same request_id + different payload is refused.
+    let conflict = client.reply_with_request_id(
+        "change.note.add",
         json!({
-            "changeset_id": changeset_id,
+            "workspace_id": workspace_id,
+            "change_id": change_id,
             "path": "note.txt",
-            "start_line": 2,
-            "end_line": 2,
-            "side": "new",
+            "anchor": { "kind": "line", "range": { "start_line": 2, "end_line": 2 } },
             "body": "Nội dung khác.",
-            "request_id": "req-add-1"
         }),
+        "req-add-1",
     );
-    assert_eq!(error_code(&conflict), "request_conflict", "{conflict}");
+    assert_eq!(error_code(&conflict), "invalid_params", "{conflict}");
 
-    let listed = host.request("review/note.list", json!({ "changeset_id": changeset_id }));
-    let notes = listed["result"]["notes"].as_array().expect("notes");
+    let listed = client.call(
+        "change.note.list",
+        json!({ "workspace_id": workspace_id, "change_id": change_id }),
+    );
+    let notes = listed["items"].as_array().expect("notes");
     assert_eq!(notes.len(), 1, "{listed}");
-    assert_eq!(notes[0]["id"].as_str(), Some(note_id.as_str()));
-    assert_eq!(notes[0]["start_line"], 2);
+    assert_eq!(notes[0]["note_id"].as_str(), Some(note_id.as_str()));
+    assert_eq!(notes[0]["anchor"]["range"]["start_line"], 2);
 
-    let updated = host.request(
-        "review/note.update",
-        json!({ "note_id": note_id, "body": "Nội dung mới.", "request_id": "req-upd-1" }),
+    let updated = client.call(
+        "change.note.update",
+        json!({ "note_id": note_id, "body": "Nội dung mới." }),
     );
-    assert_eq!(
-        updated["result"]["note"]["body"], "Nội dung mới.",
-        "{updated}"
-    );
+    assert_eq!(updated["body"], "Nội dung mới.", "{updated}");
 
-    let resolved = host.request(
-        "review/note.resolve",
-        json!({ "note_id": note_id, "resolved": true, "request_id": "req-res-1" }),
+    let resolved = client.call(
+        "change.note.resolve",
+        json!({ "note_id": note_id, "resolved": true }),
     );
-    assert_eq!(resolved["result"]["note"]["resolved"], true, "{resolved}");
-    let listed = host.request("review/note.list", json!({ "changeset_id": changeset_id }));
-    assert_eq!(listed["result"]["notes"][0]["resolved"], true, "{listed}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    assert_eq!(resolved["resolved"], true, "{resolved}");
+    let listed = client.call(
+        "change.note.list",
+        json!({ "workspace_id": workspace_id, "change_id": change_id }),
+    );
+    assert_eq!(listed["items"][0]["resolved"], true, "{listed}");
+    client.close();
 
-    let mut restarted = HostProcess::spawn(&profile);
-    restarted.initialize();
+    let (mut restarted, _) = Client::open(&profile);
     restarted.open_workspace(workspace.path());
-    let listed = restarted.request("review/note.list", json!({ "changeset_id": changeset_id }));
-    let notes = listed["result"]["notes"]
-        .as_array()
-        .expect("notes after restart");
+    let listed = restarted.call(
+        "change.note.list",
+        json!({ "workspace_id": workspace_id, "change_id": change_id }),
+    );
+    let notes = listed["items"].as_array().expect("notes after restart");
     assert_eq!(notes.len(), 1, "{listed}");
     assert_eq!(notes[0]["body"], "Nội dung mới.");
     assert_eq!(notes[0]["resolved"], true);
-    assert_eq!(notes[0]["anchor"]["line_text"], "two");
+    assert_eq!(notes[0]["anchor"]["range"]["start_line"], 2);
+    assert_eq!(notes[0]["outdated"], false);
 
-    let deleted = restarted.request(
-        "review/note.delete",
-        json!({ "note_id": note_id, "request_id": "req-del-1" }),
+    restarted.call("change.note.delete", json!({ "note_id": note_id }));
+    let listed = restarted.call(
+        "change.note.list",
+        json!({ "workspace_id": workspace_id, "change_id": change_id }),
     );
-    assert!(deleted.get("error").is_none(), "{deleted}");
-    let listed = restarted.request("review/note.list", json!({ "changeset_id": changeset_id }));
     assert_eq!(
-        listed["result"]["notes"].as_array().map(Vec::len),
+        listed["items"].as_array().map(Vec::len),
         Some(0),
         "{listed}"
     );
-    assert_eq!(restarted.shutdown().code(), Some(0));
+    restarted.close();
 }

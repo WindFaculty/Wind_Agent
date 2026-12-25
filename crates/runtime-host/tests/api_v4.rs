@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::v4::{Client, talk_over_v3};
@@ -209,4 +210,166 @@ fn a_new_session_starts_with_the_permission_and_limit_it_was_given() {
     );
     assert_eq!(bad["code"], "invalid_params", "{bad}");
     client.close();
+}
+
+fn find_session_log(dir: &Path, session_id: &str) -> Option<PathBuf> {
+    let file_name = format!("{session_id}.jsonl");
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|name| name.to_str()) == Some(file_name.as_str()) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn mode_changed_payloads(profile: &ProfileFixture, session_id: &str) -> Vec<Value> {
+    let log_path = find_session_log(&profile.root().join("data-v4").join("sessions"), session_id)
+        .expect("session log file");
+    let raw = std::fs::read_to_string(&log_path).expect("read session log");
+    raw.lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["type"] == "mode_changed")
+        .map(|record| record["payload"].clone())
+        .collect()
+}
+
+#[test]
+fn session_new_optional_mode_round_trips_and_defaults_to_normal() {
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+    let auto_model = json!({ "provider_id": "auto", "model_id": "auto" });
+
+    let (ws_id, default_id, normal_id, plan_id, spec_id) = {
+        let (mut client, _) = Client::open(&profile);
+        let ws_id = client.open_workspace(workspace.path());
+
+        // 1. Omitted mode -> defaults to normal, persists no mode_changed.
+        let res = client.call(
+            "session.create",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model }),
+        );
+        let default_id = res["session"]["session_id"]
+            .as_str()
+            .expect("default session_id")
+            .to_string();
+        assert_eq!(res["session"]["mode"], "normal", "{res}");
+        let loaded = client.call("session.get", json!({ "session_id": default_id }));
+        assert_eq!(loaded["session"]["mode"], "normal", "{loaded}");
+        assert_eq!(loaded["items"], json!([]), "{loaded}");
+
+        // 2. Explicit mode = "normal" -> same default behaviour.
+        let res = client.call(
+            "session.create",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "normal" }),
+        );
+        let normal_id = res["session"]["session_id"]
+            .as_str()
+            .expect("normal session_id")
+            .to_string();
+        assert_eq!(res["session"]["mode"], "normal", "{res}");
+        let loaded = client.call("session.get", json!({ "session_id": normal_id }));
+        assert_eq!(loaded["session"]["mode"], "normal", "{loaded}");
+        assert_eq!(loaded["items"], json!([]), "{loaded}");
+
+        // 3. mode = "plan" -> persists mode_changed (normal -> plan, user).
+        let res = client.call(
+            "session.create",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "plan" }),
+        );
+        let plan_id = res["session"]["session_id"]
+            .as_str()
+            .expect("plan session_id")
+            .to_string();
+        assert_eq!(res["session"]["mode"], "plan", "{res}");
+        let loaded = client.call("session.get", json!({ "session_id": plan_id }));
+        assert_eq!(loaded["session"]["mode"], "plan", "{loaded}");
+
+        // 4. mode = "spec" -> persists mode_changed (normal -> spec, user).
+        let res = client.call(
+            "session.create",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "spec" }),
+        );
+        let spec_id = res["session"]["session_id"]
+            .as_str()
+            .expect("spec session_id")
+            .to_string();
+        assert_eq!(res["session"]["mode"], "spec", "{res}");
+        let loaded = client.call("session.get", json!({ "session_id": spec_id }));
+        assert_eq!(loaded["session"]["mode"], "spec", "{loaded}");
+
+        // 5. Invalid mode is rejected with invalid_params.
+        let bad = client.error(
+            "session.create",
+            json!({ "workspace_id": ws_id, "model_ref": auto_model, "mode": "bogus" }),
+        );
+        assert_eq!(bad["code"], "invalid_params", "{bad}");
+
+        client.close();
+        (ws_id, default_id, normal_id, plan_id, spec_id)
+    };
+
+    assert_eq!(
+        mode_changed_payloads(&profile, &default_id),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        mode_changed_payloads(&profile, &normal_id),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        mode_changed_payloads(&profile, &plan_id),
+        vec![json!({
+            "mode": "plan",
+            "previous_mode": "normal",
+            "source": "user",
+        })]
+    );
+    assert_eq!(
+        mode_changed_payloads(&profile, &spec_id),
+        vec![json!({
+            "mode": "spec",
+            "previous_mode": "normal",
+            "source": "user",
+        })]
+    );
+
+    // Restart the host and verify persisted modes survive reload (both unloaded list and get).
+    let (mut restarted, _) = Client::open(&profile);
+    restarted.open_workspace(workspace.path());
+
+    let listed = restarted.call("session.list", json!({ "workspace_id": ws_id }));
+    let items = listed["items"].as_array().expect("session list items");
+    let listed_mode = |id: &str| {
+        items
+            .iter()
+            .find(|item| item["session_id"] == id)
+            .unwrap_or_else(|| panic!("session {id} missing from {listed}"))["mode"]
+            .clone()
+    };
+    assert_eq!(listed_mode(&default_id), "normal");
+    assert_eq!(listed_mode(&normal_id), "normal");
+    assert_eq!(listed_mode(&plan_id), "plan");
+    assert_eq!(listed_mode(&spec_id), "spec");
+
+    for (id, expected) in [
+        (&default_id, "normal"),
+        (&normal_id, "normal"),
+        (&plan_id, "plan"),
+        (&spec_id, "spec"),
+    ] {
+        let reloaded = restarted.call("session.get", json!({ "session_id": id }));
+        assert_eq!(reloaded["session"]["mode"], expected, "{reloaded}");
+        assert_eq!(reloaded["items"], json!([]), "{reloaded}");
+    }
+
+    restarted.close();
 }

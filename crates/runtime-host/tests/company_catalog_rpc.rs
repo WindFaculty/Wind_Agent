@@ -8,8 +8,9 @@ mod common;
 
 use std::fs;
 
+use common::ProfileFixture;
 use common::company::seed_task;
-use common::{HostProcess, ProfileFixture, error_code};
+use common::v4::Client;
 use serde_json::{Value, json};
 use windagent_company_api::{
     AutonomyLevel, ConnectorAccount, Department, EmployeeHarness, EmployeeProfile, ModelPolicy,
@@ -155,48 +156,49 @@ fn write_bundle(profile: &ProfileFixture) -> std::path::PathBuf {
     dir
 }
 
-fn spawn_host(profile: &ProfileFixture) -> HostProcess {
-    profile.write_catalog(&[]);
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    host
+fn spawn_client(profile: &ProfileFixture) -> Client {
+    profile.write_catalog_no_auth(&[]);
+    let (client, _) = Client::open(profile);
+    client
+}
+
+fn count_for_state(counts: &Value, state: &str) -> Option<u64> {
+    counts
+        .as_array()?
+        .iter()
+        .find(|entry| entry["state"] == state)
+        .and_then(|entry| entry["count"].as_u64())
 }
 
 #[test]
 fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
     let profile = ProfileFixture::new();
     write_bundle(&profile);
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
 
-    let listed = host.request("company/team/list", json!({}));
-    assert!(listed.get("error").is_none(), "{listed}");
-    assert_eq!(listed["result"]["teams"].as_array().map(Vec::len), Some(1));
-    assert_eq!(listed["result"]["teams"][0]["key"], TEAM_KEY);
-    assert_eq!(listed["result"]["teams"][0]["version"], TEAM_VERSION);
+    let listed = client.call("company.team.list", json!({}));
+    assert_eq!(listed["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["items"][0]["key"], TEAM_KEY);
+    assert_eq!(listed["items"][0]["version"], TEAM_VERSION);
 
-    let installed = host.request(
-        "company/team/install",
+    let installed = client.call(
+        "company.team.install",
         json!({ "key": TEAM_KEY, "version": TEAM_VERSION }),
     );
-    assert!(installed.get("error").is_none(), "{installed}");
-    assert_eq!(installed["result"]["installed_employees"], 2);
-    assert_eq!(installed["result"]["departments"], 1);
+    assert_eq!(installed["installed_employees"], 2);
+    assert_eq!(installed["departments"], 1);
 
-    let org = host.request("company/org/get", json!({}));
-    assert!(org.get("error").is_none(), "{org}");
-    assert_eq!(
-        org["result"]["departments"].as_array().map(Vec::len),
-        Some(1)
-    );
-    assert_eq!(org["result"]["departments"][0]["path"], "eng");
-    assert_eq!(org["result"]["employees"].as_array().map(Vec::len), Some(2));
+    let org = client.call("company.org.get", json!({}));
+    assert_eq!(org["departments"].as_array().map(Vec::len), Some(1));
+    assert_eq!(org["departments"][0]["path"], "eng");
+    assert_eq!(org["employees"].as_array().map(Vec::len), Some(2));
 
     // Connector upsert/list and validation over the RPC surface.
-    let bad_owner = host.request(
-        "company/connector/upsert",
+    let bad_owner = client.error(
+        "company.connector.upsert",
         json!({
-            "account": {
-                "id": "acct-bad",
+            "account_id": "acct-bad",
+            "spec": {
                 "label": "Bad",
                 "kind": "github",
                 "credential_target": "mcp:ghost:github:api_token",
@@ -205,12 +207,12 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
             }
         }),
     );
-    assert_eq!(error_code(&bad_owner), "invalid_params", "{bad_owner}");
-    let blank_label = host.request(
-        "company/connector/upsert",
+    assert_eq!(bad_owner["code"], "invalid_params", "{bad_owner}");
+    let blank_label = client.error(
+        "company.connector.upsert",
         json!({
-            "account": {
-                "id": "acct-bad",
+            "account_id": "acct-bad",
+            "spec": {
                 "label": " ",
                 "kind": "github",
                 "credential_target": "mcp:emp-1:github:api_token",
@@ -219,12 +221,12 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
             }
         }),
     );
-    assert_eq!(error_code(&blank_label), "invalid_params", "{blank_label}");
-    let added = host.request(
-        "company/connector/upsert",
+    assert_eq!(blank_label["code"], "invalid_params", "{blank_label}");
+    let added = client.call(
+        "company.connector.upsert",
         json!({
-            "account": {
-                "id": "acct-1",
+            "account_id": "acct-1",
+            "spec": {
                 "label": "Admin GitHub",
                 "kind": "github",
                 "credential_target": "mcp:emp-1:github:api_token",
@@ -233,26 +235,30 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
             }
         }),
     );
-    assert!(added.get("error").is_none(), "{added}");
-    assert_eq!(added["result"]["account"]["id"], "acct-1");
-    let accounts = host.request("company/connector/list", json!({}));
-    assert!(accounts.get("error").is_none(), "{accounts}");
-    let listed_accounts = accounts["result"]["accounts"].as_array().expect("accounts");
+    assert_eq!(added["account_id"], "acct-1");
+    let accounts = client.call("company.connector.list", json!({}));
+    let listed_accounts = accounts["items"].as_array().expect("accounts");
     assert_eq!(listed_accounts.len(), 2, "{accounts}");
-    assert_eq!(listed_accounts[0]["id"], "acct-1");
-    assert_eq!(listed_accounts[1]["id"], "acct-2");
+    assert_eq!(listed_accounts[0]["account_id"], "acct-1");
+    assert_eq!(listed_accounts[1]["account_id"], "acct-2");
 
     // Budgets come from the gateway status service (reused DTO).
-    let settings = host.request("settings/get", json!({}));
-    let mut updated = settings["result"]["settings"].clone();
-    updated["budgets"] = json!([{
-        "id": "company-total",
-        "scope": "total",
-        "period": "day",
-        "limit_usd": "10"
-    }]);
-    let saved_settings = host.request("settings/update", json!({ "settings": updated }));
-    assert!(saved_settings.get("error").is_none(), "{saved_settings}");
+    let settings = client.call("setting.get", json!({}));
+    let revision = settings["setting"]["revision"].clone();
+    client.call(
+        "setting.update",
+        json!({
+            "expected_revision": revision,
+            "budget": {
+                "items": [{
+                    "budget_id": "company-total",
+                    "scope": "total",
+                    "period": "day",
+                    "limit_usd": "10"
+                }]
+            }
+        }),
+    );
 
     // Two tasks, one run of the company and one that is not.
     let store = store_for(&profile);
@@ -276,58 +282,70 @@ fn catalog_install_connectors_summary_and_uninstall_over_rpc() {
     plain_run.state = RunState::Failed;
     store.runs().insert_run(&plain_run).unwrap();
 
-    let summary = host.request("company/summary", json!({}));
-    assert!(summary.get("error").is_none(), "{summary}");
-    let summary = &summary["result"]["summary"];
-    assert_eq!(summary["tasks_by_state"]["ready"], 1, "{summary}");
-    assert_eq!(summary["tasks_by_state"]["in_progress"], 1, "{summary}");
-    assert_eq!(summary["runs_by_state"]["done"], 1, "{summary}");
-    assert_eq!(summary["runs_by_state"]["failed"], Value::Null, "{summary}");
+    let summary = client.call("company.summary", json!({}));
+    assert_eq!(
+        count_for_state(&summary["tasks"], "ready"),
+        Some(1),
+        "{summary}"
+    );
+    assert_eq!(
+        count_for_state(&summary["tasks"], "in_progress"),
+        Some(1),
+        "{summary}"
+    );
+    assert_eq!(
+        count_for_state(&summary["runs"], "done"),
+        Some(1),
+        "{summary}"
+    );
+    assert_eq!(
+        count_for_state(&summary["runs"], "failed"),
+        None,
+        "{summary}"
+    );
     assert_eq!(summary["employees_total"], 2);
     assert_eq!(summary["employees_enabled"], 2);
     assert_eq!(summary["budgets"].as_array().map(Vec::len), Some(1));
-    assert_eq!(summary["budgets"][0]["id"], "company-total");
+    assert_eq!(summary["budgets"][0]["budget_id"], "company-total");
 
     // Uninstall disables employees and pauses their schedules, keeps rows.
-    let uninstalled = host.request("company/team/uninstall", json!({ "key": TEAM_KEY }));
-    assert!(uninstalled.get("error").is_none(), "{uninstalled}");
-    let org_after = host.request("company/org/get", json!({}));
-    assert_eq!(
-        org_after["result"]["employees"].as_array().map(Vec::len),
-        Some(2)
-    );
+    client.call("company.team.uninstall", json!({ "key": TEAM_KEY }));
+    let org_after = client.call("company.org.get", json!({}));
+    assert_eq!(org_after["employees"].as_array().map(Vec::len), Some(2));
     assert!(
-        org_after["result"]["employees"]
+        org_after["employees"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|employee| employee["enabled"] == false),
+            .all(|employee| employee["spec"]["enabled"] == false),
         "{org_after}"
     );
-    let schedules = host.request("schedule/list", json!({}));
-    assert!(schedules.get("error").is_none(), "{schedules}");
+    let schedules = client.call("schedule.list", json!({}));
+    let schedule_items = schedules["items"].as_array().expect("schedules");
+    assert!(!schedule_items.is_empty(), "{schedules}");
     assert!(
-        schedules["result"]["schedules"]
-            .as_array()
-            .unwrap()
+        schedule_items
             .iter()
-            .filter(|schedule| schedule["employee_id"].is_string())
             .all(|schedule| schedule["paused"] == true),
         "{schedules}"
     );
-    let summary_after = host.request("company/summary", json!({}));
-    assert_eq!(
-        summary_after["result"]["summary"]["employees_total"], 2,
-        "{summary_after}"
+    assert!(
+        store
+            .schedules()
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .filter(|schedule| schedule.employee_id.is_some())
+            .all(|schedule| schedule.paused),
+        "company schedules must be paused in store"
     );
-    assert_eq!(
-        summary_after["result"]["summary"]["employees_enabled"], 0,
-        "{summary_after}"
-    );
-    let again = host.request("company/team/uninstall", json!({ "key": TEAM_KEY }));
-    assert_eq!(error_code(&again), "not_found", "{again}");
+    let summary_after = client.call("company.summary", json!({}));
+    assert_eq!(summary_after["employees_total"], 2, "{summary_after}");
+    assert_eq!(summary_after["employees_enabled"], 0, "{summary_after}");
+    let again = client.error("company.team.uninstall", json!({ "key": TEAM_KEY }));
+    assert_eq!(again["code"], "not_found", "{again}");
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -337,29 +355,25 @@ fn catalog_install_refuses_tampered_manifest_with_zero_rows() {
     let mut employees = fs::read(dir.join("employees.json")).unwrap();
     employees.push(b'\n');
     fs::write(dir.join("employees.json"), employees).unwrap();
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
 
-    let refused = host.request(
-        "company/team/install",
+    let refused = client.error(
+        "company.team.install",
         json!({ "key": TEAM_KEY, "version": TEAM_VERSION }),
     );
-    assert_eq!(error_code(&refused), "invalid_params", "{refused}");
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
 
-    let org = host.request("company/org/get", json!({}));
-    assert!(org.get("error").is_none(), "{org}");
+    let org = client.call("company.org.get", json!({}));
+    assert_eq!(org["departments"].as_array().map(Vec::len), Some(0));
+    assert_eq!(org["employees"].as_array().map(Vec::len), Some(0));
+    let accounts = client.call("company.connector.list", json!({}));
     assert_eq!(
-        org["result"]["departments"].as_array().map(Vec::len),
-        Some(0)
-    );
-    assert_eq!(org["result"]["employees"].as_array().map(Vec::len), Some(0));
-    let accounts = host.request("company/connector/list", json!({}));
-    assert_eq!(
-        accounts["result"]["accounts"].as_array().map(Vec::len),
+        accounts["items"].as_array().map(Vec::len),
         Some(0),
         "{accounts}"
     );
-    let summary = host.request("company/summary", json!({}));
-    assert_eq!(summary["result"]["summary"]["employees_total"], 0);
+    let summary = client.call("company.summary", json!({}));
+    assert_eq!(summary["employees_total"], 0);
 
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }

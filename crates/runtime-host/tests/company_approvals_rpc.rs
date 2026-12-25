@@ -12,11 +12,13 @@ use std::{
 };
 
 use common::company::{seed_escalation, seed_task};
-use common::{HostProcess, ProfileFixture, error_code, sha256_hex};
-use serde_json::json;
+use common::v4::Client;
+use common::{HostProcess, ProfileFixture, sha256_hex};
+use serde_json::{Value, json};
 use windagent_company_api::TaskState;
 use windagent_disk::ProfileRoot;
 use windagent_run::WorktreeRow;
+use windagent_runtime_host::orchestration::approvals::background_approval_id;
 use windagent_runtime_host::work::WorkStore;
 use windagent_scm_api::WorktreeState;
 use windagent_testkit::git_repo;
@@ -25,6 +27,12 @@ use windagent_types::WorkspaceId;
 fn store_for(profile: &ProfileFixture) -> WorkStore {
     WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
         .expect("open scheduler store")
+}
+
+fn spawn_client(profile: &ProfileFixture) -> Client {
+    profile.write_catalog_no_auth(&[]);
+    let (client, _) = Client::open(profile);
+    client
 }
 
 fn spawn_host(profile: &ProfileFixture) -> HostProcess {
@@ -98,27 +106,31 @@ fn seed_worktree(
     seed_escalation(store, action_key, work_id, Some(&workspace));
 }
 
-fn task_state(host: &mut HostProcess, work_id: &str) -> String {
-    let result = host.request("company/task/list", json!({ "goal_id": "goal-1" }));
-    assert!(result.get("error").is_none(), "{result}");
-    result["result"]["tasks"]
+fn task_state(client: &mut Client, work_id: &str) -> String {
+    let result = client.call("company.task.list", json!({ "goal_id": "goal-1" }));
+    result["items"]
         .as_array()
         .and_then(|tasks| {
             tasks
                 .iter()
-                .find(|task| task["id"] == work_id)
+                .find(|task| task["task_id"] == work_id)
                 .and_then(|task| task["state"].as_str())
         })
         .unwrap_or("missing")
         .to_string()
 }
 
+fn pending_approvals(client: &mut Client) -> Vec<Value> {
+    let listed = client.call("approval.list", json!({ "state": "pending" }));
+    listed["items"].as_array().cloned().unwrap_or_default()
+}
+
 #[test]
 fn company_approval_allow_merges_once_and_clears_entry() {
     let profile = ProfileFixture::new();
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
-    let workspace_id = host.open_workspace(repo.path());
+    let workspace_id = client.open_workspace(repo.path());
 
     let store = store_for(&profile);
     let worktree = write_worktree(
@@ -136,64 +148,59 @@ fn company_approval_allow_merges_once_and_clears_entry() {
         "work-1",
         "company-review-review-1",
     );
-    let listed = host.request("approvals/list", json!({ "workspace_id": workspace_id }));
+    let approval_id =
+        background_approval_id("company-review-work-1", None, "company-review-review-1");
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 1, "{pending:?}");
     assert_eq!(
-        listed["result"]["approvals"].as_array().map(Vec::len),
-        Some(1),
-        "{listed}"
+        pending[0]["approval_id"],
+        approval_id.as_str(),
+        "{pending:?}"
     );
-    assert_eq!(task_state(&mut host, "work-1"), "review");
+    assert_eq!(task_state(&mut client, "work-1"), "review");
 
-    let decided = host.request(
-        "approvals/decide",
+    client.call(
+        "approval.decide",
         json!({
-            "run_id": "company-review-work-1",
-            "action_key": "company-review-review-1",
+            "approval_id": approval_id,
             "decision": "allow",
         }),
     );
-    assert!(decided.get("error").is_none(), "{decided}");
     assert_eq!(
         fs::read_to_string(repo.path().join("merged.txt")).expect("merged file"),
         "merged once\n"
     );
-    assert_eq!(task_state(&mut host, "work-1"), "done");
+    assert_eq!(task_state(&mut client, "work-1"), "done");
     assert!(!worktree.exists(), "worktree discarded after merge");
-    let listed = host.request("approvals/list", json!({}));
-    assert_eq!(
-        listed["result"]["approvals"].as_array().map(Vec::len),
-        Some(0),
-        "{listed}"
-    );
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 0, "{pending:?}");
 
-    // The entry is gone: a second decide and an unknown key both error as before.
-    let again = host.request(
-        "approvals/decide",
+    // The entry is gone: a second decide reports approval_expired and an unknown id is not_found.
+    let again = client.error(
+        "approval.decide",
         json!({
-            "run_id": "company-review-work-1",
-            "action_key": "company-review-review-1",
+            "approval_id": approval_id,
             "decision": "allow",
         }),
     );
-    assert!(again.get("error").is_some(), "{again}");
-    let unknown = host.request(
-        "approvals/decide",
+    assert_eq!(again["code"], "approval_expired", "{again}");
+    let unknown = client.error(
+        "approval.decide",
         json!({
-            "run_id": "missing-run",
-            "action_key": "unknown-key",
+            "approval_id": "apr_unknown_key",
             "decision": "allow",
         }),
     );
-    assert_eq!(error_code(&unknown), "not_found", "{unknown}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+    client.close();
 }
 
 #[test]
 fn company_approval_deny_fails_work_and_discards_worktree() {
     let profile = ProfileFixture::new();
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
-    let workspace_id = host.open_workspace(repo.path());
+    let workspace_id = client.open_workspace(repo.path());
 
     let store = store_for(&profile);
     let worktree = write_worktree(
@@ -212,29 +219,29 @@ fn company_approval_deny_fails_work_and_discards_worktree() {
         "company-review-review-1",
     );
 
-    let decided = host.request(
-        "approvals/decide",
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    let approval_id = pending[0]["approval_id"]
+        .as_str()
+        .expect("approval id")
+        .to_string();
+    client.call(
+        "approval.decide",
         json!({
-            "run_id": "company-review-work-1",
-            "action_key": "company-review-review-1",
+            "approval_id": approval_id,
             "decision": "deny",
         }),
     );
-    assert!(decided.get("error").is_none(), "{decided}");
-    assert_eq!(task_state(&mut host, "work-1"), "failed");
+    assert_eq!(task_state(&mut client, "work-1"), "failed");
     assert!(!repo.path().join("rejected.txt").exists());
     assert!(!worktree.exists(), "worktree discarded on deny");
-    let listed = host.request("approvals/list", json!({}));
-    assert_eq!(
-        listed["result"]["approvals"].as_array().map(Vec::len),
-        Some(0),
-        "{listed}"
-    );
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 0, "{pending:?}");
     assert_eq!(
         store.runs().get_worktree("wt-deny").unwrap().unwrap().state,
         WorktreeState::Discarded
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -278,9 +285,9 @@ fn approvals_list_filters_company_approvals_by_workspace() {
 #[test]
 fn merge_failure_marks_company_approval_denied_with_reason() {
     let profile = ProfileFixture::new();
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
-    let workspace_id = host.open_workspace(repo.path());
+    let workspace_id = client.open_workspace(repo.path());
 
     let store = store_for(&profile);
     let workspace = WorkspaceId::from(workspace_id.as_str());
@@ -293,22 +300,23 @@ fn merge_failure_marks_company_approval_denied_with_reason() {
         Some(&workspace),
     );
 
-    let decided = host.request(
-        "approvals/decide",
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    let approval_id = pending[0]["approval_id"]
+        .as_str()
+        .expect("approval id")
+        .to_string();
+    let decided = client.error(
+        "approval.decide",
         json!({
-            "run_id": "company-review-work-1",
-            "action_key": "company-review-review-1",
+            "approval_id": approval_id,
             "decision": "allow",
         }),
     );
-    assert_eq!(error_code(&decided), "internal", "{decided}");
-    assert_eq!(task_state(&mut host, "work-1"), "failed");
-    let listed = host.request("approvals/list", json!({}));
-    assert_eq!(
-        listed["result"]["approvals"].as_array().map(Vec::len),
-        Some(0),
-        "{listed}"
-    );
+    assert_eq!(decided["code"], "internal", "{decided}");
+    assert_eq!(task_state(&mut client, "work-1"), "failed");
+    let pending = pending_approvals(&mut client);
+    assert_eq!(pending.len(), 0, "{pending:?}");
     {
         let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
             .expect("open scheduler db");
@@ -330,15 +338,15 @@ fn merge_failure_marks_company_approval_denied_with_reason() {
             "{decision_reason:?}"
         );
     }
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
 fn unified_inbox_lists_worker_and_company_approvals_with_distinct_shapes() {
     let profile = ProfileFixture::new();
-    let mut host = spawn_host(&profile);
+    let mut client = spawn_client(&profile);
     let repo = git_repo(&[("README.md", "base\n")]);
-    let workspace_id = host.open_workspace(repo.path());
+    let workspace_id = client.open_workspace(repo.path());
 
     let store = store_for(&profile);
     let worktree = write_worktree(
@@ -374,41 +382,59 @@ fn unified_inbox_lists_worker_and_company_approvals_with_distinct_shapes() {
         .expect("insert worker approval");
     }
 
-    let listed = host.request("approvals/list", json!({ "workspace_id": workspace_id }));
-    let entries = listed["result"]["approvals"].as_array().expect("approvals");
-    assert_eq!(entries.len(), 2, "{listed}");
+    let worker_approval_id = background_approval_id("run_w", Some("disp-w"), "worker-key");
+    let company_approval_id =
+        background_approval_id("company-review-work-1", None, "company-review-review-1");
+    let entries = pending_approvals(&mut client);
+    assert_eq!(entries.len(), 2, "{entries:?}");
     let worker = entries
         .iter()
-        .find(|entry| entry["action_key"] == "worker-key")
+        .find(|entry| entry["approval_id"] == worker_approval_id.as_str())
         .expect("worker entry");
-    assert_eq!(worker["dispatch_id"], "disp-w", "{worker}");
-    assert!(worker["task_id"].is_null(), "{worker}");
-    assert!(worker["review_of"].is_null(), "{worker}");
-    assert!(worker["requested_by"].is_null(), "{worker}");
-    assert_eq!(worker["since_at_ms"], 10, "{worker}");
+    assert_eq!(worker["source"]["worker_id"], "disp-w", "{worker}");
+    assert_eq!(
+        worker["source"]["orchestration_run_id"], "run_w",
+        "{worker}"
+    );
+    assert!(worker["source"]["run_id"].is_null(), "{worker}");
+    assert_eq!(worker["created_ms"], 10, "{worker}");
     let company = entries
         .iter()
-        .find(|entry| entry["action_key"] == "company-review-review-1")
+        .find(|entry| entry["approval_id"] == company_approval_id.as_str())
         .expect("company entry");
-    assert!(company["dispatch_id"].is_null(), "{company}");
-    assert_eq!(company["task_id"], "review-work-1", "{company}");
-    assert_eq!(company["review_of"], "work-1", "{company}");
-    assert_eq!(company["requested_by"], "reviewer", "{company}");
+    assert_eq!(company["category"], "merge", "{company}");
+    assert_eq!(
+        company["source"]["run_id"], "company-review-work-1",
+        "{company}"
+    );
+    assert!(company["source"]["worker_id"].is_null(), "{company}");
+    assert!(
+        company["source"]["orchestration_run_id"].is_null(),
+        "{company}"
+    );
+    assert!(
+        company["summary"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Review escalated for task work-1"),
+        "{company}"
+    );
 
     // Deciding the company approval leaves the worker approval pending.
-    let decided = host.request(
-        "approvals/decide",
+    client.call(
+        "approval.decide",
         json!({
-            "run_id": "company-review-work-1",
-            "action_key": "company-review-review-1",
+            "approval_id": company_approval_id,
             "decision": "allow",
         }),
     );
-    assert!(decided.get("error").is_none(), "{decided}");
-    let listed = host.request("approvals/list", json!({ "workspace_id": workspace_id }));
-    let entries = listed["result"]["approvals"].as_array().expect("approvals");
-    assert_eq!(entries.len(), 1, "{listed}");
-    assert_eq!(entries[0]["action_key"], "worker-key", "{listed}");
+    let entries = pending_approvals(&mut client);
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(
+        entries[0]["approval_id"],
+        worker_approval_id.as_str(),
+        "{entries:?}"
+    );
     let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
         .expect("open scheduler db");
     let worker_state: String = conn
@@ -419,5 +445,5 @@ fn unified_inbox_lists_worker_and_company_approvals_with_distinct_shapes() {
         )
         .unwrap();
     assert_eq!(worker_state, "pending");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }

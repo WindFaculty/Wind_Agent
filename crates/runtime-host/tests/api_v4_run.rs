@@ -723,3 +723,221 @@ fn webhook_trigger_creates_attention_event_and_dismisses_it() {
     assert_eq!(again["dismissed_ms"], dismissed_ms, "{again}");
     client.close();
 }
+
+#[test]
+fn m3b_schedule_and_run_defaults_validation_and_background_toggle() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+
+    for (method, params) in [
+        ("schedule.list", json!({})),
+        ("run.list", json!({})),
+        ("approval.list", json!({})),
+    ] {
+        let res = client.call(method, params);
+        assert_eq!(res["items"], json!([]), "{method}: {res}");
+    }
+
+    let schedule = json!({
+        "name": "Nightly",
+        "enabled": true,
+        "trigger": { "type": "every", "every_ms": 3_600_000 },
+        "workspace_id": "ws-1",
+        "prompt": "Fix the failing tests",
+        "delegate_agents": [],
+        "mcp_servers": [],
+    });
+
+    for (method, params) in [
+        ("schedule.upsert", json!({ "schedule": schedule.clone() })),
+        ("schedule.remove", json!({ "schedule_id": "sched-1" })),
+        ("schedule.run_now", json!({ "schedule_id": "sched-1" })),
+        (
+            "schedule.pause",
+            json!({ "schedule_id": "sched-1", "paused": true }),
+        ),
+        ("run.get", json!({ "run_id": "run-1" })),
+        ("run.cancel", json!({ "run_id": "run-1" })),
+        ("run.retry", json!({ "run_id": "run-1" })),
+        (
+            "approval.decide",
+            json!({ "approval_id": "apr-1", "decision": "allow" }),
+        ),
+    ] {
+        let err = client.error(method, params);
+        assert_eq!(
+            err["code"], "not_found",
+            "{method} should be not_found: {err}"
+        );
+    }
+
+    // DTO + trigger validation: interval below one minute, unknown run-state
+    // and unknown fields are invalid_params.
+    let mut too_fast = schedule;
+    too_fast["trigger"] = json!({ "type": "every", "every_ms": 30_000 });
+    let err = client.error("schedule.upsert", json!({ "schedule": too_fast }));
+    assert_eq!(err["code"], "invalid_params", "{err}");
+
+    let err = client.error("run.list", json!({ "state": "bogus" }));
+    assert_eq!(err["code"], "invalid_params", "{err}");
+
+    let err = client.error("schedule.list", json!({ "unexpected_field": true }));
+    assert_eq!(err["code"], "invalid_params", "{err}");
+
+    // schedule.background.set toggles only background.enabled while preserving defaults.
+    assert_eq!(
+        client.call("schedule.background.set", json!({ "enabled": false })),
+        json!({})
+    );
+    let settings = client.call("setting.get", json!({}));
+    assert_eq!(
+        settings["setting"]["background"]["enabled"], false,
+        "{settings}"
+    );
+    assert_eq!(
+        settings["setting"]["background"]["max_parallel_runs"], 6,
+        "{settings}"
+    );
+    assert_eq!(
+        settings["setting"]["background"]["per_run_max_tokens"], 2_000_000,
+        "{settings}"
+    );
+    assert_eq!(
+        client.call("schedule.background.set", json!({ "enabled": true })),
+        json!({})
+    );
+    let settings = client.call("setting.get", json!({}));
+    assert_eq!(
+        settings["setting"]["background"]["enabled"], true,
+        "{settings}"
+    );
+    client.close();
+}
+
+#[test]
+fn m3b_schedule_rpc_round_trip_with_known_workspace() {
+    let profile = ProfileFixture::new();
+    let (mut client, _) = Client::open(&profile);
+
+    assert_eq!(
+        client.call("schedule.background.set", json!({ "enabled": false })),
+        json!({})
+    );
+
+    let ws_dir = tempfile::tempdir().expect("workspace dir");
+    let ws_id = client.open_workspace(ws_dir.path());
+
+    let base_schedule = |prompt: &str| {
+        json!({
+            "name": "Nightly",
+            "enabled": true,
+            "trigger": { "type": "every", "every_ms": 3_600_000 },
+            "workspace_id": ws_id,
+            "prompt": prompt,
+            "delegate_agents": [],
+            "mcp_servers": [],
+        })
+    };
+
+    // Invalid cron is invalid_params, checked before workspace lookup.
+    let mut bad_cron = base_schedule("Fix the failing tests");
+    bad_cron["trigger"] = json!({ "type": "cron", "expr": "61 * * * *", "timezone": "UTC" });
+    let err = client.error("schedule.upsert", json!({ "schedule": bad_cron }));
+    assert_eq!(err["code"], "invalid_params", "{err}");
+
+    // Delegation is refused until agents are probed (`dependency_missing` on v4).
+    let mut delegated = base_schedule("Fix the failing tests");
+    delegated["delegate_agents"] = json!(["agy"]);
+    let err = client.error("schedule.upsert", json!({ "schedule": delegated }));
+    assert_eq!(err["code"], "dependency_missing", "{err}");
+
+    // Unknown workspace is not_found.
+    let mut ghost = base_schedule("Fix the failing tests");
+    ghost["workspace_id"] = json!("ws-unknown");
+    let err = client.error("schedule.upsert", json!({ "schedule": ghost }));
+    assert_eq!(err["code"], "not_found", "{err}");
+
+    // A secret-shaped prompt upserts fine but carries a server warning.
+    let saved = client.call(
+        "schedule.upsert",
+        json!({ "schedule": base_schedule("deploy using api_key=my_secret_99") }),
+    );
+    let schedule_id = saved["schedule_id"]
+        .as_str()
+        .expect("schedule id")
+        .to_string();
+    let warnings = saved["warnings"].as_array().expect("warnings array");
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().is_some_and(|text| !text.is_empty())),
+        "secret-shaped prompt must warn: {saved}"
+    );
+    assert!(saved["next_run_at_ms"].is_number(), "{saved}");
+
+    let listed = client.call("schedule.list", json!({ "workspace_id": ws_id }));
+    assert_eq!(
+        listed["items"].as_array().map(Vec::len),
+        Some(1),
+        "{listed}"
+    );
+    assert_eq!(listed["items"][0]["schedule_id"], schedule_id, "{listed}");
+
+    // run_now materializes one queued run; a second conflicts (`invalid_state`).
+    let now = client.call("schedule.run_now", json!({ "schedule_id": schedule_id }));
+    assert_eq!(now["state"], "queued", "{now}");
+    let run_id = now["run_id"].as_str().expect("run_id").to_string();
+
+    let again = client.error("schedule.run_now", json!({ "schedule_id": schedule_id }));
+    assert_eq!(again["code"], "invalid_state", "{again}");
+
+    let runs = client.call("run.list", json!({ "schedule_id": schedule_id }));
+    assert_eq!(runs["items"].as_array().map(Vec::len), Some(1), "{runs}");
+    assert_eq!(runs["items"][0]["run_id"], run_id, "{runs}");
+    assert_eq!(runs["items"][0]["state"], "queued", "{runs}");
+
+    let detail = client.call("run.get", json!({ "run_id": run_id }));
+    assert_eq!(detail["run"]["run_id"], run_id, "{detail}");
+    assert_eq!(detail["run"]["state"], "queued", "{detail}");
+
+    // Retry requires failed/interrupted; a queued run conflicts.
+    let retry = client.error("run.retry", json!({ "run_id": run_id }));
+    assert_eq!(retry["code"], "invalid_state", "{retry}");
+
+    // Pause flips only the paused flag.
+    let paused = client.call(
+        "schedule.pause",
+        json!({ "schedule_id": schedule_id, "paused": true }),
+    );
+    assert_eq!(paused["paused"], true, "{paused}");
+    let listed = client.call("schedule.list", json!({ "workspace_id": ws_id }));
+    assert_eq!(listed["items"][0]["paused"], true, "{listed}");
+
+    // Cancel terminates the run; cancel/retry afterwards conflict.
+    let cancelled = client.call("run.cancel", json!({ "run_id": run_id }));
+    assert_eq!(cancelled["state"], "cancelled", "{cancelled}");
+
+    let recancel = client.error("run.cancel", json!({ "run_id": run_id }));
+    assert_eq!(recancel["code"], "invalid_state", "{recancel}");
+    let retry = client.error("run.retry", json!({ "run_id": run_id }));
+    assert_eq!(retry["code"], "invalid_state", "{retry}");
+
+    let cancelled_runs = client.call(
+        "run.list",
+        json!({ "schedule_id": schedule_id, "state": "cancelled" }),
+    );
+    assert_eq!(
+        cancelled_runs["items"].as_array().map(Vec::len),
+        Some(1),
+        "{cancelled_runs}"
+    );
+
+    // Removing the schedule empties the workspace list.
+    assert_eq!(
+        client.call("schedule.remove", json!({ "schedule_id": schedule_id })),
+        json!({})
+    );
+    let listed = client.call("schedule.list", json!({ "workspace_id": ws_id }));
+    assert_eq!(listed["items"], json!([]), "{listed}");
+    client.close();
+}

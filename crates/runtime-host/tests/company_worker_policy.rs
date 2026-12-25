@@ -1,25 +1,76 @@
 //! Company worker GitGuard + autonomy policy (DES-ORCH-020)
-//! through the real host binary and mock providers.
+//! through the in-process host and API v4 with mock providers.
 
 mod common;
 
 use std::fs;
 use std::os::windows::process::CommandExt as _;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
 use serde_json::{Value, json};
 use windagent_company_api::CompanySettings;
-use windagent_gateway_api::SafetyJudgeSettings;
-use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
-use windagent_setting_api::{BackgroundSettings, HostSettings, OrchestrationSettings};
+use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope, SafetyJudgeSettings};
+use windagent_rpc::{MAX_FRAME_BYTES, frame};
+use windagent_runtime_host::{base::paths::HostPaths, state::HostState, v4::Host};
+use windagent_setting_api::{
+    BackgroundSettings, HostPermissionMode, HostSettings, OrchestrationSettings,
+};
 use windagent_testkit::git_repo;
-use windagent_testkit::wait_for_value as wait_for;
-use windagent_types::SafeU64;
+use windagent_types::{ModelId, ModelRef, Profile, ProviderId, SafeU64};
+use windagent_vm_api::SessionExecution;
+
+/// Serialises tests in this binary because `set_test_safety_verdict` and
+/// test env flags are process-global.
+static POLICY_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct SafetyVerdictReset;
+
+impl Drop for SafetyVerdictReset {
+    fn drop(&mut self) {
+        let _ = windagent_runtime_host::safety::set_test_safety_verdict(None);
+    }
+}
+
+/// Drops `MockProvider` on a plain OS thread so its blocking runtime teardown
+/// never panics inside a Tokio runtime.
+struct Mocks(Option<MockProvider>);
+
+impl Mocks {
+    fn start(steps: Vec<MockStep>) -> Self {
+        Self(Some(MockProvider::start(steps)))
+    }
+
+    fn get(&self) -> &MockProvider {
+        self.0.as_ref().expect("mock provider")
+    }
+}
+
+impl Drop for Mocks {
+    fn drop(&mut self) {
+        if let Some(mock) = self.0.take() {
+            let _ = std::thread::spawn(move || drop(mock)).join();
+        }
+    }
+}
+
+fn typed_model_ref(provider: &str) -> ModelRef {
+    ModelRef {
+        provider_id: ProviderId::from(provider),
+        model_id: ModelId::from(provider),
+    }
+}
 
 fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSettings)) {
     let mut settings = windagent_runtime_host::base::settings::default_settings();
+    settings.default_execution = Some(SessionExecution::Host);
+    settings.host_permission_mode = Some(HostPermissionMode::Ask);
+    settings.enabled_paid_models = vec![
+        typed_model_ref("mock-ceo"),
+        typed_model_ref("mock-eng"),
+        typed_model_ref("mock-reviewer"),
+    ];
     settings.background = Some(BackgroundSettings::default());
     settings.budgets = vec![Budget {
         id: "bg".to_string(),
@@ -51,13 +102,94 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
     .expect("write settings.json");
 }
 
-fn set_credentials(host: &mut HostProcess) {
-    for provider in ["mock-ceo", "mock-eng", "mock-reviewer"] {
-        let res = host.request(
-            "debug/set_test_credential",
-            json!({ "provider_id": provider, "value": "wa-test-key" }),
-        );
-        assert!(res.get("error").is_none(), "{provider}: {res}");
+struct InProcessV4 {
+    state: Arc<HostState>,
+    host: Arc<Host>,
+    read: tokio::io::ReadHalf<tokio::io::DuplexStream>,
+    write: Option<tokio::io::WriteHalf<tokio::io::DuplexStream>>,
+    serve_task: Option<tokio::task::JoinHandle<()>>,
+    next_id: u64,
+}
+
+impl InProcessV4 {
+    async fn open(profile: &ProfileFixture) -> Self {
+        // SAFETY: callers hold POLICY_TEST_LOCK so no concurrent env access occurs.
+        unsafe {
+            std::env::set_var("WINDAGENT_TEST_CREDENTIALS", "memory");
+            std::env::set_var("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1");
+            std::env::set_var("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1");
+        }
+        let root = profile.root();
+        let paths = HostPaths::new(
+            Profile::Dev,
+            root.join("config"),
+            root.join("data"),
+            root.join("logs"),
+        )
+        .expect("host paths");
+        let state = HostState::new(paths).expect("host state");
+        let host = Arc::new(Host::start(Arc::clone(&state)).expect("v4 host"));
+        state.wait_journals().await;
+        let _ = state.index.access().await.expect("index ready");
+
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (read, write) = tokio::io::split(client_io);
+        let (server_read, server_write) = tokio::io::split(server_io);
+        let host_for_serve = Arc::clone(&host);
+        let serve_task = tokio::spawn(async move {
+            let _ = host_for_serve.serve(None, server_read, server_write).await;
+        });
+
+        let mut client = Self {
+            state,
+            host,
+            read,
+            write: Some(write),
+            serve_task: Some(serve_task),
+            next_id: 1,
+        };
+        client
+            .call(
+                "system.handshake",
+                json!({ "api_version": 4, "client": { "name": "test", "version": "1" } }),
+            )
+            .await;
+        client
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let request = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+            "request_id": format!("cwp-{id}"),
+        });
+        let bytes = serde_json::to_vec(&request).expect("encode request");
+        frame::write(self.write.as_mut().expect("client open"), &bytes)
+            .await
+            .expect("write frame");
+        loop {
+            let body = frame::read(&mut self.read, MAX_FRAME_BYTES)
+                .await
+                .expect("read frame")
+                .expect("host closed before reply");
+            let mut reply: Value = serde_json::from_slice(&body).expect("decode reply");
+            if reply.get("id").and_then(Value::as_u64) == Some(id) {
+                assert!(reply.get("error").is_none(), "{method}: {reply}");
+                return reply["result"].take();
+            }
+        }
+    }
+
+    async fn close(mut self) {
+        drop(self.write.take());
+        if let Some(task) = self.serve_task.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
+        }
+        self.host.shutdown().await;
     }
 }
 
@@ -66,8 +198,7 @@ fn model_ref(provider: &str) -> Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn employee_json(
-    id: &str,
+fn employee_spec(
     name: &str,
     title: &str,
     dept: &str,
@@ -78,8 +209,7 @@ fn employee_json(
     mcp_servers: &[&str],
     acp_agents: &[&str],
 ) -> Value {
-    let mut employee = json!({
-        "id": id,
+    let mut spec = json!({
         "name": name,
         "title": title,
         "department_id": dept,
@@ -100,99 +230,107 @@ fn employee_json(
         "max_parallel_runs": 1,
         "autonomy": autonomy,
         "enabled": true,
-        "created_ms": 1,
-        "updated_ms": 1,
     });
     if let Some(manager) = reports_to {
-        employee["reports_to"] = json!(manager);
+        spec["reports_to"] = json!(manager);
     }
-    employee
+    spec
 }
 
-fn seed_org(host: &mut HostProcess, eng_autonomy: &str, eng_acp: &[&str]) {
+async fn seed_org(client: &mut InProcessV4, eng_autonomy: &str, eng_acp: &[&str]) {
     for (id, name) in [
         ("exec", "Executive"),
         ("eng", "Engineering"),
         ("qa", "Quality"),
     ] {
-        let res = host.request(
-            "company/org/upsert",
-            json!({ "department": { "id": id, "name": name, "path": id, "enabled": true } }),
-        );
-        assert!(res.get("error").is_none(), "{res}");
+        client
+            .call(
+                "company.org.upsert",
+                json!({ "department_id": id, "spec": { "name": name, "enabled": true } }),
+            )
+            .await;
     }
-    for employee in [
-        employee_json(
+    let employees = [
+        (
             "ceo",
-            "CEO",
-            "Chief Executive",
-            "exec",
-            None,
-            "ceo",
-            "mock-ceo",
-            "auto_inside_policy",
-            &[],
-            &[],
+            employee_spec(
+                "CEO",
+                "Chief Executive",
+                "exec",
+                None,
+                "ceo",
+                "mock-ceo",
+                "auto_inside_policy",
+                &[],
+                &[],
+            ),
         ),
-        employee_json(
+        (
             "eng-1",
-            "Eng One",
-            "Engineer",
-            "eng",
-            Some("ceo"),
-            "engineer",
-            "mock-eng",
-            eng_autonomy,
-            &[],
-            eng_acp,
+            employee_spec(
+                "Eng One",
+                "Engineer",
+                "eng",
+                Some("ceo"),
+                "engineer",
+                "mock-eng",
+                eng_autonomy,
+                &[],
+                eng_acp,
+            ),
         ),
-        employee_json(
+        (
             "reviewer",
-            "Reviewer",
-            "Independent Reviewer",
-            "qa",
-            Some("ceo"),
-            "reviewer",
-            "mock-reviewer",
-            "auto_inside_policy",
-            &[],
-            &[],
+            employee_spec(
+                "Reviewer",
+                "Independent Reviewer",
+                "qa",
+                Some("ceo"),
+                "reviewer",
+                "mock-reviewer",
+                "auto_inside_policy",
+                &[],
+                &[],
+            ),
         ),
-    ] {
-        let res = host.request("company/employee/upsert", json!({ "employee": employee }));
-        assert!(res.get("error").is_none(), "{res}");
+    ];
+    for (id, spec) in employees {
+        client
+            .call(
+                "company.employee.upsert",
+                json!({ "employee_id": id, "spec": spec }),
+            )
+            .await;
     }
 }
 
-fn company_tasks(host: &mut HostProcess) -> Vec<Value> {
-    let res = host.request("company/task/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["tasks"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
+async fn company_tasks(client: &mut InProcessV4) -> Vec<Value> {
+    let res = client.call("company.task.list", json!({})).await;
+    res["items"].as_array().cloned().unwrap_or_default()
 }
 
-fn schedule_for(host: &mut HostProcess, employee_id: &str) -> String {
-    let res = host.request("schedule/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["schedules"]
-        .as_array()
-        .expect("schedules")
-        .iter()
-        .find(|schedule| schedule["employee_id"] == employee_id)
-        .and_then(|schedule| schedule["id"].as_str())
-        .unwrap_or_else(|| panic!("schedule for {employee_id} not found: {res}"))
-        .to_string()
+fn schedule_for(state: &HostState, employee_id: &str) -> String {
+    state
+        .work
+        .schedules()
+        .list(None)
+        .expect("list schedules")
+        .into_iter()
+        .find(|schedule| {
+            schedule
+                .employee_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == employee_id)
+        })
+        .map(|schedule| schedule.id.as_str().to_string())
+        .unwrap_or_else(|| panic!("schedule for {employee_id} not found"))
 }
 
-fn approvals(host: &mut HostProcess) -> Vec<Value> {
-    let res = host.request("approvals/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["approvals"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
+async fn approvals(client: &mut InProcessV4) -> Vec<Value> {
+    let res = client
+        .call("approval.list", json!({ "state": "pending" }))
+        .await;
+    res["items"].as_array().cloned().unwrap_or_default()
 }
 
 fn orch_approval_kinds(profile: &ProfileFixture) -> Vec<(String, String)> {
@@ -210,16 +348,18 @@ fn orch_approval_kinds(profile: &ProfileFixture) -> Vec<(String, String)> {
         .expect("collect orch approvals")
 }
 
-fn single_run_id(host: &mut HostProcess) -> String {
-    let runs = host.request("orch/run.list", json!({}));
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+async fn single_run_id(client: &mut InProcessV4) -> String {
+    let runs = client.call("orchestration.run.list", json!({})).await;
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    runs[0]["id"].as_str().expect("run id").to_string()
+    runs[0]["run_id"].as_str().expect("run id").to_string()
 }
 
-fn approval_body(host: &mut HostProcess, run_id: &str) -> String {
-    let res = host.request("orch/message.list", json!({ "run_id": run_id }));
-    res["result"]["messages"]
+async fn approval_body(client: &mut InProcessV4, run_id: &str) -> String {
+    let res = client
+        .call("orchestration.message.list", json!({ "run_id": run_id }))
+        .await;
+    res["items"]
         .as_array()
         .map(|messages| {
             messages
@@ -251,19 +391,17 @@ fn audit_records(profile: &ProfileFixture) -> Vec<Value> {
     records
 }
 
-fn permission_audits(profile: &ProfileFixture) -> Vec<Value> {
-    audit_records(profile)
+async fn permission_audits(setup: &Setup) -> Vec<Value> {
+    let _ = setup.client.state.audit.flush().await;
+    audit_records(&setup.profile)
         .into_iter()
         .filter(|record| record["kind"] == "permission")
         .collect()
 }
 
-fn set_judge(host: &mut HostProcess, verdict: &str) {
-    let response = host.request(
-        "debug/set_test_safety_verdict",
-        json!({ "verdict": verdict }),
-    );
-    assert!(response.get("error").is_none(), "{response}");
+fn set_judge(verdict: Option<&str>) {
+    windagent_runtime_host::safety::set_test_safety_verdict(verdict)
+        .expect("set test safety verdict");
 }
 
 fn delete_patch(path: &str) -> MockStep {
@@ -275,16 +413,16 @@ fn delete_patch(path: &str) -> MockStep {
 
 struct Setup {
     profile: ProfileFixture,
-    host: HostProcess,
-    _ceo: MockProvider,
-    worker: MockProvider,
-    _reviewer: MockProvider,
+    client: InProcessV4,
+    _ceo: Mocks,
+    worker: Mocks,
+    _reviewer: Mocks,
     ceo_calls: Arc<Mutex<Option<Vec<ToolCallSpec>>>>,
     repo: tempfile::TempDir,
 }
 
 impl Setup {
-    fn new(
+    async fn new(
         eng_autonomy: &str,
         eng_acp: &[&str],
         worker_steps: Vec<MockStep>,
@@ -292,28 +430,31 @@ impl Setup {
         mutate: impl FnOnce(&mut HostSettings),
     ) -> Self {
         let ceo_calls: Arc<Mutex<Option<Vec<ToolCallSpec>>>> = Arc::new(Mutex::new(None));
-        let ceo = MockProvider::start(vec![
+        let ceo = Mocks::start(vec![
             MockStep::ToolCallsWhen(Arc::clone(&ceo_calls)),
             MockStep::Text("plan written".to_string()),
         ]);
-        let worker = MockProvider::start(worker_steps);
-        let reviewer = MockProvider::start(vec![]);
+        let worker = Mocks::start(worker_steps);
+        let reviewer = Mocks::start(vec![]);
         let profile = ProfileFixture::new();
-        profile.write_catalog(&[
-            ("mock-ceo".to_string(), ceo.port),
-            ("mock-eng".to_string(), worker.port),
-            ("mock-reviewer".to_string(), reviewer.port),
+        profile.write_catalog_no_auth(&[
+            ("mock-ceo".to_string(), ceo.get().port),
+            ("mock-eng".to_string(), worker.get().port),
+            ("mock-reviewer".to_string(), reviewer.get().port),
         ]);
         write_settings(&profile, mutate);
         let repo = git_repo(repo_files);
-        let mut host = HostProcess::spawn(&profile);
-        host.initialize();
-        set_credentials(&mut host);
-        let _workspace_id = host.open_workspace(repo.path());
-        seed_org(&mut host, eng_autonomy, eng_acp);
+        let mut client = InProcessV4::open(&profile).await;
+        client
+            .call(
+                "workspace.open",
+                json!({ "path": repo.path().to_string_lossy() }),
+            )
+            .await;
+        seed_org(&mut client, eng_autonomy, eng_acp).await;
         Self {
             profile,
-            host,
+            client,
             _ceo: ceo,
             worker,
             _reviewer: reviewer,
@@ -322,16 +463,15 @@ impl Setup {
         }
     }
 
-    fn start_company_work(&mut self) -> String {
-        let started = self.host.request(
-            "company/start",
-            json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
-        );
-        assert!(started.get("error").is_none(), "{started}");
-        let goal_id = started["result"]["goal_id"]
-            .as_str()
-            .expect("goal id")
-            .to_string();
+    async fn start_company_work(&mut self) -> String {
+        let started = self
+            .client
+            .call(
+                "company.start",
+                json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
+            )
+            .await;
+        let goal_id = started["goal_id"].as_str().expect("goal id").to_string();
         let plan = json!({
             "goal_id": goal_id,
             "tasks": [{
@@ -348,71 +488,101 @@ impl Setup {
             "write_plan",
             json!({ "title": "Plan", "body": body }),
         )]);
-        let work = wait_for("ceo plan work task", Duration::from_secs(60), || {
-            let tasks = company_tasks(&mut self.host);
-            tasks
-                .iter()
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let work = loop {
+            let tasks = company_tasks(&mut self.client).await;
+            if let Some(task) = tasks
+                .into_iter()
                 .find(|task| task["title"] == "Build it" && task["state"] == "ready")
-                .cloned()
-        });
+            {
+                break task;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for ceo plan work task"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
         assert_eq!(work["kind"], "work");
         assert_eq!(work["assignee"], "eng-1");
-        work["id"].as_str().unwrap().to_string()
+        work["task_id"].as_str().unwrap().to_string()
     }
 
-    fn run_eng(&mut self) {
-        let schedule = schedule_for(&mut self.host, "eng-1");
-        let res = self
-            .host
-            .request("schedule/run_now", json!({ "schedule_id": schedule }));
-        assert!(res.get("error").is_none(), "{res}");
+    async fn run_eng(&mut self) {
+        let schedule = schedule_for(&self.client.state, "eng-1");
+        self.client
+            .call("schedule.run_now", json!({ "schedule_id": schedule }))
+            .await;
     }
 
-    fn wait_work_state(&mut self, work_id: &str, state: &str, timeout: Duration) {
-        wait_for(state, timeout, || {
-            let tasks = company_tasks(&mut self.host);
-            tasks
+    async fn wait_work_state(&mut self, work_id: &str, state: &str, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let tasks = company_tasks(&mut self.client).await;
+            if tasks
                 .iter()
-                .find(|task| task["id"] == work_id && task["state"] == state)
-                .cloned()
-        });
+                .any(|task| task["task_id"] == work_id && task["state"] == state)
+            {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {work_id} to reach {state}: {tasks:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     fn worker_requests(&self) -> String {
         self.worker
+            .get()
             .requests()
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n")
     }
-}
 
-fn decide(host: &mut HostProcess, entry: &Value, decision: &str) -> Value {
-    let mut params = json!({
-        "run_id": entry["run_id"],
-        "action_key": entry["action_key"],
-        "decision": decision,
-    });
-    if let Some(dispatch_id) = entry.get("dispatch_id").filter(|value| !value.is_null()) {
-        params["dispatch_id"] = dispatch_id.clone();
+    async fn shutdown(self) {
+        self.client.close().await;
     }
-    host.request("approvals/decide", params)
 }
 
-fn wait_approval(host: &mut HostProcess, timeout: Duration) -> Vec<Value> {
-    wait_for("pending approval", timeout, || {
-        let list = approvals(host);
-        (!list.is_empty()).then_some(list)
-    })
+async fn decide(client: &mut InProcessV4, entry: &Value, decision: &str) {
+    client
+        .call(
+            "approval.decide",
+            json!({
+                "approval_id": entry["approval_id"],
+                "decision": decision,
+            }),
+        )
+        .await;
+}
+
+async fn wait_approval(client: &mut InProcessV4, timeout: Duration) -> Vec<Value> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let list = approvals(client).await;
+        if !list.is_empty() {
+            return list;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for pending approval"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Workers
 // ---------------------------------------------------------------------------
 
-#[test]
-fn git_guard_blocks_git_commands_and_hook_paths() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_guard_blocks_git_commands_and_hook_paths() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let mut setup = Setup::new(
         "unsupervised",
         &[],
@@ -439,11 +609,14 @@ fn git_guard_blocks_git_commands_and_hook_paths() {
         ],
         &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
         |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
+    )
+    .await;
+    set_judge(Some("allow"));
+    let work_id = setup.start_company_work().await;
+    setup.run_eng().await;
+    setup
+        .wait_work_state(&work_id, "review", Duration::from_secs(60))
+        .await;
     let requests = setup.worker_requests();
     assert!(
         requests.contains("Worker công ty không được chạy `git commit`"),
@@ -465,8 +638,8 @@ fn git_guard_blocks_git_commands_and_hook_paths() {
         ),
         "{requests}"
     );
-    assert!(approvals(&mut setup.host).is_empty());
-    assert!(permission_audits(&setup.profile).is_empty());
+    assert!(approvals(&mut setup.client).await.is_empty());
+    assert!(permission_audits(&setup).await.is_empty());
     assert!(!setup.repo.path().join(".husky").exists());
     let count = std::process::Command::new("git")
         .creation_flags(0x08000000)
@@ -475,11 +648,13 @@ fn git_guard_blocks_git_commands_and_hook_paths() {
         .output()
         .expect("git rev-list");
     assert_eq!(String::from_utf8_lossy(&count.stdout).trim(), "1");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
+    setup.shutdown().await;
 }
 
-#[test]
-fn ask_always_asks_human_for_delete_even_with_judge_allow() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ask_always_asks_human_for_delete_even_with_judge_allow() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let mut setup = Setup::new(
         "ask_always",
         &[],
@@ -490,35 +665,39 @@ fn ask_always_asks_human_for_delete_even_with_judge_allow() {
         ],
         &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
         |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+    )
+    .await;
+    set_judge(Some("allow"));
+    let work_id = setup.start_company_work().await;
+    setup.run_eng().await;
+    let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
     assert_eq!(pending.len(), 1, "{pending:?}");
     let entry = &pending[0];
     assert_eq!(entry["category"], "delete", "{entry}");
-    let run_id = single_run_id(&mut setup.host);
-    let body = approval_body(&mut setup.host, &run_id);
+    let run_id = single_run_id(&mut setup.client).await;
+    let body = approval_body(&mut setup.client, &run_id).await;
     assert!(
         body.contains("scope: human_only (ask_always: chỉ người duyệt)"),
         "{body}"
     );
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "allow");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    assert!(approvals(&mut setup.host).is_empty());
-    let audits = permission_audits(&setup.profile);
+    assert!(permission_audits(&setup).await.is_empty());
+    decide(&mut setup.client, entry, "allow").await;
+    setup
+        .wait_work_state(&work_id, "review", Duration::from_secs(60))
+        .await;
+    assert!(approvals(&mut setup.client).await.is_empty());
+    let audits = permission_audits(&setup).await;
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "allow");
     assert_eq!(audits[0]["data"]["scope"], "human_only");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
+    setup.shutdown().await;
 }
 
-#[test]
-fn auto_levels_go_through_judge_and_audit() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_levels_go_through_judge_and_audit() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     for autonomy in ["auto_inside_policy", "unsupervised"] {
         let mut setup = Setup::new(
             autonomy,
@@ -529,20 +708,23 @@ fn auto_levels_go_through_judge_and_audit() {
             ],
             &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
             |_| {},
-        );
-        set_judge(&mut setup.host, "allow");
-        let work_id = setup.start_company_work();
-        setup.run_eng();
-        setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
+        )
+        .await;
+        set_judge(Some("allow"));
+        let work_id = setup.start_company_work().await;
+        setup.run_eng().await;
+        setup
+            .wait_work_state(&work_id, "review", Duration::from_secs(60))
+            .await;
         assert!(
-            approvals(&mut setup.host).is_empty(),
+            approvals(&mut setup.client).await.is_empty(),
             "{autonomy}: auto approval must not park a human row"
         );
         assert!(
             orch_approval_kinds(&setup.profile).is_empty(),
             "{autonomy}: auto approval must not create orch_approvals rows"
         );
-        let audits = permission_audits(&setup.profile);
+        let audits = permission_audits(&setup).await;
         assert_eq!(audits.len(), 1, "{autonomy}: {audits:?}");
         let data = &audits[0]["data"];
         assert_eq!(data["approver"], format!("policy:{autonomy}"), "{data}");
@@ -557,18 +739,21 @@ fn auto_levels_go_through_judge_and_audit() {
                 .is_some_and(|details| details.contains("victim.txt")),
             "{data}"
         );
-        assert_eq!(setup.host.shutdown().code(), Some(0));
+        setup.shutdown().await;
     }
 }
 
-#[test]
-fn auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let cases: [(&str, Option<&str>, &str); 3] = [
         ("auto_inside_policy", Some("block"), "test block"),
         ("unsupervised", Some("error"), "test error"),
         ("auto_inside_policy", None, "Bộ phán xét an toàn đang tắt"),
     ];
     for (autonomy, verdict, marker) in cases {
+        set_judge(verdict);
         let mut setup = Setup::new(
             autonomy,
             &[],
@@ -586,13 +771,11 @@ fn auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
                     });
                 }
             },
-        );
-        if let Some(verdict) = verdict {
-            set_judge(&mut setup.host, verdict);
-        }
-        let work_id = setup.start_company_work();
-        setup.run_eng();
-        let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+        )
+        .await;
+        let work_id = setup.start_company_work().await;
+        setup.run_eng().await;
+        let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
         assert_eq!(pending.len(), 1, "{autonomy}/{verdict:?}: {pending:?}");
         assert_eq!(
             orch_approval_kinds(&setup.profile),
@@ -601,27 +784,30 @@ fn auto_levels_judge_block_error_or_disabled_fall_back_to_human() {
         );
         let entry = &pending[0];
         assert_eq!(entry["category"], "delete", "{entry}");
-        let run_id = single_run_id(&mut setup.host);
-        let body = approval_body(&mut setup.host, &run_id);
+        let run_id = single_run_id(&mut setup.client).await;
+        let body = approval_body(&mut setup.client, &run_id).await;
         assert!(body.contains("scope: human_only (G7 judge:"), "{body}");
         assert!(body.contains(marker), "{marker} not in {body}");
         assert!(
-            permission_audits(&setup.profile).is_empty(),
+            permission_audits(&setup).await.is_empty(),
             "{autonomy}/{verdict:?}: judge fallback must not write an auto audit"
         );
-        let decided = decide(&mut setup.host, entry, "allow");
-        assert!(decided.get("error").is_none(), "{decided}");
-        setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-        let audits = permission_audits(&setup.profile);
+        decide(&mut setup.client, entry, "allow").await;
+        setup
+            .wait_work_state(&work_id, "review", Duration::from_secs(60))
+            .await;
+        let audits = permission_audits(&setup).await;
         assert_eq!(audits.len(), 1, "{audits:?}");
         assert_eq!(audits[0]["data"]["approver"], "human");
         assert_eq!(audits[0]["data"]["decision"], "allow");
-        assert_eq!(setup.host.shutdown().code(), Some(0));
+        setup.shutdown().await;
     }
 }
 
-#[test]
-fn auto_levels_never_bypass_human_only_secret_file() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_levels_never_bypass_human_only_secret_file() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     for autonomy in ["auto_inside_policy", "unsupervised"] {
         let mut setup = Setup::new(
             autonomy,
@@ -632,35 +818,39 @@ fn auto_levels_never_bypass_human_only_secret_file() {
             ],
             &[("README.md", "base\n"), (".env", "SECRET_TOKEN=abc123\n")],
             |_| {},
-        );
-        set_judge(&mut setup.host, "allow");
-        let work_id = setup.start_company_work();
-        setup.run_eng();
-        let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+        )
+        .await;
+        set_judge(Some("allow"));
+        let work_id = setup.start_company_work().await;
+        setup.run_eng().await;
+        let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
         assert_eq!(pending.len(), 1, "{autonomy}: {pending:?}");
         let entry = &pending[0];
         assert_eq!(entry["category"], "secret_file", "{entry}");
-        let run_id = single_run_id(&mut setup.host);
-        let body = approval_body(&mut setup.host, &run_id);
+        let run_id = single_run_id(&mut setup.client).await;
+        let body = approval_body(&mut setup.client, &run_id).await;
         assert!(body.contains("scope: human_only (secret file)"), "{body}");
-        assert!(permission_audits(&setup.profile).is_empty());
-        let decided = decide(&mut setup.host, entry, "deny");
-        assert!(decided.get("error").is_none(), "{decided}");
-        setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
+        assert!(permission_audits(&setup).await.is_empty());
+        decide(&mut setup.client, entry, "deny").await;
+        setup
+            .wait_work_state(&work_id, "review", Duration::from_secs(60))
+            .await;
         assert!(
             !setup.worker_requests().contains("SECRET_TOKEN=abc123"),
             "{autonomy}: secret leaked to worker"
         );
-        let audits = permission_audits(&setup.profile);
+        let audits = permission_audits(&setup).await;
         assert_eq!(audits.len(), 1, "{audits:?}");
         assert_eq!(audits[0]["data"]["approver"], "human");
         assert_eq!(audits[0]["data"]["decision"], "deny");
-        assert_eq!(setup.host.shutdown().code(), Some(0));
+        setup.shutdown().await;
     }
 }
 
-#[test]
-fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let mut setup = Setup::new(
         "unsupervised",
         &[],
@@ -674,11 +864,12 @@ fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
         ],
         &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
         |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+    )
+    .await;
+    set_judge(Some("allow"));
+    let work_id = setup.start_company_work().await;
+    setup.run_eng().await;
+    let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
     assert_eq!(
         pending.len(),
         1,
@@ -686,8 +877,8 @@ fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
     );
     let entry = &pending[0];
     assert_eq!(entry["category"], "outside_workspace", "{entry}");
-    let run_id = single_run_id(&mut setup.host);
-    let body = approval_body(&mut setup.host, &run_id);
+    let run_id = single_run_id(&mut setup.client).await;
+    let body = approval_body(&mut setup.client, &run_id).await;
     assert!(
         body.contains("scope: human_only (outside workspace)"),
         "{body}"
@@ -697,11 +888,12 @@ fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
         "{}",
         setup.worker_requests()
     );
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "deny");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    let audits = permission_audits(&setup.profile);
+    assert!(permission_audits(&setup).await.is_empty());
+    decide(&mut setup.client, entry, "deny").await;
+    setup
+        .wait_work_state(&work_id, "review", Duration::from_secs(60))
+        .await;
+    let audits = permission_audits(&setup).await;
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "deny");
@@ -713,11 +905,13 @@ fn unsupervised_hard_deny_and_outside_workspace_stay_blocked() {
             .join("escape.txt")
             .exists()
     );
-    assert_eq!(setup.host.shutdown().code(), Some(0));
+    setup.shutdown().await;
 }
 
-#[test]
-fn unsupervised_auto_mode_block_is_human_only_not_denied() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupervised_auto_mode_block_is_human_only_not_denied() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let mut setup = Setup::new(
         "unsupervised",
         &[],
@@ -730,16 +924,17 @@ fn unsupervised_auto_mode_block_is_human_only_not_denied() {
         ],
         &[("README.md", "base\n")],
         |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+    )
+    .await;
+    set_judge(Some("allow"));
+    let work_id = setup.start_company_work().await;
+    setup.run_eng().await;
+    let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
     assert_eq!(pending.len(), 1, "{pending:?}");
     let entry = &pending[0];
     assert_eq!(entry["category"], "outside_workspace", "{entry}");
-    let run_id = single_run_id(&mut setup.host);
-    let body = approval_body(&mut setup.host, &run_id);
+    let run_id = single_run_id(&mut setup.client).await;
+    let body = approval_body(&mut setup.client, &run_id).await;
     assert!(
         body.contains("scope: human_only (auto mode block: system_config)"),
         "{body}"
@@ -748,19 +943,22 @@ fn unsupervised_auto_mode_block_is_human_only_not_denied() {
         body.contains("Thay đổi cấu hình hệ thống hoặc tự khởi động."),
         "{body}"
     );
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "deny");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    let audits = permission_audits(&setup.profile);
+    assert!(permission_audits(&setup).await.is_empty());
+    decide(&mut setup.client, entry, "deny").await;
+    setup
+        .wait_work_state(&work_id, "review", Duration::from_secs(60))
+        .await;
+    let audits = permission_audits(&setup).await;
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "deny");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
+    setup.shutdown().await;
 }
 
-#[test]
-fn unsupervised_out_of_profile_external_agent_is_human_only() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unsupervised_out_of_profile_external_agent_is_human_only() {
+    let _lock = POLICY_TEST_LOCK.lock().await;
+    let _reset = SafetyVerdictReset;
     let mut setup = Setup::new(
         "unsupervised",
         &[],
@@ -773,16 +971,17 @@ fn unsupervised_out_of_profile_external_agent_is_human_only() {
         ],
         &[("README.md", "base\n"), ("victim.txt", "delete me\n")],
         |_| {},
-    );
-    set_judge(&mut setup.host, "allow");
-    let work_id = setup.start_company_work();
-    setup.run_eng();
-    let pending = wait_approval(&mut setup.host, Duration::from_secs(60));
+    )
+    .await;
+    set_judge(Some("allow"));
+    let work_id = setup.start_company_work().await;
+    setup.run_eng().await;
+    let pending = wait_approval(&mut setup.client, Duration::from_secs(60)).await;
     assert_eq!(pending.len(), 1, "{pending:?}");
     let entry = &pending[0];
     assert_eq!(entry["category"], "external_agent", "{entry}");
-    let run_id = single_run_id(&mut setup.host);
-    let body = approval_body(&mut setup.host, &run_id);
+    let run_id = single_run_id(&mut setup.client).await;
+    let body = approval_body(&mut setup.client, &run_id).await;
     assert!(
         body.contains("scope: human_only (external agent)"),
         "{body}"
@@ -791,13 +990,14 @@ fn unsupervised_out_of_profile_external_agent_is_human_only() {
         body.contains("Lần đầu dùng agent ngoài") || body.contains("chưa được khai báo"),
         "{body}"
     );
-    assert!(permission_audits(&setup.profile).is_empty());
-    let decided = decide(&mut setup.host, entry, "deny");
-    assert!(decided.get("error").is_none(), "{decided}");
-    setup.wait_work_state(&work_id, "review", Duration::from_secs(60));
-    let audits = permission_audits(&setup.profile);
+    assert!(permission_audits(&setup).await.is_empty());
+    decide(&mut setup.client, entry, "deny").await;
+    setup
+        .wait_work_state(&work_id, "review", Duration::from_secs(60))
+        .await;
+    let audits = permission_audits(&setup).await;
     assert_eq!(audits.len(), 1, "{audits:?}");
     assert_eq!(audits[0]["data"]["approver"], "human");
     assert_eq!(audits[0]["data"]["decision"], "deny");
-    assert_eq!(setup.host.shutdown().code(), Some(0));
+    setup.shutdown().await;
 }

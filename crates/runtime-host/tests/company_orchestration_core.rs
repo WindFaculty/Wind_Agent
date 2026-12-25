@@ -8,10 +8,14 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
+use common::v4::Client;
+use common::{MockProvider, MockStep, ProfileFixture, ToolCallSpec, tool};
 use serde_json::{Value, json};
 use windagent_company_api::CompanySettings;
+use windagent_disk::ProfileRoot;
 use windagent_gateway_api::{Budget, BudgetPeriod, BudgetScope};
+use windagent_runtime_host::orchestration::approvals::background_approval_id;
+use windagent_runtime_host::work::WorkStore;
 use windagent_setting_api::{BackgroundSettings, HostSettings, OrchestrationSettings};
 use windagent_testkit::git_repo;
 use windagent_testkit::wait_for_value as wait_until;
@@ -50,32 +54,23 @@ fn write_settings(profile: &ProfileFixture, mutate: impl FnOnce(&mut HostSetting
     .expect("write settings.json");
 }
 
-fn set_credential(host: &mut HostProcess, provider: &str) {
-    let res = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": provider, "value": "wa-test-key" }),
-    );
-    assert!(res.get("error").is_none(), "{provider}: {res}");
-}
-
 fn model_ref(provider: &str) -> Value {
     json!({ "provider_id": provider, "model_id": provider })
 }
 
-fn seed_org(host: &mut HostProcess) {
+fn seed_org(client: &mut Client) {
     for (id, name) in [
         ("exec", "Executive"),
         ("eng", "Engineering"),
         ("qa", "Quality"),
     ] {
-        let dept = json!({
-            "id": id,
-            "name": name,
-            "path": id,
-            "enabled": true,
-        });
-        let res = host.request("company/org/upsert", json!({ "department": dept }));
-        assert!(res.get("error").is_none(), "{res}");
+        client.call(
+            "company.org.upsert",
+            json!({
+                "department_id": id,
+                "spec": { "name": name, "enabled": true },
+            }),
+        );
     }
     let employees = [
         (
@@ -107,14 +102,19 @@ fn seed_org(host: &mut HostProcess) {
         ),
     ];
     for (id, name, title, dept, reports_to, role, provider) in employees {
-        let mut employee = json!({
-            "id": id,
+        let mut spec = json!({
             "name": name,
             "title": title,
             "department_id": dept,
             "role_template": role,
             "harness": { "type": "native" },
-            "model_policy": { "free_first": true, "default_model": model_ref(provider), "light": [model_ref(provider)], "standard": [model_ref(provider)], "strong": [model_ref(provider)] },
+            "model_policy": {
+                "free_first": true,
+                "default_model": model_ref(provider),
+                "light": [model_ref(provider)],
+                "standard": [model_ref(provider)],
+                "strong": [model_ref(provider)]
+            },
             "skills": [],
             "mcp_servers": [],
             "acp_agents": [],
@@ -122,43 +122,51 @@ fn seed_org(host: &mut HostProcess) {
             "execution": "host",
             "max_parallel_runs": 1,
             "autonomy": "auto_inside_policy",
-            "enabled": true,
-            "created_ms": 1,
-            "updated_ms": 1
+            "enabled": true
         });
         if let Some(manager) = reports_to {
-            employee["reports_to"] = json!(manager);
+            spec["reports_to"] = json!(manager);
         }
-        let res = host.request("company/employee/upsert", json!({ "employee": employee }));
-        assert!(res.get("error").is_none(), "{res}");
+        client.call(
+            "company.employee.upsert",
+            json!({ "employee_id": id, "spec": spec }),
+        );
     }
 }
 
-fn company_tasks(host: &mut HostProcess) -> Vec<Value> {
-    let res = host.request("company/task/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["tasks"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
+fn company_tasks(client: &mut Client) -> Vec<Value> {
+    let res = client.call("company.task.list", json!({}));
+    res["items"].as_array().cloned().unwrap_or_default()
 }
 
-fn schedule_for(host: &mut HostProcess, employee_id: &str) -> String {
-    let res = host.request("schedule/list", json!({}));
-    assert!(res.get("error").is_none(), "{res}");
-    res["result"]["schedules"]
-        .as_array()
-        .expect("schedules")
-        .iter()
-        .find(|schedule| schedule["employee_id"] == employee_id)
-        .and_then(|schedule| schedule["id"].as_str())
-        .unwrap_or_else(|| panic!("schedule for {employee_id} not found: {res}"))
-        .to_string()
+fn schedule_for(profile: &ProfileFixture, client: &mut Client, employee_id: &str) -> String {
+    let store = WorkStore::open(&ProfileRoot::new(profile.root().to_path_buf()).work_db())
+        .expect("open work db");
+    let schedule_id = store
+        .schedules()
+        .list(None)
+        .expect("list schedules")
+        .into_iter()
+        .find(|schedule| {
+            schedule
+                .employee_id
+                .as_ref()
+                .is_some_and(|id| id.as_str() == employee_id)
+        })
+        .map(|schedule| schedule.id.as_str().to_string())
+        .unwrap_or_else(|| panic!("schedule for {employee_id} not found"));
+    let listed = client.call("schedule.list", json!({}));
+    assert!(
+        listed["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["schedule_id"] == schedule_id)),
+        "schedule {schedule_id} missing from schedule.list: {listed}"
+    );
+    schedule_id
 }
 
-fn run_now(host: &mut HostProcess, schedule_id: &str) {
-    let res = host.request("schedule/run_now", json!({ "schedule_id": schedule_id }));
-    assert!(res.get("error").is_none(), "{res}");
+fn run_now(client: &mut Client, schedule_id: &str) {
+    client.call("schedule.run_now", json!({ "schedule_id": schedule_id }));
 }
 
 #[test]
@@ -188,7 +196,7 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
         MockStep::Text("review done".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-ceo".to_string(), ceo_mock.port),
         ("mock-eng".to_string(), eng_mock.port),
         ("mock-reviewer".to_string(), review_mock.port),
@@ -196,32 +204,23 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
     write_settings(&profile, |_| {});
     let repo = git_repo(&[("README.md", "base\n")]);
     let stderr_path = std::env::temp_dir().join("ph22-host-stderr.log");
-    let mut host = HostProcess::spawn_with_env_and_stderr(&profile, true, &[], Some(&stderr_path));
-    host.initialize();
-    set_credential(&mut host, "mock-ceo");
-    set_credential(&mut host, "mock-eng");
-    set_credential(&mut host, "mock-reviewer");
-    let _workspace_id = host.open_workspace(repo.path());
-    seed_org(&mut host);
-    let soul = host.request(
-        "company/employee/doc/update",
+    let (mut client, _) = Client::open_logged(&profile, &[], &stderr_path);
+    let _workspace_id = client.open_workspace(repo.path());
+    seed_org(&mut client);
+    client.call(
+        "company.employee.doc.update",
         json!({
             "employee_id": "eng-1",
             "kind": "soul",
             "content": "SOUL-MARKER: write hello.txt"
         }),
     );
-    assert!(soul.get("error").is_none(), "{soul}");
 
-    let started = host.request(
-        "company/start",
+    let started = client.call(
+        "company.start",
         json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
     );
-    assert!(started.get("error").is_none(), "{started}");
-    let goal_id = started["result"]["goal_id"]
-        .as_str()
-        .expect("goal id")
-        .to_string();
+    let goal_id = started["goal_id"].as_str().expect("goal id").to_string();
 
     // CEO worker asks the model for the plan; publish write_plan now that the
     // goal id is known.
@@ -244,7 +243,7 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
 
     // Wait for the CEO synthesis task to complete and create the work task.
     let work = wait_until("ceo plan work task", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
+        let tasks = company_tasks(&mut client);
         tasks
             .iter()
             .find(|task| task["title"] == "Build it")
@@ -253,15 +252,15 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
     assert_eq!(work["kind"], "work");
     assert_eq!(work["state"], "ready");
     assert_eq!(work["assignee"], "eng-1");
-    let work_id = work["id"].as_str().unwrap().to_string();
+    let work_id = work["task_id"].as_str().unwrap().to_string();
 
     // Orchestration Run is visible with kind=synthesis/work.
-    let runs = host.request("orch/run.list", json!({}));
-    let runs = runs["result"]["runs"].as_array().expect("runs");
+    let runs = client.call("orchestration.run.list", json!({}));
+    let runs = runs["items"].as_array().expect("runs");
     assert_eq!(runs.len(), 1, "{runs:?}");
-    let run_id = runs[0]["id"].as_str().unwrap().to_string();
-    let orch_tasks = host.request("orch/task.list", json!({ "run_id": run_id }));
-    let orch_tasks = orch_tasks["result"]["tasks"].as_array().expect("tasks");
+    let run_id = runs[0]["run_id"].as_str().unwrap().to_string();
+    let orch_tasks = client.call("orchestration.task.list", json!({ "run_id": run_id }));
+    let orch_tasks = orch_tasks["items"].as_array().expect("tasks");
     assert!(
         orch_tasks
             .iter()
@@ -276,11 +275,13 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
     );
 
     // Dispatch the work task via the employee heartbeat schedule.
-    let eng_schedule = schedule_for(&mut host, "eng-1");
-    run_now(&mut host, &eng_schedule);
+    let eng_schedule = schedule_for(&profile, &mut client, "eng-1");
+    run_now(&mut client, &eng_schedule);
     let (work_review, review) = wait_until("work review task", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         if work["state"] != "review" {
             return None;
         }
@@ -297,26 +298,30 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
     assert_eq!(review["depends_on"], json!([work_id]), "{review}");
     // The worktree is not merged before the review approves.
     assert!(!repo.path().join("hello.txt").exists());
-    let review_id = review["id"].as_str().unwrap().to_string();
+    let review_id = review["task_id"].as_str().unwrap().to_string();
 
     // Dispatch the review task; approved -> merge + done.
-    let reviewer_schedule = schedule_for(&mut host, "reviewer");
-    run_now(&mut host, &reviewer_schedule);
+    let reviewer_schedule = schedule_for(&profile, &mut client, "reviewer");
+    run_now(&mut client, &reviewer_schedule);
     wait_until("review done", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
-        let review = tasks.iter().find(|task| task["id"] == review_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
+        let review = tasks
+            .iter()
+            .find(|task| task["task_id"] == review_id.as_str())?;
         (work["state"] == "done" && review["state"] == "done").then_some(())
     });
-    let tasks = company_tasks(&mut host);
+    let tasks = company_tasks(&mut client);
     let work_done = tasks
         .iter()
-        .find(|task| task["id"] == work_id.as_str())
+        .find(|task| task["task_id"] == work_id.as_str())
         .unwrap();
-    assert!(work_done["changeset_id"].is_string(), "{work_done}");
+    assert!(work_done["change_id"].is_string(), "{work_done}");
     let review_done = tasks
         .iter()
-        .find(|task| task["id"] == review_id.as_str())
+        .find(|task| task["task_id"] == review_id.as_str())
         .unwrap();
     assert_eq!(
         review_done["review"]["verdict"], "approved",
@@ -336,7 +341,7 @@ fn f22_company_core_ceo_plan_work_review_and_merge() {
         first_eng_request.to_string().contains("SOUL-MARKER"),
         "SOUL.md missing from company worker context"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -366,30 +371,22 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
         MockStep::Text("changes requested".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-ceo".to_string(), ceo_mock.port),
         ("mock-eng".to_string(), eng_mock.port),
         ("mock-reviewer".to_string(), review_mock.port),
     ]);
     write_settings(&profile, |_| {});
     let repo = git_repo(&[("README.md", "base\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-ceo");
-    set_credential(&mut host, "mock-eng");
-    set_credential(&mut host, "mock-reviewer");
-    let _workspace_id = host.open_workspace(repo.path());
-    seed_org(&mut host);
+    let (mut client, _) = Client::open(&profile);
+    let _workspace_id = client.open_workspace(repo.path());
+    seed_org(&mut client);
 
-    let started = host.request(
-        "company/start",
+    let started = client.call(
+        "company.start",
         json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
     );
-    assert!(started.get("error").is_none(), "{started}");
-    let goal_id = started["result"]["goal_id"]
-        .as_str()
-        .expect("goal id")
-        .to_string();
+    let goal_id = started["goal_id"].as_str().expect("goal id").to_string();
     let plan = json!({
         "goal_id": goal_id,
         "tasks": [{
@@ -406,42 +403,48 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
         json!({ "title": "Plan", "body": format!("```json\n{plan}\n```") }),
     )]);
     let work = wait_until("work ready", Duration::from_secs(60), || {
-        company_tasks(&mut host)
+        company_tasks(&mut client)
             .into_iter()
             .find(|task| task["title"] == "Build it")
     });
-    let work_id = work["id"].as_str().unwrap().to_string();
-    let eng_schedule = schedule_for(&mut host, "eng-1");
-    let reviewer_schedule = schedule_for(&mut host, "reviewer");
+    let work_id = work["task_id"].as_str().unwrap().to_string();
+    let eng_schedule = schedule_for(&profile, &mut client, "eng-1");
+    let reviewer_schedule = schedule_for(&profile, &mut client, "reviewer");
 
     // Attempt 0 -> review task -> changes_requested.
-    run_now(&mut host, &eng_schedule);
+    run_now(&mut client, &eng_schedule);
     let review_id = wait_until("first review ready", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         if work["state"] != "review" {
             return None;
         }
         tasks
             .iter()
             .find(|task| task["kind"] == "review" && task["state"] == "ready")
-            .and_then(|task| task["id"].as_str().map(str::to_string))
+            .and_then(|task| task["task_id"].as_str().map(str::to_string))
     });
-    run_now(&mut host, &reviewer_schedule);
+    run_now(&mut client, &reviewer_schedule);
     wait_until("changes requested applied", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
-        let review = tasks.iter().find(|task| task["id"] == review_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
+        let review = tasks
+            .iter()
+            .find(|task| task["task_id"] == review_id.as_str())?;
         (work["state"] == "ready"
             && work["attempt"] == 1
             && review["state"] == "done"
             && review["review"]["verdict"] == "changes_requested")
             .then_some(())
     });
-    let tasks = company_tasks(&mut host);
+    let tasks = company_tasks(&mut client);
     let work = tasks
         .iter()
-        .find(|task| task["id"] == work_id.as_str())
+        .find(|task| task["task_id"] == work_id.as_str())
         .unwrap();
     assert!(
         work["brief"]
@@ -461,10 +464,12 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
         )]),
         MockStep::Text("work v2".to_string()),
     ]);
-    run_now(&mut host, &eng_schedule);
+    run_now(&mut client, &eng_schedule);
     let second_review = wait_until("second review ready", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         if work["state"] != "review" || work["attempt"] != 1 {
             return None;
         }
@@ -473,9 +478,9 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
             .find(|task| {
                 task["kind"] == "review"
                     && task["state"] == "ready"
-                    && task["id"] != review_id.as_str()
+                    && task["task_id"] != review_id.as_str()
             })
-            .and_then(|task| task["id"].as_str().map(str::to_string))
+            .and_then(|task| task["task_id"].as_str().map(str::to_string))
     });
     review_mock.set_steps(vec![
         MockStep::ToolCalls(vec![tool(
@@ -489,20 +494,22 @@ fn f22_company_core_changes_requested_creates_revision_then_merges() {
         )]),
         MockStep::Text("approved".to_string()),
     ]);
-    run_now(&mut host, &reviewer_schedule);
+    run_now(&mut client, &reviewer_schedule);
     wait_until("revision approved", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         let review = tasks
             .iter()
-            .find(|task| task["id"] == second_review.as_str())?;
+            .find(|task| task["task_id"] == second_review.as_str())?;
         (work["state"] == "done" && review["state"] == "done").then_some(())
     });
     assert_eq!(
         fs::read_to_string(repo.path().join("hello.txt")).expect("merged file"),
         "v2\n"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -532,30 +539,22 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
         MockStep::Text("escalated".to_string()),
     ]);
     let profile = ProfileFixture::new();
-    profile.write_catalog(&[
+    profile.write_catalog_no_auth(&[
         ("mock-ceo".to_string(), ceo_mock.port),
         ("mock-eng".to_string(), eng_mock.port),
         ("mock-reviewer".to_string(), review_mock.port),
     ]);
     write_settings(&profile, |_| {});
     let repo = git_repo(&[("README.md", "base\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    set_credential(&mut host, "mock-ceo");
-    set_credential(&mut host, "mock-eng");
-    set_credential(&mut host, "mock-reviewer");
-    let _workspace_id = host.open_workspace(repo.path());
-    seed_org(&mut host);
+    let (mut client, _) = Client::open(&profile);
+    let _workspace_id = client.open_workspace(repo.path());
+    seed_org(&mut client);
 
-    let started = host.request(
-        "company/start",
+    let started = client.call(
+        "company.start",
         json!({ "goal_title": "Ship it", "goal_statement": "Deliver the thing" }),
     );
-    assert!(started.get("error").is_none(), "{started}");
-    let goal_id = started["result"]["goal_id"]
-        .as_str()
-        .expect("goal id")
-        .to_string();
+    let goal_id = started["goal_id"].as_str().expect("goal id").to_string();
     let plan = json!({
         "goal_id": goal_id,
         "tasks": [{
@@ -572,93 +571,129 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
         json!({ "title": "Plan", "body": format!("```json\n{plan}\n```") }),
     )]);
     let work = wait_until("work ready", Duration::from_secs(60), || {
-        company_tasks(&mut host)
+        company_tasks(&mut client)
             .into_iter()
             .find(|task| task["title"] == "Build it")
     });
-    let work_id = work["id"].as_str().unwrap().to_string();
-    let eng_schedule = schedule_for(&mut host, "eng-1");
-    let reviewer_schedule = schedule_for(&mut host, "reviewer");
+    let work_id = work["task_id"].as_str().unwrap().to_string();
+    let eng_schedule = schedule_for(&profile, &mut client, "eng-1");
+    let reviewer_schedule = schedule_for(&profile, &mut client, "reviewer");
 
-    run_now(&mut host, &eng_schedule);
+    run_now(&mut client, &eng_schedule);
     let review_id = wait_until("review ready", Duration::from_secs(60), || {
-        let tasks = company_tasks(&mut host);
-        let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+        let tasks = company_tasks(&mut client);
+        let work = tasks
+            .iter()
+            .find(|task| task["task_id"] == work_id.as_str())?;
         if work["state"] != "review" {
             return None;
         }
         tasks
             .iter()
             .find(|task| task["kind"] == "review" && task["state"] == "ready")
-            .and_then(|task| task["id"].as_str().map(str::to_string))
+            .and_then(|task| task["task_id"].as_str().map(str::to_string))
     });
-    run_now(&mut host, &reviewer_schedule);
+    run_now(&mut client, &reviewer_schedule);
 
     let action_key = format!("company-review-{review_id}");
     let entry = wait_until("escalation approval", Duration::from_secs(60), || {
-        let listed = host.request("approvals/list", json!({}));
-        let approvals = listed["result"]["approvals"].as_array()?;
+        let listed = client.call("approval.list", json!({ "state": "pending" }));
+        let approvals = listed["items"].as_array()?;
         approvals
             .iter()
-            .find(|entry| entry["action_key"] == action_key.as_str())
+            .find(|entry| {
+                let summary = entry["summary"].as_str().unwrap_or_default();
+                summary.contains(&work_id)
+            })
             .cloned()
     });
-    assert_eq!(entry["task_id"], review_id.as_str(), "{entry}");
-    assert_eq!(entry["review_of"], work_id.as_str(), "{entry}");
-    assert_eq!(entry["requested_by"], "reviewer", "{entry}");
-    assert_eq!(entry["category"], "external_agent", "{entry}");
+    let expected_run_id: String =
+        rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
+            .expect("open scheduler db")
+            .query_row(
+                "SELECT run_id FROM orch_approvals WHERE action_key=?1",
+                [action_key.as_str()],
+                |row| row.get(0),
+            )
+            .expect("approval row");
+    let expected_approval_id = background_approval_id(&expected_run_id, None, &action_key);
+    assert_eq!(
+        entry["approval_id"],
+        expected_approval_id.as_str(),
+        "{entry}"
+    );
+    assert_eq!(entry["category"], "merge", "{entry}");
+    assert_eq!(
+        entry["source"]["run_id"],
+        expected_run_id.as_str(),
+        "{entry}"
+    );
     assert!(
-        entry["dispatch_id"].is_null(),
+        entry["source"]["worker_id"].is_null(),
         "company approval has no worker dispatch: {entry}"
     );
-    assert!(
-        entry["reason"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("escalated"),
-        "{entry}"
-    );
-    assert!(
-        entry["details"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("needs owner"),
-        "{entry}"
-    );
-    let run_id = entry["run_id"].as_str().unwrap().to_string();
+    let summary = entry["summary"].as_str().unwrap_or_default();
+    assert!(summary.contains("escalated"), "{entry}");
+    assert!(summary.contains("needs owner"), "{entry}");
 
     // The escalation is a row of the approvals table, sent by no message.
     {
         let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
             .expect("open scheduler db");
-        let (kind, state, message_id): (String, String, Option<String>) = conn
+        let (kind, state, message_id, task_id, review_of, requested_by, category, dispatch_id): (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<String>,
+        ) = conn
             .query_row(
-                "SELECT kind, state, message_id FROM orch_approvals WHERE action_key=?1",
+                "SELECT kind, state, message_id, task_id, review_of, requested_by, category, \
+                 dispatch_id FROM orch_approvals WHERE action_key=?1",
                 [action_key.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                },
             )
             .unwrap();
         assert_eq!(kind, "company_review");
         assert_eq!(state, "pending");
         assert_eq!(message_id, None);
+        assert_eq!(task_id.as_deref(), Some(review_id.as_str()));
+        assert_eq!(review_of.as_deref(), Some(work_id.as_str()));
+        assert_eq!(requested_by.as_deref(), Some("reviewer"));
+        assert_eq!(category, "external_agent");
+        assert_eq!(dispatch_id, None);
     }
 
-    let decided = host.request(
-        "approvals/decide",
+    client.call(
+        "approval.decide",
         json!({
-            "run_id": run_id,
-            "action_key": action_key,
+            "approval_id": expected_approval_id,
             "decision": "allow",
             "comment": "đồng ý gộp nhé",
         }),
     );
-    assert!(decided.get("error").is_none(), "{decided}");
     wait_until(
         "work done after owner approval",
         Duration::from_secs(30),
         || {
-            let tasks = company_tasks(&mut host);
-            let work = tasks.iter().find(|task| task["id"] == work_id.as_str())?;
+            let tasks = company_tasks(&mut client);
+            let work = tasks
+                .iter()
+                .find(|task| task["task_id"] == work_id.as_str())?;
             (work["state"] == "done").then_some(())
         },
     );
@@ -666,22 +701,21 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
         fs::read_to_string(repo.path().join("hello.txt")).expect("merged file"),
         "owner\n"
     );
-    let listed = host.request("approvals/list", json!({}));
+    let listed = client.call("approval.list", json!({ "state": "pending" }));
     assert_eq!(
-        listed["result"]["approvals"].as_array().map(Vec::len),
+        listed["items"].as_array().map(Vec::len),
         Some(0),
         "{listed}"
     );
-    // Second decide sees the retained history and answers answer_conflict.
-    let again = host.request(
-        "approvals/decide",
+    // Second decide sees the resolved entry and answers approval_expired.
+    let again = client.error(
+        "approval.decide",
         json!({
-            "run_id": run_id,
-            "action_key": action_key,
+            "approval_id": expected_approval_id,
             "decision": "allow",
         }),
     );
-    assert_eq!(common::error_code(&again), "answer_conflict", "{again}");
+    assert_eq!(again["code"], "approval_expired", "{again}");
     {
         let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
             .expect("open scheduler db");
@@ -703,5 +737,5 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
         assert_eq!(decision_reason.as_deref(), Some("đồng ý gộp nhé"));
         assert!(decided_ms.is_some());
     }
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }

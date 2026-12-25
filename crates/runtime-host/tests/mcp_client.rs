@@ -1322,17 +1322,14 @@ async fn policy_auto_ask_remember_schema_change_and_plan_mode_gate() {
 }
 
 // ---------------------------------------------------------------------------
-// Test 5: RPCs mcp/import (creates disabled), mcp/upsert (enables),
-//         mcp/list, mcp/restart, mcp/remove (no secrets in settings)
+// Test 5: RPCs mcp.import (creates disabled), mcp.upsert (enables),
+//         mcp.list, mcp.restart, mcp.remove (no secrets in settings)
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn rpc_import_creates_disabled_and_upsert_enables() {
-    use windagent_protocol::v3::{read_frame, write_frame};
-    use windagent_runtime_host::{
-        base::paths::HostPaths, host::HostRuntime, rpc, state::HostState,
-        win32::InMemoryCredentialStore,
-    };
+    use windagent_rpc::{MAX_FRAME_BYTES, frame};
+    use windagent_runtime_host::{base::paths::HostPaths, state::HostState, v4::Host};
 
     // Enable memory credentials for the in-process HostState.
     // SAFETY: test-only debug flag read by HostState::new.
@@ -1341,61 +1338,65 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
     let temp = tempfile::tempdir().expect("tempdir");
     let script = write_mock_stdio_script(temp.path());
     let paths = HostPaths::from_root(Profile::Dev, temp.path()).expect("host paths");
-    let runtime = Arc::new(
-        HostRuntime::with_defaults(paths.clone(), Arc::new(InMemoryCredentialStore::default()))
-            .expect("runtime"),
-    );
     let state = HostState::new(paths).expect("state");
+    let host = Arc::new(Host::start(Arc::clone(&state)).expect("v4 host"));
 
     let (client_io, server_io) = tokio::io::duplex(256 * 1024);
     let (mut client_read, mut client_write) = tokio::io::split(client_io);
     let (server_read, server_write) = tokio::io::split(server_io);
 
-    let state_for_serve = Arc::clone(&state);
+    let host_for_serve = Arc::clone(&host);
     let serve_task = tokio::spawn(async move {
-        let _ = rpc::serve(server_read, server_write, runtime, state_for_serve).await;
+        let _ = host_for_serve.serve(None, server_read, server_write).await;
     });
 
     async fn call_rpc(
         read: &mut tokio::io::ReadHalf<tokio::io::DuplexStream>,
         write: &mut tokio::io::WriteHalf<tokio::io::DuplexStream>,
-        id: u64,
+        next_id: &mut u64,
         method: &str,
         params: Value,
     ) -> Value {
+        let id = *next_id;
+        *next_id += 1;
         let req = json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": method,
-            "params": params
+            "params": params,
+            "request_id": format!("mcp-test-{id}"),
         });
         let bytes = serde_json::to_vec(&req).unwrap();
-        write_frame(write, &bytes, 1024 * 1024).await.unwrap();
+        frame::write(write, &bytes).await.unwrap();
         loop {
-            let frame = read_frame(read, 1024 * 1024).await.unwrap().expect("frame");
-            let msg: Value = serde_json::from_slice(&frame).unwrap();
+            let body = frame::read(read, MAX_FRAME_BYTES)
+                .await
+                .unwrap()
+                .expect("frame");
+            let msg: Value = serde_json::from_slice(&body).unwrap();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
                 return msg;
             }
         }
     }
 
-    // Initialize with mcp + settings capabilities.
+    let mut next_id = 1u64;
+
+    // Handshake API v4.
     let init = call_rpc(
         &mut client_read,
         &mut client_write,
-        1,
-        "initialize",
+        &mut next_id,
+        "system.handshake",
         json!({
-            "protocol_versions": [3],
-            "requested_capabilities": ["mcp", "settings"],
-            "client_info": { "name": "test", "version": "1.0" }
+            "api_version": 4,
+            "client": { "name": "test", "version": "1.0" }
         }),
     )
     .await;
     assert!(init.get("result").is_some(), "{init}");
 
-    // 1. mcp/import creates disabled servers and strips raw secrets from settings.json.
+    // 1. mcp.import creates disabled servers and strips raw secrets from settings.json.
     let import_secret = "imported-raw-secret-canary-445566";
     let import_json = json!({
         "mcpServers": {
@@ -1411,28 +1412,31 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
     let imp = call_rpc(
         &mut client_read,
         &mut client_write,
-        2,
-        "mcp/import",
+        &mut next_id,
+        "mcp.import",
         json!({ "config_json": import_json }),
     )
     .await;
-    assert_eq!(
-        imp["result"]["server_ids"],
-        json!(["imported-echo"]),
-        "{imp}"
-    );
+    let imported_ids: Vec<&str> = imp["result"]["servers"]
+        .as_array()
+        .expect("imported servers")
+        .iter()
+        .filter_map(|server| server["server_id"].as_str())
+        .collect();
+    assert_eq!(imported_ids, vec!["imported-echo"], "{imp}");
+    assert!(!imp.to_string().contains(import_secret));
 
     let list1 = call_rpc(
         &mut client_read,
         &mut client_write,
-        3,
-        "mcp/list",
+        &mut next_id,
+        "mcp.list",
         json!({}),
     )
     .await;
-    let servers1 = list1["result"]["servers"].as_array().expect("servers");
+    let servers1 = list1["result"]["items"].as_array().expect("servers");
     assert_eq!(servers1.len(), 1);
-    assert_eq!(servers1[0]["id"], json!("imported-echo"));
+    assert_eq!(servers1[0]["server_id"], json!("imported-echo"));
     assert_eq!(servers1[0]["enabled"], json!(false));
     assert_eq!(servers1[0]["state"], json!("disabled"));
     assert!(!list1.to_string().contains(import_secret));
@@ -1442,23 +1446,32 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
         .expect("settings.json");
     assert!(!settings_raw.contains(import_secret));
 
-    // 2. mcp/upsert enables the server, and mcp/restart connects & populates counts.
-    let mut cfg: McpServerConfig = serde_json::from_value(json!({
-        "id": "imported-echo",
-        "transport": servers1[0]["transport"],
-        "enabled": true
-    }))
-    .unwrap();
-    cfg.enabled = true;
+    // 2. mcp.upsert enables the server, and mcp.restart connects & populates counts.
+    let env_names: Vec<String> = servers1[0]["transport"]["env"]
+        .as_array()
+        .expect("env")
+        .iter()
+        .map(|var| var["name"].as_str().expect("env name").to_string())
+        .collect();
 
     let upsert = call_rpc(
         &mut client_read,
         &mut client_write,
-        4,
-        "mcp/upsert",
+        &mut next_id,
+        "mcp.upsert",
         json!({
-            "server": cfg,
-            "secrets": BTreeMap::from([("DECLARED_MCP_SECRET".to_string(), "secret-env-val-999".to_string())])
+            "server": {
+                "server_id": "imported-echo",
+                "transport": {
+                    "type": "stdio",
+                    "command": servers1[0]["transport"]["command"],
+                    "args": servers1[0]["transport"]["args"],
+                    "env": env_names,
+                },
+                "enabled": true,
+            },
+            "secrets": BTreeMap::from([("DECLARED_MCP_SECRET".to_string(), "secret-env-val-999".to_string())]),
+            "expected_revision": servers1[0]["revision"],
         }),
     )
     .await;
@@ -1467,12 +1480,13 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
         json!("imported-echo"),
         "{upsert}"
     );
+    assert_eq!(upsert["result"]["enabled"], json!(true), "{upsert}");
 
     let restarted = call_rpc(
         &mut client_read,
         &mut client_write,
-        5,
-        "mcp/restart",
+        &mut next_id,
+        "mcp.restart",
         json!({ "server_id": "imported-echo" }),
     )
     .await;
@@ -1483,18 +1497,18 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
         "{restarted}"
     );
 
-    let mut list2 = Value::Null;
+    let mut list2;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    for id in 6u64.. {
+    loop {
         list2 = call_rpc(
             &mut client_read,
             &mut client_write,
-            id,
-            "mcp/list",
+            &mut next_id,
+            "mcp.list",
             json!({}),
         )
         .await;
-        let state = &list2["result"]["servers"][0]["state"];
+        let state = &list2["result"]["items"][0]["state"];
         if state == &json!("ready") || state == &json!("failed") {
             break;
         }
@@ -1504,7 +1518,7 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let srv2 = &list2["result"]["servers"][0];
+    let srv2 = &list2["result"]["items"][0];
     assert_eq!(srv2["enabled"], json!(true));
     assert_eq!(srv2["state"], json!("ready"));
     assert_eq!(srv2["protocol_version"], json!("2026-07-28"));
@@ -1513,12 +1527,12 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
     assert_eq!(srv2["ask_tools"], json!(1));
     assert!(!list2.to_string().contains("secret-env-val-999"));
 
-    // 3. mcp/remove stops the server & deletes it from config.
+    // 3. mcp.remove stops the server & deletes it from config.
     let removed = call_rpc(
         &mut client_read,
         &mut client_write,
-        7,
-        "mcp/remove",
+        &mut next_id,
+        "mcp.remove",
         json!({ "server_id": "imported-echo" }),
     )
     .await;
@@ -1528,7 +1542,7 @@ async fn rpc_import_creates_disabled_and_upsert_enables() {
     drop(client_write);
     drop(client_read);
     let _ = tokio::time::timeout(Duration::from_secs(3), serve_task).await;
-    state.shutdown().await;
+    host.shutdown().await;
     assert_eq!(state.supervisor.active_count(), 0);
 }
 

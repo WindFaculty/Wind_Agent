@@ -2,34 +2,39 @@ mod common;
 
 use std::time::Duration;
 
+use common::v4::Client;
 use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::json;
 
 #[test]
 fn budgets_status_reads_settings_and_the_persistent_ledger() {
     let profile = ProfileFixture::new();
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    let mut updated = settings;
-    updated["budgets"] = json!([{
-        "id": "daily",
-        "scope": "total",
-        "period": "day",
-        "limit_usd": "5.25"
-    }]);
-    let saved = host.request("settings/update", json!({ "settings": updated }));
-    assert!(saved.get("error").is_none(), "{saved}");
+    let (mut client, _) = Client::open(&profile);
+    let current = client.call("setting.get", json!({}));
+    client.call(
+        "setting.update",
+        json!({
+            "expected_revision": current["setting"]["revision"],
+            "budget": {
+                "items": [{
+                    "budget_id": "daily",
+                    "scope": "total",
+                    "period": "day",
+                    "limit_usd": "5.25"
+                }]
+            }
+        }),
+    );
 
-    let status = host.request("budgets/status", json!({}));
-    let budgets = status["result"]["budgets"].as_array().expect("budgets");
+    let status = client.call("usage.budget.get", json!({}));
+    let budgets = status["items"].as_array().expect("budgets");
     assert_eq!(budgets.len(), 1, "{status}");
-    assert_eq!(budgets[0]["id"], "daily");
+    assert_eq!(budgets[0]["budget_id"], "daily");
     assert_eq!(budgets[0]["limit_usd"], "5.25");
     assert_eq!(budgets[0]["spent_usd"], "0");
     assert_eq!(budgets[0]["reserved_usd"], "0");
     assert_eq!(budgets[0]["state"], "ok");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -68,12 +73,11 @@ fn providers_test_probes_a_real_openai_compatible_endpoint() {
 #[test]
 fn providers_test_reports_missing_keys_without_a_request() {
     let profile = ProfileFixture::new();
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let result = host.request("providers/test", json!({ "provider_id": "nvidia" }));
-    assert_eq!(result["result"]["ok"], false, "{result}");
-    assert_eq!(result["result"]["error_code"], "auth", "{result}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    let (mut client, _) = Client::open(&profile);
+    let result = client.call("provider.test", json!({ "provider_id": "nvidia" }));
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["error_code"], "auth", "{result}");
+    client.close();
 }
 
 #[test]
@@ -146,7 +150,7 @@ fn usage_summary_prices_model_groups_from_the_price_table() {
                 "name": "Mock",
                 "protocol": "openai_chat",
                 "base_url": format!("http://127.0.0.1:{}/v1", mock.port),
-                "auth": "bearer",
+                "auth": "none",
                 "include_usage": false
             }],
             "models": [{
@@ -162,34 +166,34 @@ fn usage_summary_prices_model_groups_from_the_price_table() {
     )
     .expect("write catalog");
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "good-key" }),
-    );
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
     // A priced fixture, like an API model, requires explicit opt-in.
-    let mut settings = host.request("settings/get", json!({}))["result"]["settings"].clone();
-    settings["enabled_paid_models"] = json!([{ "provider_id": "mock", "model_id": "mock" }]);
-    let saved = host.request("settings/update", json!({ "settings": settings }));
-    assert!(saved.get("error").is_none(), "{saved}");
-    host.prompt(&session_id, "Chào.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
+    client.call(
+        "model.enabled.set",
+        json!({
+            "provider_id": "mock",
+            "models": [{ "model_id": "mock", "enabled": true }]
+        }),
+    );
+    let session_id = client.new_session(&workspace_id, "mock");
+    let session_topic = format!("session:{session_id}");
+    client.subscribe(&[&session_topic]);
+    let turn_id = client.prompt(&session_id, "Chào.");
+    client.wait_for_turn_end(&session_id, &turn_id, Duration::from_secs(60));
 
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let usage = host.request(
-            "usage/summary",
-            json!({ "from": 0, "to": 9_007_199_254_740_991u64, "group_by": "model" }),
+        let usage = client.call(
+            "usage.summary",
+            json!({ "from_ms": 0, "to_ms": 9_007_199_254_740_991u64 }),
         );
-        let groups = usage["result"]["groups"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        if let Some(group) = groups.iter().find(|group| group["key"] == "mock/mock") {
-            assert_eq!(group["cost_usd"], "0.000013", "{usage}");
+        let models = usage["models"].as_array().cloned().unwrap_or_default();
+        if let Some(group) = models
+            .iter()
+            .find(|group| group["provider_id"] == "mock" && group["model_id"] == "mock")
+        {
+            assert_eq!(group["totals"]["cost_usd"], "0.000013", "{usage}");
             break;
         }
         assert!(
@@ -198,7 +202,7 @@ fn usage_summary_prices_model_groups_from_the_price_table() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]

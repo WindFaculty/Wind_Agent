@@ -14,6 +14,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use common::v4::Client;
 use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
 use serde_json::{Value, json};
 use windagent_skill::render_skill_markdown;
@@ -68,24 +69,12 @@ fn rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notific
         ),
     ]);
 
-    let mut host = HostProcess::spawn(&profile);
-    let init = host.request(
-        "initialize",
-        json!({
-            "protocol_versions": [3],
-            "client_info": { "name": "skills-e2e", "version": "0.1.0" },
-            "requested_capabilities": [
-                "workspace", "session", "settings", "skills"
-            ],
-        }),
-    );
-    assert!(init.get("error").is_none(), "{init}");
-    let workspace_id = host.open_workspace(workspace.path());
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
 
-    // 1. Initial skills/list shows workspace valid skill + invalid skill (enabled=false).
-    let listed = host.request("skills/list", json!({ "workspace_id": workspace_id }));
-    assert!(listed.get("error").is_none(), "{listed}");
-    let skills = listed["result"]["skills"].as_array().expect("skills array");
+    // 1. Initial skill.list shows workspace valid skill + invalid skill (enabled=false).
+    let listed = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    let skills = listed["items"].as_array().expect("skills array");
     assert!(skills.iter().any(|s| s["name"] == "ws-skill"
         && s["source"] == "workspace_agents"
         && s["enabled"] == true));
@@ -98,25 +87,29 @@ fn rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notific
                     .as_str()
                     .is_some_and(|d| d.starts_with("[invalid]"))
         }),
-        "invalid workspace skill must be reported in skills/list: {listed}"
+        "invalid workspace skill must be reported in skill.list: {listed}"
+    );
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "extension", "since": listed["watermark"] }] }),
     );
 
-    // 2. skills/upsert creates authored skill, emits skills/changed, and appears in skills/list.
-    let upserted = host.request(
-        "skills/upsert",
+    // 2. skill.upsert creates authored skill, emits skill.updated, and appears in skill.list.
+    client.call(
+        "skill.upsert",
         json!({
             "name": "authored-one",
             "description": "Custom authored skill",
             "body": "# Authored\nDo the thing.",
         }),
     );
-    assert!(upserted.get("error").is_none(), "{upserted}");
-    let changed = host
-        .wait_for(Duration::from_secs(5), |msg| {
-            msg.get("method").and_then(Value::as_str) == Some("skills/changed")
-        })
-        .expect("skills/changed after upsert");
-    assert_eq!(changed["params"]["workspace_id"], workspace_id);
+    let changed = client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["skill"]["name"] == "authored-one",
+    );
+    assert_eq!(changed["workspace_id"], workspace_id);
 
     let authored_path: PathBuf = profile
         .root()
@@ -126,10 +119,8 @@ fn rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notific
         .join("SKILL.md");
     assert!(authored_path.is_file());
 
-    let listed2 = host.request("skills/list", json!({ "workspace_id": workspace_id }));
-    let skills2 = listed2["result"]["skills"]
-        .as_array()
-        .expect("skills array");
+    let listed2 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    let skills2 = listed2["items"].as_array().expect("skills array");
     assert!(skills2.iter().any(|s| {
         s["name"] == "authored-one"
             && s["description"] == "Custom authored skill"
@@ -138,88 +129,89 @@ fn rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notific
             && s["shadowed"] == false
     }));
 
-    // 3. skills/set_enabled disables authored skill, updates HostSettings.skills, emits skills/changed.
-    let disabled = host.request(
-        "skills/set_enabled",
+    // 3. skill.enabled.set disables authored skill, updates HostSettings.skills, emits skill.updated.
+    let disabled = client.call(
+        "skill.enabled.set",
         json!({
             "name": "authored-one",
             "source": "profile",
             "enabled": false,
         }),
     );
-    assert_eq!(
-        disabled["result"],
-        json!({ "name": "authored-one", "enabled": false })
+    assert_eq!(disabled["name"], "authored-one", "{disabled}");
+    assert_eq!(disabled["enabled"], false, "{disabled}");
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| {
+            data["workspace_id"] == workspace_id
+                && data["skill"]["name"] == "authored-one"
+                && data["skill"]["enabled"] == false
+        },
     );
+    let listed3 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
     assert!(
-        host.wait_for(Duration::from_secs(5), |msg| {
-            msg.get("method").and_then(Value::as_str) == Some("skills/changed")
-        })
-        .is_some()
-    );
-    let listed3 = host.request("skills/list", json!({ "workspace_id": workspace_id }));
-    assert!(
-        listed3["result"]["skills"]
+        listed3["items"]
             .as_array()
             .unwrap()
             .iter()
             .any(|s| { s["name"] == "authored-one" && s["enabled"] == false })
     );
-    let settings = host.request("settings/get", json!({}));
+    let settings_raw = fs::read_to_string(profile.root().join("config").join("settings.json"))
+        .expect("read settings.json");
+    let settings: Value = serde_json::from_str(&settings_raw).expect("parse settings.json");
     assert!(
-        settings["result"]["settings"]["skills"]["states"]
+        settings["skills"]["states"]
             .as_array()
             .expect("skills states")
             .iter()
-            .any(|e| e["name"] == "authored-one" && e["enabled"] == false)
+            .any(|e| e["name"] == "authored-one" && e["enabled"] == false),
+        "{settings}"
     );
 
-    // 4. skills/remove CANNOT delete a workspace skill (returns invalid_params & preserves file).
-    let remove_ws = host.request("skills/remove", json!({ "name": "ws-skill" }));
-    assert_eq!(error_code(&remove_ws), "invalid_params", "{remove_ws}");
+    // 4. skill.remove CANNOT delete a workspace skill (returns invalid_params & preserves file).
+    let remove_ws = client.error("skill.remove", json!({ "name": "ws-skill" }));
+    assert_eq!(remove_ws["code"], "invalid_params", "{remove_ws}");
     assert!(
         workspace
             .path()
             .join(".agents/skills/ws-skill/SKILL.md")
             .is_file(),
-        "workspace skill must never be deleted by skills/remove"
+        "workspace skill must never be deleted by skill.remove"
     );
 
-    // 5. skills/remove CAN delete an authored profile skill and emits skills/changed.
-    let remove_authored = host.request("skills/remove", json!({ "name": "authored-one" }));
-    assert!(remove_authored.get("error").is_none(), "{remove_authored}");
+    // 5. skill.remove CAN delete an authored profile skill and emits skill.removed.
+    client.call("skill.remove", json!({ "name": "authored-one" }));
     assert!(!authored_path.exists());
-    assert!(
-        host.wait_for(Duration::from_secs(5), |msg| {
-            msg.get("method").and_then(Value::as_str) == Some("skills/changed")
-        })
-        .is_some()
+    client.event_where_within(
+        "extension",
+        "skill.removed",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["name"] == "authored-one",
     );
 
-    // 6. External edit in workspace skill folder is detected on skills/list and emits skills/changed.
+    // 6. External edit in workspace skill folder is detected on skill.list and emits skill.updated.
     workspace.write(
         ".agents/skills/ws-skill/SKILL.md",
         "---\nname: ws-skill\ndescription: Updated workspace skill description\n---\n# Updated\n",
     );
-    let listed4 = host.request("skills/list", json!({ "workspace_id": workspace_id }));
-    assert!(
-        listed4["result"]["skills"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| {
-                s["name"] == "ws-skill" && s["description"] == "Updated workspace skill description"
-            })
-    );
-    assert!(
-        host.wait_for(Duration::from_secs(5), |msg| {
-            msg.get("method").and_then(Value::as_str) == Some("skills/changed")
-        })
-        .is_some(),
-        "workspace skill file change must emit skills/changed"
+    let listed4 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    assert!(listed4["items"].as_array().unwrap().iter().any(|s| {
+        s["name"] == "ws-skill" && s["description"] == "Updated workspace skill description"
+    }));
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| {
+            data["workspace_id"] == workspace_id
+                && data["skill"]["name"] == "ws-skill"
+                && data["skill"]["description"] == "Updated workspace skill description"
+        },
     );
 
-    host.shutdown();
+    client.close();
 }
 
 #[test]
