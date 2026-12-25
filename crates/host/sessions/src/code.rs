@@ -58,6 +58,8 @@ pub struct CodeFiles {
     updates: CodeUpdates,
     /// Workspaces the registry does not list, by opening.
     unlisted: Mutex<HashMap<usize, Weak<Workspace>>>,
+    /// Asks the relays of an opening for a [`WorkspaceChange::Mark`].
+    marks: Mutex<HashMap<usize, Vec<mpsc::UnboundedSender<u64>>>>,
 }
 
 impl CodeFiles {
@@ -73,6 +75,7 @@ impl CodeFiles {
             git: Some(git),
             updates,
             unlisted: Mutex::default(),
+            marks: Mutex::default(),
         })
     }
 
@@ -89,6 +92,7 @@ impl CodeFiles {
             git: None,
             updates,
             unlisted: Mutex::default(),
+            marks: Mutex::default(),
         })
     }
 
@@ -155,19 +159,32 @@ impl WorkspaceWatch for CodeFiles {
             return rx;
         };
         let mut events = source.subscribe();
+        let (asked, mut marks) = mpsc::unbounded_channel();
+        {
+            let mut relays = self.marks.lock().unwrap_or_else(PoisonError::into_inner);
+            relays.retain(|_, asked| {
+                asked.retain(|asked| !asked.is_closed());
+                !asked.is_empty()
+            });
+            relays.entry(workspace.opening).or_default().push(asked);
+        }
         tokio::spawn(async move {
             loop {
-                let event = tokio::select! {
-                    event = events.recv() => event,
+                let change = tokio::select! {
+                    // A mark is only looked at when no change is left before it.
+                    biased;
                     () = tx.closed() => break,
-                };
-                let change = match event {
-                    Ok(WorkspaceEvent::FilesChanged { paths, .. }) => {
-                        WorkspaceChange::FilesChanged { paths }
-                    }
-                    Ok(WorkspaceEvent::RescanNeeded)
-                    | Err(broadcast::error::RecvError::Lagged(_)) => WorkspaceChange::RescanNeeded,
-                    Err(broadcast::error::RecvError::Closed) => break,
+                    event = events.recv() => match event {
+                        Ok(WorkspaceEvent::FilesChanged { paths, .. }) => {
+                            WorkspaceChange::FilesChanged { paths }
+                        }
+                        Ok(WorkspaceEvent::RescanNeeded)
+                        | Err(broadcast::error::RecvError::Lagged(_)) => {
+                            WorkspaceChange::RescanNeeded
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    },
+                    Some(mark) = marks.recv() => WorkspaceChange::Mark(mark),
                 };
                 if tx.send(change).is_err() {
                     break;
@@ -175,6 +192,17 @@ impl WorkspaceWatch for CodeFiles {
             }
         });
         rx
+    }
+
+    fn mark<'a>(&'a self, workspace: &'a WorkspaceRef, mark: u64) -> BoxFuture<'a, bool> {
+        let relays = self.marks.lock().unwrap_or_else(PoisonError::into_inner);
+        let sent = relays
+            .get(&workspace.opening)
+            .into_iter()
+            .flatten()
+            .filter(|asked| asked.send(mark).is_ok())
+            .count();
+        Box::pin(std::future::ready(sent > 0))
     }
 
     fn start_watcher(&self, workspace: &WorkspaceRef) -> Result<(), String> {

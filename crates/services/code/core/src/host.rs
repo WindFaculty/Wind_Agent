@@ -26,6 +26,10 @@ pub trait WorkspaceHost: Send + Sync {
 pub trait WorkspaceWatch: Send + Sync {
     /// Every change that a later `list_files` may miss is reported.
     fn subscribe(&self, workspace: &WorkspaceRef) -> broadcast::Receiver<WorkspaceChange>;
+    /// Sends [`WorkspaceChange::Mark`] to the subscribers of the workspace,
+    /// behind every change so far. `false` when nobody would get it. Changes
+    /// travel on their own, so a query uses this to not overtake them.
+    fn mark<'a>(&'a self, workspace: &'a WorkspaceRef, mark: u64) -> BoxFuture<'a, bool>;
     /// Blocks while the watcher walks the tree.
     fn start_watcher(&self, workspace: &WorkspaceRef) -> Result<(), String>;
 }

@@ -36,8 +36,12 @@ pub struct WorkspaceRef {
 /// reads a file it does not know only after the host listed it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkspaceChange {
-    FilesChanged { paths: Vec<String> },
+    FilesChanged {
+        paths: Vec<String>,
+    },
     RescanNeeded,
+    /// Answers [`HostFiles::mark`]: every change reported before it has arrived.
+    Mark(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +234,9 @@ service! {
             fn uncommitted_files(&self, workspace: WorkspaceRef) -> Result<Vec<String>, String>;
             /// Starts reporting changes, if nothing has done so yet.
             fn watch(&self, workspace: WorkspaceRef) -> Result<(), String>;
+            /// Puts [`WorkspaceChange::Mark`] into the change streams of the
+            /// workspace, behind every change so far. `false` without a stream.
+            fn mark(&self, workspace: WorkspaceRef, mark: u64) -> Result<bool, String>;
         }
         streams {
             /// All files in parts, already filtered by the ignore and secret

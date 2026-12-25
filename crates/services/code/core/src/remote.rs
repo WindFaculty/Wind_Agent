@@ -42,6 +42,10 @@ impl HostFiles for HostSide {
         })
     }
 
+    fn mark(&self, workspace: WorkspaceRef, mark: u64) -> BoxFuture<'_, Result<bool, String>> {
+        Box::pin(async move { Ok(self.0.mark(&workspace, mark).await) })
+    }
+
     fn files(&self, workspace: WorkspaceRef) -> BoxStream<'static, Result<Vec<String>, String>> {
         let host = Arc::clone(&self.0);
         let list = async move {
@@ -171,6 +175,18 @@ impl WorkspaceWatch for RemoteHost {
             }
         });
         receiver
+    }
+
+    fn mark<'a>(&'a self, workspace: &'a WorkspaceRef, mark: u64) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            // The host has nowhere to put the mark before it knows the subscription.
+            let mut subscribed = self.subscribed.subscribe();
+            let _ = subscribed
+                .wait_for(|openings| openings.contains(&workspace.opening))
+                .await;
+            let sent = self.files.mark(workspace.clone(), mark).await;
+            sent.unwrap_or(false)
+        })
     }
 
     fn start_watcher(&self, workspace: &WorkspaceRef) -> Result<(), String> {

@@ -112,11 +112,17 @@ async fn a_normal_edited_file_is_not_remembered_as_unlisted() {
     tokio::time::sleep(Duration::from_millis(2_100)).await;
     let before = index.sync().await;
     assert_eq!(before.state, GraphState::Ready);
-    std::fs::write(root.join("lib.rs"), "v2\n").expect("edit");
-
-    let fresh = graph.ensure_fresh(&["lib.rs".into()]).await;
-
-    assert!(!fresh, "no stat refresh can happen within the wait");
+    // Nothing reports the edit, so the index misses it until it looks at the
+    // disk again. On a busy computer that can be now: edit once more then.
+    let mut edits = 0;
+    loop {
+        edits += 1;
+        std::fs::write(root.join("lib.rs"), format!("edit {edits}\n")).expect("edit");
+        if !graph.ensure_fresh(&["lib.rs".into()]).await {
+            break;
+        }
+        assert!(edits < 20, "every edit was seen at once");
+    }
     assert!(
         !graph.unlisted_contains_for_test("lib.rs"),
         "a pending edit must stay fresh-checked on later queries"

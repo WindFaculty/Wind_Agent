@@ -46,6 +46,41 @@ fn wait_job(client: &mut Client, job_id: &str) -> Value {
     }
 }
 
+/// The graph lives in another process: the search must not overtake the save.
+#[test]
+fn a_search_right_after_a_save_finds_the_new_code() {
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[("src/lib.rs", "pub fn first_name() {}\n")]);
+    let (mut client, _) = Client::open(&profile);
+    let id = open_workspace(&mut client, &workspace);
+    wait_ready(&mut client, &id);
+    let file = json!({ "workspace_id": id, "path": "src/lib.rs" });
+    let mut version = client.call("file.read", file)["version"].clone();
+    for round in 0..40 {
+        let name = format!("renamed_in_round_{round}");
+        let written = client.call(
+            "file.write",
+            json!({
+                "workspace_id": id,
+                "path": "src/lib.rs",
+                "expected_version": version,
+                "content": format!("pub fn {name}() {{}}\n"),
+            }),
+        );
+        version = written["version"].clone();
+        let found = client.call(
+            "code.graph.search",
+            json!({ "workspace_id": id, "query": name, "limit": 5 }),
+        );
+        assert!(
+            found["hits"]
+                .as_array()
+                .is_some_and(|hits| hits.iter().any(|hit| hit["node"]["name"] == name.as_str())),
+            "round {round}: {found}"
+        );
+    }
+}
+
 #[test]
 fn code_graph_queries_traces_and_jobs() {
     let profile = ProfileFixture::new();

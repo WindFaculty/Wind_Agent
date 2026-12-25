@@ -38,6 +38,10 @@ use super::cache::{self, TypeCheck};
 const COALESCE: Duration = Duration::from_millis(50);
 /// How long a query waits for pending changes before taking the old graph.
 const QUERY_WAIT: Duration = Duration::from_secs(2);
+/// How long a query waits for the changes reported before it to arrive.
+const MARK_WAIT: Duration = Duration::from_millis(500);
+/// Unique among all indexes: the mark of one may reach another.
+static NEXT_MARK: AtomicU64 = AtomicU64::new(1);
 /// How stale a query may find the stamps of known files.
 const STAT_INTERVAL: Duration = Duration::from_secs(2);
 /// How stale a query may find the list of files.
@@ -478,6 +482,7 @@ impl Indexer {
         }
         let mut behind = false;
         if !syncing.is_empty() || !hashing.is_empty() {
+            self.catch_up().await;
             loop {
                 match self.events.try_recv() {
                     Ok(event) => self.note(event),
@@ -541,6 +546,33 @@ impl Indexer {
         }
     }
 
+    /// Notes every change reported so far. Changes reach this task through
+    /// others, in part through another process, so a query can overtake them.
+    async fn catch_up(&mut self) {
+        let mark = NEXT_MARK.fetch_add(1, Ordering::Relaxed);
+        let host = Arc::clone(&self.host);
+        let workspace = self.workspace.clone();
+        let arrived = tokio::time::timeout(MARK_WAIT, async {
+            if !host.mark(&workspace, mark).await {
+                return false;
+            }
+            loop {
+                match self.events.recv().await {
+                    Ok(WorkspaceChange::Mark(found)) if found == mark => return true,
+                    Ok(event) => self.note(event),
+                    // The mark may be among what was lost; looking at the disk
+                    // makes up for both.
+                    Err(RecvError::Lagged(_) | RecvError::Closed) => return false,
+                }
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if !arrived {
+            self.rescan();
+        }
+    }
+
     fn note(&mut self, event: WorkspaceChange) {
         match event {
             WorkspaceChange::FilesChanged { paths } => {
@@ -549,6 +581,7 @@ impl Indexer {
                 }
             }
             WorkspaceChange::RescanNeeded => self.rescan(),
+            WorkspaceChange::Mark(_) => {}
         }
     }
 
@@ -1060,6 +1093,10 @@ mod tests {
         files: Vec<String>,
         events: broadcast::Sender<WorkspaceChange>,
         list_calls: std::sync::atomic::AtomicUsize,
+        /// Reported, but still on the way when a query comes.
+        late: std::sync::Mutex<Vec<WorkspaceChange>>,
+        /// The host never answers a mark.
+        silent: std::sync::atomic::AtomicBool,
     }
 
     impl TestHost {
@@ -1070,6 +1107,8 @@ mod tests {
                 files,
                 events,
                 list_calls: std::sync::atomic::AtomicUsize::new(0),
+                late: std::sync::Mutex::default(),
+                silent: std::sync::atomic::AtomicBool::new(false),
             })
         }
     }
@@ -1094,6 +1133,15 @@ mod tests {
     impl WorkspaceWatch for TestHost {
         fn subscribe(&self, _workspace: &WorkspaceRef) -> broadcast::Receiver<WorkspaceChange> {
             self.events.subscribe()
+        }
+        fn mark<'a>(&'a self, _workspace: &'a WorkspaceRef, mark: u64) -> BoxFuture<'a, bool> {
+            if !self.silent.load(Ordering::SeqCst) {
+                for change in self.late.lock().expect("late").drain(..) {
+                    let _ = self.events.send(change);
+                }
+                let _ = self.events.send(WorkspaceChange::Mark(mark));
+            }
+            Box::pin(std::future::ready(true))
         }
         fn start_watcher(&self, _workspace: &WorkspaceRef) -> Result<(), String> {
             Err("no watcher in test host".into())
@@ -1218,6 +1266,67 @@ mod tests {
         assert_eq!(left_out, 1);
     }
 
+    /// A graph can take longer than a query waits when the computer is busy; the
+    /// answer then says that it is not current.
+    async fn current_view(index: &WorkspaceIndex) -> View {
+        let started = Instant::now();
+        loop {
+            let view = index.sync().await;
+            if view.state == GraphState::Ready {
+                return view;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "no graph");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn hash_after_an_edit(silent: bool) -> (String, String) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("ws");
+        std::fs::create_dir_all(&root).expect("root");
+        let file = root.join("lib.rs");
+        std::fs::write(&file, "pub fn alpha() {}\n").expect("file");
+        let host = TestHost::new(root.clone(), vec!["lib.rs".into()]);
+        let (changes, _published) = mpsc::unbounded_channel();
+        let index = WorkspaceIndex::open(
+            Arc::clone(&host) as Arc<dyn CodeHost>,
+            ref_of(&root),
+            dir.path().join("cache"),
+            Pipeline::default(),
+            Limits::default(),
+            changes,
+        );
+        current_view(&index).await;
+
+        let text = "pub fn gamma() {}\n";
+        std::fs::write(&file, text).expect("edit");
+        host.silent.store(silent, Ordering::SeqCst);
+        host.late
+            .lock()
+            .expect("late")
+            .push(WorkspaceChange::FilesChanged {
+                paths: vec!["lib.rs".into()],
+            });
+        let view = current_view(&index).await;
+        let expected = Sha256::digest(text)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        (view.graph.files[0].content_hash.clone(), expected)
+    }
+
+    #[tokio::test]
+    async fn a_query_waits_for_a_change_that_is_still_on_the_way() {
+        let (found, expected) = hash_after_an_edit(false).await;
+        assert_eq!(found, expected);
+    }
+
+    #[tokio::test]
+    async fn a_query_looks_at_the_disk_when_the_changes_do_not_arrive() {
+        let (found, expected) = hash_after_an_edit(true).await;
+        assert_eq!(found, expected);
+    }
+
     #[tokio::test]
     async fn events_inside_excluded_folders_do_not_relist_the_workspace() {
         use std::sync::atomic::Ordering;
@@ -1237,8 +1346,7 @@ mod tests {
             Limits::default(),
             changes,
         );
-        let view = index.sync().await;
-        assert_eq!(view.state, GraphState::Ready, "{:?}", view.message);
+        current_view(&index).await;
         let initial = host.list_calls.load(Ordering::SeqCst);
         assert_eq!(initial, 1, "first full scan lists once");
         let _ = host.events.send(WorkspaceChange::FilesChanged {
