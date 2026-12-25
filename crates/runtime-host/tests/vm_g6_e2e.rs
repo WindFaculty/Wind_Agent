@@ -5,7 +5,7 @@
 //! Chạy bằng:
 //! `cargo test -p windagent-runtime-host --test vm_g6_e2e -- --ignored --nocapture`
 //! Gói runtime lấy từ `WINDAGENT_VM_G6_PKG` (mặc định
-//! `D:\data\agent-research\runtime-test\pkg-g6`); binary guestd Linux lấy từ
+//! `D:\data\agent-research\runtime-test\pkg-g8`); binary guestd Linux lấy từ
 //! `WINDAGENT_GUESTD_BIN` (mặc định `<pkg>/guest/windagent-guestd`).
 
 use std::path::PathBuf;
@@ -48,11 +48,11 @@ fn run(manager: &windagent_vm::VmManager, sid: &str, cmd: &str, secs: u64) -> St
 }
 
 #[tokio::test]
-#[ignore = "E2E WHP thật: cần Hypervisor Platform + gói runtime pkg-g6"]
+#[ignore = "E2E WHP thật: cần Hypervisor Platform + gói runtime pkg-g8"]
 async fn vm_g6_root_capacity_memory_va_man_hinh_reverse_vnc() {
     let pkg = PathBuf::from(
         std::env::var("WINDAGENT_VM_G6_PKG")
-            .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g6".to_string()),
+            .unwrap_or_else(|_| r"D:\data\agent-research\runtime-test\pkg-g8".to_string()),
     );
     let data_root = std::env::temp_dir().join(format!(
         "windagent-vm-g6-e2e-{}-{}",

@@ -51,6 +51,12 @@ fn main() {
         println!("PASS shutdown_all_waits_a_bounded_time_then_kills_a_deaf_host");
         the_shell_shares_the_connection_unseen().await;
         println!("PASS the_shell_shares_the_connection_unseen");
+        a_missing_host_is_an_error_at_once().await;
+        println!("PASS a_missing_host_is_an_error_at_once");
+        an_unreadable_frame_ends_the_connection_and_the_host().await;
+        println!("PASS an_unreadable_frame_ends_the_connection_and_the_host");
+        a_killed_app_takes_its_host_along().await;
+        println!("PASS a_killed_app_takes_its_host_along");
     });
 }
 
@@ -72,10 +78,19 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 /// - `shared`: like `echo`, with real answers to subscriptions and the topic
 ///   `overview`; the answer to anything else repeats its parameters.
 /// - `deaf`: never exits on `system.shutdown`; keeps reading frames.
+/// - `oversized`: announces a frame far above the limit.
+/// - `garbled`: sends a frame that is not text.
+/// - `stubborn`: never reads, so not even a closed pipe ends it.
+/// - `app`: not a host but the app: opens the host given as `--host`.
 fn run_fixture(mode: &str) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(path) = arg_value(&args, "--pid-file") {
         let _ = fs::write(path, std::process::id().to_string());
+    }
+    match mode {
+        "app" => run_app(&args),
+        "stubborn" => std::thread::sleep(Duration::from_secs(60)),
+        _ => {}
     }
     let marker_file = arg_value(&args, "--marker-file");
     let state_file = arg_value(&args, "--state-file");
@@ -102,6 +117,17 @@ fn run_fixture(mode: &str) {
     if mode == "die" {
         let _ = read_blocking_frame(&mut input);
         std::process::exit(3);
+    }
+
+    if mode == "oversized" || mode == "garbled" {
+        let _ = read_blocking_frame(&mut input);
+        let (length, body) = match mode.as_str() {
+            "oversized" => (u32::MAX, [b'x'; 2]),
+            _ => (2, [0xC3, 0x28]),
+        };
+        let _ = output.write_all(&length.to_le_bytes());
+        let _ = output.write_all(&body);
+        let _ = output.flush();
     }
 
     let mut seq = 0u64;
@@ -157,6 +183,17 @@ fn run_fixture(mode: &str) {
             &json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         );
     }
+}
+
+fn run_app(args: &[String]) {
+    let host = PathBuf::from(arg_value(args, "--host").expect("--host"));
+    let pid_file = arg_value(args, "--host-pid-file").expect("--host-pid-file");
+    tauri::async_runtime::block_on(async {
+        let bridge = ApiBridge::new(host, vec!["--pid-file".to_string(), pid_file]);
+        let (_, sink) = recorder();
+        bridge.open("main", sink).await.expect("open");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    });
 }
 
 fn read_blocking_frame(input: &mut impl Read) -> Option<Vec<u8>> {
@@ -617,4 +654,57 @@ async fn the_shell_shares_the_connection_unseen() {
         ]
     );
     assert!(bridge.subscribe(id, &["overview"]).await.is_err());
+}
+
+async fn a_missing_host_is_an_error_at_once() {
+    let dir = TempDir::new("windagent-api-missing");
+    let bridge = ApiBridge::new(dir.path().join("no-host.exe"), Vec::new());
+    let (seen, sink) = recorder();
+    let error = bridge.open("main", sink).await.expect_err("no host");
+    assert!(error.starts_with("Không khởi động được host"), "{error}");
+    assert!(seen.lock().expect("outputs lock").is_empty());
+}
+
+async fn an_unreadable_frame_ends_the_connection_and_the_host() {
+    for mode in ["oversized", "garbled"] {
+        let dir = TempDir::new("windagent-api-unreadable");
+        let bridge = ApiBridge::new(fixture_exe(&dir, mode), fixture_args(&dir, &[]));
+        let (seen, sink) = recorder();
+        let id = bridge.open("main", sink).await.expect("open");
+        let pid = wait_pid(&dir.path().join("host.pid")).await;
+        bridge
+            .send(
+                id,
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "system.health", "params": {} }),
+            )
+            .expect("send");
+        let outputs = wait_for(&seen, |outputs| !closed_reasons(outputs).is_empty()).await;
+        assert_eq!(
+            outputs,
+            vec![BridgeOutput::Closed(
+                "Host gửi một khung không đọc được.".to_string()
+            )],
+            "{mode}"
+        );
+        wait_dead(pid).await;
+    }
+}
+
+/// Nothing gets to run in an app that is killed: only its Job Object can stop a
+/// host that does not notice the closed pipe.
+async fn a_killed_app_takes_its_host_along() {
+    let dir = TempDir::new("windagent-api-killed");
+    let host_pid = dir.path().join("host.pid");
+    let mut app = std::process::Command::new(fixture_exe(&dir, "app"))
+        .arg("--host")
+        .arg(fixture_exe(&dir, "stubborn"))
+        .arg("--host-pid-file")
+        .arg(&host_pid)
+        .spawn()
+        .expect("start the app");
+    let pid = wait_pid(&host_pid).await;
+    assert!(is_process_alive(pid));
+    app.kill().expect("kill the app");
+    app.wait().expect("reap the app");
+    wait_dead(pid).await;
 }
