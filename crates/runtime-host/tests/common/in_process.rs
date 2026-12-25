@@ -65,7 +65,7 @@ impl InProcess {
             let (client_write, host_read) = tokio::io::duplex(256 * 1024);
             let (host_write, mut client_read) = tokio::io::duplex(256 * 1024);
             let serve_task = tokio::spawn(async move {
-                let _ = host.serve(None, host_read, host_write).await;
+                let _ = host.serve(host_read, host_write).await;
             });
             let (tx, rx) = mpsc::channel::<Value>();
             tokio::spawn(async move {
