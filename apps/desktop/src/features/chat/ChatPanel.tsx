@@ -110,7 +110,7 @@ function Log({ view, waking, queue, onResend }: {
 
 export function ChatPanel({ workspaceId }: { workspaceId: string }) {
   const client = useClient();
-  const { sessionId, openSession } = useNavigation();
+  const { sessionId, openSession, adoptSession } = useNavigation();
   const state = useSession(sessionId);
   const [problem, setProblem] = useState<string>();
   /** Why a conversation made here runs on the user's computer after all. */
@@ -140,7 +140,7 @@ export function ChatPanel({ workspaceId }: { workspaceId: string }) {
         newSession(workspaceId, setting.orchestration.enabled),
       );
       if (reason !== undefined) setMoved({ sessionId: session.session_id, reason });
-      openSession(session.session_id);
+      adoptSession(workspaceId, session.session_id);
       return session.session_id;
     } finally {
       setOpening(undefined);

@@ -11,6 +11,8 @@ interface Navigation {
   sessionId: string | undefined;
   go(page: PageId): void;
   openSession(sessionId: string | undefined): void;
+  /** Puts a conversation just made in the empty chat, without leaving the page the user went to meanwhile. */
+  adoptSession(workspaceId: string, sessionId: string): void;
   openWorkspace(workspaceId: string): void;
 }
 
@@ -23,6 +25,8 @@ export const useNavigation = create<Navigation>()(
       sessionId: undefined,
       go: (page) => set({ page }),
       openSession: (sessionId) => set({ page: "agent", sessionId }),
+      adoptSession: (workspaceId, sessionId) =>
+        set((now) => ((now.workspaceId ?? workspaceId) === workspaceId && now.sessionId === undefined ? { sessionId } : {})),
       // A conversation belongs to one project.
       openWorkspace: (workspaceId) => set({ workspaceId, sessionId: undefined }),
     }),
