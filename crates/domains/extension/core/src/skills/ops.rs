@@ -78,6 +78,10 @@ impl Extension {
         discovery.to_summaries()
     }
 
+    pub fn accepts_skill_source(&self, source_url: &str) -> bool {
+        self.skills.accepts_source_url(source_url)
+    }
+
     pub async fn preview_skill_install(
         &self,
         source_url: &str,
@@ -113,7 +117,7 @@ impl Extension {
                     return Err(Failure::new(
                         ErrorCode::InvalidParams,
                         format!(
-                            "Đã có skill tự viết cùng tên '{name}'; xóa nó bằng skills/remove trước khi cài."
+                            "Đã có skill tự viết cùng tên '{name}'; hãy xóa skill đó trước khi cài."
                         ),
                     ));
                 }

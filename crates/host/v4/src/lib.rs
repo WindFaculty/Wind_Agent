@@ -209,6 +209,7 @@ impl Host {
         setting::register(&mut router);
         extension::register(&mut router);
         memory::register(&mut router);
+        router.wrap(code::traced);
         let describe = Arc::clone(&bridge);
         let server = Server::new(Arc::clone(&bridge), router, hub, move || HostDescription {
             build_id: system::build_id(),

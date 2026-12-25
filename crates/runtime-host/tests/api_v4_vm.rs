@@ -6,8 +6,8 @@ mod common;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use common::v4::Client;
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
+use common::v4::{Client, talk};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 
 fn has_method(hello: &Value, name: &str) -> bool {
@@ -20,16 +20,7 @@ fn create_session(profile: &ProfileFixture) -> (String, WorkspaceFixture) {
     let mock = MockProvider::start(vec![MockStep::Text("Chào.".to_owned())]);
     profile.write_catalog(&[("mock".to_owned(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
-    let saved = host.request("debug/set_test_credential", key);
-    assert!(saved.get("error").is_none(), "{saved}");
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.prompt(&session_id, "xin chào");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert!(host.shutdown().success());
+    let (_, session_id) = talk(profile, &workspace);
     (session_id, workspace)
 }
 

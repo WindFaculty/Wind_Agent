@@ -7,10 +7,7 @@ mod common;
 use std::time::Duration;
 
 use common::v4::Client;
-use common::{
-    HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, error_code, tool,
-    wait_until,
-};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool, wait_until};
 use serde_json::{Value, json};
 
 fn prompt_turn(client: &mut Client, session_id: &str, text: &str) -> String {
@@ -835,28 +832,22 @@ fn tc_m1_018_key_never_leaks_to_disk_or_frames() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_string(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
     let canary = format!("wa-canary-{}", uuid::Uuid::new_v4());
-    let credential = host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": canary }),
-    );
-    assert!(credential.get("error").is_none(), "{credential}");
+    client.store_key("mock", &canary);
     // Reading the credential status and model list must not echo the key.
-    let status = host.request("credentials/status", json!({}));
-    assert!(status.get("error").is_none(), "{status}");
-    let models = host.request("models/list", json!({}));
-    assert!(models.get("error").is_none(), "{models}");
+    client.call("credential.status", json!({}));
+    client.call("model.list", json!({}));
 
-    host.prompt(&session_id, "Chào.");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(60));
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.talk(&session_id, "Chào.");
+    client.call("system.shutdown", json!({}));
+    let status = client.host.wait_for_exit(Duration::from_secs(10));
+    assert!(status.is_some_and(|status| status.success()), "{status:?}");
 
     let forbidden = canary.clone();
-    let frames = serde_json::to_string(&host.received_frames()).expect("frames");
+    let frames = serde_json::to_string(&client.host.received_frames()).expect("frames");
     assert!(
         !frames.contains(&forbidden),
         "the key appeared in a protocol frame"
@@ -1097,80 +1088,70 @@ fn settings_get_update_persists_and_validates() {
 #[test]
 fn providers_upsert_and_remove_update_the_catalog() {
     let profile = ProfileFixture::new();
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let listed = host.request("providers/list", json!({}));
-    let providers = listed["result"]["providers"].as_array().expect("providers");
+    let (mut client, _) = Client::open(&profile);
+    let listed = client.call("provider.list", json!({}));
+    let providers = listed["items"].as_array().expect("providers");
     assert!(
         providers
             .iter()
-            .any(|provider| provider["id"] == "nvidia" && provider["builtin"] == true)
+            .any(|provider| provider["provider_id"] == "nvidia" && provider["builtin"] == true)
     );
-    let added = host.request(
-        "providers/upsert",
+    client.call(
+        "provider.upsert",
         json!({
-            "id": "local-test",
+            "provider_id": "local-test",
             "name": "Local test",
             "protocol": "openai_chat",
             "base_url": "http://127.0.0.1:9/v1",
             "auth": "bearer",
         }),
     );
-    assert!(added.get("error").is_none(), "{added}");
-    let listed = host.request("providers/list", json!({}));
-    assert!(
-        listed["result"]["providers"]
-            .as_array()
-            .is_some_and(|providers| providers
-                .iter()
-                .any(|provider| provider["id"] == "local-test" && provider["builtin"] == false))
-    );
-    let insecure = host.request(
-        "providers/upsert",
+    let listed = client.call("provider.list", json!({}));
+    assert!(listed["items"].as_array().is_some_and(|providers| {
+        providers
+            .iter()
+            .any(|provider| provider["provider_id"] == "local-test" && provider["builtin"] == false)
+    }));
+    let insecure = client.error(
+        "provider.upsert",
         json!({
-            "id": "insecure",
+            "provider_id": "insecure",
             "name": "Insecure",
             "protocol": "openai_chat",
             "base_url": "http://example.com/v1",
             "auth": "bearer",
         }),
     );
-    assert_eq!(error_code(&insecure), "invalid_params", "{insecure}");
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "local-test", "value": "wa-custom-key-123456" }),
-    );
-    let before_remove = host.request("credentials/status", json!({}));
+    assert_eq!(insecure["code"], "invalid_params", "{insecure}");
+    client.store_key("local-test", "wa-custom-key-123456");
+    let before_remove = client.call("credential.status", json!({}));
     assert!(
-        before_remove["result"].as_array().is_some_and(|rows| rows
+        before_remove["items"].as_array().is_some_and(|rows| rows
             .iter()
             .any(|row| row["provider_id"] == "local-test" && row["has_key"] == true)),
         "{before_remove}"
     );
-    let removed = host.request("providers/remove", json!({ "id": "local-test" }));
-    assert!(removed.get("error").is_none(), "{removed}");
+    client.call("provider.remove", json!({ "provider_id": "local-test" }));
     // Re-adding the same custom provider must not inherit the deleted provider's old key.
-    let readded = host.request(
-        "providers/upsert",
+    client.call(
+        "provider.upsert",
         json!({
-            "id": "local-test",
+            "provider_id": "local-test",
             "name": "Local test",
             "protocol": "openai_chat",
             "base_url": "http://127.0.0.1:9/v1",
             "auth": "bearer",
         }),
     );
-    assert!(readded.get("error").is_none(), "{readded}");
-    let after_readd = host.request("credentials/status", json!({}));
+    let after_readd = client.call("credential.status", json!({}));
     assert!(
-        after_readd["result"].as_array().is_some_and(|rows| rows
+        after_readd["items"].as_array().is_some_and(|rows| rows
             .iter()
             .any(|row| row["provider_id"] == "local-test" && row["has_key"] == false)),
         "removed custom provider key must be cleaned up: {after_readd}"
     );
-    let removed = host.request("providers/remove", json!({ "id": "local-test" }));
-    assert!(removed.get("error").is_none(), "{removed}");
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.call("provider.remove", json!({ "provider_id": "local-test" }));
+    client.close();
 }
 
 #[test]
@@ -1178,38 +1159,34 @@ fn models_refresh_merges_the_provider_list() {
     let mock = MockProvider::start(vec![MockStep::Text("ok".to_string())]);
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_string(), mock.port)]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    host.request(
-        "debug/set_test_credential",
-        json!({ "provider_id": "mock", "value": "wa-refresh-key-123456" }),
-    );
-    let refreshed = host.request("models/refresh", json!({ "provider_id": "mock" }));
-    assert!(refreshed.get("error").is_none(), "{refreshed}");
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-refresh-key-123456");
+    let started = client.call("model.refresh", json!({ "provider_id": "mock" }));
+    let refreshed = client.wait_job(&started);
     assert_eq!(
         refreshed["result"]["models"].as_u64(),
         Some(1),
         "single-provider refresh must return only that provider's refreshed model count: {refreshed}"
     );
-    let models = host.request("models/list", json!({}));
+    let providers = client.call("provider.list", json!({}));
     assert!(
-        models["result"]["models"]
+        providers["items"]
             .as_array()
-            .is_some_and(|models| models
+            .is_some_and(|providers| providers
                 .iter()
-                .any(|model| model["provider_id"] == "mock" && model["has_key"] == true)),
-        "{models}"
+                .any(|provider| provider["provider_id"] == "mock"
+                    && provider["credential_saved"] == true)),
+        "{providers}"
     );
-    let deleted = host.request("credentials/delete", json!({ "provider_id": "mock" }));
-    assert!(deleted.get("error").is_none(), "{deleted}");
-    let status = host.request("credentials/status", json!({}));
+    client.call("credential.delete", json!({ "provider_id": "mock" }));
+    let status = client.call("credential.status", json!({}));
     assert!(
-        status["result"].as_array().is_some_and(|statuses| statuses
+        status["items"].as_array().is_some_and(|statuses| statuses
             .iter()
             .any(|status| status["provider_id"] == "mock" && status["has_key"] == false)),
         "{status}"
     );
-    assert_eq!(host.shutdown().code(), Some(0));
+    client.close();
 }
 
 #[test]
@@ -1387,7 +1364,10 @@ fn review_notes_add_list_resolve_update_delete_and_survive_restart() {
         }),
         "req-add-1",
     );
-    assert_eq!(error_code(&conflict), "invalid_params", "{conflict}");
+    assert_eq!(
+        conflict["error"]["data"]["code"], "invalid_params",
+        "{conflict}"
+    );
 
     let listed = client.call(
         "change.note.list",

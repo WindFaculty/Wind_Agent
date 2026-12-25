@@ -156,6 +156,7 @@ pub struct HostProcess {
     received: Arc<Mutex<Vec<Value>>>,
     pending: VecDeque<Value>,
     next_id: u64,
+    typed_key: PathBuf,
 }
 
 /// Settings mặc định của profile test dùng test credentials, gọi một lần
@@ -289,6 +290,7 @@ impl HostProcess {
         if test_credentials {
             configure_test_profile_settings(profile);
         }
+        let typed_key = profile.root().join("typed-key");
         let mut command = Command::new(env!("CARGO_BIN_EXE_windagent-runtime-host"));
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
@@ -313,6 +315,7 @@ impl HostProcess {
         if test_credentials {
             command
                 .env("WINDAGENT_TEST_CREDENTIALS", "memory")
+                .env("WINDAGENT_TEST_TYPED_KEY", &typed_key)
                 .env("WINDAGENT_TEST_OLLAMA_BASE", "http://127.0.0.1:1")
                 .env("WINDAGENT_TEST_DISABLE_GPU_PROBE", "1");
         }
@@ -372,7 +375,13 @@ impl HostProcess {
             received,
             pending: VecDeque::new(),
             next_id: 1,
+            typed_key,
         }
+    }
+
+    /// What the user types into the next key dialog.
+    pub fn typed_key(&self) -> &Path {
+        &self.typed_key
     }
 
     pub fn send(&mut self, message: &Value) {

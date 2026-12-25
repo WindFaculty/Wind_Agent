@@ -95,6 +95,11 @@ impl SkillManager {
 
     /// Validates a Git source URL according to DES-G5-105 (`https://` only in
     /// production; `file://` allowed only when explicitly injected by tests).
+    /// Whether this manager would download from `url`.
+    pub fn accepts_source_url(&self, url: &str) -> bool {
+        Self::validate_source_url(url, self.allow_file_urls).is_ok()
+    }
+
     pub fn validate_source_url(url: &str, allow_file_urls: bool) -> Result<(), ErrorCode> {
         if url.is_empty()
             || url.starts_with('-')

@@ -11,7 +11,9 @@ use windagent_gateway_api::{
     ApiCallLogEntry, ApiCallSource, AuthKind, CatalogChanged, CredentialChanged, CredentialStatus,
     ModelCatalogEntry, Protocol, ProviderInfo, ProvidersTestResult, UsageRecorded,
 };
-use windagent_gateway_api::{CODEX_PROVIDER_ID, CatalogError, CredentialPromptState, Provider};
+use windagent_gateway_api::{
+    CODEX_PROVIDER_ID, CatalogError, CredentialPromptState, OllamaPull, Provider,
+};
 pub use windagent_gateway_api::{KEY_ONLY_CREDENTIALS, PromptOutcome};
 use windagent_types::{CallId, ErrorCode, ModelId, ModelRef, ProviderId};
 
@@ -362,7 +364,12 @@ pub async fn test_provider(
     Ok(result)
 }
 
-pub async fn pull_ollama(models: &Models, model: &str) -> Result<(), ErrorCode> {
+/// `pulled` hears how far the download is.
+pub async fn pull_ollama(
+    models: &Models,
+    model: &str,
+    pulled: impl Fn(&OllamaPull) + Send,
+) -> Result<(), ErrorCode> {
     let model = model.trim();
     if model.is_empty() {
         return Err(ErrorCode::InvalidParams);
@@ -373,7 +380,10 @@ pub async fn pull_ollama(models: &Models, model: &str) -> Result<(), ErrorCode> 
             () = models.shutdown.cancelled() => return Err(ErrorCode::Cancelled),
             item = progress.next() => match item {
                 None => break,
-                Some(Ok(item)) => models.events.emit(item).await,
+                Some(Ok(item)) => {
+                    pulled(&item);
+                    models.events.emit(item).await;
+                }
                 Some(Err(error)) => return Err(error.error_code()),
             }
         }
@@ -432,6 +442,8 @@ pub async fn prompt_credential(
     provider_id: &ProviderId,
     parent_hwnd: u64,
 ) -> Result<PromptOutcome, ErrorCode> {
+    #[cfg(debug_assertions)]
+    type_test_key(models, provider_id).await?;
     let (result, snapshot) = tokio::select! {
         () = models.shutdown.cancelled(), if provider_id.as_str() == CODEX_PROVIDER_ID => return Err(ErrorCode::Cancelled),
         result = models.gateway.service.prompt_credential(provider_id.clone(), parent_hwnd) =>
@@ -456,6 +468,23 @@ pub async fn prompt_credential(
         models.events.emit(CatalogChanged).await;
     }
     Ok(result.outcome)
+}
+
+/// Tests cannot type into the Windows dialog: the file named by
+/// `WINDAGENT_TEST_TYPED_KEY` holds what they would have typed.
+#[cfg(debug_assertions)]
+async fn type_test_key(models: &Models, provider_id: &ProviderId) -> Result<(), ErrorCode> {
+    let typed = std::env::var_os("WINDAGENT_TEST_TYPED_KEY")
+        .filter(|_| super::test_credentials_enabled())
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    if let Some(typed) = typed {
+        models
+            .gateway
+            .set_credential(provider_id.clone(), typed, true)
+            .await
+            .map_err(|error| error.code)?;
+    }
+    Ok(())
 }
 
 pub async fn delete_credential(models: &Models, provider_id: &ProviderId) -> Result<(), ErrorCode> {

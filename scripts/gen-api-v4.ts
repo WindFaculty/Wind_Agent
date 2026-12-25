@@ -3,7 +3,50 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { compile } from "json-schema-to-typescript";
 import { format } from "prettier";
-import { stripSchemaRefBoilerplate } from "./gen-protocol";
+
+const SCHEMA_REF_LINE1 = /^This interface was referenced by `[^`]+`'s JSON-Schema(?: definition)?$/;
+const SCHEMA_REF_LINE2 = /^via the `(?:definition|patternProperty)` ".*"\.$/;
+
+function stripSchemaRefBoilerplate(source: string): string {
+  return source.replace(
+    /^([ \t]*)\/\*\*([\s\S]*?)\*\/[ \t]*(\r?\n)?/gm,
+    (match, indent: string, inner: string, trailingNewline: string | undefined) => {
+      const rawLines = inner.split(/\r?\n/);
+      if (rawLines[0]?.trim() === "") rawLines.shift();
+      if (rawLines.at(-1)?.trim() === "") rawLines.pop();
+
+      const lines = rawLines.map((line) => line.replace(/^[ \t]*\* ?/, ""));
+      const kept: string[] = [];
+      let removed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const current = lines[i];
+        if (current === undefined) continue;
+        const next = lines[i + 1];
+        if (
+          next !== undefined &&
+          SCHEMA_REF_LINE1.test(current.trim()) &&
+          SCHEMA_REF_LINE2.test(next.trim())
+        ) {
+          removed = true;
+          i++;
+          continue;
+        }
+        kept.push(current);
+      }
+
+      if (!removed) return match;
+
+      while (kept.at(-1)?.trim() === "") kept.pop();
+      while (kept[0]?.trim() === "") kept.shift();
+      if (kept.length === 0) return "";
+
+      const body = kept
+        .map((line) => (line.length > 0 ? `${indent} * ${line}` : `${indent} *`))
+        .join("\n");
+      return `${indent}/**\n${body}\n${indent} */${trailingNewline ?? ""}`;
+    },
+  );
+}
 
 interface Method {
   name: string;

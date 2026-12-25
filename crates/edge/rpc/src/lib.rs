@@ -14,5 +14,5 @@ mod server;
 
 pub use hub::EventHub;
 pub use jobs::{JobHandle, Jobs};
-pub use router::Router;
+pub use router::{Call, Router};
 pub use server::{HostDescription, MAX_FRAME_BYTES, Server};

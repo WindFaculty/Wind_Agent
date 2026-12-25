@@ -640,30 +640,21 @@ fn f22_company_core_review_escalation_lands_in_orch_approvals_and_decides() {
     {
         let conn = rusqlite::Connection::open(profile.root().join("data-v4").join("work.db"))
             .expect("open scheduler db");
-        let (kind, state, message_id, task_id, review_of, requested_by, category, dispatch_id): (
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<String>,
-        ) = conn
-            .query_row(
+        let (kind, state, message_id, task_id, review_of, requested_by, category, dispatch_id) =
+            conn.query_row(
                 "SELECT kind, state, message_id, task_id, review_of, requested_by, category, \
                  dispatch_id FROM orch_approvals WHERE action_key=?1",
                 [action_key.as_str()],
                 |row| {
                     Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, Option<String>>(5)?,
+                        row.get::<_, String>(6)?,
+                        row.get::<_, Option<String>>(7)?,
                     ))
                 },
             )

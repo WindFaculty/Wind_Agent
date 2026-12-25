@@ -16,7 +16,8 @@ use windagent_api_v4::ns::code::{
 };
 use windagent_api_v4::value::{JobAccepted, TraceId};
 use windagent_code_api::QueryError;
-use windagent_rpc::Router;
+use windagent_platform::trace;
+use windagent_rpc::{Call, Router};
 
 use super::{Bridge, Result, convert, error};
 use windagent_host_sessions::code::{record_traces, traces};
@@ -48,6 +49,20 @@ pub fn register(router: &mut Router<Bridge>) {
     router.handle::<LspInstall, _, _>(|bridge, params| async move {
         lsp_install(&bridge, params).await
     });
+}
+
+/// Records each call as the root of a trace. The code map's own polling would
+/// bury everything else.
+pub fn traced(method: &'static str, call: Call) -> Call {
+    if method == "code.graph.status" || method.starts_with("code.trace.") {
+        return call;
+    }
+    Box::pin(async move {
+        let span = trace::span(method, "rpc");
+        let reply = span.scope(call).await;
+        span.finish(reply.is_ok());
+        reply
+    })
 }
 
 fn workspace_id(id: &windagent_api_v4::value::WorkspaceId) -> windagent_types::WorkspaceId {

@@ -182,7 +182,7 @@ async fn ollama_status(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
 
 async fn ollama_pull(ctx: Arc<HostContext>, params: Value) -> HandlerResult {
     let params: OllamaPullParams = parse(params)?;
-    crate::models::ops::pull_ollama(ctx.state().models(), &params.model).await?;
+    crate::models::ops::pull_ollama(ctx.state().models(), &params.model, |_| {}).await?;
     to_value(OllamaPullResult {})
 }
 

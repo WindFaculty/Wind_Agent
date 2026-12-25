@@ -1,15 +1,15 @@
-//! API v4 `checkpoint.*` on the real host: a turn over v3 leaves checkpoints,
-//! then v4 lists, diffs, restores and reads them after a restart.
+//! API v4 `checkpoint.*` on the real host: a turn leaves checkpoints, then
+//! another run lists, diffs, restores and reads them.
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::v4::Client;
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture};
 use serde_json::json;
 
-/// Runs one text-only turn with the checkpoint capability and returns the
+/// Runs one text-only turn and returns the
 /// workspace and its turn start and end checkpoint ids.
 fn turn_with_checkpoints(
     profile: &ProfileFixture,
@@ -17,53 +17,29 @@ fn turn_with_checkpoints(
 ) -> (String, String, String) {
     let mock = MockProvider::start(vec![MockStep::Text("xong".to_owned())]);
     profile.write_catalog(&[("mock".to_owned(), mock.port)]);
-    let mut host = HostProcess::spawn(profile);
-    let initialized = host.request(
-        "initialize",
-        json!({
-            "protocol_versions": [3],
-            "client_info": { "name": "checkpoint-test", "version": "0.1.0" },
-            "requested_capabilities": [
-                "workspace", "fs", "session", "permission", "changeset",
-                "models", "credentials", "usage", "settings", "agents", "blob",
-                "checkpoint"
-            ],
-        }),
-    );
-    assert!(initialized.get("error").is_none(), "{initialized}");
-    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
-    let saved = host.request("debug/set_test_credential", key);
-    assert!(saved.get("error").is_none(), "{saved}");
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    let turn_id = host.prompt(&session_id, "xin chào");
-    let start = host
-        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-            update["type"] == "checkpoint_created"
-                && update["kind"] == "turn_start"
-                && update["turn_id"] == turn_id.as_str()
-        })
-        .expect("turn_start checkpoint");
-    let end = host
-        .wait_for_session_update(&session_id, Duration::from_secs(30), |update| {
-            update["type"] == "checkpoint_created"
-                && update["kind"] == "turn_end"
-                && update["turn_id"] == turn_id.as_str()
-        })
-        .expect("turn_end checkpoint");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert!(host.shutdown().success());
-    (
-        workspace_id,
-        start["params"]["update"]["checkpoint_id"]
-            .as_str()
-            .expect("start id")
-            .to_owned(),
-        end["params"]["update"]["checkpoint_id"]
-            .as_str()
-            .expect("end id")
-            .to_owned(),
-    )
+    let (mut client, _) = Client::open(profile);
+    client.store_key("mock", "wa-test-key");
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    let ended = client.talk(&session_id, "xin chào");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let (start, end) = loop {
+        let listed = client.call("checkpoint.list", json!({ "workspace_id": workspace_id }));
+        let of_kind = |kind: &str| {
+            let items = listed["items"].as_array().expect("checkpoints");
+            let found = items
+                .iter()
+                .find(|item| item["kind"] == kind && item["turn_id"] == ended["turn_id"])?;
+            Some(found["checkpoint_id"].as_str().expect("id").to_owned())
+        };
+        if let (Some(start), Some(end)) = (of_kind("turn_start"), of_kind("turn_end")) {
+            break (start, end);
+        }
+        assert!(Instant::now() < deadline, "no checkpoints: {listed}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    client.close();
+    (workspace_id, start, end)
 }
 
 #[test]

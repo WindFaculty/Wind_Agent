@@ -1,5 +1,5 @@
-//! Helpers shared by the API v4 end-to-end tests: a connection that speaks v4
-//! over stdio and a small v3 driver for fixtures the v4 API reads.
+//! Helpers shared by the end-to-end tests: a connection that speaks API v4 over
+//! stdio.
 
 use std::time::Duration;
 
@@ -140,6 +140,36 @@ impl Client {
             .to_string()
     }
 
+    /// Answers the key dialog of `provider` with `key`.
+    pub fn type_key(&mut self, provider: &str, key: &str) -> Value {
+        std::fs::write(self.host.typed_key(), key).expect("type the key");
+        let answer = self.call("credential.prompt", json!({ "provider_id": provider }));
+        std::fs::remove_file(self.host.typed_key()).expect("close the dialog");
+        answer
+    }
+
+    pub fn store_key(&mut self, provider: &str, key: &str) {
+        let answer = self.type_key(provider, key);
+        assert_eq!(answer["stored"], true, "{answer}");
+    }
+
+    /// Waits for a job to end and returns it.
+    pub fn wait_job(&mut self, started: &Value) -> Value {
+        let id = started["job_id"].as_str().expect("job id").to_string();
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let job = self.call("job.get", json!({ "job_id": id }));
+            if job["state"] != "running" && job["state"] != "queued" {
+                return job;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "job never ended: {job}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     pub fn new_session(&mut self, workspace_id: &str, model: &str) -> String {
         let created = self.call(
             "session.create",
@@ -166,6 +196,13 @@ impl Client {
             .as_str()
             .expect("turn id")
             .to_string()
+    }
+
+    /// Runs a turn and returns how it ended.
+    pub fn talk(&mut self, session_id: &str, text: &str) -> Value {
+        self.subscribe(&[&format!("session:{session_id}")]);
+        let turn_id = self.prompt(session_id, text);
+        self.wait_for_turn_end(session_id, &turn_id, Duration::from_secs(30))
     }
 
     pub fn event_where_within(
@@ -216,17 +253,13 @@ impl Client {
     }
 }
 
-/// Runs one turn over v3 and returns the workspace and the session.
-pub fn talk_over_v3(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> (String, String) {
-    let mut host = HostProcess::spawn(profile);
-    host.initialize();
-    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
-    let saved = host.request("debug/set_test_credential", key);
-    assert!(saved.get("error").is_none(), "{saved}");
-    let workspace_id = host.open_workspace(workspace.path());
-    let session_id = host.new_session(&workspace_id, "mock");
-    host.prompt(&session_id, "xin chào");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert!(host.shutdown().success());
+/// Runs one turn in a host of its own and returns the workspace and the session.
+pub fn talk(profile: &ProfileFixture, workspace: &WorkspaceFixture) -> (String, String) {
+    let (mut client, _) = Client::open(profile);
+    client.store_key("mock", "wa-test-key");
+    let workspace_id = client.open_workspace(workspace.path());
+    let session_id = client.new_session(&workspace_id, "mock");
+    client.talk(&session_id, "xin chào");
+    client.close();
     (workspace_id, session_id)
 }

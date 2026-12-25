@@ -11,7 +11,6 @@ use windagent_api_v4::ns::extension::{
     SkillVersionListResult, SkillVersionRestore, SkillVersionRestoreParams,
 };
 use windagent_api_v4::value::{Empty, JobAccepted, WorkspaceId};
-use windagent_extension::SkillManager;
 use windagent_rpc::Router;
 use windagent_skill::discover_skills;
 
@@ -165,7 +164,11 @@ fn install_start(
     bridge: std::sync::Arc<Bridge>,
     params: SkillInstallStartParams,
 ) -> Result<JobAccepted> {
-    if SkillManager::validate_source_url(&params.source_url, false).is_err() {
+    if !bridge
+        .state
+        .extension
+        .accepts_skill_source(&params.source_url)
+    {
         return Err(error::invalid("source_url", SOURCE_URL_HINT));
     }
     let host = std::sync::Arc::clone(&bridge);

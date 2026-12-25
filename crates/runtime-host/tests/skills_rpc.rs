@@ -4,9 +4,9 @@
 //! - Preview marks scripts by extension (`.ps1/.bat/.cmd/.sh/.py/.js/.ts/.exe`),
 //!   `#!` shebang, and binary; text > 256 KiB fails with `invalid_params`
 //! - Staging expiry (TTL and host restart); nothing in store before confirm
-//! - `confirm_install` copies & enables; duplicate without `replace` -> `skill_exists`
-//! - End-to-end JSON-RPC tests for `skills/upsert`, `skills/list`, `skills/set_enabled`,
-//!   `skills/remove` (refusing workspace skills), and `skills/changed` notifications.
+//! - `confirm_install` copies & enables; duplicate without `replace` -> `already_exists`
+//! - End-to-end API v4 tests for `skill.upsert`, `skill.list`, `skill.enabled.set`,
+//!   `skill.remove` (refusing workspace skills), and the events of topic `extension`.
 
 mod common;
 
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use common::v4::Client;
-use common::{HostProcess, ProfileFixture, WorkspaceFixture, error_code};
+use common::{ProfileFixture, WorkspaceFixture};
 use serde_json::{Value, json};
 use windagent_skill::render_skill_markdown;
 use windagent_testkit::git::run as run_git;
@@ -53,6 +53,14 @@ fn create_bare_skill_repo(files: &[(&str, &[u8])]) -> (tempfile::TempDir, String
         format!("file:///{normalized}")
     };
     (root, file_url)
+}
+
+/// Runs phase 1 of an install and returns the preview.
+fn preview_install(client: &mut Client, source_url: &str) -> Value {
+    let started = client.call("skill.install.start", json!({ "source_url": source_url }));
+    let mut job = client.wait_job(&started);
+    assert_eq!(job["state"], "succeeded", "{job}");
+    job["result"].take()
 }
 
 #[test]
@@ -229,26 +237,15 @@ fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
     let profile = ProfileFixture::new();
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let mut host = HostProcess::spawn_with_env(
+    let (mut client, _) = Client::open_with_env(
         &profile,
-        true,
         &[("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL", "1".to_string())],
     );
-    let init = host.request(
-        "initialize",
-        json!({
-            "protocol_versions": [3],
-            "client_info": { "name": "skills-git-e2e", "version": "0.1.0" },
-            "requested_capabilities": ["workspace", "settings", "skills"],
-        }),
-    );
-    assert!(init.get("error").is_none(), "{init}");
-    let workspace_id = host.open_workspace(workspace.path());
+    let workspace_id = client.open_workspace(workspace.path());
+    client.subscribe(&["extension"]);
 
-    // Phase 1: skills/install returns preview; nothing in store or skills/list yet.
-    let preview_res = host.request("skills/install", json!({ "source_url": file_url }));
-    assert!(preview_res.get("error").is_none(), "{preview_res}");
-    let preview = &preview_res["result"];
+    // Phase 1: the job returns a preview; nothing in store or skill.list yet.
+    let preview = preview_install(&mut client, &file_url);
     assert_eq!(preview["name"], "sub-skill");
     assert_eq!(preview["existing"], false);
     let staging_id = preview["staging_id"]
@@ -270,26 +267,26 @@ fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
             .join("sub-skill")
             .exists()
     );
-    let before_list = host.request("skills/list", json!({ "workspace_id": workspace_id }));
+    let before_list = client.call("skill.list", json!({ "workspace_id": workspace_id }));
     // Only the bundled skills are listed before the install is confirmed.
-    let before_skills = before_list["result"]["skills"].as_array().expect("skills");
+    let before_skills = before_list["items"].as_array().expect("skills");
     assert!(
         before_skills.iter().all(|s| s["source"] == "bundled"),
         "{before_list}"
     );
     assert!(!before_skills.iter().any(|s| s["name"] == "sub-skill"));
 
-    // Phase 2: skills/confirm_install copies, enables in HostSettings.skills, emits skills/changed.
-    let confirmed = host.request(
-        "skills/confirm_install",
+    // Phase 2: the confirmation copies, enables in HostSettings.skills, announces the skill.
+    let confirmed = client.call(
+        "skill.install.confirm",
         json!({ "staging_id": staging_id, "replace": false }),
     );
-    assert!(confirmed.get("error").is_none(), "{confirmed}");
-    assert!(
-        host.wait_for(Duration::from_secs(5), |msg| {
-            msg.get("method").and_then(Value::as_str) == Some("skills/changed")
-        })
-        .is_some()
+    assert_eq!(confirmed["name"], "sub-skill", "{confirmed}");
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["skill"]["name"] == "sub-skill",
     );
     assert!(
         profile
@@ -300,48 +297,43 @@ fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
             .join("SKILL.md")
             .is_file()
     );
-    let after_list = host.request("skills/list", json!({ "workspace_id": workspace_id }));
+    let after_list = client.call("skill.list", json!({ "workspace_id": workspace_id }));
     assert!(
-        after_list["result"]["skills"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| {
-                s["name"] == "sub-skill" && s["source"] == "profile" && s["enabled"] == true
-            })
+        after_list["items"].as_array().unwrap().iter().any(|s| {
+            s["name"] == "sub-skill" && s["source"] == "profile" && s["enabled"] == true
+        })
     );
-    let settings = host.request("settings/get", json!({}));
+    let settings = fs::read(profile.root().join("config").join("settings.json"));
+    let settings: Value =
+        serde_json::from_slice(&settings.expect("settings file")).expect("settings JSON");
     assert!(
-        settings["result"]["settings"]["skills"]["states"]
+        settings["skills"]["states"]
             .as_array()
             .unwrap()
             .iter()
             .any(|e| e["name"] == "sub-skill" && e["enabled"] == true)
     );
 
-    // Re-install -> existing: true, confirm with replace=false -> skill_exists, then replace=true -> ok.
-    let preview2 = host.request("skills/install", json!({ "source_url": file_url }));
-    assert_eq!(preview2["result"]["existing"], true);
-    let staging_id_2 = preview2["result"]["staging_id"]
+    // Re-install -> existing: true, confirm with replace=false -> already_exists, then replace=true -> ok.
+    let preview2 = preview_install(&mut client, &file_url);
+    assert_eq!(preview2["existing"], true);
+    let staging_id_2 = preview2["staging_id"]
         .as_str()
         .expect("staging_id 2")
         .to_string();
-    let exists_err = host.request(
-        "skills/confirm_install",
+    let exists_err = client.error(
+        "skill.install.confirm",
         json!({ "staging_id": staging_id_2, "replace": false }),
     );
-    assert_eq!(error_code(&exists_err), "skill_exists", "{exists_err}");
-    assert_eq!(exists_err["error"]["data"]["name"], "sub-skill");
+    assert_eq!(exists_err["code"], "already_exists", "{exists_err}");
 
-    let replaced = host.request(
-        "skills/confirm_install",
+    client.call(
+        "skill.install.confirm",
         json!({ "staging_id": staging_id_2, "replace": true }),
     );
-    assert!(replaced.get("error").is_none(), "{replaced}");
 
     // Remove installed skill cleanly.
-    let removed = host.request("skills/remove", json!({ "name": "sub-skill" }));
-    assert!(removed.get("error").is_none(), "{removed}");
+    client.call("skill.remove", json!({ "name": "sub-skill" }));
     assert!(
         !profile
             .root()
@@ -351,7 +343,7 @@ fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
             .exists()
     );
 
-    host.shutdown();
+    client.close();
 }
 
 #[test]
@@ -366,48 +358,36 @@ fn rpc_confirm_install_over_authored_returns_invalid_params_with_vietnamese_mess
     let profile = ProfileFixture::new();
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
 
-    let mut host = HostProcess::spawn_with_env(
+    let (mut client, _) = Client::open_with_env(
         &profile,
-        true,
         &[("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL", "1".to_string())],
     );
-    let init = host.request(
-        "initialize",
-        json!({
-            "protocol_versions": [3],
-            "client_info": { "name": "skills-clash-e2e", "version": "0.1.0" },
-            "requested_capabilities": ["workspace", "settings", "skills"],
-        }),
-    );
-    assert!(init.get("error").is_none(), "{init}");
-    let _workspace_id = host.open_workspace(workspace.path());
+    client.open_workspace(workspace.path());
 
-    let upserted = host.request(
-        "skills/upsert",
+    client.call(
+        "skill.upsert",
         json!({
             "name": "clash-rpc-skill",
             "description": "Authored clash skill",
             "body": "# Authored clash body\n",
         }),
     );
-    assert!(upserted.get("error").is_none(), "{upserted}");
 
-    let preview_res = host.request("skills/install", json!({ "source_url": file_url }));
-    assert!(preview_res.get("error").is_none(), "{preview_res}");
-    let staging_id = preview_res["result"]["staging_id"]
+    let preview = preview_install(&mut client, &file_url);
+    let staging_id = preview["staging_id"]
         .as_str()
         .expect("staging_id")
         .to_string();
 
-    let confirmed = host.request(
-        "skills/confirm_install",
+    let refused = client.error(
+        "skill.install.confirm",
         json!({ "staging_id": staging_id, "replace": true }),
     );
-    assert_eq!(error_code(&confirmed), "invalid_params", "{confirmed}");
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
     assert_eq!(
-        confirmed["error"]["message"],
-        "Đã có skill tự viết cùng tên 'clash-rpc-skill'; xóa nó bằng skills/remove trước khi cài.",
-        "{confirmed}"
+        refused["message"],
+        "Đã có skill tự viết cùng tên 'clash-rpc-skill'; hãy xóa skill đó trước khi cài.",
+        "{refused}"
     );
 
     let authored_path = profile
@@ -428,5 +408,5 @@ fn rpc_confirm_install_over_authored_returns_invalid_params_with_vietnamese_mess
         "installed skill must not be created over authored"
     );
 
-    host.shutdown();
+    client.close();
 }

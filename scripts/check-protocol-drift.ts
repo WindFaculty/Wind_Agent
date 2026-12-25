@@ -14,11 +14,6 @@ interface Contract {
 
 const contracts: Contract[] = [
   {
-    package: "windagent-protocol",
-    bin: "gen-schema",
-    schema: "crates/protocol/schema/protocol.v3.schema.json",
-  },
-  {
     package: "windagent-api-v4",
     bin: "gen-api-v4",
     schema: "crates/edge/api-v4/schema/api.v4.json",

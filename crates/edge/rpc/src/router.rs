@@ -9,9 +9,10 @@ use serde_json::Value;
 use windagent_api_v4::error::{ApiError, ErrorCode};
 use windagent_api_v4::method::{Method, MethodSpec};
 
-pub(crate) type Reply = Result<Value, ApiError>;
-type BoxedHandler<C> =
-    Arc<dyn Fn(Arc<C>, Value) -> Pin<Box<dyn Future<Output = Reply> + Send>> + Send + Sync>;
+pub type Reply = Result<Value, ApiError>;
+/// A call that runs once it is polled.
+pub type Call = Pin<Box<dyn Future<Output = Reply> + Send>>;
+type BoxedHandler<C> = Arc<dyn Fn(Arc<C>, Value) -> Call + Send + Sync>;
 
 pub(crate) struct Entry<C> {
     pub spec: MethodSpec,
@@ -65,6 +66,15 @@ impl<C: Send + Sync + 'static> Router<C> {
             },
         );
         assert!(previous.is_none(), "{} has two handlers", M::SPEC.name);
+    }
+
+    /// Runs every call connected so far inside `around`, which gets the name of
+    /// its method.
+    pub fn wrap(&mut self, around: fn(&'static str, Call) -> Call) {
+        for (name, entry) in &mut self.entries {
+            let (name, inner) = (*name, Arc::clone(&entry.handler));
+            entry.handler = Arc::new(move |context, params| around(name, inner(context, params)));
+        }
     }
 
     pub(crate) fn get(&self, method: &str) -> Option<&Entry<C>> {

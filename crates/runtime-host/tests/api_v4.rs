@@ -1,23 +1,22 @@
 //! API v4 over stdio, as the desktop app uses it. The shared scenarios of the
 //! contract are in `packages/api-client/test/contract`; here are the parts that
-//! need v3 beside v4 or a second run of the host.
+//! need a second run of the host.
 
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use common::v4::{Client, talk_over_v3};
-use common::{HostProcess, MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
+use common::v4::{Client, talk};
+use common::{MockProvider, MockStep, ProfileFixture, WorkspaceFixture, tool};
 use serde_json::{Value, json};
 
 #[test]
-fn a_session_from_v3_is_read_changed_and_deleted_over_v4() {
+fn a_session_from_an_earlier_run_is_read_changed_and_deleted() {
     let mock = MockProvider::start(vec![MockStep::Text("Chào bạn.".to_owned())]);
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let (workspace_id, session_id) = talk_over_v3(&profile, &workspace);
+    let (workspace_id, session_id) = talk(&profile, &workspace);
 
     let (mut client, hello) = Client::open(&profile);
     assert_eq!(hello["api_version"], 4);
@@ -89,7 +88,7 @@ fn a_read_only_session_refuses_changes_and_stays_so_after_a_restart() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let (workspace_id, session_id) = talk_over_v3(&profile, &workspace);
+    let (workspace_id, session_id) = talk(&profile, &workspace);
 
     let (mut client, _) = Client::open(&profile);
     let changed = client.call(
@@ -99,13 +98,10 @@ fn a_read_only_session_refuses_changes_and_stays_so_after_a_restart() {
     assert_eq!(changed["permission"], "read_only", "{changed}");
     client.close();
 
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let key = json!({ "provider_id": "mock", "value": "wa-test-key" });
-    host.request("debug/set_test_credential", key);
-    host.prompt(&session_id, "ghi tệp mới");
-    host.wait_for_turn_completed(&session_id, Duration::from_secs(30));
-    assert!(host.shutdown().success());
+    let (mut client, _) = Client::open(&profile);
+    client.store_key("mock", "wa-test-key");
+    client.talk(&session_id, "ghi tệp mới");
+    client.close();
     assert!(!workspace.path().join("new.txt").exists());
 
     let (mut client, _) = Client::open(&profile);
@@ -126,7 +122,7 @@ fn a_failed_turn_is_notified_once_and_kept_after_a_restart() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), mock.port)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let (workspace_id, session_id) = talk_over_v3(&profile, &workspace);
+    let (workspace_id, session_id) = talk(&profile, &workspace);
 
     // This host run has no key for the provider, so the turn fails.
     let (mut client, _) = Client::open(&profile);
@@ -173,12 +169,9 @@ fn a_new_session_starts_with_the_permission_and_limit_it_was_given() {
     let profile = ProfileFixture::new();
     profile.write_catalog(&[("mock".to_owned(), 1)]);
     let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
-    let mut host = HostProcess::spawn(&profile);
-    host.initialize();
-    let workspace_id = host.open_workspace(workspace.path());
-    assert!(host.shutdown().success());
 
     let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
     let mut params = json!({
         "workspace_id": workspace_id,
         "model_ref": { "provider_id": "mock", "model_id": "mock" },

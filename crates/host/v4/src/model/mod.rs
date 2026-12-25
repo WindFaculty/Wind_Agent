@@ -17,6 +17,7 @@ use windagent_api_v4::ns::model::{
     ProviderRemoveParams, ProviderTest, ProviderTestParams, ProviderTestResult, ProviderUpsert,
     ProviderUpsertParams,
 };
+use windagent_api_v4::ns::system::Progress;
 use windagent_api_v4::value::{Empty, JobAccepted, SafeU64};
 use windagent_events::AnyEvent;
 use windagent_gateway_api::{CatalogChanged, CredentialChanged, UsageRecorded};
@@ -518,10 +519,19 @@ fn local_pull(bridge: Arc<Bridge>, params: ModelLocalPullParams) -> Result<JobAc
     let host = Arc::clone(&bridge);
     Ok(bridge
         .jobs
-        .start::<ModelLocalPull, _, _>(title, move |_| async move {
-            model_ops::pull_ollama(host.state.models(), &model)
-                .await
-                .map_err(error::from_code)?;
+        .start::<ModelLocalPull, _, _>(title, move |job| async move {
+            model_ops::pull_ollama(host.state.models(), &model, |pull| {
+                // Steps without a size say 0 of 0.
+                if pull.total > 0 {
+                    job.progress(Progress {
+                        done: SafeU64::new(pull.completed),
+                        total: Some(SafeU64::new(pull.total)),
+                        label: None,
+                    });
+                }
+            })
+            .await
+            .map_err(error::from_code)?;
             Ok(Empty {})
         }))
 }

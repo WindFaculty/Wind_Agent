@@ -1,13 +1,12 @@
 /**
  * Runs the real host on a throwaway profile and workspace. The provider comes
- * from a catalog file and the workspace is registered through protocol v3 on
- * stdio; the suite then talks v4 to the dev port of a second run.
+ * from a catalog file; the suite talks to the dev port.
  */
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createClient } from "../../../src";
+import { createClient, type Client } from "../../../src";
 import type { Transport } from "../../../src/transport";
 import { devTransport } from "../../../src/transports/dev";
 import type { OpenHost } from "../suite";
@@ -111,96 +110,40 @@ async function read<T>(
   }
 }
 
-/** Opens the workspace with protocol v3 and returns the id it keeps. */
-export async function register(
-  binary: string,
-  profile: string,
-  path: string,
-  options: { checkpointTurn?: boolean } = {},
-): Promise<string> {
-  const host = spawnHost(binary, profile, []);
-  const reader = host.stdout.getReader();
-  const buffered = { bytes: Buffer.alloc(0) };
-  const nextFrame = () => {
-    const { bytes } = buffered;
-    if (bytes.length < 4 || bytes.length < 4 + bytes.readUInt32LE(0)) return undefined;
-    const end = 4 + bytes.readUInt32LE(0);
-    buffered.bytes = bytes.subarray(end);
-    return JSON.parse(bytes.subarray(4, end).toString()) as {
-      id?: number;
-      method?: string;
-      params?: Record<string, unknown>;
-      result?: Record<string, unknown>;
-      error?: unknown;
-    };
-  };
-  let id = 0;
-  const request = async (method: string, params: unknown) => {
-    id += 1;
-    const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-    const length = Buffer.alloc(4);
-    length.writeUInt32LE(body.length);
-    host.stdin.write(Buffer.concat([length, body]));
-    await host.stdin.flush();
-    for (;;) {
-      const frame = await within(read(reader, buffered, nextFrame), START_MS, method);
-      if (frame.id !== id) continue;
-      if (frame.error) throw new Error(`${method}: ${JSON.stringify(frame.error)}`);
-      return frame.result ?? {};
-    }
-  };
+async function asClient<T>(target: DevTarget, work: (api: Client) => Promise<T>): Promise<T> {
+  const api = createClient(devTransport(target));
   try {
-    await request("initialize", {
-      protocol_versions: [3],
-      client_info: { name: "contract", version: "0.1.0" },
-      requested_capabilities: ["workspace", "settings", "session", "models", "permission", "checkpoint"],
-    });
-    const { workspace_id } = await request("workspace/open", { path });
-    if (typeof workspace_id !== "string") throw new Error("workspace/open không trả id");
-    if (options.checkpointTurn) {
-      const created = await request("session/new", {
-        workspace_id,
-        model_ref: { provider_id: "mock", model_id: "mock" },
-      });
-      const session_id = created["session_id"];
-      if (typeof session_id !== "string") throw new Error("session/new không trả id");
-      const prompted = await request("session/prompt", {
-        session_id,
-        client_request_id: "contract-checkpoint-setup",
-        content: [{ type: "text", text: "CONTRACT_CHECKPOINT" }],
-      });
-      const turn_id = prompted["turn_id"];
-      // The turn-end checkpoint is captured right after the turn completes;
-      // wait for both before stopping this host.
-      const deadline = Date.now() + START_MS;
-      let completed = false;
-      let endCheckpoint = false;
-      while (!completed || !endCheckpoint) {
-        const left = deadline - Date.now();
-        if (left <= 0) throw new Error("setup checkpoint: turn hoặc checkpoint quá hạn");
-        const frame = await within(read(reader, buffered, nextFrame), left, "turn setup");
-        const update = frame.params?.["update"] as Record<string, unknown> | undefined;
-        if (frame.method !== "session/update" || frame.params?.["session_id"] !== session_id) {
-          continue;
-        }
-        if (update?.["type"] === "turn_completed" && update?.["turn_id"] === turn_id) {
-          completed = true;
-        }
-        if (
-          update?.["type"] === "checkpoint_created" &&
-          update?.["kind"] === "turn_end" &&
-          update?.["turn_id"] === turn_id
-        ) {
-          endCheckpoint = true;
-        }
-      }
-    }
-    return workspace_id;
+    await api.connect({ client: { name: "contract-setup", version: "1" } });
+    return await work(api);
   } finally {
-    reader.releaseLock();
-    await stop(host);
+    api.close();
   }
 }
+
+/** Opens the workspace and returns the id it keeps. */
+export const register = (target: DevTarget, path: string): Promise<string> =>
+  asClient(target, async (api) => (await api.workspace.open({ path })).workspace_id);
+
+/** Runs a turn that leaves a checkpoint before and one after it. */
+const seedCheckpoints = (target: DevTarget, workspace_id: string): Promise<void> =>
+  asClient(target, async (api) => {
+    const { session } = await api.session.create({
+      workspace_id,
+      model_ref: { provider_id: PROVIDER_ID, model_id: MODEL_IDS[0] },
+    });
+    const { turn } = await api.turn.start({
+      session_id: session.session_id,
+      content: [{ type: "text", text: "CONTRACT_CHECKPOINT" }],
+    });
+    const end = Date.now() + START_MS;
+    for (;;) {
+      const { items } = await api.checkpoint.list({ workspace_id });
+      // Taken right after the turn completes.
+      if (items.some((item) => item.kind === "turn_end" && item.turn_id === turn.turn_id)) return;
+      if (Date.now() > end) throw new Error("setup checkpoint: turn hoặc checkpoint quá hạn");
+      await Bun.sleep(50);
+    }
+  });
 
 async function git(cwd: string, ...args: string[]): Promise<void> {
   const run = Bun.spawn(
@@ -295,10 +238,8 @@ export async function writeProfile(
  * Plans a run with two workers through the fake coordinator, so the suite has
  * something to manage. Runs in the dev host that serves the suite.
  */
-async function seedOrchestration(url: string, token: string, workspaceId: string): Promise<void> {
-  const api = createClient(devTransport({ url, token }));
-  try {
-    await api.connect({ client: { name: "contract-seed", version: "1" } });
+const seedOrchestration = (target: DevTarget, workspaceId: string): Promise<void> =>
+  asClient(target, async (api) => {
     const created = await api.session.create({
       workspace_id: workspaceId,
       model_ref: { provider_id: PROVIDER_ID, model_id: MODEL_IDS[0] },
@@ -324,10 +265,7 @@ async function seedOrchestration(url: string, token: string, workspaceId: string
       if (Date.now() > end) throw new Error("host không dựng được lần điều phối hai worker");
       await Bun.sleep(50);
     }
-  } finally {
-    api.close();
-  }
-}
+  });
 
 export const openHost =
   (binary: string): OpenHost =>
@@ -358,14 +296,14 @@ export const openHost =
     try {
       const orchestration = need === "orchestration" || need === "run";
       await writeProfile(profile, model.baseUrl, orchestration);
-      const workspaceId = await register(binary, profile, await makeWorkspace(root), {
-        checkpointTurn: need === "checkpoint",
-      });
+      const path = await makeWorkspace(root);
       host = spawnHost(binary, profile, ["--dev-api", "0"]);
       target = await devTarget(host);
+      const workspaceId = await within(register(target, path), START_MS, "mở workspace");
+      if (need === "checkpoint") await seedCheckpoints(target, workspaceId);
       if (need === "orchestration") {
         await within(
-          seedOrchestration(target.url, target.token, workspaceId),
+          seedOrchestration(target, workspaceId),
           START_MS,
           "dựng lần điều phối",
         );
