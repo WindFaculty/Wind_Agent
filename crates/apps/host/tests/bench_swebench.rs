@@ -4,6 +4,7 @@
 //! Env: SWE_WS (workspace), SWE_PROMPT_FILE, SWE_MODEL (provider/model), SWE_TIMEOUT_SECS,
 //! SWE_OUT (output dir), SWE_REGISTER_MODEL (register the model in the user catalog).
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 use std::path::Path;

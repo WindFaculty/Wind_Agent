@@ -5,7 +5,7 @@ experimental = ["setup-scripts"]
 # Host gọi các dịch vụ bằng tệp .exe nằm cạnh nó, mà nextest không build các tệp đó.
 # Không có bước này, test của host chạy với dịch vụ của lần build trước.
 [scripts.setup.services]
-command = "cargo build --locked -p windagent-code-service -p windagent-vm-service -p windagent-desktop-service -p windagent-gateway-service"
+command = "node scripts/build-services.mjs"
 
 [[profile.default.scripts]]
 filter = "package(windagent-runtime-host)"
@@ -19,10 +19,19 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 # Các test này đo thời gian thật (Edge tắt trong 5 giây, câu hỏi trả lời dưới 0,5 giây, gọi MCP dưới 5 ms)
 # nên chạy một mình: chung máy với các test khác thì hỏng oan.
 [[profile.default.overrides]]
-filter = 'test(headless_edge_lifecycle_snapshot_actions_stale_ref_settle_job_and_busy_preflight) | test(slow_rebuilds_are_spaced_and_do_not_block_queries) | test(nfr_m3a_006_echo_call_overhead_under_5ms)'
+filter = 'test(headless_edge_lifecycle_snapshot_actions_stale_ref_settle_job_and_busy_preflight) | test(slow_rebuilds_are_spaced_and_do_not_block_queries) | test(nfr_m3a_006_echo_call_overhead_under_5ms) | test(deterministic_classifier_handles_vietnamese_and_english_prompts_under_1ms)'
 threads-required = "num-test-threads"
 
 # Trên CI, test hỏng được chạy lại một lần. Test qua ở lần hai vẫn hiện là FLAKY trong log.
 [profile.ci]
 retries = 1
 failure-output = "immediate-final"
+
+# Kho test mà job `build` của CI đóng cho các máy chạy test; thiếu dịch vụ nào thì báo lỗi ngay.
+[profile.ci.archive]
+include = [
+  { path = "debug/windagent-code-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-vm-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-desktop-service.exe", relative-to = "target", on-missing = "error" },
+  { path = "debug/windagent-gateway-service.exe", relative-to = "target", on-missing = "error" },
+]

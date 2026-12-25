@@ -16,6 +16,7 @@
 //! settles (done, failed or stopped); a harness timeout stops the worker first. Only when that
 //! merge failed are `solution.py` and `answer.md` taken from the worktree left behind.
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 use std::path::{Path, PathBuf};

@@ -260,13 +260,13 @@
 
           <section id="chay-nhanh">
             <h2>Chạy nhanh</h2>
-            <p>Cần Windows 11 x64, Rust MSVC 1.97.1, Visual Studio C++, Windows SDK, WebView2 và Bun 1.4.5. Danh sách đầy đủ ở <a href="docs/guides/getting-started.html">hướng dẫn cài đặt</a>.</p>
+            <p>Cần Windows 11 x64, Rust MSVC 1.97.1, Visual Studio C++, Windows SDK, WebView2, Bun 1.4.5 và cargo-nextest 0.9.146. Danh sách đầy đủ ở <a href="docs/guides/getting-started.html">hướng dẫn cài đặt</a>.</p>
             <figure class="code">
               <figcaption>PowerShell · thư mục gốc repo</figcaption>
               <pre><code>bun run bootstrap   # kiểm prerequisite, đồng bộ dependency theo lockfile
           bun run dev         # mở Desktop với Vite HMR và rebuild Rust
           bun run check       # lockfile, TypeScript, oxlint, fmt, Clippy
-          bun run test        # test frontend, chính sách bảo mật, cargo test</code></pre>
+          bun run test        # test frontend, chính sách bảo mật, cargo nextest</code></pre>
             </figure>
           </section>
 

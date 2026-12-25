@@ -1,0 +1,412 @@
+//! F4 (TASK-G5-005) runtime-host tests:
+//! - Two-phase Git install using a local bare repo (`file://` only inside tests;
+//!   production policy rejects non-`https://`)
+//! - Preview marks scripts by extension (`.ps1/.bat/.cmd/.sh/.py/.js/.ts/.exe`),
+//!   `#!` shebang, and binary; text > 256 KiB fails with `invalid_params`
+//! - Staging expiry (TTL and host restart); nothing in store before confirm
+//! - `confirm_install` copies & enables; duplicate without `replace` -> `already_exists`
+//! - End-to-end API v4 tests for `skill.upsert`, `skill.list`, `skill.enabled.set`,
+//!   `skill.remove` (refusing workspace skills), and the events of topic `extension`.
+
+use crate::common;
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use common::v4::Client;
+use common::{ProfileFixture, WorkspaceFixture};
+use serde_json::{Value, json};
+use windagent_skill::render_skill_markdown;
+use windagent_testkit::git::run as run_git;
+
+/// Creates a local bare Git repository containing `files` and returns its `file://` URL.
+fn create_bare_skill_repo(files: &[(&str, &[u8])]) -> (tempfile::TempDir, String) {
+    let root = tempfile::tempdir().expect("git repo temp dir");
+    let work = root.path().join("work");
+    let bare = root.path().join("skill.git");
+    fs::create_dir_all(&work).expect("work dir");
+    fs::create_dir_all(&bare).expect("bare dir");
+
+    run_git(&bare, &["init", "--bare"]);
+    run_git(&work, &["init"]);
+    run_git(&work, &["config", "user.name", "Test Author"]);
+    run_git(&work, &["config", "user.email", "test@example.invalid"]);
+
+    for (rel, bytes) in files {
+        let target = work.join(rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).expect("create parent");
+        }
+        fs::write(&target, bytes).expect("write repo file");
+    }
+
+    run_git(&work, &["add", "."]);
+    run_git(&work, &["commit", "-m", "initial skill"]);
+    run_git(&work, &["remote", "add", "origin", &bare.to_string_lossy()]);
+    run_git(&work, &["push", "origin", "HEAD"]);
+
+    let normalized = bare.to_string_lossy().replace('\\', "/");
+    let file_url = if normalized.starts_with('/') {
+        format!("file://{normalized}")
+    } else {
+        format!("file:///{normalized}")
+    };
+    (root, file_url)
+}
+
+/// Runs phase 1 of an install and returns the preview.
+fn preview_install(client: &mut Client, source_url: &str) -> Value {
+    let started = client.call("skill.install.start", json!({ "source_url": source_url }));
+    let mut job = client.wait_job(&started);
+    assert_eq!(job["state"], "succeeded", "{job}");
+    job["result"].take()
+}
+
+#[test]
+fn rpc_skills_upsert_list_set_enabled_remove_workspace_guard_and_changed_notifications() {
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[
+        (
+            ".agents/skills/ws-skill/SKILL.md",
+            "---\nname: ws-skill\ndescription: Workspace skill from .agents\n---\n# Workspace Body\n",
+        ),
+        (
+            ".claude/skills/bad-skill/SKILL.md",
+            "---\nname: wrong\ndescription: Mismatched name\n---\n# Bad\n",
+        ),
+    ]);
+
+    let (mut client, _) = Client::open(&profile);
+    let workspace_id = client.open_workspace(workspace.path());
+
+    // 1. Initial skill.list shows workspace valid skill + invalid skill (enabled=false).
+    let listed = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    let skills = listed["items"].as_array().expect("skills array");
+    assert!(skills.iter().any(|s| s["name"] == "ws-skill"
+        && s["source"] == "workspace_agents"
+        && s["enabled"] == true));
+    assert!(
+        skills.iter().any(|s| {
+            s["name"] == "bad-skill"
+                && s["source"] == "workspace_claude"
+                && s["enabled"] == false
+                && s["description"]
+                    .as_str()
+                    .is_some_and(|d| d.starts_with("[invalid]"))
+        }),
+        "invalid workspace skill must be reported in skill.list: {listed}"
+    );
+    client.call(
+        "event.subscribe",
+        json!({ "topics": [{ "topic": "extension", "since": listed["watermark"] }] }),
+    );
+
+    // 2. skill.upsert creates authored skill, emits skill.updated, and appears in skill.list.
+    client.call(
+        "skill.upsert",
+        json!({
+            "name": "authored-one",
+            "description": "Custom authored skill",
+            "body": "# Authored\nDo the thing.",
+        }),
+    );
+    let changed = client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["skill"]["name"] == "authored-one",
+    );
+    assert_eq!(changed["workspace_id"], workspace_id);
+
+    let authored_path: PathBuf = profile
+        .root()
+        .join("skills")
+        .join("authored")
+        .join("authored-one")
+        .join("SKILL.md");
+    assert!(authored_path.is_file());
+
+    let listed2 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    let skills2 = listed2["items"].as_array().expect("skills array");
+    assert!(skills2.iter().any(|s| {
+        s["name"] == "authored-one"
+            && s["description"] == "Custom authored skill"
+            && s["source"] == "profile"
+            && s["enabled"] == true
+            && s["shadowed"] == false
+    }));
+
+    // 3. skill.enabled.set disables authored skill, updates HostSettings.skills, emits skill.updated.
+    let disabled = client.call(
+        "skill.enabled.set",
+        json!({
+            "name": "authored-one",
+            "source": "profile",
+            "enabled": false,
+        }),
+    );
+    assert_eq!(disabled["name"], "authored-one", "{disabled}");
+    assert_eq!(disabled["enabled"], false, "{disabled}");
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| {
+            data["workspace_id"] == workspace_id
+                && data["skill"]["name"] == "authored-one"
+                && data["skill"]["enabled"] == false
+        },
+    );
+    let listed3 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    assert!(
+        listed3["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| { s["name"] == "authored-one" && s["enabled"] == false })
+    );
+    let settings_raw = fs::read_to_string(profile.root().join("config").join("settings.json"))
+        .expect("read settings.json");
+    let settings: Value = serde_json::from_str(&settings_raw).expect("parse settings.json");
+    assert!(
+        settings["skills"]["states"]
+            .as_array()
+            .expect("skills states")
+            .iter()
+            .any(|e| e["name"] == "authored-one" && e["enabled"] == false),
+        "{settings}"
+    );
+
+    // 4. skill.remove CANNOT delete a workspace skill (returns invalid_params & preserves file).
+    let remove_ws = client.error("skill.remove", json!({ "name": "ws-skill" }));
+    assert_eq!(remove_ws["code"], "invalid_params", "{remove_ws}");
+    assert!(
+        workspace
+            .path()
+            .join(".agents/skills/ws-skill/SKILL.md")
+            .is_file(),
+        "workspace skill must never be deleted by skill.remove"
+    );
+
+    // 5. skill.remove CAN delete an authored profile skill and emits skill.removed.
+    client.call("skill.remove", json!({ "name": "authored-one" }));
+    assert!(!authored_path.exists());
+    client.event_where_within(
+        "extension",
+        "skill.removed",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["name"] == "authored-one",
+    );
+
+    // 6. External edit in workspace skill folder is detected on skill.list and emits skill.updated.
+    workspace.write(
+        ".agents/skills/ws-skill/SKILL.md",
+        "---\nname: ws-skill\ndescription: Updated workspace skill description\n---\n# Updated\n",
+    );
+    let listed4 = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    assert!(listed4["items"].as_array().unwrap().iter().any(|s| {
+        s["name"] == "ws-skill" && s["description"] == "Updated workspace skill description"
+    }));
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| {
+            data["workspace_id"] == workspace_id
+                && data["skill"]["name"] == "ws-skill"
+                && data["skill"]["description"] == "Updated workspace skill description"
+        },
+    );
+
+    client.close();
+}
+
+#[test]
+fn rpc_two_phase_git_install_confirm_enables_and_reports_skill_exists() {
+    let skill_md = render_skill_markdown(
+        "sub-skill",
+        "Installed from subdirectory candidate",
+        "# Sub Skill\nUse carefully.\n",
+    );
+    let (_repo_guard, file_url) = create_bare_skill_repo(&[
+        ("sub-skill/SKILL.md", skill_md.as_bytes()),
+        ("sub-skill/run.py", b"print('ok')\n"),
+    ]);
+
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+
+    let (mut client, _) = Client::open_with_env(
+        &profile,
+        &[("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL", "1".to_string())],
+    );
+    let workspace_id = client.open_workspace(workspace.path());
+    client.subscribe(&["extension"]);
+
+    // Phase 1: the job returns a preview; nothing in store or skill.list yet.
+    let preview = preview_install(&mut client, &file_url);
+    assert_eq!(preview["name"], "sub-skill");
+    assert_eq!(preview["existing"], false);
+    let staging_id = preview["staging_id"]
+        .as_str()
+        .expect("staging_id")
+        .to_string();
+    assert!(
+        preview["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["path"] == "run.py" && f["script"] == true && f["binary"] == false)
+    );
+    assert!(
+        !profile
+            .root()
+            .join("skills")
+            .join("installed")
+            .join("sub-skill")
+            .exists()
+    );
+    let before_list = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    // Only the bundled skills are listed before the install is confirmed.
+    let before_skills = before_list["items"].as_array().expect("skills");
+    assert!(
+        before_skills.iter().all(|s| s["source"] == "bundled"),
+        "{before_list}"
+    );
+    assert!(!before_skills.iter().any(|s| s["name"] == "sub-skill"));
+
+    // Phase 2: the confirmation copies, enables in HostSettings.skills, announces the skill.
+    let confirmed = client.call(
+        "skill.install.confirm",
+        json!({ "staging_id": staging_id, "replace": false }),
+    );
+    assert_eq!(confirmed["name"], "sub-skill", "{confirmed}");
+    client.event_where_within(
+        "extension",
+        "skill.updated",
+        Duration::from_secs(5),
+        |data| data["workspace_id"] == workspace_id && data["skill"]["name"] == "sub-skill",
+    );
+    assert!(
+        profile
+            .root()
+            .join("skills")
+            .join("installed")
+            .join("sub-skill")
+            .join("SKILL.md")
+            .is_file()
+    );
+    let after_list = client.call("skill.list", json!({ "workspace_id": workspace_id }));
+    assert!(
+        after_list["items"].as_array().unwrap().iter().any(|s| {
+            s["name"] == "sub-skill" && s["source"] == "profile" && s["enabled"] == true
+        })
+    );
+    let settings = fs::read(profile.root().join("config").join("settings.json"));
+    let settings: Value =
+        serde_json::from_slice(&settings.expect("settings file")).expect("settings JSON");
+    assert!(
+        settings["skills"]["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["name"] == "sub-skill" && e["enabled"] == true)
+    );
+
+    // Re-install -> existing: true, confirm with replace=false -> already_exists, then replace=true -> ok.
+    let preview2 = preview_install(&mut client, &file_url);
+    assert_eq!(preview2["existing"], true);
+    let staging_id_2 = preview2["staging_id"]
+        .as_str()
+        .expect("staging_id 2")
+        .to_string();
+    let exists_err = client.error(
+        "skill.install.confirm",
+        json!({ "staging_id": staging_id_2, "replace": false }),
+    );
+    assert_eq!(exists_err["code"], "already_exists", "{exists_err}");
+
+    client.call(
+        "skill.install.confirm",
+        json!({ "staging_id": staging_id_2, "replace": true }),
+    );
+
+    // Remove installed skill cleanly.
+    client.call("skill.remove", json!({ "name": "sub-skill" }));
+    assert!(
+        !profile
+            .root()
+            .join("skills")
+            .join("installed")
+            .join("sub-skill")
+            .exists()
+    );
+
+    client.close();
+}
+
+#[test]
+fn rpc_confirm_install_over_authored_returns_invalid_params_with_vietnamese_message() {
+    let skill_md = render_skill_markdown(
+        "clash-rpc-skill",
+        "Installed version of clash-rpc-skill",
+        "# Installed\nbody\n",
+    );
+    let (_repo_guard, file_url) = create_bare_skill_repo(&[("SKILL.md", skill_md.as_bytes())]);
+
+    let profile = ProfileFixture::new();
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+
+    let (mut client, _) = Client::open_with_env(
+        &profile,
+        &[("WINDAGENT_TEST_ALLOW_FILE_SKILL_URL", "1".to_string())],
+    );
+    client.open_workspace(workspace.path());
+
+    client.call(
+        "skill.upsert",
+        json!({
+            "name": "clash-rpc-skill",
+            "description": "Authored clash skill",
+            "body": "# Authored clash body\n",
+        }),
+    );
+
+    let preview = preview_install(&mut client, &file_url);
+    let staging_id = preview["staging_id"]
+        .as_str()
+        .expect("staging_id")
+        .to_string();
+
+    let refused = client.error(
+        "skill.install.confirm",
+        json!({ "staging_id": staging_id, "replace": true }),
+    );
+    assert_eq!(refused["code"], "invalid_params", "{refused}");
+    assert_eq!(
+        refused["message"],
+        "Đã có skill tự viết cùng tên 'clash-rpc-skill'; hãy xóa skill đó trước khi cài.",
+        "{refused}"
+    );
+
+    let authored_path = profile
+        .root()
+        .join("skills")
+        .join("authored")
+        .join("clash-rpc-skill")
+        .join("SKILL.md");
+    let authored = fs::read_to_string(&authored_path).expect("authored skill still present");
+    assert!(authored.contains("Authored clash body"), "{authored}");
+    assert!(
+        !profile
+            .root()
+            .join("skills")
+            .join("installed")
+            .join("clash-rpc-skill")
+            .exists(),
+        "installed skill must not be created over authored"
+    );
+
+    client.close();
+}

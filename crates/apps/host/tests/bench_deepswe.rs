@@ -45,6 +45,7 @@
 //!   DEEP_VM_CPUS / DEEP_VM_RAM_MIB / DEEP_VM_SCRATCH_GIB / DEEP_VM_NETWORK
 //!   DEEP_OUT                 output dir (windagent.json, session.jsonl, logs)
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
