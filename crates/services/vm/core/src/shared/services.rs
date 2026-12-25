@@ -252,7 +252,7 @@ impl AgentVmService {
     ) -> Result<(), String> {
         validate_vm_name(vm)?;
         self.guestd
-            .write_stdin(vm, exec_id, data, close)
+            .write_stdin_waiting(vm, exec_id, data, close)
             .await
             .map_err(|error| format!("Ghi stdin cho exec {exec_id} trong {vm} thất bại: {error}"))
     }

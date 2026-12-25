@@ -414,6 +414,46 @@ async fn request_timeout_va_chua_ket_noi() {
 }
 
 #[tokio::test]
+async fn gui_nhieu_du_lieu_thi_cho_guest_ghi_kip() {
+    let hub = GuestdHub::with_timeouts(Duration::from_millis(800), Duration::from_millis(300));
+    let binding = hub.bind_session("s1").await.expect("bind");
+    let port = binding.port;
+    let token = binding.token.clone();
+    let guest = tokio::spawn(async move {
+        let mut wire = handshake_ok(port, "s1", &token, "boot-1", 0).await;
+        let mut taken = Vec::new();
+        // Hàng đợi của guest đầy ở lần 2, 3 và 5.
+        for (turn, full) in [false, true, true, false, true].into_iter().enumerate() {
+            let (id, op, payload) = wire.expect_request(WAIT).await;
+            assert!(matches!(op, Op::WriteStdin { .. }), "lần {turn}: {op:?}");
+            if full {
+                let message = "hàng đợi ghi stdin đã đầy".into();
+                let code = ErrorCode::Busy;
+                wire.reply_err(id, OpError { code, message }).await;
+            } else {
+                taken.extend(payload);
+                wire.reply_ok(id, Reply::Done).await;
+            }
+        }
+        taken
+    });
+    hub.wait_connected("s1", WAIT).await.expect("đã kết nối");
+    for part in [&b"mot "[..], b"hai"] {
+        hub.write_stdin_waiting("s1", "e1", part, false)
+            .await
+            .expect("chờ rồi gửi được");
+    }
+    // Người gõ phím thì được báo ngay.
+    let refused = hub.write_stdin("s1", "e1", b"ba", false).await;
+    assert!(
+        matches!(&refused, Err(GuestdError::Rejected(error)) if error.code == ErrorCode::Busy),
+        "{refused:?}"
+    );
+    assert_eq!(guest.await.expect("guest không panic"), b"mot hai");
+    hub.unregister_session("s1").await;
+}
+
+#[tokio::test]
 async fn cac_op_tra_dung_kieu_va_loi_thanh_rejected() {
     let hub = GuestdHub::with_timeouts(Duration::from_millis(800), Duration::from_millis(300));
     let binding = hub.bind_session("s1").await.expect("bind");

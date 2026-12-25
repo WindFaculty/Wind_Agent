@@ -643,7 +643,7 @@ impl AgentVmService {
                 let end = (offset + MAX_GUESTD_INPUT_BYTES).min(bytes.len());
                 let close = end == bytes.len();
                 self.guestd
-                    .write_stdin(vm, &exec_id, &bytes[offset..end], close)
+                    .write_stdin_waiting(vm, &exec_id, &bytes[offset..end], close)
                     .await
                     .map_err(|error| {
                         format!("Ghi binary {name} vào máy ảo dùng chung thất bại: {error}")

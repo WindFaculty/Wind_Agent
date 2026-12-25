@@ -313,6 +313,28 @@ impl GuestdHub {
         expect_done(reply)
     }
 
+    /// [`Self::write_stdin`] for a transfer: waits while the guest still has
+    /// to write what it was sent before, instead of failing.
+    pub async fn write_stdin_waiting(
+        &self,
+        session_id: &str,
+        exec_id: &str,
+        data: &[u8],
+        close: bool,
+    ) -> Result<(), GuestdError> {
+        let deadline = Instant::now() + STDIN_DRAIN_TIMEOUT;
+        loop {
+            match self.write_stdin(session_id, exec_id, data, close).await {
+                Err(GuestdError::Rejected(error))
+                    if error.code == ErrorCode::Busy && Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(STDIN_DRAIN_POLL).await;
+                }
+                done => return done,
+            }
+        }
+    }
+
     pub async fn signal(
         &self,
         session_id: &str,

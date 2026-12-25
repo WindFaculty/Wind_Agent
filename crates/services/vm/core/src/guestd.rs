@@ -32,6 +32,10 @@ use windagent_guestd_proto::{
 
 use crate::display::{random_token, token_matches};
 
+/// How long a transfer waits for the guest to take one more part.
+const STDIN_DRAIN_TIMEOUT: Duration = Duration::from_secs(60);
+const STDIN_DRAIN_POLL: Duration = Duration::from_millis(20);
+
 mod connection;
 mod hub;
 pub mod install;
