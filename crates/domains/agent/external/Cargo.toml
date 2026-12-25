@@ -24,6 +24,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+windagent-agent-testkit.workspace = true
 windagent-disk.workspace = true
 windagent-policy.workspace = true
 windagent-workspace.workspace = true

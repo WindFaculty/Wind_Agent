@@ -5976,12 +5976,8 @@ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 name = "windagent-agent"
 version = "0.1.0"
 dependencies = [
- "axum",
  "futures-util",
  "getrandom 0.4.3",
- "lsp-types",
- "reqwest 0.12.28",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -5989,12 +5985,9 @@ dependencies = [
  "tokio-util",
  "windagent-agent-api",
  "windagent-agent-context",
- "windagent-agent-external",
  "windagent-agent-testkit",
  "windagent-audit",
- "windagent-browser",
  "windagent-clock",
- "windagent-code-api",
  "windagent-desktop-api",
  "windagent-disk",
  "windagent-exec",
@@ -6086,6 +6079,7 @@ dependencies = [
  "uuid",
  "windagent-agent",
  "windagent-agent-api",
+ "windagent-agent-testkit",
  "windagent-disk",
  "windagent-exec",
  "windagent-extension-api",
@@ -7684,8 +7678,30 @@ dependencies = [
 name = "windagent-toolset"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "futures-util",
+ "lsp-types",
+ "reqwest 0.12.28",
+ "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "windagent-agent",
  "windagent-agent-api",
+ "windagent-agent-context",
+ "windagent-agent-testkit",
+ "windagent-browser",
+ "windagent-code-api",
+ "windagent-desktop-api",
+ "windagent-disk",
+ "windagent-exec",
+ "windagent-gateway",
+ "windagent-gateway-api",
+ "windagent-platform",
+ "windagent-policy",
+ "windagent-policy-api",
+ "windagent-run-api",
  "windagent-session-api",
  "windagent-skill",
  "windagent-tools-code",
@@ -7697,6 +7713,8 @@ dependencies = [
  "windagent-tools-web",
  "windagent-tools-work",
  "windagent-types",
+ "windagent-workspace",
+ "windagent-workspace-api",
 ]
 
 [[package]]

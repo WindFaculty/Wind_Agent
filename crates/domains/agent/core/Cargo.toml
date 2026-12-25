@@ -31,10 +31,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
-windagent-agent-external.workspace = true
 windagent-agent-testkit.workspace = true
-windagent-browser.workspace = true
-windagent-code-api.workspace = true
 windagent-gateway.workspace = true
 windagent-memory.workspace = true
 windagent-policy.workspace = true
@@ -45,9 +42,5 @@ windagent-tools-verify.workspace = true
 windagent-tools-web.workspace = true
 windagent-toolset.workspace = true
 windagent-workspace.workspace = true
-axum.workspace = true
-lsp-types.workspace = true
-reqwest.workspace = true
-serde.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

@@ -17,7 +17,31 @@ windagent-tools-web.workspace = true
 windagent-tools-work.workspace = true
 
 [dev-dependencies]
+windagent-agent.workspace = true
+windagent-agent-context.workspace = true
+windagent-agent-testkit.workspace = true
+windagent-browser.workspace = true
+windagent-code-api.workspace = true
+windagent-desktop-api = { path = "../../../services/desktop/api" }
+windagent-disk.workspace = true
+windagent-exec.workspace = true
+windagent-gateway.workspace = true
+windagent-gateway-api = { path = "../../../services/gateway/api" }
+windagent-platform.workspace = true
+windagent-policy.workspace = true
+windagent-policy-api = { path = "../../policy/api" }
+windagent-run-api = { path = "../../run/api" }
 windagent-session-api = { path = "../../session/api" }
 windagent-skill.workspace = true
 windagent-types.workspace = true
+windagent-workspace.workspace = true
+windagent-workspace-api = { path = "../../workspace/api" }
+axum.workspace = true
+futures-util.workspace = true
+lsp-types.workspace = true
+reqwest.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
