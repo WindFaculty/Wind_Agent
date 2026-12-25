@@ -412,6 +412,78 @@ fn turn_done(client: &mut Client, session_id: &str) {
     });
 }
 
+/// Hỏi máy ảo mã của lần khởi động này.
+fn boot_id(client: &mut Client, model: &MockProvider, session_id: &str) -> String {
+    let command = "echo boot:$(cat /proc/sys/kernel/random/boot_id)";
+    // Bước thứ n trả lời lần gọi thứ n.
+    let mut steps: Vec<_> = (0..model.requests().len())
+        .map(|_| MockStep::Text("đã qua".to_owned()))
+        .collect();
+    steps.push(MockStep::ToolCalls(vec![tool(
+        "run_command",
+        json!({ "command": command }),
+    )]));
+    steps.push(MockStep::Text("Đã đọc.".to_owned()));
+    model.set_steps(steps);
+    say(client, session_id, "Đọc mã khởi động.");
+    let requests = model.requests();
+    let text = common::request_text(requests.last().expect("request"));
+    let id: String = text
+        .rsplit("boot:")
+        .find(|rest| !rest.starts_with('$') && rest.as_bytes().get(8) == Some(&b'-'))
+        .unwrap_or_else(|| panic!("không có mã khởi động: {text}"))
+        .chars()
+        .take(36)
+        .collect();
+    eprintln!("[E2E] mã khởi động {id}");
+    id
+}
+
+/// Host bị giết giữa chừng: máy ảo vẫn chạy, host sau tìm lại đúng nó.
+#[test]
+#[ignore = "E2E WHP thật: cần Hypervisor Platform, gói pkg-g8, WINDAGENT_GUESTD_BIN và WINDAGENT_GUEST_RUNTIME_BIN"]
+fn may_ao_song_qua_mot_lan_host_bi_giet() {
+    let shared = SharedVm::prepare(json!({}));
+    let mock = MockProvider::start(vec![MockStep::Text("chưa dùng".to_owned())]);
+    write_open_catalog(&shared.profile, &[("mock", mock.port)]);
+    let workspace = WorkspaceFixture::new(&[("README.md", "demo\n")]);
+
+    let mut client = shared.open("windagent-vm-survives-1.log");
+    let workspace_id = client.open_workspace(workspace.path());
+    let created = client.reply_within(
+        "session.create",
+        json!({
+            "workspace_id": workspace_id,
+            "model_ref": { "provider_id": "mock", "model_id": "mock" },
+            "execution": "vm",
+            "permission": "auto",
+        }),
+        Duration::from_secs(600),
+    );
+    let session = &created["result"]["session"];
+    let session_id = session["session_id"].as_str().expect("session").to_owned();
+    let before = boot_id(&mut client, &mock, &session_id);
+    client.host.kill();
+    drop(client);
+    // Đủ lâu để mọi thứ gắn với host cũ kịp tắt theo.
+    std::thread::sleep(Duration::from_secs(5));
+
+    let mut client = shared.open("windagent-vm-survives-2.log");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let status = client.call("vm.list", json!({}))["items"][0]["vm"].clone();
+        if status["state"] == "running" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "máy ảo không còn chạy: {status}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert_eq!(boot_id(&mut client, &mock, &session_id), before);
+
+    client.reply_within("vm.stop", json!({ "vm_id": VM }), Duration::from_secs(120));
+    client.close();
+}
+
 /// Worker mới nhất của nhiệm vụ duy nhất trong lần điều phối.
 fn worker_when(
     client: &mut Client,
