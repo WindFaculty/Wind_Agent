@@ -21,6 +21,8 @@ pub enum VmError {
     Unavailable(String),
     /// Vượt hạn mức cứng: hành động phá hủy (kill) đã hoặc cần thực hiện.
     QuotaExceeded { used_bytes: u64, limit_bytes: u64 },
+    /// Xung đột trạng thái máy ảo (vd. máy của gói phiên bản trước vẫn chạy).
+    Conflict(String),
     /// Thao tác bị hủy bởi người dùng/hệ thống.
     Cancelled,
 }
@@ -34,6 +36,11 @@ impl VmError {
     #[must_use]
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::InvalidConfig(message.into())
+    }
+
+    #[must_use]
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::Conflict(message.into())
     }
 
     /// Nhãn `kind` của lỗi nvx, nếu có (ví dụ "exited", "timed_out").
@@ -75,6 +82,7 @@ impl fmt::Display for VmError {
                 f,
                 "vượt hạn mức {limit_bytes} byte (đã dùng {used_bytes} byte)"
             ),
+            Self::Conflict(m) => write!(f, "{m}"),
             Self::Cancelled => write!(f, "thao tác máy ảo bị hủy"),
         }
     }

@@ -76,6 +76,7 @@ pub(super) fn vm_error_code(error: &windagent_vm::VmError) -> ErrorCode {
         windagent_vm::VmError::InvalidConfig(_) | windagent_vm::VmError::Unavailable(_) => {
             ErrorCode::InvalidParams
         }
+        windagent_vm::VmError::Conflict(_) => ErrorCode::LifecycleConflict,
         _ => ErrorCode::Internal,
     }
 }

@@ -104,7 +104,13 @@ pub(super) async fn start(bridge: &Bridge, name: &str) -> Result<q::VmStatus> {
 }
 
 pub(super) async fn stop(bridge: &Bridge, name: &str, force: bool) -> Result<q::VmStatus> {
-    if read(bridge, name).await?.state != q::VmState::Running {
+    let state = read(bridge, name).await?.state;
+    let already_stopped = if force {
+        matches!(state, q::VmState::Stopped | q::VmState::NotCreated)
+    } else {
+        state != q::VmState::Running
+    };
+    if already_stopped {
         return Err(invalid_state("Máy đã tắt.", "stopped"));
     }
     let params = windagent_vm_api::AgentVmStopParams {

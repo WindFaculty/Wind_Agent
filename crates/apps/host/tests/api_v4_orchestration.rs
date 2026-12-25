@@ -252,6 +252,17 @@ fn orchestration_controls_events_logs_and_restart_over_v4() {
         json!({ "topics": [{ "topic": topic, "since": snapshot["watermark"] }] }),
     );
 
+    // The worker's own note must not land between the lines checked below.
+    wait_until_or_panic(Duration::from_secs(30), Duration::from_millis(30), || {
+        let log = client.call(
+            "orchestration.worker.log.list",
+            json!({ "worker_id": worker_a }),
+        );
+        log["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|entry| entry["text"] == "đang làm"))
+    });
+
     // Pause: event + log + invalid second pause.
     let paused = client.call(
         "orchestration.worker.pause",

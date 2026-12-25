@@ -136,6 +136,7 @@ impl VmOperationError {
         let code = match &error {
             windagent_vm::VmError::NotFound(_) => ErrorCode::NotFound,
             windagent_vm::VmError::InvalidConfig(_) => ErrorCode::InvalidParams,
+            windagent_vm::VmError::Conflict(_) => ErrorCode::LifecycleConflict,
             windagent_vm::VmError::Nvx {
                 kind: Some(kind), ..
             } if kind == "timed_out" => ErrorCode::Timeout,

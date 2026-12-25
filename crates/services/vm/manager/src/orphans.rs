@@ -132,6 +132,27 @@ fn cmd_references_path(cmd_norm: &str, path_norm: &str) -> bool {
     false
 }
 
+/// Tìm các PID tiến trình `openvmm.exe` có dòng lệnh trỏ vào đúng thư mục máy
+/// `machine_dir` (vd. `<data_root>\sessions\<id>` hoặc `<data_root>\vms\<name>`).
+#[must_use]
+pub fn openvmm_pids_for_dir(processes: &[HostProcess], machine_dir: &Path) -> Vec<u32> {
+    let roots = normalize_roots(machine_dir);
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    processes
+        .iter()
+        .filter(|process| process.name.eq_ignore_ascii_case("openvmm.exe"))
+        .filter(|process| {
+            let cmd_norm = normalize_match(&process.command_line);
+            roots
+                .iter()
+                .any(|root| cmd_references_path(&cmd_norm, root))
+        })
+        .map(|process| process.pid)
+        .collect()
+}
+
 fn older_than(meta: &std::fs::Metadata, now: SystemTime, grace: Duration) -> bool {
     meta.modified()
         .ok()
@@ -681,5 +702,45 @@ mod tests {
         assert!(sentinel.is_file(), "đích junction phải còn nguyên");
         assert_eq!(std::fs::metadata(&sentinel).expect("meta").len(), 1_000_000);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn openvmm_pids_for_dir_chi_khop_dung_thu_muc_may() {
+        let machine = Path::new(r"D:\Data\Root_Agent\sessions\s1");
+        let shared = Path::new(r"D:\Data\Root_Agent\vms\default");
+        let processes = vec![
+            process(
+                "OpenVMM.exe",
+                101,
+                r#"C:\app\openvmm.exe --vm-dir "D:\Data\Root_Agent\sessions\s1\vm""#,
+            ),
+            process(
+                "openvmm.exe",
+                102,
+                r"C:\app\openvmm.exe --vm-dir \\?\d:/data/root_agent/sessions/s1/vm",
+            ),
+            process(
+                "openvmm.exe",
+                103,
+                r"C:\app\openvmm.exe --vm-dir D:\Data\Root_Agent\sessions\s10\vm",
+            ),
+            process(
+                "openvmm.exe",
+                104,
+                r"C:\app\openvmm.exe --vm-dir D:\Other\Root_Agent\sessions\s1\vm",
+            ),
+            process(
+                "notepad.exe",
+                105,
+                r"notepad.exe D:\Data\Root_Agent\sessions\s1\vm\openvmm.log",
+            ),
+            process(
+                "openvmm.exe",
+                201,
+                r"C:\app\openvmm.exe --disk file:D:\Data\Root_Agent\vms\default\disk.img",
+            ),
+        ];
+        assert_eq!(openvmm_pids_for_dir(&processes, machine), vec![101, 102]);
+        assert_eq!(openvmm_pids_for_dir(&processes, shared), vec![201]);
     }
 }

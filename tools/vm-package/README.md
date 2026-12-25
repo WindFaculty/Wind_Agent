@@ -21,4 +21,4 @@ Người dùng đặt thư mục gói riêng trong cài đặt thì ứng dụng
 
 1. Tạo gói mới, xem `tools/vm-patch/README.md`.
 2. Cập nhật mã băm trong `SHA256SUMS`.
-3. Thử cập nhật ứng dụng khi máy ảo cũ còn chạy. Máy đó thuộc gói cũ nên bản mới không nối lại được; phải tắt máy trước khi cập nhật.
+3. Thử cập nhật ứng dụng khi máy ảo cũ còn chạy. Máy đó thuộc gói cũ nên bản mới không nối lại được và từ chối khởi động trùng (không tự tắt máy cũ để tránh mất việc đang dở); người dùng buộc dừng máy rồi mở lại để chạy bằng gói mới.

@@ -41,6 +41,7 @@ pub(super) fn vm_error(error: VmError) -> Failure {
     let code = match &error {
         VmError::NotFound(_) => ErrorCode::NotFound,
         VmError::InvalidConfig(_) | VmError::Unavailable(_) => ErrorCode::InvalidParams,
+        VmError::Conflict(_) => ErrorCode::LifecycleConflict,
         VmError::Nvx {
             kind: Some(kind), ..
         } if kind == "timed_out" => ErrorCode::Timeout,
@@ -443,5 +444,9 @@ mod tests {
 
         let missing = vm_error(VmError::NotFound(std::path::PathBuf::from("saved-vm.json")));
         assert_eq!(missing.code, ErrorCode::NotFound);
+
+        let conflict = vm_error(VmError::conflict("máy chạy gói cũ"));
+        assert_eq!(conflict.code, ErrorCode::LifecycleConflict);
+        assert_eq!(&*conflict.message, "máy chạy gói cũ");
     }
 }
