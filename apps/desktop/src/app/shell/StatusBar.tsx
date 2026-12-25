@@ -70,7 +70,7 @@ function Providers() {
   return (
     <button type="button" onClick={() => go("gateway")}>
       <State tone={healthy < used.length ? "need" : "done"}>
-        {healthy} trên {used.length} provider hoạt động
+        {healthy} trên {used.length} provider dùng được
       </State>
     </button>
   );

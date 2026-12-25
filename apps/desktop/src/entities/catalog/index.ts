@@ -1,10 +1,11 @@
 import { useCallback } from "react";
-import { defineLive, updateLive, useLive, type AutoModel, type Client, type ModelRef } from "@/shared/api";
+import { defineLive, updateLive, useLive, type AutoModel, type Client, type ModelRef, type Provider, type ProviderTestResult } from "@/shared/api";
 import { modelKey, sameModel } from "@/shared/lib/model";
 import { serial } from "@/shared/lib/serial";
-import { applyCatalogEvent, type Catalog } from "./model";
+import { applyCatalogEvent, providersInUse, type Catalog } from "./model";
 
 export { chatModels, providersInUse, trouble, unusable, type Catalog } from "./model";
+export { ProviderCondition } from "./ProviderCondition";
 export { QuotaMeter } from "./QuotaMeter";
 
 export const catalogLive = defineLive<null, Catalog, "model">({
@@ -47,6 +48,19 @@ export function changeAuto(client: Client, edit: (auto: AutoModel) => AutoModel)
       throw error;
     }
   });
+}
+
+/** Providers a test can say something about; without a key it only adds a failed call to the figures. */
+export const testable = (catalog: Catalog): Provider[] => providersInUse(catalog).filter((provider) => provider.credential_saved);
+
+/** Calls every provider that can answer once. Their condition and latency arrive with the catalogue. */
+export async function testProviders(client: Client, catalog: Catalog): Promise<Map<string, ProviderTestResult>> {
+  const results = await Promise.allSettled(
+    testable(catalog).map(async ({ provider_id }) => [provider_id, await client.provider.test({ provider_id })] as const),
+  );
+  const refused = results.find((result) => result.status === "rejected");
+  if (refused) throw refused.reason;
+  return new Map(results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])));
 }
 
 /** Names models the way their provider does; the id until the catalogue is known. */

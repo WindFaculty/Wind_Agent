@@ -6,6 +6,7 @@ import {
   useLive,
   type Caller,
   type TokenUsage,
+  type UsageBudget,
   type UsageCall,
   type UsageSummaryResult,
 } from "@/shared/api";
@@ -19,10 +20,11 @@ const DAY_MS = 86_400_000;
 /** Minutes this computer is ahead of UTC. */
 export const utcOffset = (ms: number): number => -new Date(ms).getTimezoneOffset();
 
-/** The day of `now` on this computer and the `days - 1` before it. */
-export function lastDays(now: number, days: number): Range {
+/** The day of `now` on this computer and the `days - 1` before it; `ago` moves the whole range back by that many days. */
+export function lastDays(now: number, days: number, ago = 0): Range {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ago);
   const from = new Date(start);
   from.setDate(from.getDate() - (days - 1));
   return { from_ms: from.getTime(), to_ms: start.getTime() + DAY_MS };
@@ -38,10 +40,25 @@ const summaryLive = defineLive<Range, Omit<UsageSummaryResult, "watermark">, "mo
   reloads: (event) => event.type === "usage.recorded",
 });
 
-export function useUsage(now: number, days: number) {
-  const { from_ms, to_ms } = lastDays(now, days);
+export function useUsage(now: number, days: number, ago = 0) {
+  const { from_ms, to_ms } = lastDays(now, days, ago);
   return useLive(summaryLive, { from_ms, to_ms });
 }
+
+const budgetsLive = defineLive<null, UsageBudget[], "model">({
+  key: () => "",
+  topic: () => "model",
+  load: async (client) => {
+    // Budgets carry no watermark of their own; one taken before them misses nothing.
+    const { watermark } = await client.usage.call.list({ from_ms: 0, to_ms: 0, limit: 1 });
+    const { items } = await client.usage.budget.get();
+    return { data: items, watermark };
+  },
+  reloads: (event) => event.type === "usage.recorded",
+});
+
+/** Spending limits and what is left of them. */
+export const useBudgets = () => useLive(budgetsLive, null);
 
 export interface CallFilter {
   provider_id?: string;

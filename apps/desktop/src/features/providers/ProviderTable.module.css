@@ -1,0 +1,22 @@
+.address {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+/* A reason comes from the provider and can be a long sentence. */
+.condition {
+  max-width: 38ch;
+}
+
+.condition > span {
+  white-space: normal;
+}
+
+/* The switches at the end matter more than these. */
+@container (max-width: 1280px) {
+  .extra {
+    display: none;
+  }
+}

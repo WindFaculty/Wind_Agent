@@ -105,7 +105,7 @@
 
 .rules :is(select, input) {
   flex: 1 1 130px;
-  max-width: 210px;
+  max-width: 340px;
 }
 
 .rules li > div {
