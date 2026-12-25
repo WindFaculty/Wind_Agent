@@ -82,21 +82,12 @@ fn a_turn_is_in_the_summary_and_the_call_list() {
     assert_eq!(recorded["ok"], true, "{recorded}");
     let call_id = recorded["call_id"].clone();
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let page = loop {
-        let page = client.call(
-            "usage.call.list",
-            json!({ "from_ms": 0, "to_ms": now_ms() + 60_000, "session_id": session_id }),
-        );
-        if page["total"].as_u64().unwrap_or(0) >= 1 {
-            break page;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no call in the ledger yet: {page}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    // The event says the call is in the ledger, so clients load it once.
+    let page = client.call(
+        "usage.call.list",
+        json!({ "from_ms": 0, "to_ms": now_ms() + 60_000, "session_id": session_id }),
+    );
+    assert_eq!(page["total"], 1, "{page}");
     assert_eq!(page["errors"], 0, "{page}");
     assert!(page["watermark"].is_object(), "{page}");
     let item = &page["items"][0];

@@ -78,7 +78,7 @@ pub fn register(router: &mut Router<Bridge>) {
 }
 
 /// Turns host updates into events of topic `model`, sending full objects.
-pub async fn project(bridge: &Bridge, event: &AnyEvent) {
+pub async fn project(bridge: &Arc<Bridge>, event: &AnyEvent) {
     if event.get::<CatalogChanged>().is_some() || event.get::<CredentialChanged>().is_some() {
         sync(bridge).await;
     } else if let Some(recorded) = event.get::<UsageRecorded>()
